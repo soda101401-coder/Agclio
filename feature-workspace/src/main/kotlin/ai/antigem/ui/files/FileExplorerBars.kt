@@ -71,7 +71,7 @@ internal fun FileExplorerTopBar(
     val settings = state.settings
 
     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
-        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding().displayCutoutPadding()) {
             when {
                 state.selecting && state.onPickFiles != null -> {
                     val pickable = visible.filter { !it.isDir }
@@ -264,7 +264,7 @@ internal fun FileExplorerBottomBar(
     confirmLabel: String
 ) {
     val context = state.context
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().displayCutoutPadding().imePadding()) {
         DsExpandableContent(expanded = state.busy != null) {
             Box(
                 modifier = Modifier
@@ -659,7 +659,7 @@ internal fun SideTabs(
             val tabShape = RoundedCornerShape(AgclioDesign.radii.md)
             Box(
                 modifier = modifier
-                    .height(AgclioDesign.sizes.topBarCircleButton)
+                    .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
                     .clip(tabShape)
                     .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
                     .border(
@@ -715,7 +715,7 @@ internal fun FolderTabs(
                 val tabShape = RoundedCornerShape(AgclioDesign.radii.md)
                 Box(
                     modifier = Modifier
-                        .height(AgclioDesign.sizes.topBarCircleButton)
+                        .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
                         .clip(tabShape)
                         .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
                         .border(

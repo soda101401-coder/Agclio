@@ -6,9 +6,9 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,8 +30,10 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.launch
 
@@ -196,7 +198,7 @@ fun IncomingShareDialog(
             ) {
                 if (savedOne != null) Text(savedOne, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else if (s.paths.isNotEmpty()) Text(stringResource(R.string.incoming_share_dialog_in, s.folder.toString()), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                s.failed.take(4).forEach { Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error) }
+                s.failed.take(4).forEach { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                 if (textual) {
                     DsButton(
                         text = stringResource(R.string.incoming_share_dialog_show_in_files),
@@ -215,6 +217,7 @@ fun IncomingShareDialog(
                 Column(
                     Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = AgclioDesign.spacing.lg)
                         .padding(bottom = AgclioDesign.spacing.xl)
                 ) {
@@ -227,8 +230,19 @@ fun IncomingShareDialog(
                         fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(14.dp))
-                    LazyColumn(Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(items) { IncomingPreview(it) }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items.take(20).forEach { IncomingPreview(it) }
+                        if (items.size > 20) {
+                            Text(
+                                text = stringResource(R.string.explorer_dialogs_and_more, (items.size - 20).toString()),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
                     if (single != null) {

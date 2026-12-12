@@ -8,7 +8,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Terminal
@@ -67,7 +69,6 @@ fun ChatCommandRunDialog(command: String, onDismiss: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth(0.97f)
                     .fillMaxHeight(0.92f)
-                    .imePadding()
                     .clip(RoundedCornerShape(16.dp))
             ) {
                 IdeExecutionRunnerSheet(request = running, onClose = onDismiss)
@@ -94,10 +95,13 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
     ai.antigem.ui.designsystem.DsCard(
-        modifier = Modifier.fillMaxWidth(0.94f).imePadding(),
+        modifier = Modifier.fillMaxWidth(0.94f),
         cornerRadius = ai.antigem.theme.AgclioDesign.radii.sheet
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(ai.antigem.theme.AgclioDesign.spacing.md)) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(ai.antigem.theme.AgclioDesign.spacing.md)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(34.dp).clip(RoundedCornerShape(ai.antigem.theme.AgclioDesign.radii.sm)).background(AppColors.primary.copy(alpha = 0.15f)),
@@ -127,7 +131,7 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
                         singleLine = singleLine,
                         maxLines = if (singleLine) 1 else 12,
                         textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp, color = ai.antigem.theme.AppColors.editorText),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.primary),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.terminalFg),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.None,
                             autoCorrectEnabled = false,

@@ -23,6 +23,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,9 +34,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
@@ -57,6 +62,7 @@ internal fun GitConfigDialog(
     onDismiss: () -> Unit
 ) {
     var pullRebaseMenuOpen by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
 
     DsConfirmDialog(
         title = if (configPromptReason != null) stringResource(R.string.git_source_control_view_git_author_setup) else stringResource(R.string.git_source_control_view_git_configuration),
@@ -86,6 +92,8 @@ internal fun GitConfigDialog(
                 label = stringResource(R.string.git_source_control_view_author_name_user_name),
                 placeholder = stringResource(R.string.git_source_control_view_e_g_john_doe),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -96,6 +104,8 @@ internal fun GitConfigDialog(
                 label = stringResource(R.string.git_source_control_view_author_email_user_email),
                 placeholder = stringResource(R.string.git_source_control_view_e_g_john_example_com),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -178,6 +188,8 @@ internal fun GitConfigDialog(
                 label = stringResource(R.string.git_source_control_view_remote_origin_url),
                 placeholder = "https://github.com/user/repo.git",
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); onConfirm() }),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -297,6 +309,8 @@ internal fun GitNewBranchDialog(
             onValueChange = onNewBranchNameChange,
             placeholder = stringResource(R.string.git_source_control_view_branch_name_e_g_feature_login),
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (newBranchName.trim().isNotBlank()) onConfirm() }),
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -321,6 +335,8 @@ internal fun GitStashDialog(
             onValueChange = onStashMessageChange,
             placeholder = stringResource(R.string.git_source_control_view_stash_message_optional),
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onConfirm() }),
             modifier = Modifier.fillMaxWidth()
         )
     }

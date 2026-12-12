@@ -31,8 +31,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.data.files.FileOpener
+import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.dsReadableForeground
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,8 +51,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -154,15 +159,25 @@ fun ImageAssetViewer(
 
         // 2. Zoomable & Pannable Image Area
         var imageState by remember { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+        var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+
+        fun clampOffsets(targetScale: Float, x: Float, y: Float): Pair<Float, Float> {
+            val maxX = ((viewportSize.width * (targetScale - 1f)) / 2f).coerceAtLeast(0f)
+            val maxY = ((viewportSize.height * (targetScale - 1f)) / 2f).coerceAtLeast(0f)
+            return x.coerceIn(-maxX, maxX) to y.coerceIn(-maxY, maxY)
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onSizeChanged { viewportSize = it }
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
-                        scale = (scale * zoom).coerceIn(0.2f, 10f)
-                        offsetX += pan.x
-                        offsetY += pan.y
+                        val newScale = (scale * zoom).coerceIn(0.2f, 10f)
+                        scale = newScale
+                        val (clampedX, clampedY) = clampOffsets(newScale, offsetX + pan.x, offsetY + pan.y)
+                        offsetX = clampedX
+                        offsetY = clampedY
                     }
                 },
             contentAlignment = Alignment.Center
@@ -185,7 +200,7 @@ fun ImageAssetViewer(
             when {
                 preparing || imageState is AsyncImagePainter.State.Loading -> {
                     DsActivityIndicator(
-                        color = MaterialTheme.colorScheme.primary,
+                        color = AppColors.editorInfoText,
                         modifier = Modifier.size(40.dp)
                     )
                 }
@@ -200,13 +215,17 @@ fun ImageAssetViewer(
         }
 
         // 3. Floating Control & Info Overlay Bar
+        val panelBg = AppColors.editorPanel
+        val panelText = dsReadableForeground(panelBg, AppColors.editorText)
+        val panelMuted = dsReadableForeground(panelBg, AppColors.editorMuted, 3f)
+        val panelAccent = dsReadableForeground(panelBg, AppColors.editorInfoText, 3f)
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(12.dp)
                 .fillMaxWidth(0.92f),
             shape = RoundedCornerShape(10.dp),
-            color = ai.antigem.theme.AppColors.editorPanel.copy(alpha = 0.93f),
+            color = panelBg.copy(alpha = 0.93f),
             tonalElevation = 6.dp
         ) {
             Row(
@@ -214,23 +233,28 @@ fun ImageAssetViewer(
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Info Section
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = DsRoundedIcons.Image,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = panelAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = fileName,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = panelText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         val dimText = imageDimensions?.let { "${it.first} × ${it.second} px" } ?: if (isSvg) "Vector SVG" else ""
                         val sizeText = fileSizeText?.let { " • $it" } ?: ""
@@ -238,8 +262,10 @@ fun ImageAssetViewer(
                         Text(
                             text = "$dimText$sizeText$zoomText",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.LightGray,
-                            fontSize = 11.sp
+                            color = panelMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -252,9 +278,9 @@ fun ImageAssetViewer(
                         label = stringResource(R.string.image_asset_viewer_toggle_background),
                         onClick = { bgMode = (bgMode + 1) % 3 },
                         tint = when (bgMode) {
-                            1 -> Color.White
-                            2 -> Color.DarkGray
-                            else -> MaterialTheme.colorScheme.primary
+                            1 -> panelText
+                            2 -> panelMuted
+                            else -> panelAccent
                         },
                         iconSize = 18.dp,
                         modifier = Modifier.size(32.dp)
@@ -262,8 +288,14 @@ fun ImageAssetViewer(
                     DsIconButton(
                         icon = DsRoundedIcons.ZoomOut,
                         label = stringResource(R.string.markdown_content_zoom_out),
-                        onClick = { scale = (scale - 0.25f).coerceAtLeast(0.25f) },
-                        tint = Color.LightGray,
+                        onClick = {
+                            val newScale = (scale - 0.25f).coerceAtLeast(0.25f)
+                            scale = newScale
+                            val (cx, cy) = clampOffsets(newScale, offsetX, offsetY)
+                            offsetX = cx
+                            offsetY = cy
+                        },
+                        tint = panelMuted,
                         iconSize = 18.dp,
                         modifier = Modifier.size(32.dp)
                     )
@@ -276,14 +308,20 @@ fun ImageAssetViewer(
                             offsetY = 0f
                         },
                         modifier = Modifier.size(32.dp),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = panelAccent,
                         iconSize = 18.dp
                     )
                     DsIconButton(
                         icon = DsRoundedIcons.ZoomIn,
                         label = stringResource(R.string.markdown_content_zoom_in),
-                        onClick = { scale = (scale + 0.25f).coerceAtMost(10f) },
-                        tint = Color.LightGray,
+                        onClick = {
+                            val newScale = (scale + 0.25f).coerceAtMost(10f)
+                            scale = newScale
+                            val (cx, cy) = clampOffsets(newScale, offsetX, offsetY)
+                            offsetX = cx
+                            offsetY = cy
+                        },
+                        tint = panelMuted,
                         iconSize = 18.dp,
                         modifier = Modifier.size(32.dp)
                     )
@@ -293,7 +331,7 @@ fun ImageAssetViewer(
                             icon = DsRoundedIcons.Code,
                             label = stringResource(R.string.image_asset_viewer_view_svg_xml_source),
                             onClick = onToggleXmlSource,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = panelAccent,
                             iconSize = 18.dp,
                             modifier = Modifier.size(32.dp)
                         )

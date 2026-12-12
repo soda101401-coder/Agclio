@@ -64,7 +64,7 @@ internal fun GitSourceControlHeader(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (status?.isGitRepo != false) {
-                Box {
+                Box(modifier = Modifier.weight(1f, fill = false)) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(AgclioDesign.radii.sm))
@@ -93,7 +93,8 @@ internal fun GitSourceControlHeader(
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Icon(
                                 imageVector = DsRoundedIcons.Down,
@@ -149,7 +150,7 @@ internal fun GitSourceControlHeader(
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.widthIn(min = 4.dp).weight(0.001f))
 
             if (status?.isGitRepo != false) {
                 // Pull Button

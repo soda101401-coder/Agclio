@@ -274,6 +274,7 @@ private fun PanelHeader(
             .fillMaxWidth()
             .background(dsGroupedCanvasColor())
             .statusBarsPadding()
+            .displayCutoutPadding()
             .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

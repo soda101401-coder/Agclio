@@ -37,7 +37,7 @@ internal fun NativeArtifactPreviewDialog(preview: NativeArtifactPreview, onDismi
     DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         ai.antigem.theme.ApplyDialogSystemBars(MaterialTheme.colorScheme.background)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(12.dp)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().displayCutoutPadding().padding(12.dp)) {
                 DsTopBar(title = preview.name, navigationIcon = DsIconKind.Close.vector,
                     navigationDescription = stringResource(R.string.accounts_ui_close), onNavigateBack = onDismiss)
                 Box(Modifier.weight(1f).fillMaxWidth()) {

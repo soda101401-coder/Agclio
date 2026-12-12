@@ -31,7 +31,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -81,7 +84,10 @@ internal fun IdeNavigationDrawerSheet(
             // One shared file explorer; Git is loaded only when explicitly requested.
             var showGit by remember(drawerState.isOpen, activeProject?.path) { mutableStateOf(false) }
             Column(
-                Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp),
+                Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
@@ -103,17 +109,25 @@ internal fun IdeNavigationDrawerSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (!showGit) {
-                    allProjects.filter { it.path != activeProject?.path }.take(8).forEach { project ->
-                        DsActionItem(
-                            text = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(DsRoundedIcons.Folder, null) },
-                            onClick = {
-                                IdeDaemonManager.setActiveProject(project)
-                                onProjectChanged(project.path)
-                                onOpenFileManager()
-                                coroutineScope.launch { drawerState.close() }
-                            }
-                        )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        allProjects.filter { it.path != activeProject?.path }.take(8).forEach { project ->
+                            DsActionItem(
+                                text = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = { Icon(DsRoundedIcons.Folder, null) },
+                                onClick = {
+                                    IdeDaemonManager.setActiveProject(project)
+                                    onProjectChanged(project.path)
+                                    onOpenFileManager()
+                                    coroutineScope.launch { drawerState.close() }
+                                }
+                            )
+                        }
                     }
                 }
                 if (activeProject != null) {
@@ -401,7 +415,7 @@ internal fun IdeScreenTopBar(
                                     .padding(top = 5.dp, end = 4.dp)
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(AppColors.primary)
+                                    .background(MaterialTheme.colorScheme.primary)
                             )
                         }
                     }

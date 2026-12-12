@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -80,6 +81,62 @@ fun FileExplorer(
     /** Like [onConfirmFolder], with the side the chosen folder is on (a destination picker with both tabs). */
     onConfirmFolderAt: ((String, ExplorerSide) -> Unit)? = null,
     allowHomeDestination: Boolean = false
+) {
+    val dialogSnackbar = if (inDialog) remember { SnackbarHostState() } else null
+    val activeSnackbar = dialogSnackbar ?: ai.antigem.ui.components.LocalSnackbarHostState.current
+    CompositionLocalProvider(ai.antigem.ui.components.LocalSnackbarHostState provides activeSnackbar) {
+        FileExplorerBody(
+            stateKey = stateKey,
+            onClose = onClose,
+            modifier = modifier,
+            initialPath = initialPath,
+            isVisible = isVisible,
+            inDialog = inDialog,
+            title = title,
+            confirmLabel = confirmLabel,
+            onConfirmFolder = onConfirmFolder,
+            onPickFile = onPickFile,
+            onPickFiles = onPickFiles,
+            pickFilesLabel = pickFilesLabel,
+            saveFileName = saveFileName,
+            onSave = onSave,
+            onOpenedInIde = onOpenedInIde,
+            onOpenFolderInIde = onOpenFolderInIde,
+            onProjectCreated = onProjectCreated,
+            showClipboard = showClipboard,
+            allowPhoneTab = allowPhoneTab,
+            initialSide = initialSide,
+            onConfirmFolderAt = onConfirmFolderAt,
+            allowHomeDestination = allowHomeDestination
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FileExplorerBody(
+    stateKey: String,
+    onClose: () -> Unit,
+    modifier: Modifier,
+    initialPath: String?,
+    isVisible: Boolean,
+    inDialog: Boolean,
+    title: String?,
+    confirmLabel: String,
+    onConfirmFolder: ((String) -> Unit)?,
+    onPickFile: ((ExplorerEntry) -> Unit)?,
+    onPickFiles: ((List<ExplorerEntry>) -> Unit)?,
+    pickFilesLabel: String,
+    saveFileName: String?,
+    onSave: ((folder: String, name: String) -> Unit)?,
+    onOpenedInIde: (() -> Unit)?,
+    onOpenFolderInIde: ((String) -> Unit)?,
+    onProjectCreated: ((ProjectItem) -> Unit)?,
+    showClipboard: Boolean,
+    allowPhoneTab: Boolean,
+    initialSide: ExplorerSide,
+    onConfirmFolderAt: ((String, ExplorerSide) -> Unit)?,
+    allowHomeDestination: Boolean
 ) {
     val state = rememberFileExplorerState(
         stateKey = stateKey,
@@ -169,7 +226,11 @@ fun FileExplorer(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = {},
+        snackbarHost = {
+            if (inDialog) {
+                ai.antigem.ui.components.AppNotificationSnackbarHost(state = state.snackbar)
+            }
+        },
         topBar = {
             FileExplorerTopBar(
                 state = state,

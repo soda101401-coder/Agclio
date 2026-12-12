@@ -103,7 +103,8 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .weight(1f)
+            .weight(1f),
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         // STAGED CHANGES SECTION
         val staged = status?.stagedFiles ?: emptyList()

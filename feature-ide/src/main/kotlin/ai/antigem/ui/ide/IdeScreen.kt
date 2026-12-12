@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -359,7 +360,7 @@ fun IdeScreen(
             },
             containerColor = AppColors.editorBg,
             // Navigation bars + IME, so the dark editor extends behind the gesture pill and the soft keyboard doesn't cover it
-            contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.ime)
+            contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.displayCutout).union(WindowInsets.ime)
         ) { paddingValues ->
             Box(
                 modifier = Modifier

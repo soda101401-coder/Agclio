@@ -42,10 +42,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -96,7 +101,7 @@ internal fun LocalTerminalSessionHeader(
                             .width(36.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White.copy(alpha = 0.35f))
+                            .background(AppColors.terminalFg.copy(alpha = 0.35f))
                     )
                 }
             }
@@ -104,7 +109,7 @@ internal fun LocalTerminalSessionHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
+                    .heightIn(min = 38.dp)
                     .padding(start = 12.dp, end = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -119,8 +124,9 @@ internal fun LocalTerminalSessionHeader(
                     text = activeTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = AppColors.terminalFg,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -235,19 +241,32 @@ internal fun LocalTerminalFloatingTabPill(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
     var dragOffsetX by dragOffsetXState
     var dragOffsetY by dragOffsetYState
+    var pillSize by remember { mutableStateOf(IntSize.Zero) }
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val horizontalMarginPx = with(density) { 20.dp.toPx() }
+    val verticalMarginPx = with(density) { 80.dp.toPx() }
+    val minX by rememberUpdatedState(-(screenWidthPx - pillSize.width - horizontalMarginPx).coerceAtLeast(0f))
+    val maxX = 0f
+    val minY = 0f
+    val maxY by rememberUpdatedState((screenHeightPx - pillSize.height - verticalMarginPx).coerceAtLeast(0f))
 
     Surface(
         modifier = modifier
             .statusBarsPadding()
+            .displayCutoutPadding()
             .padding(top = 8.dp, end = 10.dp)
-            .offset { IntOffset(dragOffsetX.roundToInt(), dragOffsetY.roundToInt()) }
+            .onSizeChanged { pillSize = it }
+            .offset { IntOffset(dragOffsetX.coerceIn(minX, maxX).roundToInt(), dragOffsetY.coerceIn(minY, maxY).roundToInt()) }
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
-                    dragOffsetX += dragAmount.x
-                    dragOffsetY += dragAmount.y
+                    dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(minX, maxX)
+                    dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(minY, maxY)
                 }
             },
         shape = RoundedCornerShape(20.dp),
@@ -275,7 +294,7 @@ internal fun LocalTerminalFloatingTabPill(
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        color = AppColors.terminalFg
                     )
                     Icon(
                         imageVector = DsRoundedIcons.Down,

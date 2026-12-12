@@ -3,6 +3,7 @@ package ai.antigem.ui.ide
 import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsReadableForeground
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -183,7 +185,7 @@ fun IdeExecutionRunnerSheet(
                             text = request.profileName,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = AppColors.editorText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -482,36 +484,40 @@ private fun IdeTermKey(
         )
     }
 
+    val accent = AppColors.terminalCursor
     val backgroundColor = when {
-        isPressed -> ai.antigem.theme.AppColors.editorLine
-        isLocked -> AppColors.primary.copy(alpha = 0.5f)
-        isActive -> AppColors.primary.copy(alpha = 0.25f)
-        else -> ai.antigem.theme.AppColors.editorPanel
+        isPressed -> AppColors.editorLine
+        isLocked -> accent.copy(alpha = 0.5f)
+        isActive -> accent.copy(alpha = 0.25f)
+        else -> AppColors.editorPanel
     }
 
+    val opaqueFill = backgroundColor.compositeOver(AppColors.editorBg)
     val textColor = when {
-        isPressed -> Color.White
-        isLocked -> Color.White
-        isActive -> AppColors.primary
-        else -> ai.antigem.theme.AppColors.editorText
+        isPressed -> dsReadableForeground(opaqueFill, AppColors.editorText)
+        isLocked -> dsReadableForeground(opaqueFill, AppColors.editorText)
+        isActive -> dsReadableForeground(opaqueFill, accent)
+        else -> AppColors.editorText
     }
 
     val border = when {
-        isLocked -> BorderStroke(1.dp, AppColors.primary)
-        isActive -> BorderStroke(0.5.dp, AppColors.primary.copy(alpha = 0.5f))
-        else -> BorderStroke(0.5.dp, ai.antigem.theme.AppColors.editorBorder)
+        isLocked -> BorderStroke(1.dp, accent)
+        isActive -> BorderStroke(0.5.dp, accent.copy(alpha = 0.5f))
+        else -> BorderStroke(0.5.dp, AppColors.editorBorder)
     }
 
     Surface(
         modifier = keyModifier
-            .height(32.dp)
+            .heightIn(min = 32.dp)
             .clip(RoundedCornerShape(6.dp)),
         color = backgroundColor,
         border = border,
         shape = RoundedCornerShape(6.dp)
     ) {
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(

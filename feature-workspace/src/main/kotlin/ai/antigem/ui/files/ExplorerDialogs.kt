@@ -207,7 +207,7 @@ internal fun EntryActionsSheet(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuickAction(if (entry.isDir) DsRoundedIcons.FolderOpen else DsRoundedIcons.External, "打开", onClick = onOpen)
                 if (!entry.isDir) QuickAction(DsRoundedIcons.Share, stringResource(R.string.workspace_file_share), onClick = onShare)
                 QuickAction(DsRoundedIcons.Copy, "复制", onClick = onCopy)
@@ -466,7 +466,7 @@ internal fun NameDialog(
 @Composable
 internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: () -> Unit, onProject: () -> Unit, onDismiss: () -> Unit) {
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
             Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
             SheetRow(DsRoundedIcons.FolderAdd, stringResource(R.string.explorer_dialogs_folder), tint = MaterialTheme.colorScheme.primary, onClick = onFolder)
             SheetRow(DsRoundedIcons.File, stringResource(R.string.explorer_dialogs_file), "空文件，任意扩展名", tint = MaterialTheme.colorScheme.primary, onClick = onFile)
@@ -602,6 +602,7 @@ internal fun ConflictDialog(names: List<String>, move: Boolean, onChoose: (Confl
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)

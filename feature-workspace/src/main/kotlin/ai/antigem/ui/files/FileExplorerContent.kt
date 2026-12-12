@@ -113,10 +113,6 @@ internal fun FileExplorerContent(
                     listBounce.onPullReleased = { dy -> if (dy >= refreshPullPx && !currentRefreshing) currentReload() }
                     onDispose { listBounce.onPullReleased = null }
                 }
-                val pullArmed by remember(listBounce, refreshPullPx) { derivedStateOf { listBounce.offsetY >= refreshPullPx } }
-                val haptics = LocalHapticFeedback.current
-                LaunchedEffect(pullArmed) { if (pullArmed) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-
                 val folders = visible.count { it.isDir }
                 val files = visible.size - folders
                 val summary = buildString {
@@ -129,6 +125,9 @@ internal fun FileExplorerContent(
                 }
                 val rowClick: (ExplorerEntry) -> Unit = { e -> if (state.selecting) state.toggle(e) else state.openEntry(e) }
                 val rowLong: (ExplorerEntry) -> Unit = { e -> state.toggle(e) }
+                // FileExplorerBottomBar already applies navigationBarsPadding() into Scaffold's `padding`; only add nav bar inset if bottom padding is 0
+                val extraNavBottom = if (padding.calculateBottomPadding() > 0.dp) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val listBottomPadding = (if (state.showFloatingBottomDock) 100.dp else 24.dp) + extraNavBottom
                 if (settings.grid) {
                     val gridState = rememberLazyGridState()
                     val gridCanScroll by remember(gridState) { derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward } }
@@ -136,7 +135,7 @@ internal fun FileExplorerContent(
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(108.dp),
                         state = gridState,
-                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 100.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = listBottomPadding),
                         modifier = Modifier.fillMaxSize().bounceWhenNotScrollable(!gridCanScroll, listBounce),
                         userScrollEnabled = gridCanScroll,
                         overscrollEffect = listBounce
@@ -158,7 +157,7 @@ internal fun FileExplorerContent(
                     LazyColumn(
                         Modifier.fillMaxSize().bounceWhenNotScrollable(!rowsCanScroll, listBounce),
                         state = rowsState,
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = listBottomPadding),
                         userScrollEnabled = rowsCanScroll,
                         overscrollEffect = listBounce
                     ) {
@@ -175,41 +174,13 @@ internal fun FileExplorerContent(
                     }
                 }
 
-                // Refresh indicator: sits in the gap the pull opens above the list, fills as the pull nears the
-                // threshold (haptic tick when reached), and spins at the top while refreshing.
-                if (state.refreshing || listBounce.offsetY > 1f) {
-                    val pullFraction = (listBounce.offsetY / refreshPullPx).coerceIn(0f, 1f)
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .graphicsLayer {
-                                val size = 36.dp.toPx()
-                                val centered = (listBounce.offsetY - size) / 2f
-                                translationY = if (state.refreshing) maxOf(12.dp.toPx(), centered) else centered
-                                val shown = if (state.refreshing) 1f else pullFraction
-                                alpha = shown
-                                scaleX = 0.6f + 0.4f * shown
-                                scaleY = 0.6f + 0.4f * shown
-                            }
-                            .size(36.dp)
-                            .shadow(3.dp, CircleShape)
-                            .clip(CircleShape)
-                            .background(dsGroupedCardColor())
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (state.refreshing) {
-                                DsActivityIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
-                            } else {
-                                DsProgressRing(
-                                    progress = pullFraction,
-                                    diameter = 20.dp,
-                                    strokeWidth = 2.5.dp,
-                                    color = if (pullArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
+                // Refresh indicator isolated in its own child composable so pull-frame offsetY reads never recompose the list.
+                PullRefreshIndicator(
+                    listBounce = listBounce,
+                    refreshPullPx = refreshPullPx,
+                    refreshing = state.refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
         if (state.showFloatingBottomDock) {
@@ -302,6 +273,60 @@ internal fun FileExplorerContent(
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PullRefreshIndicator(
+    listBounce: ai.antigem.ui.components.BouncyOverscrollEffect,
+    refreshPullPx: Float,
+    refreshing: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val showIndicator by remember(listBounce, refreshing) {
+        derivedStateOf { refreshing || listBounce.offsetY > 1f }
+    }
+    val pullArmed by remember(listBounce, refreshPullPx) {
+        derivedStateOf { listBounce.offsetY >= refreshPullPx }
+    }
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(pullArmed) {
+        if (pullArmed) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    if (showIndicator) {
+        val pullFraction by remember(listBounce, refreshPullPx) {
+            derivedStateOf { (listBounce.offsetY / refreshPullPx).coerceIn(0f, 1f) }
+        }
+        Box(
+            modifier = modifier
+                .graphicsLayer {
+                    val size = 36.dp.toPx()
+                    val centered = (listBounce.offsetY - size) / 2f
+                    translationY = if (refreshing) maxOf(12.dp.toPx(), centered) else centered
+                    val shown = if (refreshing) 1f else pullFraction
+                    alpha = shown
+                    scaleX = 0.6f + 0.4f * shown
+                    scaleY = 0.6f + 0.4f * shown
+                }
+                .size(36.dp)
+                .shadow(3.dp, CircleShape)
+                .clip(CircleShape)
+                .background(dsGroupedCardColor())
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (refreshing) {
+                    DsActivityIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                } else {
+                    DsProgressRing(
+                        progress = pullFraction,
+                        diameter = 20.dp,
+                        strokeWidth = 2.5.dp,
+                        color = if (pullArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

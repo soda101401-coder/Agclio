@@ -230,11 +230,9 @@ class CodeEditorView(
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
-        if (ev != null) {
+        if (ev != null && ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             val edgeThreshold = 20 * resources.displayMetrics.density
-            if (ev.x > edgeThreshold) {
-                parent?.requestDisallowInterceptTouchEvent(true)
-            }
+            parent?.requestDisallowInterceptTouchEvent(ev.x > edgeThreshold)
         }
         return super.dispatchTouchEvent(ev)
     }

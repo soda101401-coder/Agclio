@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -262,17 +263,31 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val layoutDirection = LocalLayoutDirection.current
+        val safeInsets = WindowInsets.safeDrawing
         val sizePx = with(density) { 56.dp.toPx() }
-        val maxX = (constraints.maxWidth - sizePx).coerceAtLeast(0f)
-        val maxY = (constraints.maxHeight - sizePx).coerceAtLeast(0f)
-        val startX = with(density) { 12.dp.toPx() }
-        val startY = constraints.maxHeight * 0.62f
+        val minX = safeInsets.getLeft(density, layoutDirection).toFloat()
+        val maxX = (constraints.maxWidth - sizePx - safeInsets.getRight(density, layoutDirection)).coerceAtLeast(minX)
+        val minY = safeInsets.getTop(density).toFloat()
+        val maxY = (constraints.maxHeight - sizePx - safeInsets.getBottom(density)).coerceAtLeast(minY)
+        val startX = (minX + with(density) { 12.dp.toPx() }).coerceIn(minX, maxX)
+        val startY = (constraints.maxHeight * 0.62f).coerceIn(minY, maxY)
+        val currentMinOffsetX by rememberUpdatedState(minX - startX)
+        val currentMaxOffsetX by rememberUpdatedState(maxX - startX)
+        val currentMinOffsetY by rememberUpdatedState(minY - startY)
+        val currentMaxOffsetY by rememberUpdatedState(maxY - startY)
         Box(
             Modifier
-                .offset { IntOffset((startX + offset.x).coerceIn(0f, maxX).roundToInt(), (startY + offset.y).coerceIn(0f, maxY).roundToInt()) }
+                .offset { IntOffset((startX + offset.x).coerceIn(minX, maxX).roundToInt(), (startY + offset.y).coerceIn(minY, maxY).roundToInt()) }
                 .size(56.dp)
                 .pointerInput(Unit) {
-                    detectDragGestures { change, drag -> change.consume(); offset += drag }
+                    detectDragGestures { change, drag ->
+                        change.consume()
+                        offset = androidx.compose.ui.geometry.Offset(
+                            x = (offset.x + drag.x).coerceIn(currentMinOffsetX, currentMaxOffsetX),
+                            y = (offset.y + drag.y).coerceIn(currentMinOffsetY, currentMaxOffsetY)
+                        )
+                    }
                 }
         ) {
             Surface(

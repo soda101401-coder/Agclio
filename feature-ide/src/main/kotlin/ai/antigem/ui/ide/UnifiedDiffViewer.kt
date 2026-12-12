@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
@@ -85,7 +86,7 @@ fun UnifiedDiffViewer(
                 Icon(
                     imageVector = DsRoundedIcons.Diff,
                     contentDescription = null,
-                    tint = AppColors.primary,
+                    tint = AppColors.editorInfoText,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -107,7 +108,7 @@ fun UnifiedDiffViewer(
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = when {
-                                commitHash != null -> AppColors.primary.copy(alpha = 0.25f)
+                                commitHash != null -> AppColors.editorInfoText.copy(alpha = 0.25f)
                                 isStaged -> ai.antigem.theme.AppColors.success.copy(alpha = 0.25f)
                                 else -> ai.antigem.theme.AppColors.warning.copy(alpha = 0.25f)
                             }
@@ -123,7 +124,7 @@ fun UnifiedDiffViewer(
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 color = when {
-                                    commitHash != null -> AppColors.primary
+                                    commitHash != null -> AppColors.editorInfoText
                                     isStaged -> ai.antigem.theme.AppColors.success
                                     else -> ai.antigem.theme.AppColors.warning
                                 },
@@ -172,7 +173,7 @@ fun UnifiedDiffViewer(
                     label = stringResource(R.string.unified_diff_viewer_open_revision_file_read_only),
                     onClick = onOpenHistoricalFile,
                     modifier = Modifier.size(36.dp),
-                    tint = AppColors.primary,
+                    tint = AppColors.editorText,
                     iconSize = DsRoundedIcons.toolbarSize
                 )
 
@@ -206,16 +207,24 @@ fun UnifiedDiffViewer(
         } else {
             val horizontalScrollState = rememberScrollState()
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .horizontalScroll(horizontalScrollState)
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize()
             ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxHeight()
+                val minRowWidth = maxWidth
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .horizontalScroll(horizontalScrollState)
                 ) {
-                    itemsIndexed(parsedLines) { _, line ->
-                        DiffLineRow(line)
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .widthIn(min = minRowWidth),
+                        contentPadding = PaddingValues(bottom = 24.dp)
+                    ) {
+                        itemsIndexed(parsedLines) { _, line ->
+                            DiffLineRow(line, minRowWidth)
+                        }
                     }
                 }
             }
@@ -224,7 +233,7 @@ fun UnifiedDiffViewer(
 }
 
 @Composable
-private fun DiffLineRow(line: ParsedDiffLine) {
+private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp) {
     val (bgColor, textColor, gutterSign) = when (line.type) {
         DiffLineType.Addition -> Triple(ai.antigem.theme.AppColors.editorAddedBg, ai.antigem.theme.AppColors.editorAddedText, "+")
         DiffLineType.Deletion -> Triple(ai.antigem.theme.AppColors.editorRemovedBg, ai.antigem.theme.AppColors.editorRemovedText, "-")
@@ -235,7 +244,7 @@ private fun DiffLineRow(line: ParsedDiffLine) {
 
     Row(
         modifier = Modifier
-            .fillMaxWidth()
+            .widthIn(min = minWidth)
             .background(bgColor)
             .padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically

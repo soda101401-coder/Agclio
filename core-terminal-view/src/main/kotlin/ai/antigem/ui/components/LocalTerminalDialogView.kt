@@ -4,6 +4,7 @@ import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.dsReadableForeground
 import android.content.Context
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -449,36 +451,40 @@ private fun ExtraKey(
         }
     }
 
+    val accent = AppColors.terminalCursor
     val backgroundColor = when {
-        isPressed -> ai.antigem.theme.AppColors.editorLine
-        isLocked -> AppColors.primary.copy(alpha = 0.5f)
-        isActive -> AppColors.primary.copy(alpha = 0.25f)
+        isPressed -> AppColors.editorLine
+        isLocked -> accent.copy(alpha = 0.5f)
+        isActive -> accent.copy(alpha = 0.25f)
         else -> Color.Transparent
     }
 
+    val opaqueFill = backgroundColor.compositeOver(AppColors.terminalBg)
     val textColor = when {
-        isPressed -> Color.White
-        isLocked -> Color.White
-        isActive -> AppColors.primary
-        else -> ai.antigem.theme.AppColors.editorText
+        isPressed -> dsReadableForeground(opaqueFill, AppColors.terminalFg)
+        isLocked -> dsReadableForeground(opaqueFill, AppColors.terminalFg)
+        isActive -> dsReadableForeground(opaqueFill, accent)
+        else -> AppColors.editorText
     }
 
     val border = when {
-        isLocked -> BorderStroke(1.dp, AppColors.primary)
-        isActive -> BorderStroke(0.5.dp, AppColors.primary.copy(alpha = 0.5f))
+        isLocked -> BorderStroke(1.dp, accent)
+        isActive -> BorderStroke(0.5.dp, accent.copy(alpha = 0.5f))
         else -> null
     }
 
     Surface(
         modifier = keyModifier
-            .height(34.dp)
+            .heightIn(min = 34.dp)
             .clip(RoundedCornerShape(5.dp)),
         color = backgroundColor,
         border = border,
         shape = RoundedCornerShape(5.dp)
     ) {
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -497,7 +503,7 @@ private fun ExtraKey(
                     Box(
                         modifier = Modifier
                             .size(4.dp)
-                            .background(Color.White, CircleShape)
+                            .background(textColor, CircleShape)
                     )
                 }
             }

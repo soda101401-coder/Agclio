@@ -78,7 +78,9 @@ fun LocalTerminalContent(
     /** Focus the terminal and open the keyboard when it appears; off for the Run screen (a build log, maybe off screen). */
     showKeyboardOnOpen: Boolean = true,
     /** Whether this terminal container is currently the visible active screen (releases native TerminalView focus when false). */
-    isVisible: Boolean = true
+    isVisible: Boolean = true,
+    /** Apply IME animation target padding directly; disable when hosted inside a parent that already applies IME insets (e.g. IdeScreen). */
+    applyImePadding: Boolean = true
 ) = ai.antigem.theme.DarkWorkspaceTheme {
     val context = LocalContext.current
 
@@ -301,9 +303,16 @@ fun LocalTerminalContent(
         modifier = Modifier
             .fillMaxSize()
             .background(backgroundColor)
+            .displayCutoutPadding()
             .navigationBarsPadding()
-            // Final keyboard height at animation start: one resize instead of a per-frame terminal reflow
-            .windowInsetsPadding(WindowInsets.imeAnimationTarget)
+            .then(
+                if (applyImePadding) {
+                    // Final keyboard height at animation start: one resize instead of a per-frame terminal reflow
+                    Modifier.windowInsetsPadding(WindowInsets.imeAnimationTarget)
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column(
             modifier = Modifier

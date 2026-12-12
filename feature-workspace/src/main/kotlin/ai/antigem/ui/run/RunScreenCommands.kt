@@ -84,7 +84,7 @@ internal fun CommandsView(
     val hiddenIdeOnly = projectConfigs.size - usableProject.size
     val suggestedCount = suggested.sumOf { it.templates.size }
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().displayCutoutPadding().imePadding()) {
         FolderRow(folder, activeProjectPath, ideProjects, recent, onPickFolder, onBrowse)
 
         Row(
