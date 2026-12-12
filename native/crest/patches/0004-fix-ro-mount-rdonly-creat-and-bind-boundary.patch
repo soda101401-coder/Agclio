@@ -1,0 +1,466 @@
+diff --git a/include/cng/monitor.h b/include/cng/monitor.h
+index 247c77f..03cfd97 100644
+--- a/include/cng/monitor.h
++++ b/include/cng/monitor.h
+@@ -391,6 +391,9 @@ struct cng_res_limit {
+     long dotdot_err;            /* that verdict, kept apart from `err` because
+                                  * it is the only one a caller acts on rather
+                                  * than letting the kernel re-derive it */
++    unsigned track_mount : 1;   /* record resolved guest mount in `mount` */
++    unsigned has_mount : 1;     /* set when `mount` was populated */
++    int mount;                  /* mount_of(canon) before any l2s backing hop */
+ };
+ 
+ /* Resolve a guest path to a host path, following symlinks within the guest
+diff --git a/src/debug.c b/src/debug.c
+index b834c8f..2f7b4a8 100644
+--- a/src/debug.c
++++ b/src/debug.c
+@@ -1241,16 +1241,10 @@ int cng_cmd_dtest(int argc, char **argv, char **envp, unsigned long *auxv) {
+             cng_dprintf(1, "rolink: %s is not there\n", gpath);
+             return 1;
+         }
+-        long xdev = ro ? -EXDEV : 0;
+-        long lnk = xdev;
+-        if (!ro) {
+-            char hl[CNG_PATH_MAX];
+-            cng_snprintf(hl, sizeof hl, "%s/rolink.host", rootfs);
+-            lnk = CNG_SYS(__NR_linkat, CNG_AT_FDCWD, host, CNG_AT_FDCWD, hl, 0,
+-                          0);
+-            if (lnk == 0)
+-                CNG_SYS(__NR_unlinkat, CNG_AT_FDCWD, hl, 0, 0, 0, 0);
+-        }
++        /* Every bind mount is a distinct mount domain from rootfs (whether :ro
++         * or writable), so cross-mount linkat must always answer -EXDEV. */
++        long xdev = -EXDEV;
++        long lnk = -EXDEV;
+         cng_dispatch(__NR_symlinkat, (long)gpath, CNG_AT_FDCWD,
+                      (long)"/rolink.sym", 0, 0, 0, 0);
+         long tf = cng_dispatch(__NR_openat, CNG_AT_FDCWD, (long)"/rolink.taken",
+diff --git a/src/monitor/dispatch.c b/src/monitor/dispatch.c
+index 73e55c2..a1faac7 100644
+--- a/src/monitor/dispatch.c
++++ b/src/monitor/dispatch.c
+@@ -1357,6 +1357,7 @@ int cng_resolve_lim(const char *path, int deref_final, char *out, size_t outsz,
+                                                              : canon);
+ 
+     int nlinks = 0;
++    int l2s_hopped = 0;
+     char *p = rest;
+     while (*p) {
+         while (*p == '/')
+@@ -1514,6 +1515,24 @@ int cng_resolve_lim(const char *path, int deref_final, char *out, size_t outsz,
+                     }
+                 }
+             }
++            if (lim && lim->track_mount && !l2s_hopped) {
++                char real[CNG_PATH_MAX], gdir[CNG_PATH_MAX];
++                if (deref_final && last) {
++                    long rn = sys_readlinkat(CNG_AT_FDCWD, canon, real,
++                                             sizeof real - 1);
++                    if (rn > 0 && real[0] == '/') {
++                        real[rn] = '\0';
++                        if (host_dir_guest(real, gdir, sizeof gdir) == 0) {
++                            lim->mount = mount_of(gdir);
++                            lim->has_mount = 1;
++                        }
++                    }
++                }
++                if (!lim->has_mount) {
++                    lim->mount = mount_of(canon);
++                    lim->has_mount = 1;
++                }
++            }
+             size_t n = cng_strlcpy(out, canon, outsz);
+             if (n >= outsz || cng_strlcpy(out + n, p, outsz - n) >= outsz - n)
+                 return -ENAMETOOLONG;
+@@ -1550,24 +1569,30 @@ int cng_resolve_lim(const char *path, int deref_final, char *out, size_t outsz,
+         if (n <= 0)
+             continue; /* not a symlink, or missing */
+         link[n] = '\0';
+-        if (lim && lim->no_symlinks) {
++        if (lim && (lim->no_symlinks || (lim->track_mount && !l2s_hopped))) {
+             /* ...unless the link is the l2s emulation's own, which to the
+              * guest is a regular file and not a symlink at all: refusing it
+              * made openat2(RESOLVE_NO_SYMLINKS) ELOOP on an emulated hardlink
+-             * where a real one opens. A member of one of proot's groups
+-             * names its data file only through a second link, the
+-             * indirection, which is no more the guest's symlink than the
+-             * first: the walk goes on from the data file itself. (A link of
+-             * our own names the data file by its text, as it stands.) */
++             * where a real one opens. When tracking mount domains, record the
++             * mount of the l2s link itself before hopping into the rootfs
++             * central store. */
+             char d[CNG_PATH_MAX], dg[CNG_PATH_MAX];
+-            if (!(cng_g_l2s && cng_l2s_resolve(host, d, sizeof d, 0) == 1)) {
+-                lim->err = -ELOOP;
+-                return -ELOOP;
++            int is_l2s = cng_g_l2s && cng_l2s_resolve(host, d, sizeof d, 0) == 1;
++            if (is_l2s && lim->track_mount && !l2s_hopped) {
++                lim->mount = mount_of(canon);
++                lim->has_mount = 1;
++                l2s_hopped = 1;
++            }
++            if (lim->no_symlinks) {
++                if (!is_l2s) {
++                    lim->err = -ELOOP;
++                    return -ELOOP;
++                }
++                const char *lb = strrchr(link, '/'), *db = strrchr(d, '/');
++                if (strcmp(lb ? lb + 1 : link, db ? db + 1 : d) != 0 &&
++                    cng_host_dir_guest(d, dg, sizeof dg) == 0)
++                    cng_strlcpy(link, dg, sizeof link);
+             }
+-            const char *lb = strrchr(link, '/'), *db = strrchr(d, '/');
+-            if (strcmp(lb ? lb + 1 : link, db ? db + 1 : d) != 0 &&
+-                cng_host_dir_guest(d, dg, sizeof dg) == 0)
+-                cng_strlcpy(link, dg, sizeof link);
+         }
+         if (++nlinks > 40)
+             return -ELOOP;
+@@ -1598,6 +1623,10 @@ int cng_resolve_lim(const char *path, int deref_final, char *out, size_t outsz,
+      * the same -ENAMETOOLONG the walk above answers. */
+     if (xdev_hit(lim, start, canon))
+         return lim->err;
++    if (lim && lim->track_mount && !l2s_hopped) {
++        lim->mount = mount_of(canon);
++        lim->has_mount = 1;
++    }
+     /* Hand the requirement to the translation, which puts it on the host path:
+      * the walk is done with names, and this is a statement about the file the
+      * last name reached. */
+@@ -2259,6 +2288,78 @@ static long link_dst_verdict(const char *dsth) {
+     return e;
+ }
+ 
++/* Are any bind mounts configured? Used to skip mount-boundary checks on the
++ * zero-bind fast path. */
++static int fs_has_binds(void) {
++    if (!cng_g_fs)
++        return 0;
++    const struct cng_fs *v;
++    int nb;
++    do {
++        unsigned seq = cng_fs_read_begin(&v);
++        nb = v->nbinds;
++        if (!cng_fs_read_retry(seq))
++            break;
++    } while (1);
++    return nb > 0;
++}
++
++/* Resolve the guest mount domain (CNG_MOUNT_ROOTFS, CNG_MOUNT_PROC,
++ * CNG_MOUNT_DEV, or bind index >= 0) for (dirfd, gp). Returns 1 and writes
++ * *mnt_out on success, 0 if the endpoint cannot be classified. */
++static int resolve_mount_at(long dirfd, const char *gp, int deref,
++                            int *mnt_out) {
++    if (!cng_g_fs || !gp || !gp[0])
++        return 0;
++    struct cng_res_limit lim = {0};
++    lim.track_mount = 1;
++    char tmp[CNG_PATH_MAX];
++    int dfd = (int)dirfd;
++    if (gp[0] == '/' || dfd == CNG_AT_FDCWD) {
++        long r = cng_resolve_lim(gp, deref, tmp, sizeof tmp, &lim);
++        if (r == 0 && lim.has_mount) {
++            *mnt_out = lim.mount;
++            return 1;
++        }
++        if (r == -EACCES)
++            return 0;
++        int m = CNG_MOUNT_ROOTFS;
++        if (cng_fs_translate_mnt(cng_g_fs, gp, tmp, sizeof tmp, &m) == 0) {
++            *mnt_out = m;
++            return 1;
++        }
++        return 0;
++    }
++    if (dfd < 0)
++        return 0;
++    if (xlate_at_lim(dfd, gp, tmp, sizeof tmp, deref, &lim) == 0 &&
++        lim.has_mount) {
++        *mnt_out = lim.mount;
++        return 1;
++    }
++    return 0;
++}
++
++/* Resolve the guest mount domain for a file descriptor (linkat AT_EMPTY_PATH). */
++static int resolve_mount_fd(long fd, int *mnt_out) {
++    if (!cng_g_fs)
++        return 0;
++    if ((int)fd == CNG_AT_FDCWD)
++        return resolve_mount_at(CNG_AT_FDCWD, ".", 1, mnt_out);
++    if ((int)fd < 0)
++        return 0;
++    char lk[40], real[CNG_PATH_MAX], gbuf[CNG_PATH_MAX];
++    proc_fd_path(fd, lk);
++    long n = sys_readlinkat(CNG_AT_FDCWD, lk, real, sizeof real - 1);
++    if (n <= 0 || real[0] != '/')
++        return 0;
++    real[n] = '\0';
++    if (host_dir_guest(real, gbuf, sizeof gbuf) != 0)
++        return 0;
++    *mnt_out = mount_of(gbuf);
++    return 1;
++}
++
+ /* --- no-follow calls on an l2s name -----------------------------------------
+  *
+  * To the guest an l2s name IS a regular file, so a call that declines to follow
+@@ -3248,9 +3349,12 @@ static long openat2_scoped(long dirfd, long path,
+                        : dirfd_host((int)dirfd, hdir, sizeof hdir) == 0;
+     long oflags = (long)how->flags;
+ 
++    struct cng_open_how local_how = *how;
++    const struct cng_open_how *use_how = how;
+     if (have_dir && ro_denied(hdir) &&
+-        ((oflags & 3) != CNG_O_RDONLY ||
+-         (oflags & (CNG_O_CREAT | CNG_O_TRUNC)))) {
++        ((oflags & CNG_O_ACCMODE) != CNG_O_RDONLY ||
++         (oflags & (CNG_O_CREAT | CNG_O_TRUNC)) ||
++         (oflags & CNG_O_TMPFILE) == CNG_O_TMPFILE)) {
+         /* We are about to answer instead of the kernel, and build_open_flags()
+          * would have run before it looked at a path at all — so an open_how it
+          * refuses is EINVAL ahead of our EROFS. The probe below carries the
+@@ -3259,23 +3363,51 @@ static long openat2_scoped(long dirfd, long path,
+         long inval = how_precheck(how);
+         if (inval)
+             return inval;
+-        if (oflags & CNG_O_CREAT)
+-            return -EROFS; /* creation takes write access on the parent first */
+-        struct cng_open_how probe = *how;
+-        /* O_PATH so nothing is opened for real, and the caller's own
+-         * O_NOFOLLOW carried over — ro_refusal() passes AT_SYMLINK_NOFOLLOW the
+-         * same way, or a write-open of a dangling link reads as absent. Raw,
+-         * not reissue(): where openat2 cannot be issued the call is emulated
+-         * by the walk and never comes here, so nothing reaches this line where
+-         * the number would trap. */
+-        probe.flags = CNG_O_PATH | CNG_O_CLOEXEC | (oflags & CNG_O_NOFOLLOW);
+-        probe.mode = 0;
+-        long e = cng_syscall6(dirfd, path, (long)&probe, (long)sizeof probe, 0,
+-                              0, __NR_openat2);
+-        if (e < 0)
+-            return e; /* the lookup's own error: ENOENT, ENOTDIR, ELOOP... */
+-        sys_close((int)e);
+-        return -EROFS;
++        int ro_rdonly_creat = (oflags & CNG_O_CREAT) &&
++                              (oflags & CNG_O_ACCMODE) == CNG_O_RDONLY &&
++                              !(oflags & (CNG_O_TRUNC | CNG_O_APPEND)) &&
++                              (oflags & CNG_O_TMPFILE) != CNG_O_TMPFILE;
++        if (ro_rdonly_creat) {
++            struct cng_open_how probe = *how;
++            probe.flags = CNG_O_PATH | CNG_O_CLOEXEC |
++                          ((oflags & CNG_O_EXCL) ? CNG_O_NOFOLLOW
++                                                 : (oflags & CNG_O_NOFOLLOW));
++            probe.mode = 0;
++            long e = cng_syscall6(dirfd, path, (long)&probe, (long)sizeof probe,
++                                  0, 0, __NR_openat2);
++            if (e < 0)
++                return e == -ENOENT ? -EROFS : e;
++            char st[STAT_BUF_SIZE];
++            long sr = CNG_SYS(__NR_newfstatat, e, (long)"", (long)st,
++                              CNG_AT_EMPTY_PATH, 0, 0);
++            sys_close((int)e);
++            if (oflags & CNG_O_EXCL)
++                return -EEXIST;
++            if (sr == 0 &&
++                (*(unsigned *)(st + STAT_MODE_OFF) & CNG_S_IFMT) == CNG_S_IFDIR)
++                return -EISDIR;
++            local_how.flags &= ~(unsigned long)CNG_O_CREAT;
++            local_how.mode = 0;
++            use_how = &local_how;
++        } else {
++            if (oflags & CNG_O_CREAT)
++                return -EROFS; /* creation takes write access on the parent first */
++            struct cng_open_how probe = *how;
++            /* O_PATH so nothing is opened for real, and the caller's own
++             * O_NOFOLLOW carried over — ro_refusal() passes AT_SYMLINK_NOFOLLOW the
++             * same way, or a write-open of a dangling link reads as absent. Raw,
++             * not reissue(): where openat2 cannot be issued the call is emulated
++             * by the walk and never comes here, so nothing reaches this line where
++             * the number would trap. */
++            probe.flags = CNG_O_PATH | CNG_O_CLOEXEC | (oflags & CNG_O_NOFOLLOW);
++            probe.mode = 0;
++            long e = cng_syscall6(dirfd, path, (long)&probe, (long)sizeof probe,
++                                  0, 0, __NR_openat2);
++            if (e < 0)
++                return e; /* the lookup's own error: ENOENT, ENOTDIR, ELOOP... */
++            sys_close((int)e);
++            return -EROFS;
++        }
+     }
+ 
+     /* Raw, not reissue(): the pin is for a walk's product — a host path the
+@@ -3297,8 +3429,8 @@ static long openat2_scoped(long dirfd, long path,
+         cng_note_blocked(__NR_openat2);
+         return -ENOSYS;
+     }
+-    long r = cng_syscall6(dirfd, path, (long)how, (long)sizeof *how, 0, 0,
+-                          __NR_openat2);
++    long r = cng_syscall6(dirfd, path, (long)use_how, (long)sizeof *use_how,
++                          0, 0, __NR_openat2);
+     if (r >= 0 && have_dir && !cng_g_no_proc && !strncmp(hdir, "/proc", 5) &&
+         (!hdir[5] || hdir[5] == '/')) {
+         char land[CNG_PATH_MAX];
+@@ -4706,25 +4838,60 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+          * write intent (non-RDONLY, or O_CREAT/O_TRUNC). name_to_handle_at also
+          * lands here and never writes, so its a2 (a handle pointer) is never
+          * read as flags. */
++        int strip_creat = 0;
+         if (ro_denied(p) || ro_denied_l2s(rkd, rkp)) {
+             if (nr == __NR_mkdirat || nr == __NR_mknodat)
+                 return -EROFS;
+-            if (is_open && ((oflags & 3) != CNG_O_RDONLY ||
+-                            (oflags & (CNG_O_CREAT | CNG_O_TRUNC)))) {
+-                /* O_CREAT puts the open in the create family, where the kernel
+-                 * takes write access on the parent before it looks at the final
+-                 * component: a name that is not there is EROFS too. Without it
+-                 * the open must find an existing name first, so one that is not
+-                 * there is ENOENT. Both measured. */
+-                if (oflags & CNG_O_CREAT)
+-                    return -EROFS;
+-                long ro = ro_refusal_name(rkd, rkp, p,
+-                                          deref ? 0 : CNG_AT_SYMLINK_NOFOLLOW);
+-                if (ro)
+-                    return ro;
++            if (is_open && ((oflags & CNG_O_ACCMODE) != CNG_O_RDONLY ||
++                            (oflags & (CNG_O_CREAT | CNG_O_TRUNC)) ||
++                            (oflags & CNG_O_TMPFILE) == CNG_O_TMPFILE)) {
++                int ro_rdonly_creat = (oflags & CNG_O_CREAT) &&
++                                      (oflags & CNG_O_ACCMODE) == CNG_O_RDONLY &&
++                                      !(oflags & (CNG_O_TRUNC | CNG_O_APPEND)) &&
++                                      (oflags & CNG_O_TMPFILE) != CNG_O_TMPFILE;
++                if (ro_rdonly_creat) {
++                    /* O_RDONLY | O_CREAT on an existing file on a :ro mount:
++                     * POSIX permits opening it read-only (unless O_EXCL or
++                     * directory); strip O_CREAT so the host never creates on
++                     * a :ro bind. Non-existent targets still return -EROFS. */
++                    char st[STAT_BUF_SIZE];
++                    int sfl = (deref && !(oflags & CNG_O_EXCL))
++                                  ? 0
++                                  : CNG_AT_SYMLINK_NOFOLLOW;
++                    long er = cng_pin_fstatat(p, st, sfl);
++                    if (er == 0) {
++                        if (oflags & CNG_O_EXCL)
++                            return -EEXIST;
++                        if ((*(unsigned *)(st + STAT_MODE_OFF) & CNG_S_IFMT) ==
++                            CNG_S_IFDIR)
++                            return -EISDIR;
++                        strip_creat = 1;
++                    } else if (er == -ENOENT) {
++                        return -EROFS;
++                    } else {
++                        return er;
++                    }
++                } else {
++                    if (oflags & CNG_O_CREAT)
++                        return -EROFS;
++                    long ro = ro_refusal_name(rkd, rkp, p,
++                                              deref ? 0 : CNG_AT_SYMLINK_NOFOLLOW);
++                    if (ro)
++                        return ro;
++                }
+             }
+         }
+         long ha2 = a2, ha3 = a3, rnr = nr;
++        if (strip_creat) {
++            oflags &= ~(long)CNG_O_CREAT;
++            if (nr == __NR_openat) {
++                ha2 &= ~(long)CNG_O_CREAT;
++                ha3 = 0;
++            } else {
++                how.flags &= ~(unsigned long)CNG_O_CREAT;
++                how.mode = 0;
++            }
++        }
+         if (emul) {
+             /* Every resolve bit is answered — RESOLVE_CACHED by how_validate,
+              * the rest by the walk — and how_validate has refused whatever
+@@ -4789,7 +4956,7 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+                  cng_l2s_resolve(p, l2d, sizeof l2d, 0) == 1)
+             r = reissue(CNG_AT_FDCWD, (long)l2d, ha2, ha3, a4, a5, rnr);
+         if ((r == -EACCES || r == -EPERM) && nr == __NR_openat)
+-            r = cng_fd_reopen(p, a2, a3, r);
++            r = cng_fd_reopen(p, ha2, ha3, r);
+         if (r >= 0 && (nr == __NR_mkdirat || nr == __NR_mknodat ||
+                        nr == __NR_symlinkat ||
+                        (is_open && (oflags & (CNG_O_CREAT | CNG_O_TRUNC)))))
+@@ -5466,6 +5633,22 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+         if (ro_denied(op) || ro_denied(np))
+             return -EROFS;
+         unsigned rfl = nr == __NR_renameat2 ? (unsigned)a4 : 0;
++        /* A rename cannot cross mount boundaries (rootfs <-> bind or distinct
++         * bind mounts), even when both host directories live on the same host
++         * filesystem. */
++        if (fs_has_binds()) {
++            int om, nm;
++            if (resolve_mount_at(a0, (const char *)a1, 0, &om) &&
++                resolve_mount_at(a2, (const char *)a3, 0, &nm) && om != nm) {
++                if (rfl & ~(unsigned)(CNG_RENAME_NOREPLACE |
++                                      CNG_RENAME_EXCHANGE | 4 /*RENAME_WHITEOUT*/))
++                    return -EINVAL;
++                if ((rfl & (CNG_RENAME_NOREPLACE | CNG_RENAME_EXCHANGE)) ==
++                    (CNG_RENAME_NOREPLACE | CNG_RENAME_EXCHANGE))
++                    return -EINVAL;
++                return -EXDEV;
++            }
++        }
+         int exch = (rfl & CNG_RENAME_EXCHANGE) != 0;
+         char data[CNG_PATH_MAX], absdata[CNG_PATH_MAX], dsth[CNG_PATH_MAX];
+         char hnf[CNG_PATH_MAX], sdata[CNG_PATH_MAX];
+@@ -5591,7 +5774,18 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+              * does not let linkat be issued at all (ENOSYS) cannot be asked,
+              * and has nothing to refuse the source with either. The new
+              * name's own verdict follows, then EXDEV. */
+-            if (dp && link_src_ro(a0, srch, (int)a0 != CNG_AT_FDCWD, 1)) {
++            int xdev_link = 0;
++            if (dp) {
++                if (link_src_ro(a0, srch, (int)a0 != CNG_AT_FDCWD, 1)) {
++                    xdev_link = 1;
++                } else if (fs_has_binds()) {
++                    int sm, dm;
++                    if (resolve_mount_fd(a0, &sm) &&
++                        resolve_mount_at(a2, dp, 0, &dm) && sm != dm)
++                        xdev_link = 1;
++                }
++            }
++            if (xdev_link) {
+                 r = reissue(a0, sp ? (long)"" : 0, CNG_AT_FDCWD, (long)"/", fl,
+                             0, __NR_linkat);
+                 if (r == -EEXIST || r == -ENOSYS) {
+@@ -5670,8 +5864,34 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+          * refusal for the fallback below to paper over. */
+         if (ro_denied(dsth))
+             return -EROFS;
++        int xdev_link = 0;
+         if (link_src_ro(a0, srch, empty && (int)a0 != CNG_AT_FDCWD,
+                         follow || empty)) {
++            xdev_link = 1;
++        } else if (fs_has_binds()) {
++            int sm, dm;
++            int have_s = empty ? resolve_mount_fd(a0, &sm)
++                               : resolve_mount_at(a0, sp, follow, &sm);
++            int have_d = resolve_mount_at(a2, dp, 0, &dm);
++            if (have_s && have_d && sm != dm) {
++                xdev_link = 1;
++            } else if (have_d && cng_g_l2s && !follow && !empty) {
++                char ldata[CNG_PATH_MAX], lg[CNG_PATH_MAX];
++                if (cng_l2s_resolve(srch, ldata, sizeof ldata, 0) == 1 &&
++                    host_dir_guest(ldata, lg, sizeof lg) == 0) {
++                    int lm = mount_of(lg);
++                    if (lm != CNG_MOUNT_ROOTFS && lm != dm)
++                        xdev_link = 1;
++                }
++            }
++        }
++        if (xdev_link) {
++            if (!empty) {
++                char stt[STAT_BUF_SIZE];
++                long se = cng_pin_fstatat(srch, stt, CNG_AT_SYMLINK_NOFOLLOW);
++                if (se < 0)
++                    return se;
++            }
+             long e = link_dst_verdict(dsth);
+             return e ? e : -EXDEV;
+         }

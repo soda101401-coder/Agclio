@@ -1,0 +1,299 @@
+diff --git a/src/burrow.h b/src/burrow.h
+index 22d2b42..8b7d30f 100644
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -326,6 +326,10 @@ long proc_statx(struct kstatx* stx);
+ /* l2s.c */
+ int l2s_stat(const char* host, struct kstat* st);
+ int l2s_statx(const char* host, long flags, long mask, struct kstatx* stx);
++void l2s_fstat(long fd, struct kstat* st);
++void l2s_fstatx(long fd, struct kstatx* stx);
++void l2s_stat_final(const char* host, struct kstat* st);
++void l2s_statx_final(const char* host, struct kstatx* stx);
+ long l2s_link(const char* old, const char* new);
+ long l2s_unlinked(const char* host);
+ int l2s_resolve(const char* host, char* intermediate);
+diff --git a/src/l2s.c b/src/l2s.c
+index 521d25f..bccfc95 100644
+--- a/src/l2s.c
++++ b/src/l2s.c
+@@ -185,6 +185,46 @@ int l2s_statx(const char* host, long flags, long mask, struct kstatx* stx) {
+     return 1;
+ }
+ 
++static long l2s_final_nlink(const char* host) {
++    long n = length_of(host);
++    if (n <= 5 || host[n - 5] != '.' || !starts_with(base_name(host), PREFIX)) return 0;
++    if (n >= PATH_MAX) return 0;
++    char intermediate[PATH_MAX], final[PATH_MAX];
++    memcpy(intermediate, host, n - 5);
++    intermediate[n - 5] = 0;
++    long m = read_link(intermediate, final);
++    if (m <= 5 || !l2s_target(final) || !same(base_name(final), base_name(host))) return 0;
++    return count_of(final);
++}
++
++void l2s_stat_final(const char* host, struct kstat* st) {
++    if ((st->mode & S_IFMT) == S_IFDIR || st->nlink != 1) return;
++    long count = l2s_final_nlink(host);
++    if (count > 0) st->nlink = (uint32_t) count;
++}
++
++void l2s_statx_final(const char* host, struct kstatx* stx) {
++    if (((stx->mask & 1 /* STATX_TYPE */) && (stx->mode & S_IFMT) == S_IFDIR) || stx->nlink != 1) return;
++    long count = l2s_final_nlink(host);
++    if (count > 0) stx->nlink = (uint32_t) count;
++}
++
++void l2s_fstat(long fd, struct kstat* st) {
++    if ((st->mode & S_IFMT) == S_IFDIR || st->nlink != 1) return;
++    char host[PATH_MAX];
++    if (fd_path(fd, host, PATH_MAX) <= 0) return;
++    long count = l2s_final_nlink(host);
++    if (count > 0) st->nlink = (uint32_t) count;
++}
++
++void l2s_fstatx(long fd, struct kstatx* stx) {
++    if (((stx->mask & 1 /* STATX_TYPE */) && (stx->mode & S_IFMT) == S_IFDIR) || stx->nlink != 1) return;
++    char host[PATH_MAX];
++    if (fd_path(fd, host, PATH_MAX) <= 0) return;
++    long count = l2s_final_nlink(host);
++    if (count > 0) stx->nlink = (uint32_t) count;
++}
++
+ int l2s_resolve(const char* host, char* intermediate) {
+     char final[PATH_MAX];
+     struct kstat st;
+diff --git a/src/main.c b/src/main.c
+index 18666ad..456b0ce 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -179,6 +179,8 @@ static __attribute__((noreturn)) void supervise(long child) {
+     __builtin_unreachable();
+ }
+ 
++static const char burrow_version[] = "burrow 0.1 (agclio-patched)\n";
++
+ static void write_out(const char* s) {
+     sys(NR_write, 1, s, length_of(s), 0);
+ }
+@@ -197,6 +199,7 @@ static void probe_status(const char* name, long r) {
+ }
+ 
+ static __attribute__((noreturn)) void run_probe(char** envp) {
++    write_out(burrow_version);
+     uint64_t pagesz = 0;
+     long e = 0;
+     while (envp[e]) e++;
+@@ -247,7 +250,7 @@ static void launch(long argc, char** argv, char** envp) {
+         }
+         if (a[0] != '-') break;
+         if (same(a, "-V") || same(a, "--version")) {
+-            write_out("burrow 0.1 (agclio-patched)\n");
++            write_out(burrow_version);
+             sys(NR_exit_group, 0, 0, 0, 0);
+             __builtin_unreachable();
+         }
+diff --git a/src/path.c b/src/path.c
+index 4f10855..7d61d95 100644
+--- a/src/path.c
++++ b/src/path.c
+@@ -180,7 +180,9 @@ static long absolute(long dirfd, const char* path, char* out, int* outside) {
+         long n = length_of(host);
+         if (n > 1) host[n++] = '/';
+         *outside = 1;
+-        return join(out, host, n, path) < 0 ? -ENAMETOOLONG : 0;
++        long jr = join(out, host, n, path);
++        if (jr >= 0) tidy(out);
++        return jr < 0 ? -ENAMETOOLONG : 0;
+     }
+     long n = host_to_guest(host, out, PATH_MAX);
+     if (n < 0) return n;
+diff --git a/src/procfs.c b/src/procfs.c
+index 89d5512..8cd020c 100644
+--- a/src/procfs.c
++++ b/src/procfs.c
+@@ -289,10 +289,32 @@ static const char* const files[] = {
+     "/proc/filesystems", "/proc/sys/kernel/overflowuid", "/proc/sys/kernel/overflowgid",
+ };
+ 
++/* Normalizes redundant slashes and "/./" components in an absolute path into @out; returns length or -1. */
++static long norm_proc_path(const char* in, char* out, long size) {
++    if (in == 0 || in[0] != '/' || size < 2) return -1;
++    long to = 0;
++    for (long at = 0; in[at];) {
++        while (in[at] == '/') at++;
++        if (in[at] == 0) break;
++        long start = at;
++        while (in[at] && in[at] != '/') at++;
++        long len = at - start;
++        if (len == 1 && in[start] == '.') continue;
++        if (to + 1 + len >= size) return -1;
++        out[to++] = '/';
++        memcpy(out + to, in + start, len);
++        to += len;
++    }
++    if (to == 0) out[to++] = '/';
++    out[to] = 0;
++    return to;
++}
++
+ int proc_file(const char* host) {
+-    if (!starts_with(host, "/proc/")) return -1;
++    char norm[PATH_MAX];
++    if (norm_proc_path(host, norm, sizeof(norm)) < 0 || !starts_with(norm, "/proc/")) return -1;
+     for (unsigned i = 0; i < sizeof(files) / sizeof(*files); i++)
+-        if (same(host, files[i])) return (int) i;
++        if (same(norm, files[i])) return (int) i;
+     return -1;
+ }
+ 
+@@ -403,8 +425,9 @@ long proc_copy_target(const char* host, char* out) {
+ /* /proc/<pid>/maps names the rootfs' files by their host paths: their guest
+  * paths instead (VLC finds its plugins from libvlccore's, gdb its libraries). */
+ int proc_maps(const char* host) {
+-    long n = length_of(host);
+-    return n > 11 && starts_with(host, "/proc/") && same(host + n - 5, "/maps");
++    char norm[PATH_MAX];
++    long n = norm_proc_path(host, norm, sizeof(norm));
++    return n > 11 && starts_with(norm, "/proc/") && same(norm + n - 5, "/maps");
+ }
+ 
+ struct output {
+@@ -429,12 +452,25 @@ static void out_put(struct output* o, const char* s, long n) {
+ static void maps_line(struct output* o, char* line, long n, char* guest) {
+     long at = 0;
+     while (at < n && line[at] != '/') at++;
+-    out_put(o, line, at);
+     if (at < n) {
+         line[n] = 0;
+-        long g = host_to_guest(line + at, guest, PATH_MAX);
++        const char* path = line + at;
++        long self_len = length_of(cfg.self);
++        int is_self = self_len > 0 && starts_with(path, cfg.self) &&
++                      (path[self_len] == 0 || path[self_len] == ' ');
++        if (!guest_sees(path) && (is_self || starts_with(path, "/data/"))) {
++            long end = at;
++            while (end > 0 && (line[end - 1] == ' ' || line[end - 1] == '\t')) end--;
++            out_put(o, line, end);
++            out_put(o, "\n", 1);
++            return;
++        }
++        out_put(o, line, at);
++        long g = host_to_guest(path, guest, PATH_MAX);
+         if (g >= 0) out_put(o, guest, g);
+-        else out_put(o, line + at, n - at);
++        else out_put(o, path, n - at);
++    } else {
++        out_put(o, line, at);
+     }
+     out_put(o, "\n", 1);
+ }
+@@ -476,10 +512,11 @@ long proc_maps_open(const char* host, long flags) {
+  * /sys/fs/...) show below it. df, findmnt, Dolphin and bwrap read them. Every
+  * process gets this process's bindings. */
+ int proc_mounts(const char* host) {
+-    long n = length_of(host);
+-    if (n < 12 || !starts_with(host, "/proc/")) return 0;
+-    if (same(host + n - 10, "/mountinfo")) return 2;
+-    return same(host + n - 7, "/mounts") ? 1 : 0;
++    char norm[PATH_MAX];
++    long n = norm_proc_path(host, norm, sizeof(norm));
++    if (n < 12 || !starts_with(norm, "/proc/")) return 0;
++    if (same(norm + n - 10, "/mountinfo")) return 2;
++    return same(norm + n - 7, "/mounts") ? 1 : 0;
+ }
+ 
+ struct host_mount {
+@@ -766,8 +803,9 @@ long proc_mounts_open(const char* host, long flags) {
+ /* /proc/<pid>/status has the app's uid and gid: the guest's instead, as
+  * fake_owner() shows files (ps's user, "own processes" of system monitors). */
+ int proc_status(const char* host) {
+-    long n = length_of(host);
+-    return n > 13 && starts_with(host, "/proc/") && same(host + n - 7, "/status");
++    char norm[PATH_MAX];
++    long n = norm_proc_path(host, norm, sizeof(norm));
++    return n > 13 && starts_with(norm, "/proc/") && same(norm + n - 7, "/status");
+ }
+ 
+ /* "Uid:" or "Gid:" and its real, effective, saved and file system ids, @base RUID or RGID. */
+@@ -839,8 +877,9 @@ long proc_statx(struct kstatx* stx) {
+  * The guest's instead, which the loader left on the process's stack; the
+  * kernel's for a process with no program loaded (the launcher). */
+ int proc_auxv(const char* host) {
+-    long n = length_of(host);
+-    return n > 10 && starts_with(host, "/proc/") && same(host + n - 5, "/auxv");
++    char norm[PATH_MAX];
++    long n = norm_proc_path(host, norm, sizeof(norm));
++    return n > 10 && starts_with(norm, "/proc/") && same(norm + n - 5, "/auxv");
+ }
+ 
+ #define AUXV_WORDS 256
+@@ -870,8 +909,10 @@ static long guest_auxv(const char* path, uint64_t* out) {
+ }
+ 
+ long proc_auxv_open(const char* host, long flags) {
++    char norm[PATH_MAX];
+     uint64_t auxv[AUXV_WORDS];
+-    long size = (flags & 3) == O_RDONLY ? guest_auxv(host + 6, auxv) : 0;
++    long n = norm_proc_path(host, norm, sizeof(norm));
++    long size = (flags & 3) == O_RDONLY && n > 10 && starts_with(norm, "/proc/") ? guest_auxv(norm + 6, auxv) : 0;
+     if (size == 0) return sys(NR_openat, AT_FDCWD, host, flags, 0);
+     long in = sys(NR_openat, AT_FDCWD, host, O_RDONLY | O_CLOEXEC, 0);
+     if (in < 0) return in;
+diff --git a/src/trap.c b/src/trap.c
+index c6244c6..1cd6c0d 100644
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -519,12 +519,15 @@ static long do_stat(long dirfd, const char* path, struct kstat* st, long flags)
+     long r;
+     if (empty(path) && (flags & AT_EMPTY_PATH)) {
+         r = sys(NR_newfstatat, dirfd, path, st, flags);
++        if (r == 0) l2s_fstat(dirfd, st);
+     } else {
+         char host[PATH_MAX];
+         r = stat_host(dirfd, path, 0, host, st);
+         if (r == -EACCES && proc_file(host) >= 0) r = proc_stat(st);
+-        if (r == 0 && (st->mode & S_IFMT) == S_IFLNK && !l2s_stat(host, st) && !(flags & AT_SYMLINK_NOFOLLOW))
++        if (r == 0 && (st->mode & S_IFMT) == S_IFLNK && !l2s_stat(host, st) && !(flags & AT_SYMLINK_NOFOLLOW)) {
+             r = stat_host(dirfd, path, 1, host, st);
++            if (r == 0) l2s_stat_final(host, st);
++        }
+     }
+     fake_stat(r, st);
+     return r;
+@@ -547,14 +550,17 @@ static long do_statx(long dirfd, const char* path, long flags, long mask, struct
+     long r;
+     if (empty(path) && (flags & AT_EMPTY_PATH)) {
+         r = sys6(NR_statx, dirfd, (long) path, flags, mask, (long) stx, 0);
++        if (r == 0) l2s_fstatx(dirfd, stx);
+     } else {
+         char host[PATH_MAX];
+         long nofollow = (flags & ~AT_EMPTY_PATH) | AT_SYMLINK_NOFOLLOW;
+         r = statx_host(dirfd, path, 0, flags, mask | 1 /* STATX_TYPE */, host, stx);
+         if (r == -EACCES && proc_file(host) >= 0) r = proc_statx(stx);
+         if (r == 0 && (stx->mode & S_IFMT) == S_IFLNK && !l2s_statx(host, nofollow, mask, stx) &&
+-            !(flags & AT_SYMLINK_NOFOLLOW))
++            !(flags & AT_SYMLINK_NOFOLLOW)) {
+             r = statx_host(dirfd, path, 1, flags, mask, host, stx);
++            if (r == 0) l2s_statx_final(host, stx);
++        }
+     }
+     fake_statx(r, stx);
+     return r;
+@@ -1298,6 +1304,7 @@ static long emulate(long nr, const uint64_t* x) {
+     case NR_newfstatat: return do_stat(dirfd, path, (struct kstat*) x[2], (long) x[3]);
+     case NR_fstat: {
+         long r = sys(NR_fstat, x[0], x[1], 0, 0);
++        if (r == 0) l2s_fstat((long) x[0], (struct kstat*) x[1]);
+         fake_stat(r, (struct kstat*) x[1]);
+         return r;
+     }
+@@ -1382,6 +1389,7 @@ static long emulate(long nr, const uint64_t* x) {
+         r = host_path_resolved((long) (int) x[2], (const char*) x[3], 0, to, to_guest);
+         if (r < 0) return r;
+         if (is_readonly_guest(from_guest) || is_readonly_guest(to_guest)) return -EROFS;
++        if (guest_mount_id(from_guest) != guest_mount_id(to_guest)) return -EXDEV;
+         int had_l2s = 0;
+         if (!(flags & 2 /* RENAME_EXCHANGE */) && !same(from, to)) {
+             struct kstat st_from, st_to;

@@ -19,6 +19,10 @@
       {
         "file": "0003-fix-stat-remap-fault-safety.patch",
         "sha256": "662b7bc734cd39c2fb8b1b006dcc3b2fc347c892881e4ab5621c0e826eb4aec3"
+      },
+      {
+        "file": "0004-fix-ro-mount-rdonly-creat-and-bind-boundary.patch",
+        "sha256": "972e57f67fa1a77c2686bfcebfeea9eb2b741950e1677a9d43ae3f9fe97eafaf"
       }
     ]
   },
@@ -53,6 +57,10 @@
       {
         "file": "0004-add-probe-version-and-hardening.patch",
         "sha256": "0fd5e5544b735d735646b9d403f9e737bb538439268f99511d77cde414ad84bc"
+      },
+      {
+        "file": "0005-fix-rename-boundary-tar-hardlink-proc-and-probe.patch",
+        "sha256": "0d59308d2ac8cd085864559f9d7ebc6c095b6a749bc6df81887dc9710ac64474"
       }
     ]
   },
