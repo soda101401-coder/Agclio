@@ -829,12 +829,10 @@ fun ChatHistoryDrawer(
                                 })
                             }
                             if (!teamsOnly) {
-                                DsButton(
-                                    text = stringResource(if (showArchived) R.string.chat_history_drawer_back_to_chats else R.string.chat_history_drawer_archive_short),
-                                    leadingIcon = if (showArchived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
-                                    kind = DsButtonKind.TEXT,
-                                    minHeight = AgclioDesign.sizes.touchTarget,
-                                    contentColor = colors.onSurfaceVariant,
+                                DsIconButton(
+                                    icon = if (showArchived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
+                                    label = stringResource(if (showArchived) R.string.chat_history_drawer_back_to_chats else R.string.chat_history_drawer_archive_short),
+                                    tint = colors.onSurfaceVariant,
                                     onClick = {
                                         workspaceHistory = null
                                         workspaceListPosition = null
@@ -1183,8 +1181,8 @@ fun ChatHistoryDrawer(
                                                     }
                                                 } else null
                                             )
-                                            .heightIn(min = AgclioDesign.sizes.listRow)
-                                            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                                            .heightIn(min = 48.dp)
+                                            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xxs),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                                     ) {
@@ -1407,7 +1405,7 @@ private fun DrawerShortcut(
             .clip(ai.antigem.ui.designsystem.dsGroupedRowShape(index, count, 22.dp, 3.dp))
             .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
