@@ -1414,20 +1414,23 @@ fun FileExplorer(
                 }
             }
             if (showFloatingBottomDock) {
+                val dockHeight = 58.dp
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     DsFloatingPopover(
+                        modifier = Modifier.height(dockHeight),
                         cornerRadius = 999.dp,
                         contentPadding = PaddingValues(4.dp),
                         backdrop = true
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxHeight(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
@@ -1480,14 +1483,27 @@ fun FileExplorer(
                             }
                         }
                     }
-                    DsCircleIconButton(
-                        icon = DsRoundedIcons.Search,
-                        contentDescription = stringResource(R.string.browser_screen_search),
-                        onClick = { searching = true },
-                        size = 52.dp,
-                        iconSize = 22.dp,
-                        separatedSurface = true
-                    )
+                    DsFloatingPopover(
+                        modifier = Modifier.size(dockHeight),
+                        cornerRadius = 999.dp,
+                        contentPadding = PaddingValues(0.dp),
+                        backdrop = true
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button) { searching = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = DsRoundedIcons.Search,
+                                contentDescription = stringResource(R.string.browser_screen_search),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -2210,20 +2226,21 @@ private fun FloatingExplorerTab(
     val fg = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier = Modifier
-            .widthIn(min = 76.dp)
-            .heightIn(min = 46.dp)
+            .widthIn(min = 82.dp)
+            .fillMaxHeight()
             .clip(CircleShape)
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
         Spacer(Modifier.height(2.dp))
         Text(
             text = label,
             fontSize = 11.sp,
+            lineHeight = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = fg,
             maxLines = 1,
