@@ -475,8 +475,6 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
 
     fun prepareAgyConnection(selection: String = "") = prepareAgyConnectionImpl(selection)
 
-    fun refreshAgyQuota() = refreshAgyQuotaImpl()
-
     suspend fun fetchCatalog(forceRefresh: Boolean = false): CatalogResult = fetchCatalogImpl(forceRefresh)
 
     suspend fun scanLocalProviders(catalog: List<AcpCatalogEntry> = emptyList()): List<AcpProvider> =

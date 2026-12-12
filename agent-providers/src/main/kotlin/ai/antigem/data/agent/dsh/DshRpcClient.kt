@@ -7,7 +7,6 @@ import ai.antigem.protocol.dsh.DshAccountProfile
 import ai.antigem.protocol.dsh.DshAccountView
 import ai.antigem.protocol.dsh.DshActionCardResult
 import ai.antigem.protocol.dsh.DshAgentPreset
-import ai.antigem.protocol.dsh.DshBackgroundJob
 import ai.antigem.protocol.dsh.DshConfigurableProvider
 import ai.antigem.protocol.dsh.DshConnectorAccount
 import ai.antigem.protocol.dsh.DshCredentialInfo
@@ -356,8 +355,6 @@ class DshRpcClient(
     suspend fun setAgentTeamEnabled(sessionId: String, enabled: Boolean) =
         setAgentTeamEnabledImpl(sessionId, enabled)
 
-    fun watchJobs(sessionId: String): Flow<List<DshBackgroundJob>> = watchJobsImpl(sessionId)
-
     fun followJobOutput(sessionId: String?, jobId: String, from: Long? = null): Flow<DshJobOutputFrame> =
         followJobOutputImpl(sessionId, jobId, from)
 
@@ -397,8 +394,6 @@ class DshRpcClient(
 
     suspend fun listPermissionPresetsWithDefault(): Pair<List<DshPermissionPreset>, String?> =
         listPermissionPresetsWithDefaultImpl()
-
-    suspend fun listPermissionPresets(): List<DshPermissionPreset> = listPermissionPresetsImpl()
 
     suspend fun listAgentPresets(): List<DshAgentPreset> = listAgentPresetsImpl()
 

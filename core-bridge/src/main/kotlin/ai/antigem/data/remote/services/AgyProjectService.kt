@@ -11,7 +11,6 @@ import exa.language_server_pb.ArtifactReviewMode
 import exa.language_server_pb.BackendType
 import exa.language_server_pb.CascadeCommandsAutoExecution
 import exa.language_server_pb.DeleteMediaArtifactRequest
-import exa.language_server_pb.GetAllSkillsRequest
 import exa.language_server_pb.JetboxSubscribeToStateRequest
 import exa.language_server_pb.JetboxWriteStateRequest
 import exa.language_server_pb.JetboxState_UserSettings
@@ -56,27 +55,6 @@ class AgyProjectService {
         private const val TAG = "AgyProjectService"
         val instance by lazy { AgyProjectService() }
     }
-
-    /**
-     * Fetches all registered skills directly from AGY Hub via GetAllSkills RPC.
-     */
-    suspend fun fetchAllSkills(hubUrl: String = AuthPreferences.currentHubUrl): Result<List<SkillItem>> =
-        withContext(Dispatchers.IO) {
-            val req = GetAllSkillsRequest()
-            withAgyHubAccount(hubUrl) { it.GetAllSkills().execute(req) }.map { res ->
-                res.skills.mapNotNull { spec ->
-                    if (spec.name.isNotBlank()) {
-                        SkillItem(
-                            name = spec.name,
-                            description = spec.description,
-                            path = spec.path,
-                            pluginName = spec.plugin_name.takeIf { it.isNotBlank() },
-                            content = spec.content
-                        )
-                    } else null
-                }
-            }
-        }
 
     /**
      * Reads a file via LanguageServerService/ReadFile RPC.

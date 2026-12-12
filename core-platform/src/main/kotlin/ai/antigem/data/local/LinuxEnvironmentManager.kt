@@ -118,7 +118,6 @@ object LinuxEnvironmentManager {
         dnsState(context, distro, "takeover", servers)
     fun restoreDns(context: Context, distro: LinuxTerminalRuntime) = dnsState(context, distro, "restore")
     fun unregisterDns(distro: LinuxTerminalRuntime) = RuntimeHostClient.unregisterDns(distro)
-    fun stopDnsObservation() = RuntimeHostClient.disconnect()
 
     suspend fun inspectNetwork(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): LinuxNetworkReport =
         inspectNetworkImpl(context, distro, policy)

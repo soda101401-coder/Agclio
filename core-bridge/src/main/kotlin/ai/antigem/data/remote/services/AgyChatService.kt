@@ -268,16 +268,6 @@ class AgyChatService {
     }
 
     /**
-     * Direct typed passthrough for SendUserCascadeMessage
-     */
-    suspend fun sendUserCascadeMessage(
-        request: SendUserCascadeMessageRequest,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        withAgyHubCascade(hubUrl, request.cascade_id) { it.SendUserCascadeMessage().execute(request); Unit }
-    }
-
-    /**
      * Streams real-time updates for an active conversation via StreamAgentStateUpdates using typed AgyLanguageService.
      */
     fun streamAgentStateUpdates(

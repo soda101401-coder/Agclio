@@ -401,8 +401,6 @@ class OpenCodeChatBackend(
     /** Turns every model of a provider on or off at once. */
     fun setProviderModelsEnabled(providerId: String, enabled: Boolean) = setProviderModelsEnabledImpl(providerId, enabled)
 
-    fun refreshAgents() = refreshModels()
-
     /** Reads OpenCode's server config (`compaction` buffer and official `warming` cache keepalive settings) if available. */
     fun refreshConfig() = refreshConfigImpl()
 

@@ -254,14 +254,6 @@ class TmuxControlParser(
         }
 
         /**
-         * Decodes tmux -CC octal escapes from a String into raw binary bytes.
-         */
-        fun decodeOctal(input: String): ByteArray {
-            val bytes = input.toByteArray(Charsets.ISO_8859_1)
-            return decodeOctalBytes(bytes, 0, bytes.size)
-        }
-
-        /**
          * Encodes a ByteArray into space-separated hex bytes format for `send-keys -H` (e.g. "1b 5b 41").
          */
         fun encodeToHex(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size): String {

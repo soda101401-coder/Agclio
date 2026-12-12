@@ -83,12 +83,6 @@ data class FileReadResult(
     val editorScope: String? = null
 )
 
-data class SearchMatch(
-    val path: String,
-    val lineNumber: Int,
-    val lineText: String
-)
-
 data class FsBrowseResult(
     val currentPath: String = "",
     val parentPath: String = "",
@@ -314,45 +308,6 @@ object IdeApiClient {
         }
     }
 
-    suspend fun getFileTree(dir: String? = null): List<FileNode> = withContext(Dispatchers.IO) {
-        try {
-            val url = if (!dir.isNullOrBlank()) "$baseUrl/api/tree?dir=${java.net.URLEncoder.encode(dir, "UTF-8")}" else "$baseUrl/api/tree"
-            val request = Request.Builder()
-                .url(url)
-                .get()
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val bodyStr = response.body?.string() ?: return@withContext emptyList()
-                parseFileNodes(JSONArray(bodyStr))
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error getting file tree", e)
-            emptyList()
-        }
-    }
-
-    private fun parseFileNodes(array: JSONArray): List<FileNode> {
-        val list = mutableListOf<FileNode>()
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            val childrenArr = obj.optJSONArray("children")
-            val children = if (childrenArr != null) parseFileNodes(childrenArr) else emptyList()
-
-            list.add(
-                FileNode(
-                    name = obj.getString("name"),
-                    path = obj.getString("path"),
-                    isDir = obj.getBoolean("isDir"),
-                    size = obj.optLong("size", 0),
-                    children = children
-                )
-            )
-        }
-        return list
-    }
-
     suspend fun readFileDetailed(path: String, knownHash: String? = null): FileReadResult? {
         val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
         val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
@@ -459,37 +414,6 @@ object IdeApiClient {
         return saveFileDetailed(path, content, expectedHash, force) is FileSaveResult.Success
     }
 
-    suspend fun patchFile(path: String, startLine: Int, endLine: Int, replacement: String): Boolean {
-        val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
-        if (tab?.isReadOnly == true) return false
-        val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
-        val editorScope = tab?.editorScope ?: ai.antigem.data.local.RustPublicServices.editorConnectionScope()
-        return withContext(Dispatchers.IO) {
-        ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
-        try {
-            val payload = JSONObject().apply {
-                put("path", path)
-                put("startLine", startLine)
-                put("endLine", endLine)
-                put("replacement", replacement)
-            }.toString()
-            val request = Request.Builder()
-                .url("$baseUrl/api/file/patch")
-                .apply {
-                    if (marker != null) header("X-Agclio-Home-Mutation", marker)
-                    tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
-                        ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))
-                }
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            client.newCall(request).execute().use { it.isSuccessful }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error patching file: $path", e)
-            false
-        }
-        }
-    }
-
     suspend fun createFileOrDir(path: String, isDir: Boolean): Boolean {
         val marker = ideHomeMarker(listOf(path))
         return withContext(Dispatchers.IO) {
@@ -501,48 +425,6 @@ object IdeApiClient {
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/file/create")
-                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            client.newCall(request).execute().use { it.isSuccessful }
-        } catch (e: Exception) {
-            false
-        }
-        }
-    }
-
-    suspend fun deleteFileOrDir(path: String): Boolean {
-        val marker = ideHomeMarker(listOf(path))
-        return withContext(Dispatchers.IO) {
-        ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
-        try {
-            val payload = JSONObject().apply {
-                put("path", path)
-            }.toString()
-            val request = Request.Builder()
-                .url("$baseUrl/api/file/delete")
-                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            client.newCall(request).execute().use { it.isSuccessful }
-        } catch (e: Exception) {
-            false
-        }
-        }
-    }
-
-    suspend fun renameFileOrDir(path: String, newPath: String): Boolean {
-        val marker = ideHomeMarker(listOf(path, newPath))
-        return withContext(Dispatchers.IO) {
-        ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
-        ai.antigem.data.remote.HubMediaResolver.invalidateDocument(newPath)
-        try {
-            val payload = JSONObject().apply {
-                put("path", path)
-                put("newPath", newPath)
-            }.toString()
-            val request = Request.Builder()
-                .url("$baseUrl/api/file/rename")
                 .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -572,42 +454,6 @@ object IdeApiClient {
             false
         }
         }
-    }
-
-    suspend fun searchCode(query: String, dir: String? = null): List<SearchMatch> = withContext(Dispatchers.IO) {
-        try {
-            val encodedQ = java.net.URLEncoder.encode(query, "UTF-8")
-            val url = if (!dir.isNullOrBlank()) {
-                "$baseUrl/api/search?q=$encodedQ&dir=${java.net.URLEncoder.encode(dir, "UTF-8")}"
-            } else {
-                "$baseUrl/api/search?q=$encodedQ"
-            }
-
-            val request = Request.Builder().url(url).get().build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val bodyStr = response.body?.string() ?: return@withContext emptyList()
-                val array = JSONArray(bodyStr)
-                val matches = mutableListOf<SearchMatch>()
-                for (i in 0 until array.length()) {
-                    val obj = array.getJSONObject(i)
-                    matches.add(
-                        SearchMatch(
-                            path = obj.getString("path"),
-                            lineNumber = obj.getInt("lineNumber"),
-                            lineText = obj.getString("lineText")
-                        )
-                    )
-                }
-                matches
-            }
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    fun getEffectiveConfigPath(): String {
-        return "~/.gemini/config/mcp_config.json"
     }
 
     suspend fun getMcpConfig(): String? = withContext(Dispatchers.IO) {

@@ -145,16 +145,9 @@ class TrajectoryEngine(internal val attachmentContext: android.content.Context? 
 
     fun cancelRunning() = cancelRunningImpl()
 
-    fun markStepResponded(stepIndex: Int) {
-        userRespondedStepIndices.add(stepIndex)
-    }
-
     fun unmarkStepResponded(stepIndex: Int) {
         userRespondedStepIndices.remove(stepIndex)
     }
-
-    fun optimisticUpdateStepStatus(stepIndex: Int, status: String, output: String? = null) =
-        optimisticUpdateStepStatusImpl(stepIndex, status, output)
 
     /**
      * Ingests typed protobuf updates directly from Square Wire StreamAgentStateUpdates.

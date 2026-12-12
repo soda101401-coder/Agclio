@@ -289,9 +289,6 @@ class LocalPtySession(
     fun updateSize(cols: Int, rows: Int, widthPx: Int = 0, heightPx: Int = 0) =
         updateSizeImpl(cols, rows, widthPx, heightPx)
 
-    /** A PTY exit notification alone does not prove its supervised process tree was reaped. */
-    suspend fun dedicatedExitConfirmed(): Boolean = dedicatedExitConfirmedImpl()
-
     fun close() = closeImpl()
 
     // Kept last: Kotlin runs property initializers and init blocks in file order, and connectSsh() runs on an IO thread

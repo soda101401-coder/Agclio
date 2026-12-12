@@ -485,14 +485,6 @@ internal suspend fun ClaudeChatBackend.rewindLocked(id: String, userUuid: String
     return true
 }
 
-/** Restores files changed since [userUuid] (Claude's file checkpoints). Returns the CLI's summary. */
-internal fun ClaudeChatBackend.rewindFilesImpl(userMessageId: String, dryRun: Boolean, onResult: (ClaudeRewindResult?) -> Unit) {
-    backendScope.launch(worker) {
-        val r = rewindFilesLocked(userMessageId.removePrefix("user_"), dryRun)
-        withContext(Dispatchers.Main) { onResult(r) }
-    }
-}
-
 internal suspend fun ClaudeChatBackend.rewindFilesLocked(userUuid: String, dryRun: Boolean = false): ClaudeRewindResult? {
     val id = attachedId ?: return null
     ensureConnected(id)

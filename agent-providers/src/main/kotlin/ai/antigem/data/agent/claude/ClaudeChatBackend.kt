@@ -416,9 +416,6 @@ class ClaudeChatBackend(
 
     fun regenerate(assistantMessageId: String) = regenerateImpl(assistantMessageId)
 
-    fun rewindFiles(userMessageId: String, dryRun: Boolean, onResult: (ClaudeRewindResult?) -> Unit) =
-        rewindFilesImpl(userMessageId, dryRun, onResult)
-
     /** The conversation as plain text (the CLI's /export format). */
     fun exportConversation(onResult: (ClaudeExportResult?) -> Unit) = exportConversationImpl(onResult)
 

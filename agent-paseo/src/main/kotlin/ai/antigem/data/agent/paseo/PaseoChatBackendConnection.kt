@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
 
 internal fun PaseoChatBackend.updateLocalService(runtimeId: String, transform: (PaseoLocalServiceStatus) -> PaseoLocalServiceStatus) {
     _localService.update { states ->
@@ -241,34 +240,6 @@ internal suspend fun PaseoChatBackend.prepareTeamImpl(providerId: String): Boole
     check(provider.models.isNotEmpty()) { "$providerId 模型列表尚未就绪，请刷新后重试。" }
     // The core prefetch is valid for this connection; writes update it and first send revalidates.
     if (_toolsInjected.value == true) true else orchestrationEnabled()
-}
-
-internal fun PaseoChatBackend.runExecutionVerificationImpl(profileId: String?) {
-    scope.launch {
-        try {
-            if (_workspaces.value.isEmpty() || _providers.value.none { it.available }) {
-                syncAgents()
-            }
-            val workspaces = _workspaces.value
-            val workspace = workspaces.firstOrNull { it.id == selection.workspaceId }
-                ?: workspaces.firstOrNull()
-                ?: resolveWorkspace("", null)
-            val profile = profileId?.let { id -> _profiles.value.firstOrNull { it.id == id } }
-            val provider = profile?.provider ?: _providers.value.firstOrNull { it.available }?.id
-                ?: throw IllegalStateException("没有可用 Provider，无法执行验证")
-            val model = profile?.model ?: _providers.value.firstOrNull { it.id == provider }?.models?.firstOrNull { it.isSelectable }?.id
-            createAgent(
-                title = "Agclio Paseo 执行验证",
-                cwd = workspace.workspaceDirectory.ifBlank { workspace.projectRootPath },
-                prompt = "请读取当前工作目录，并返回你看到的目录路径、文件列表摘要以及所使用的 Provider 和模型。",
-                settings = profile?.toAgentSettings()?.copy(model = model) ?: PaseoAgentSettings(provider, model),
-                requestedWorkspaceId = workspace.id,
-                idempotencyKey = "antigem-verification:${UUID.randomUUID()}"
-            )
-        } catch (t: Throwable) {
-            _error.value = t.message ?: "Paseo 执行验证失败"
-        }
-    }
 }
 
 internal suspend fun PaseoChatBackend.orchestrationEnabledImpl(enabled: Boolean?): Boolean = orchestrationMutex.withLock {

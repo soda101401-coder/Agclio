@@ -58,16 +58,6 @@ object HubMediaResolver {
         return uriOrPath.trim().removePrefix("file://")
     }
 
-    fun getCachedDocument(path: String): String? {
-        val key = cacheKey(path)
-        return documentRamCache.get(key)
-            ?: imageRamCache.get(key)?.takeIf { it.hubDocument }?.uri?.substringAfter("base64,")
-    }
-
-    fun putCachedDocument(path: String, content: String) {
-        documentRamCache.put(cacheKey(path), content)
-    }
-
     fun invalidateDocument(path: String) {
         val key = cacheKey(path)
         documentRamCache.remove(key)
@@ -316,10 +306,6 @@ object HubMediaResolver {
             .takeIf { it.length in 2..5 && it.all { c -> c.isLetterOrDigit() } } ?: "bin"
         return File(dir, "$hash.$ext")
     }
-
-    /** The file if this bridge media was downloaded before (null otherwise). */
-    fun cachedBridgeMedia(context: Context, url: String): File? =
-        mediaCacheFile(context, url).takeIf { it.exists() && it.length() > 0 }?.also { ai.antigem.data.files.CacheJanitor.touch(it) }
 
     /**
      * Copies a bridge file (video) into the app cache, chunk by chunk, trying [url] then each of [alternatives] (an older

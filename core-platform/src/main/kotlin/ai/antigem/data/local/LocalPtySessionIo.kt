@@ -407,13 +407,6 @@ internal fun LocalPtySession.updateSizeImpl(cols: Int, rows: Int, widthPx: Int =
     }
 }
 
-internal suspend fun LocalPtySession.dedicatedExitConfirmedImpl(): Boolean = withContext(Dispatchers.IO) {
-    val record = executionId ?: return@withContext false
-    val code = _exitCode.value ?: return@withContext false
-    persistentTerminalId == null && !isSsh && _isExited.value &&
-        LinuxEnvironmentLease.confirmed(context, record, code, false)
-}
-
 internal fun LocalPtySession.closeImpl() {
     Log.d(TAG, "[$id] Closing session...")
     mainHandler.removeCallbacks(flushTextNotifyRunnable)

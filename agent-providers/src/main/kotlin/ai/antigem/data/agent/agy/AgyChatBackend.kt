@@ -202,8 +202,6 @@ class AgyChatBackend(
 
     fun setModelEnabled(modelId: String, isEnabled: Boolean) = setModelEnabledImpl(modelId, isEnabled)
 
-    fun enableAllModels() = enableAllModelsImpl()
-
     internal val _bridgeStatusMessage = MutableStateFlow<String?>(null)
 
     val bridgeStatusMessage: StateFlow<String?> = _bridgeStatusMessage.asStateFlow()

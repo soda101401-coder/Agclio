@@ -401,8 +401,6 @@ class PaseoChatBackend(
     /** Explicit Team entry waits for authentication and the requested provider instead of reading an empty cache. */
     suspend fun prepareTeam(providerId: String): Boolean = prepareTeamImpl(providerId)
 
-    fun runExecutionVerification(profileId: String? = null) = runExecutionVerificationImpl(profileId)
-
     fun setDraftProject(path: String) = setDraftProjectImpl(path)
 
     suspend fun orchestrationEnabled(enabled: Boolean? = null): Boolean = orchestrationEnabledImpl(enabled)
@@ -456,14 +454,7 @@ class PaseoChatBackend(
 
     fun dismissSubmission(id: String) = dismissSubmissionImpl(id)
 
-    fun stopCurrent() {
-        val id = store.currentConversation.value?.id ?: return
-        stopAgent(id)
-    }
-
     fun stopAgent(id: String) = stopAgentImpl(id)
-
-    fun stopTeamCurrent() = stopTeamCurrentImpl()
 
     fun refreshHosts() = refreshHostsImpl()
 
@@ -493,8 +484,6 @@ class PaseoChatBackend(
 
     fun killAgent(id: String) = killAgentImpl(id)
 
-    fun refreshAgentActivity(id: String, limit: Int = 50) = refreshAgentActivityImpl(id, limit)
-
     fun answerPermission(displayed: PaseoPermission, action: PaseoPermissionAction) =
         answerPermissionImpl(displayed, action)
 
@@ -503,11 +492,6 @@ class PaseoChatBackend(
         answerQuestionImpl(displayed, answers)
 
     fun stopTeam(rootId: String) = stopTeamImpl(rootId)
-
-    fun resumeCurrent() {
-        val id = store.currentConversation.value?.id ?: return
-        resumeAgent(id)
-    }
 
     fun resumeAgent(id: String) = resumeAgentImpl(id)
 

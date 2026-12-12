@@ -207,10 +207,6 @@ class ClaudeTranscript(internal val attachmentContext: android.content.Context? 
 
     fun hasPending(): Boolean = pending.isNotEmpty()
 
-    /** uuid of the transcript message right before the prompt with [userUuid] (null for the first prompt). */
-    fun parentOfUser(userUuid: String): String? =
-        turns.filterIsInstance<UserTurn>().firstOrNull { it.uuid == userUuid }?.parentUuid
-
     /** The prompt text of the user message with [userUuid]. */
     fun userText(userUuid: String): String? =
         turns.filterIsInstance<UserTurn>().firstOrNull { it.uuid == userUuid }?.text

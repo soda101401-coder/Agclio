@@ -101,17 +101,6 @@ object AgentPersistentStorage {
         normalizeProfile(raw)
     }.getOrDefault(DEFAULT_PROFILE)
 
-    /** Persist active storage profile synchronously; callers should stop running CLIs before switching. */
-    fun setActiveProfile(context: Context, profile: String): String {
-        val norm = normalizeProfile(profile)
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_ACTIVE_PROFILE, norm)
-            .commit()
-        return norm
-    }
-
     /** Root directory of decoupled persistent Agent data under Android `filesDir`. */
     fun hostRoot(context: Context): File =
         ensurePrivateDir(File(context.applicationContext.filesDir, HOST_DIR_NAME))

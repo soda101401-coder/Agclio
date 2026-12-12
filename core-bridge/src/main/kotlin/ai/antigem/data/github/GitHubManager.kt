@@ -635,8 +635,6 @@ object GitHubManager {
         loadRepos()
     }
 
-    fun dismissLoginError() = _state.update { if (it.login is Login.Failed) it.copy(login = Login.Idle) else it }
-
     fun logout() {
         selectTarget()
         val login = _state.value.account?.login

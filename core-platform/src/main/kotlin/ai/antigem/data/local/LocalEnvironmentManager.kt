@@ -1,6 +1,5 @@
 package ai.antigem.data.local
 
-import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -124,27 +123,6 @@ object LocalEnvironmentManager {
         val units = arrayOf("B", "KB", "MB", "GB", "TB")
         val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt().coerceAtMost(units.lastIndex)
         return DecimalFormat("#,##0.#").format(bytes / Math.pow(1024.0, digitGroups.toDouble())) + " " + units[digitGroups]
-    }
-
-    fun clearAppDataAndReset(context: Context) {
-        Log.d(TAG, "[Reset] Triggering Android OS application data wipe...")
-        try {
-            LocalServerManager.forceKillAll()
-        } catch (_: Exception) {}
-        try {
-            LocalTerminalManager.closeAll()
-        } catch (_: Exception) {}
-
-        try {
-            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val cleared = activityManager?.clearApplicationUserData() ?: false
-            if (!cleared) {
-                openAppInfoSettings(context)
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "clearApplicationUserData failed, opening App Info settings: ${e.message}")
-            openAppInfoSettings(context)
-        }
     }
 
     fun openAppInfoSettings(context: Context) {

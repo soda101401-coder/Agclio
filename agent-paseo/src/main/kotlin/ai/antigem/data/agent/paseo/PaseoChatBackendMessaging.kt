@@ -457,22 +457,6 @@ internal fun PaseoChatBackend.stopAgentImpl(id: String) {
     }
 }
 
-internal fun PaseoChatBackend.stopTeamCurrentImpl() {
-    val current = store.currentConversation.value?.takeIf { it.paseo && !it.id.startsWith("paseo-draft:") } ?: return
-    val agents = _conversations.value.associateBy { it.id }
-    val visited = mutableSetOf<String>()
-    var root = current
-    while (true) {
-        if (!visited.add(root.id)) {
-            _error.value = "Paseo 返回了循环的 Agent 父子关系，无法确定团队范围。"
-            return
-        }
-        val parentId = root.paseoParentAgentId ?: break
-        root = agents[parentId] ?: break
-    }
-    stopTeam(root.id)
-}
-
 internal fun PaseoChatBackend.updateAgentImpl(id: String, name: String?, labels: Map<String, String>?, settings: PaseoAgentSettings?) {
     scope.launch {
         runCatching { client.updateAgent(id, name, labels, settings) }
@@ -494,22 +478,6 @@ internal fun PaseoChatBackend.killAgentImpl(id: String) {
         runCatching { client.killAgent(id) }
             .onSuccess { syncAgents() }
             .onFailure { _error.value = it.message ?: "终止 Paseo Agent 失败" }
-    }
-}
-
-internal fun PaseoChatBackend.refreshAgentActivityImpl(id: String, limit: Int) {
-    scope.launch {
-        runCatching { client.getAgentActivity(id, limit) }
-            .onSuccess { response ->
-                val payload = response.optJSONObject("payload") ?: response
-                _activities.value = _activities.value + (id to PaseoAgentActivity(
-                    agentId = id,
-                    updateCount = payload.optInt("updateCount", payload.optJSONArray("entries")?.length() ?: 0),
-                    content = payload.optString("content"),
-                    currentModeId = payload.optString("currentModeId").takeIf(String::isNotBlank)
-                ))
-            }
-            .onFailure { _error.value = it.message ?: "读取 Paseo Agent 活动失败" }
     }
 }
 

@@ -122,12 +122,6 @@ internal fun SharedTools.versionForHomeCliImpl(home: File, toolId: String, relat
     managedEntry(home, toolId, resolved)?.version
 }.getOrNull()
 
-internal fun SharedTools.readInstalledCliVersionImpl(homeDir: File, toolId: String): String? = runCatching {
-    val resolved = SharedCliReuse.resolveInHome(homeDir, ".local/bin/$toolId", guest = false)
-        ?.takeIf { it.isFile && it.canExecute() } ?: return@runCatching null
-    managedEntry(homeDir, toolId, resolved)?.version ?: legacyInstalledCliVersion(homeDir, toolId)
-}.getOrNull()
-
 private fun SharedTools.legacyInstalledCliVersion(home: File, toolId: String): String? = runCatching {
     // Compatibility for installations predating immutable generation directories.
     val marker = File(home, ".local/share/agclio/installed/$toolId.version")
@@ -252,12 +246,6 @@ internal suspend fun SharedTools.readCliVersionForDisplayImpl(runtime: RuntimeEn
 internal fun SharedTools.parseCliVersionOutputImpl(output: String): String? {
     val pattern = Regex("""^\s*(?:(?:agy|antigravity|codex(?:-cli)?|opencode|claude(?: code)?|(?:@deepseek-ai/)?dsh|deepseek-harness|gh)\s+(?:version\s+)?)?v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?:\s+\((?:Claude Code|\d{4}-\d{2}-\d{2})\))?\s*$""", RegexOption.IGNORE_CASE)
     return output.lineSequence().mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.firstOrNull()
-}
-
-internal fun SharedTools.inspectCurrentEnvironmentCliImpl(context: Context, toolId: String): EnvToolStatus? {
-    val currentId = RuntimeEnvironments.current(context).identity.id
-    val env = installedEnvironment(context, currentId) ?: return null
-    return inspectEnvironmentCli(context, env, toolId)
 }
 
 internal fun SharedTools.inspectEnvironmentDevToolImpl(context: Context, env: EnvironmentTarget, tool: SharedTool): EnvToolStatus {

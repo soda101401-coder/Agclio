@@ -272,11 +272,6 @@ object LocalServerManager {
     fun forceKillAll() = forceKillAllImpl()
 
     @Synchronized
-    fun resetAutoStartFlag() {
-        hasInitialAutoStarted = false
-    }
-
-    @Synchronized
     fun autoStartOnAppLaunch(context: Context) = autoStartOnAppLaunchImpl(context)
 
     /** Environment installation does not own the public Rust host lifecycle. */

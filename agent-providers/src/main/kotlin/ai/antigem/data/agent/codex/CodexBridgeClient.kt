@@ -310,21 +310,6 @@ class CodexBridgeClient(
         RpcEnvelope(result, envelope?.long("event_next_seq")?.takeIf { it >= 0 })
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-    /** Explicit user-initiated command; no model turn, retries, or permission overrides. */
-    suspend fun nativeCommand(
-        argv: List<String>, workingDirectory: String? = null, tty: Boolean = false,
-        rows: Int = 24, cols: Int = 80, timeoutMs: Int = 30_000
-    ): CodexNativeCommand {
-        val app = requireNotNull(context) { "A local Codex context is required" }
-        check(usesRustRuntime()) { "Native command requires local Rust Codex" }
-        val binding = requireNotNull(captureLocalBinding()) { "Local Codex is unavailable" }
-        require(binding.runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX)
-        val cwd = withContext(Dispatchers.IO) {
-            RustCodexRuntime.workingDirectory(app, binding.runtime, workingDirectory)
-        }
-        return CodexNativeCommand(this, binding, argv.toList(), cwd, tty, rows, cols, timeoutMs)
-    }
-
     /** Read-only RPC on an already leased local binding. Never reroute or restart the host. */
     internal suspend fun readOnBinding(binding: RustCodexRuntime.Binding, method: String,
         params: JsonElement, timeoutMs: Long): JsonElement = withContext(Dispatchers.IO) {

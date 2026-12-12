@@ -42,12 +42,6 @@ class AgclioDeviceAdminReceiver : DeviceAdminReceiver() {
             }
         }
 
-        fun createDeviceAdminSettingsIntent(): Intent {
-            return Intent("android.settings.DEVICE_ADMIN_SETTINGS").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        }
-
         fun deactivateAdmin(context: Context) {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return
             try {

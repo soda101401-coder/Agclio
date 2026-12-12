@@ -53,7 +53,6 @@ sealed class RuntimeEnvironment {
     val supportsStdio: Boolean get() = capabilities.supportsStdio
     open val offersExitPolicy: Boolean get() = false
     open val stopsOnAppExit: Boolean get() = false
-    open fun setStopOnNextExit(stop: Boolean) = Unit
     internal open fun onAppExit() = Unit
 
     /** Returns a host-accessible File when the app itself can open paths in this environment. */

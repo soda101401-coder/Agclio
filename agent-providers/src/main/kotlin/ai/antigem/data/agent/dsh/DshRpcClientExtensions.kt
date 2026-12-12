@@ -2,7 +2,6 @@ package ai.antigem.data.agent.dsh
 
 import ai.antigem.protocol.dsh.DshActionCardResult
 import ai.antigem.protocol.dsh.DshAgentPreset
-import ai.antigem.protocol.dsh.DshBackgroundJob
 import ai.antigem.protocol.dsh.DshConnectorAccount
 import ai.antigem.protocol.dsh.DshExtensionsProtocol
 import ai.antigem.protocol.dsh.DshGoalState
@@ -244,13 +243,6 @@ internal suspend fun DshRpcClient.setAgentTeamEnabledImpl(sessionId: String, ena
     )
 }
 
-internal fun DshRpcClient.watchJobsImpl(sessionId: String): Flow<List<DshBackgroundJob>> =
-    watchStream(
-        endpoint = "job/list",
-        args = requestArgs { put("sessionId", JsonPrimitive(sessionId)) },
-        initialBackoffMs = 1_000L
-    ) { DshExtensionsProtocol.decodeJobListFrame(it) }
-
 internal fun DshRpcClient.followJobOutputImpl(
     sessionId: String?,
     jobId: String,
@@ -375,9 +367,6 @@ internal suspend fun DshRpcClient.listPermissionPresetsWithDefaultImpl(): Pair<L
     return DshExtensionsProtocol.decodePermissionPresets(raw) to
         DshExtensionsProtocol.decodeDefaultPermissionPreset(raw)
 }
-
-internal suspend fun DshRpcClient.listPermissionPresetsImpl(): List<DshPermissionPreset> =
-    listPermissionPresetsWithDefault().first
 
 internal suspend fun DshRpcClient.listAgentPresetsImpl(): List<DshAgentPreset> =
     DshExtensionsProtocol.decodeAgentPresets(call("agentPresets/list"))

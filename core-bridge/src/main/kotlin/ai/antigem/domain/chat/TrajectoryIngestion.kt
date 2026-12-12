@@ -160,26 +160,6 @@ internal fun TrajectoryEngine.cancelRunningImpl() {
     _turns.value = getTurns()
 }
 
-internal fun TrajectoryEngine.optimisticUpdateStepStatusImpl(stepIndex: Int, status: String, output: String?) {
-    val existing = activeStepsMap[stepIndex]
-    if (existing != null) {
-        val protoStatus = when (status.uppercase()) {
-            "DONE", "SUCCESS" -> CortexStepStatus.CORTEX_STEP_STATUS_DONE
-            "RUNNING" -> CortexStepStatus.CORTEX_STEP_STATUS_RUNNING
-            "ERROR", "FAILED" -> CortexStepStatus.CORTEX_STEP_STATUS_ERROR
-            "WAITING", "PENDING_APPROVAL", "AWAITING_CHOICE" -> CortexStepStatus.CORTEX_STEP_STATUS_WAITING
-            "CANCELED", "REJECTED", "TERMINATED" -> CortexStepStatus.CORTEX_STEP_STATUS_CANCELED
-            else -> CortexStepStatus.CORTEX_STEP_STATUS_UNSPECIFIED
-        }
-        val updated = existing.copy(
-            status = protoStatus,
-            run_command = if (output != null) existing.run_command?.copy(stdout = output) ?: existing.run_command else existing.run_command
-        )
-        activeStepsMap[stepIndex] = updated
-        _turns.value = getTurns()
-    }
-}
-
 /**
  * Ingests typed protobuf updates directly from Square Wire StreamAgentStateUpdates.
  */

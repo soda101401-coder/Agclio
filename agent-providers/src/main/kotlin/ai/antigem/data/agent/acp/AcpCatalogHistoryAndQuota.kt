@@ -79,39 +79,6 @@ internal fun AcpChatBackend.clearSessionQuota() {
     sessionQuota.value = QuotaState()
 }
 
-internal fun AcpChatBackend.refreshAgyQuotaImpl() {
-    val runtime = RuntimeEnvironments.current(app)
-    executionUnavailable(runtime)?.let { message -> mutableQuota.value = QuotaState(error = message); return }
-    if (mutableQuota.value.loading || agyAuthBusy(runtime.id)) return
-    val account = mutableAgyAcpAccount.value?.takeIf {
-        it.runtimeId == runtime.id && it.state == "authenticated"
-    }?.email?.takeIf { it.isNotBlank() }
-    if (account == null) {
-        mutableQuota.value = QuotaState(error = "无法确认 AGY CLI 账号，请先检查登录状态。")
-        return
-    }
-    fun stillBound(): Boolean = !agyAuthBusy(runtime.id) && !AuthPreferences.currentRemoteMode &&
-        runtime.id == RuntimeEnvironments.current(app).id &&
-        mutableAgyAcpAccount.value?.let {
-            it.runtimeId == runtime.id && it.state == "authenticated" && it.email == account
-        } == true
-    val binding = QuotaState(loading = true, runtimeId = runtime.id, accountIdentity = account)
-    mutableQuota.value = binding
-    quotaJob = scope.launch {
-        try {
-            val result = readBoundQuota(runtime, binding, ::stillBound)
-            if (stillBound() && mutableQuota.value == binding) mutableQuota.value = result
-            else if (mutableQuota.value == binding) mutableQuota.value = QuotaState()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            if (stillBound() && mutableQuota.value == binding)
-                mutableQuota.value = binding.copy(loading = false, error = failure.message ?: "额度查询失败")
-            else if (mutableQuota.value == binding) mutableQuota.value = QuotaState()
-        }
-    }
-}
-
 internal suspend fun AcpChatBackend.readBoundQuota(runtime: RuntimeEnvironment, binding: QuotaState,
     stillBound: () -> Boolean): QuotaState {
     // Use the standalone usage command on current CLI versions.

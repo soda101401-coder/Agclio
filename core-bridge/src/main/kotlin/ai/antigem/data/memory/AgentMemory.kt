@@ -150,14 +150,6 @@ object AgentMemory {
         sp?.edit()?.putBoolean("enabled", on)?.apply()
     }
 
-    fun toggleAgent(agent: AgentKind) {
-        synchronized(recalled) { recalled.clear() }
-        val next = _agents.value.toMutableSet()
-        if (!next.add(agent)) next.remove(agent)
-        _agents.value = next
-        sp?.edit()?.putString("agents", JSONArray(next.map { it.name }).toString())?.apply()
-    }
-
     fun canRecall(agent: AgentKind): Boolean = _enabled.value && agent in _agents.value
 
     private data class RecallKey(val chatId: String, val storage: String)
@@ -249,10 +241,6 @@ object AgentMemory {
     fun setOpencodeFallback(on: Boolean) {
         _opencodeFallback.value = on
         sp?.edit()?.putBoolean("opencode_fallback", on)?.apply()
-    }
-
-    fun setAutoExtractEnabled(on: Boolean) {
-        setExtractMode(if (on) "cloud" else "off")
     }
 
     fun setExtractIntervalTurns(turns: Int) {

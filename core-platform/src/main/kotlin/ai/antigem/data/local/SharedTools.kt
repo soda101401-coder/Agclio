@@ -165,11 +165,6 @@ object SharedTools {
 
     internal fun localPortableTools(root: File): Map<SharedTool, String> = localPortableToolsImpl(root)
 
-    /** Export the entire independently installed release, never a lone binary
-     * taken out of a distro's package manager. Native packages use their existing archive cache. */
-    fun exportPortableTool(context: Context, tool: SharedTool, runtimeId: String) =
-        exportPortableToolImpl(context, tool, runtimeId)
-
     internal fun capturePortableRelease(store: File, tool: SharedTool, source: File): String =
         capturePortableReleaseImpl(store, tool, source)
 
@@ -242,9 +237,6 @@ object SharedTools {
     internal fun versionForHomeCli(home: File, toolId: String, relative: String, guest: Boolean): String? =
         versionForHomeCliImpl(home, toolId, relative, guest)
 
-    internal fun readInstalledCliVersion(homeDir: File, toolId: String): String? =
-        readInstalledCliVersionImpl(homeDir, toolId)
-
     internal fun cliHomePath(home: String): String = cliHomePathImpl(home)
 
     fun inspectEnvironmentCli(context: Context, env: EnvironmentTarget, toolId: String): EnvToolStatus =
@@ -256,9 +248,6 @@ object SharedTools {
         readCliVersionForDisplayImpl(runtime, status)
 
     internal fun parseCliVersionOutput(output: String): String? = parseCliVersionOutputImpl(output)
-
-    fun inspectCurrentEnvironmentCli(context: Context, toolId: String): EnvToolStatus? =
-        inspectCurrentEnvironmentCliImpl(context, toolId)
 
     /** Direct O(1) lookup for whether a non-SDK development tool (node, git, python, etc.)
      * is already installed in the given environment's fixed bin directories. */

@@ -131,61 +131,6 @@ internal object RustTerminalRuntime {
             env.map { "${it.key}=${it.value}" }.toTypedArray())
     }
 
-    /** Called by the visible terminal creation path while its creation mutex is held.
-     * Reconnect old sessions without starting a replacement daemon. */
-    suspend fun ensurePersistentServer(runtime: RuntimeEnvironment.Termux) {
-        val args = tmuxArgs(runtime) ?: throw IOException("Persistent terminal requires tmux")
-        val socket = tmuxSocket(runtime)
-        suspend fun responds(): Boolean {
-            val handle = runtime.startStdioProcess(args + listOf("show-options", "-s", "-v", "exit-empty"),
-                runtime.homePath, redirectErrorStream = true)
-            val result = collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds = 2, trimOutput = true) {}
-            return result.exitCode == 0 && result.output.trim() in setOf("on", "off")
-        }
-        if (!Files.notExists(socket.toPath(), NOFOLLOW_LINKS)) {
-            if (responds()) return
-            // Recover only a genuinely stale socket with exclusive admission.
-            // Preserve active or unknown legacy sessions and all user files.
-            LinuxEnvironmentLease.recoverTermuxTickets(runtime.context)
-            LinuxEnvironmentLease.maintenanceDirectory(
-                LinuxEnvironmentLease.prepareTermuxPersistenceLease(runtime.context)).use {
-                recoverStaleTmuxSocket(runtime.context)
-            }
-        }
-        val request = RuntimeHostClient.startTermuxTmux(runtime.context)
-        val ready = kotlinx.coroutines.withTimeoutOrNull(10_000) {
-            while (true) {
-                val state = RuntimeHostClient.inspect(runtime.context, request)
-                if (state != null && !state.phase.active) error(state.detail ?: "tmux server failed to start")
-                if (state?.phase == RuntimeHostPhase.RUNNING && Files.exists(socket.toPath(), NOFOLLOW_LINKS)
-                    && responds()) return@withTimeoutOrNull true
-                kotlinx.coroutines.delay(100)
-            }
-            @Suppress("UNREACHABLE_CODE")
-            false
-        }
-        check(ready == true) { "tmux startup is unconfirmed; inspect the runtime task before retrying" }
-    }
-
-    private fun recoverStaleTmuxSocket(context: Context) {
-        val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute)
-            ?: throw IOException("Rust terminal kernel is unavailable")
-        val process = ProcessBuilder(binary.absolutePath, "tmux-recover-socket-v1",
-            context.filesDir.canonicalPath).redirectErrorStream(true).apply { environment().clear() }.start()
-        try {
-            if (!process.waitFor(3, TimeUnit.SECONDS))
-                throw IOException("Persistent terminal socket recovery timed out")
-            if (process.exitValue() != 0)
-                throw IOException("Existing persistent terminal server could not be safely recovered: " +
-                    process.inputStream.readNBytes(512).decodeToString().trim())
-        } finally {
-            if (process.isAlive) process.destroy()
-            process.inputStream.close()
-            process.errorStream.close()
-            process.outputStream.close()
-        }
-    }
-
     fun persistentAvailable(runtime: RuntimeEnvironment): Boolean =
         runtime is RuntimeEnvironment.Termux && runtime.isInstalled && RustProcessRuntime.packaged(runtime.context) && tmux(runtime) != null
 

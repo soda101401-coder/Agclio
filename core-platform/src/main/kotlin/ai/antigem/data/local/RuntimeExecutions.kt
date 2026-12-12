@@ -1,6 +1,5 @@
 package ai.antigem.data.local
 
-import android.content.Context
 import android.util.Log
 import java.io.IOException
 import java.util.UUID
@@ -203,16 +202,6 @@ object RuntimeExecutions {
 
     fun inspect(id: UUID): RuntimeExecutionStatus? = registry.inspect(id)
     fun snapshot(): List<RuntimeExecutionStatus> = registry.snapshot()
-
-    fun recentTerminalExecutionIds(context: Context): List<String> = RustTerminalRuntime.recentIds(context)
-
-    /** Blocking query of a native terminal attempt, including after app restart. */
-    fun inspectPersistedTerminal(context: Context, id: String): PersistedRuntimeExecution? =
-        RustTerminalRuntime.inspect(context, id)
-
-    /** Native stdio registration is independent of process-local inventory. */
-    fun inspectPersistedStdio(context: Context, id: String): PersistedRuntimeExecution? =
-        RustTerminalRuntime.inspectStdio(context, id)
 
     fun cancel(id: UUID): Boolean = registry.cancel(id)
 

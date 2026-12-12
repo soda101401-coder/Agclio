@@ -186,22 +186,6 @@ internal fun SharedTools.localPortableToolsImpl(root: File): Map<SharedTool, Str
         tool to "/opt/agclio/kernel-tools/${tool.id}/${release.name}"
     }.toMap()
 
-internal fun SharedTools.exportPortableToolImpl(context: Context, tool: SharedTool, runtimeId: String) {
-    val app = context.applicationContext
-    val runtime = RuntimeEnvironments.byId(app, runtimeId) as? RuntimeEnvironment.IndependentLinux ?: return
-    if (runtime.distro.libc != RuntimeLibc.GLIBC || !runtime.isInstalled) return
-    startJob(tool, exclusiveGroup = "native-packages:${runtime.id}") {
-        LinuxEnvironmentLease.use(app, runtime.distro).use {
-            LinuxPreparationGate.withLock(app, runtime.distro) {
-                val guest = LinuxEnvironmentManager.rootfs(app, runtime.distro)
-                val source = localPortableRelease(guest, tool) ?: error("当前环境没有完整的离线工具发行包")
-                val version = capturePortableRelease(root(app), tool, source)
-                SharedToolState(message = "${runtime.distro.title}: 已导出 $version")
-            }
-        }
-    }
-}
-
 private fun SharedTools.copyDirectoryClean(sourceDir: File, destDir: File) {
     val srcPath = sourceDir.canonicalFile.toPath()
     val parent = checkNotNull(destDir.parentFile)

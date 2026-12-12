@@ -93,13 +93,6 @@ internal fun AgyChatBackend.setModelEnabledImpl(modelId: String, isEnabled: Bool
     }
 }
 
-internal fun AgyChatBackend.enableAllModelsImpl() {
-    val allIds = _availableModels.value.map { it.id }.toSet()
-    backendScope.launch {
-        authPrefs.saveEnabledModelIds(allIds)
-    }
-}
-
 internal fun AgyChatBackend.recomputeEnabledModels() {
     val all = _availableModels.value
     val enabledSet = _enabledModelIds.value

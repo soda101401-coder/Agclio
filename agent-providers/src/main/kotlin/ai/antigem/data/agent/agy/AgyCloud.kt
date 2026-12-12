@@ -215,12 +215,6 @@ object AgyCloud {
         created
     }
 
-    /** Replaces the project's repos (other resources, like Drive files, stay). */
-    suspend fun setRepos(projectId: String, repos: List<RemoteResource>): Result<Unit> = updateProject(projectId) { p ->
-        val others = p.project_resources?.resources.orEmpty().filter { it.remote_resource?.type?.startsWith("github") != true }
-        p.copy(project_resources = Resources(resources = others + repos.map { Resource(remote_resource = it) }))
-    }
-
     suspend fun rename(projectId: String, name: String): Result<Unit> = updateProject(projectId, rename = true) { it.copy(name = name.trim()) }
 
     private suspend fun updateProject(projectId: String, rename: Boolean = false, change: (Project) -> Project): Result<Unit> = withContext(Dispatchers.IO) {
@@ -345,23 +339,6 @@ object AgyCloud {
     }
 
     // ------------------------------------------------------------------------------------------------ GitHub and plugins
-
-    /** The GitHub repos the account connected (on antigravity.google.com); [GitHubNotConnected] before that. */
-    suspend fun githubRepos(): Result<List<RemoteResource>> = withContext(Dispatchers.IO) {
-        val origin = resourceOrigin()
-        withAgyHubAccount(origin.endpoint) { client ->
-            checkOrigin(origin)
-            client.ListAvailableResources().execute(ListAvailableResourcesRequest(backend = BACKEND, type = "github"))
-                .also { checkOrigin(origin) }
-        }
-            .map { r -> r.resources.sortedBy { it.display_name.lowercase() } }
-            .recoverCatching { e ->
-                val m = rpcMessage(e).orEmpty()
-                // "cloud conversations are not enabled" = the hub is still starting, not a missing GitHub connection
-                if (!m.contains("not enabled", true) && (m.contains("FAILED_PRECONDITION", true) || m.contains("Precondition", true))) throw GitHubNotConnected()
-                throw Exception(friendlyError(m))
-            }
-    }
 
     private fun isConnected(value: exa.language_server_pb.PluginConnection) =
         value.state == RemoteAgentProxyPluginconnection_State.REMOTEAGENTPROXYPLUGINCONNECTION_STATE_CONNECTED

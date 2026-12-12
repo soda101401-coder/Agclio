@@ -297,7 +297,6 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         request(PaseoProtocol.legacyAgentCreate(input))
     }
 
-    suspend fun getAgentStatus(agentId: String) = request(PaseoProtocol.agentStatus(agentId))
     suspend fun getAgentActivity(agentId: String, limit: Int = 50) = request(PaseoProtocol.agentActivity(agentId, limit))
     suspend fun sendPrompt(
         agentId: String,
@@ -408,9 +407,6 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
             "Paseo 未确认 Provider 快照刷新完成。"
         }
     }
-    suspend fun inspectProvider(settings: PaseoAgentSettings, cwd: String): List<JSONObject> =
-        PaseoProtocol.providerInspection(settings, cwd).map { request(it) }
-    suspend fun inspectCapabilitiesAndConfig(): List<JSONObject> = PaseoProtocol.diagnostics().map { request(it) }
 
     fun send(type: String, fields: JSONObject, expectedServerId: String? = null): Boolean {
         val target = socket ?: return false

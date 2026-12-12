@@ -403,12 +403,6 @@ class CodexChatBackend(
      */
     fun setPersistentMode(conversationId: String, modelId: String, enabled: Boolean) = setPersistentModeImpl(conversationId, modelId, enabled)
 
-    /** Reasoning efforts [modelId] supports (empty until the models are loaded). */
-    fun effortsOf(modelId: String): List<String> = modelEfforts[modelId].orEmpty()
-
-    /** The effort [modelId] uses by default, null when not known. */
-    fun defaultEffortOf(modelId: String): String? = modelDefaultEffort[modelId]?.takeIf { it.isNotBlank() }
-
     /** Plan mode on / off for the chat's next messages. */
     fun setPlanMode(on: Boolean?) = setPlanModeImpl(on)
 
@@ -674,12 +668,6 @@ class CodexChatBackend(
      */
     fun startReview(instructions: String?) = startReviewImpl(instructions)
 
-    /**
-     * Starts a new chat and creates its thread right away (callers need the real id before the first
-     * message). [projectPath] null = the active project.
-     */
-    suspend fun createChatNow(projectPath: String? = null, modelId: String? = null) : String = createChatNowImpl(projectPath, modelId)
-
     // ------------------------------------------------------------------ retry & edit (Codex's thread/revert)
 
     /** Asks again: the chat goes back to right before the turn of reply [assistantMessageId] and its prompt is sent again. */
@@ -778,9 +766,6 @@ class CodexChatBackend(
 
     // streaming deltas arrive many times a second: the UI is updated at most every 80 ms
     internal fun emitNow() = emitNowImpl()
-
-    /** Leaves plan mode and asks Codex to carry out the plan it proposed. */
-    fun implementPlan() = implementPlanImpl()
 
     // ------------------------------------------------------------------ helpers
 

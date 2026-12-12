@@ -434,9 +434,3 @@ internal suspend fun CodexChatBackend.setNativePermissionProfileImpl(id: String,
         if (validatingPermission == validation) validatingPermission = null
     }
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-
-internal fun CodexChatBackend.implementPlanImpl() {
-    setPlanMode(false)
-    _lastPlan.value = null
-    sendMessage("Implement the plan.")
-}

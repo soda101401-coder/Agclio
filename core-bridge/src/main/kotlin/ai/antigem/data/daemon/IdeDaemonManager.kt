@@ -264,10 +264,6 @@ object IdeDaemonManager {
         _activeTabPath.value = path
     }
 
-    fun setOpenTabs(tabs: List<OpenTab>) {
-        _openTabs.value = tabs
-    }
-
     fun updateTabContent(path: String, newContent: String) {
         _openTabs.value = _openTabs.value.map { tab ->
             if (tab.path == path) {
@@ -417,11 +413,6 @@ object IdeDaemonManager {
         }
     }
 
-
-    fun setAutoStart(enabled: Boolean) {
-        _autoStartEnabled.value = enabled
-    }
-
     private fun log(message: String) {
         val timestamped = "[${timeFormat.format(Date())}] $message"
         Log.d(TAG, message)
@@ -430,10 +421,6 @@ object IdeDaemonManager {
 
     fun clearLogs() {
         _logs.value = emptyList()
-    }
-
-    fun startAutoReconnectMonitor() {
-        // No-op: connection state is reactively managed by AgyBridgeService WebSocket and systemConnectionState
     }
 
     suspend fun checkHealthAndReconnect(isSilent: Boolean = false): Boolean = withContext(Dispatchers.IO) {
@@ -463,25 +450,5 @@ object IdeDaemonManager {
             }
             false
         }
-    }
-
-    suspend fun ensureDaemonStarted(
-        context: Context? = null,
-        host: String = "127.0.0.1",
-        port: Int = 8022,
-        user: String = "",
-        pass: String = ""
-    ): Boolean = withContext(Dispatchers.IO) {
-        _status.value = DaemonStatus.STARTING
-        val ep = if (!AuthPreferences.isRemoteEndpoint()) {
-            LocalServerManager.rustHostConnection().baseUrl
-                ?.removePrefix("http://")?.removePrefix("https://")
-                ?: "本地 Rust 宿主"
-        } else {
-            AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-        }
-        _statusMessage.value = "Checking $ep..."
-        log("Checking HTTP healthcheck at $ep...")
-        checkHealthAndReconnect(isSilent = false)
     }
 }

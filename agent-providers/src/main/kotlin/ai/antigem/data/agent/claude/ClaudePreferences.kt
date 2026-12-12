@@ -11,9 +11,6 @@ import kotlinx.serialization.encodeToString
 class ClaudePreferences(context: Context) {
     private val prefs = context.getSharedPreferences("claude_code_prefs", Context.MODE_PRIVATE)
 
-    private val _voiceLanguage = MutableStateFlow(prefs.getString(KEY_VOICE_LANGUAGE, "en") ?: "en")
-    val voiceLanguage: StateFlow<String> = _voiceLanguage.asStateFlow()
-
     private val _newChatAgent = MutableStateFlow(
         runCatching { AgentKind.valueOf(prefs.getString(KEY_NEW_CHAT_AGENT, AgentKind.AGY.name)!!) }.getOrDefault(AgentKind.AGY)
     )
@@ -39,11 +36,6 @@ class ClaudePreferences(context: Context) {
         }.apply()
     }
 
-    fun setVoiceLanguage(language: String) {
-        prefs.edit().putString(KEY_VOICE_LANGUAGE, language).apply()
-        _voiceLanguage.value = language
-    }
-
     fun setNewChatAgent(agent: AgentKind) {
         prefs.edit().putString(KEY_NEW_CHAT_AGENT, agent.name).apply()
         _newChatAgent.value = agent
@@ -52,7 +44,6 @@ class ClaudePreferences(context: Context) {
     private companion object {
         const val KEY_DEFAULT_MODE = "default_permission_mode"
         const val KEY_USER_DEFAULT_MODE = "user_selected_default_permission_mode"
-        const val KEY_VOICE_LANGUAGE = "voice_language"
         const val KEY_NEW_CHAT_AGENT = "new_chat_agent"
         const val KEY_INFO_CACHE = "initialize_info_cache"
     }

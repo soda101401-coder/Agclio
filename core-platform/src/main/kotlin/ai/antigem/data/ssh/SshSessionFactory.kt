@@ -140,9 +140,6 @@ object SshSessionFactory {
         appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.remove("$host:$port")?.apply()
     }
 
-    fun pinnedFingerprint(host: String, port: Int): String? =
-        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.getString("$host:$port", null)?.substringAfter('|')
-
     /** Trust-on-first-use host key store, kept in the app's private preferences. */
     private class PinnedHostKeys(private val host: String, private val port: Int) : HostKeyRepository {
         private val prefs get() = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

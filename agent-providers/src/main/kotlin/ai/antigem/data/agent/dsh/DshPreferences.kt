@@ -76,15 +76,6 @@ class DshPreferences(context: Context) {
         return cookie.takeUnless { it.isExpired() }
     }
 
-    fun clearCookie(authority: String) {
-        val prefix = cookiePrefix(authority)
-        prefs.edit()
-            .remove("${prefix}name")
-            .remove("${prefix}value")
-            .remove("${prefix}expires")
-            .apply()
-    }
-
     private fun cookiePrefix(authority: String): String = "cookie_${authority}_"
 
     companion object {

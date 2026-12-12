@@ -357,17 +357,6 @@ class AgyHubClient {
     ): Result<Unit> =
         projectService.updateProjectSettings(projectId, projectName, folderUris, autoExecutionPolicy, fileAccessPolicy, artifactReviewMode, sandboxMode, inheritGlobal, hubUrl)
 
-    suspend fun setUserSettings(
-        autoExecutionPolicy: String,
-        enableTerminalSandbox: Boolean = false,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        writeGlobalUserSettings(
-            autoExecutionPolicy = autoExecutionPolicy,
-            enableTerminalSandbox = enableTerminalSandbox,
-            hubUrl = hubUrl
-        )
-
     // ==================== DOMAIN PARSERS ====================
 
     fun findLastUserStepIndex(steps: JSONArray): Int =

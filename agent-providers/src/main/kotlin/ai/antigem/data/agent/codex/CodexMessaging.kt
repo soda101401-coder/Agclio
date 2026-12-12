@@ -931,11 +931,3 @@ internal suspend fun CodexChatBackend.ensureMemoryMcpAttached(binding: RustCodex
         },
     )
 }
-
-internal suspend fun CodexChatBackend.createChatNowImpl(projectPath: String?, modelId: String?) : String {
-    startNewChat()
-    projectPath?.takeIf { it.isNotBlank() }?.let { setWorkspaceOfNewChat(it) }
-    modelId?.takeIf { it.isNotBlank() }?.let { selectModel(it) }
-    val conv = store.currentConversation.value ?: error("无法创建聊天")
-    return kotlinx.coroutines.withContext(worker) { createThread(conv) } ?: error("无法创建 Codex 聊天")
-}

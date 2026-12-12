@@ -589,24 +589,3 @@ internal fun mergeGenericAcpServers(
     }
     return if (additions.isEmpty()) existingServers else JsonArray(existingServers + additions)
 }
-
-internal fun mergeAgyAcpServers(
-    definitions: List<SharedMcpDefinition>, runtimeId: String, privateServers: JsonArray
-): JsonArray {
-    val assigned = definitions.filter { agyAcpAssignment(runtimeId) in it.assignments }
-    val existingNames = privateServers.mapNotNull { ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull }.toSet()
-    val managed = assigned.map { def ->
-        def.validate()
-        check(!def.remote) { "Shared AGY ACP HTTP MCP is not enabled until transport capability is verified" }
-        check(def.nativeName !in existingNames) { "ACP MCP name conflict; private server was not overwritten" }
-        buildJsonObject {
-            put("name", def.nativeName)
-            put("command", def.command.first())
-            put("args", JsonArray(def.command.drop(1).map { JsonPrimitive(it) }))
-            put("env", JsonArray(def.env.toSortedMap().map { (name, value) ->
-                buildJsonObject { put("name", name); put("value", value) }
-            }))
-        }
-    }
-    return JsonArray(privateServers + managed)
-}

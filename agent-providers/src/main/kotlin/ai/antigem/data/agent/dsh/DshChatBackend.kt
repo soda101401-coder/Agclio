@@ -174,8 +174,6 @@ class DshChatBackend(
         }
     }
 
-    fun reopenSignInBrowser(): Boolean = accountManager.reopenAuthorizationBrowser()
-
     fun cancelOfficialSignIn() {
         scope.launch { accountManager.cancelSignIn() }
     }
