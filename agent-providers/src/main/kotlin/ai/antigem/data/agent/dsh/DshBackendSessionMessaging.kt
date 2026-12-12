@@ -28,7 +28,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import ai.antigem.data.agent.dsh.DshBackendService.*
-import ai.antigem.data.agent.dsh.DshBackendService.Companion.*
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.DEFAULT_SESSION_TITLE
 
 // Session management, model catalog/presets, messaging, queue, approvals, user questions, optimistic messages, and checkpoints.
 

@@ -69,7 +69,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import ai.antigem.data.agent.acp.AcpChatBackend.*
-import ai.antigem.data.agent.acp.AcpChatBackend.Companion.*
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.CONTINUATION_PREFIX
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.str
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.replaceLast
 
 internal fun AcpChatBackend.createImpl(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {
     require(provider.id == "agy" || (agent != AgentKind.AGY && !provider.usesManagedAgyAccount)) {

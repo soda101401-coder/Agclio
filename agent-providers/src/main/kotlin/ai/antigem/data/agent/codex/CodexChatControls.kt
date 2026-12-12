@@ -31,20 +31,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import ai.antigem.data.agent.codex.CodexChatBackend.*
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.collaborationMode
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.current
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.enabled
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.featureRequirements
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.generation
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.id
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.name
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.origin
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.params
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.profiles
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.scope
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.source
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.status
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.threadId
 
 internal fun CodexChatBackend.recordEffectivePermission(threadId: String, raw: JsonObject?, fromSettings: Boolean,
         binding: RustCodexRuntime.Binding?) {

@@ -19,7 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import ai.antigem.data.agent.dsh.DshBackendService.*
-import ai.antigem.data.agent.dsh.DshBackendService.Companion.*
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
 
 // Session following, transcript publishing, historical image hydration, telemetry, and turn balance/cost tracking.
 

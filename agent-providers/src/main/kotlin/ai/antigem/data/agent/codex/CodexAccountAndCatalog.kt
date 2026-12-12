@@ -26,17 +26,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ai.antigem.data.agent.codex.CodexChatBackend.*
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.collaborationMode
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.current
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.id
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.key
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.name
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.origin
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.owner
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.params
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.source
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.status
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.threadId
 
 internal suspend fun CodexChatBackend.refreshStatusImpl(showProgress: Boolean) {
     val origin = defaultAccountScope()

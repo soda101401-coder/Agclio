@@ -96,7 +96,7 @@ internal fun ChatViewModel.claudeAccountTarget(id: String): Triple<String, Boole
 
 internal fun ChatViewModel.refreshClaudeChatAccountImpl(force: Boolean = false) {
     val id = focusedClaudeId(store.currentConversation.value) ?: return
-    refreshClaudeChatAccount(claudeAccountTarget(id), force)
+    refreshClaudeChatAccountForTarget(claudeAccountTarget(id), force)
 }
 
 

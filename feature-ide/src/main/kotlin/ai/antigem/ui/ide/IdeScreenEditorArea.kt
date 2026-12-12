@@ -6,7 +6,7 @@ import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.OpenTab
 import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.data.daemon.SourceLocation
+import ai.antigem.data.daemon.IdeDaemonManager.SourceLocation
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors

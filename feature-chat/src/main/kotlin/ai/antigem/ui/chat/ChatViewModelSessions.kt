@@ -142,12 +142,12 @@ internal fun ChatViewModel.startNewAcpChatImpl(provider: ai.antigem.data.agent.a
         ?: newChatAgent.value.takeIf { it in enabledAgents.value }
         ?: enabledAgents.value.firstOrNull()
         ?: AgentKind.OPENCODE
-    startNewChat(hostAgent, nativeOnly = false, provider = provider)
+    startNewChatInternal(hostAgent, nativeOnly = false, provider = provider)
 }
 
 
 internal fun ChatViewModel.startCloudChatImpl(projectId: String) {
-    startNewChat(AgentKind.AGY, nativeOnly = true)
+    startNewChatInternal(AgentKind.AGY, nativeOnly = true)
     agyBackend.setNewChatCloudProject(projectId)
 }
 
@@ -261,7 +261,7 @@ internal fun ChatViewModel.leaveTeamModeImpl(expectedId: String?, plan: Boolean?
         paseoBackend.connectionConfig.value.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO
     }.orEmpty().removePrefix("file://")
     claudePrefs.setNewChatAgent(agent)
-    startNewChat(agent, nativeOnly = plan != null)
+    startNewChatInternal(agent, nativeOnly = plan != null)
     if (plan != null && agent == AgentKind.CODEX) codexBackend.setPlanMode(plan)
     if (workspace.isNotBlank() && store.currentConversation.value?.paseo != true) onProjectChanged(workspace)
     return store.currentConversation.value?.paseo != true

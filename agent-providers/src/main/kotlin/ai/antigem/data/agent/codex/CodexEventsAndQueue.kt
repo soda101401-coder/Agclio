@@ -31,20 +31,6 @@ import ai.antigem.data.agent.codex.CodexChatBackend.*
 import ai.antigem.data.agent.codex.CodexChatBackend.Companion.MAX_SHADOWS
 import ai.antigem.data.agent.codex.CodexChatBackend.Companion.TITLE_MODEL
 import ai.antigem.data.agent.codex.CodexChatBackend.Companion.TITLE_SCHEMA
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.current
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.enabled
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.generation
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.id
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.itemId
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.key
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.lastSeq
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.name
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.origin
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.params
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.scope
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.snapshotNextSeq
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.status
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.threadId
 
 internal suspend fun CodexChatBackend.followEvents(stream: EventStream) {
     var backoff = 1_000L

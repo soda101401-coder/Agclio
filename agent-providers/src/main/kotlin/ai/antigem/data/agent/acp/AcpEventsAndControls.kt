@@ -69,7 +69,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import ai.antigem.data.agent.acp.AcpChatBackend.*
-import ai.antigem.data.agent.acp.AcpChatBackend.Companion.*
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.str
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.replaceLast
 
 internal fun AcpChatBackend.agyStopOutcome(event: AgyNativeFeedbackLease.HookEvent): AgyNativeOutcome? {
     val nativeError = event.fields.opt("error")?.takeUnless { it == org.json.JSONObject.NULL }

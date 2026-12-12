@@ -26,7 +26,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 import ai.antigem.data.agent.dsh.DshBackendService.*
-import ai.antigem.data.agent.dsh.DshBackendService.Companion.*
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.AUTO_RESTART_WINDOW_MS
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.AUTO_RESTART_DELAYS_MS
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.REFRESH_TRIGGER_EVENTS
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.EXTENSION_REFRESH_EVENTS
 
 // Connection lifecycle, local runtime auto-restart, boot cache, RPC transport, and host/session/MCP watchers.
 

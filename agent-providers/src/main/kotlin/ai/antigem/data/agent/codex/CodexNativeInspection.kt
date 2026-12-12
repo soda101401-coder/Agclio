@@ -23,35 +23,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ai.antigem.data.agent.codex.CodexChatBackend.*
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.configFile
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.current
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.diagnostics
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.effective
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.enabled
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.featureRequirements
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.fields
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.flag
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.generation
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.id
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.key
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.manualCode
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.name
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.origin
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.profiles
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.reported
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.restrictions
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.scope
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.settingsTarget
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.source
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.status
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.storageScope
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.threadId
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.timeoutSec
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.tokenBudget
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.trustStatus
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.useMemories
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.userValue
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.version
 
 internal fun CodexChatBackend.parseGoal(raw: JsonObject?) : NativeGoal? {
     val id = raw.str("threadId") ?: return null

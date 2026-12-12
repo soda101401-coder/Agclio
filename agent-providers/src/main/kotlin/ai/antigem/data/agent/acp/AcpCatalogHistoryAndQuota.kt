@@ -69,7 +69,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import ai.antigem.data.agent.acp.AcpChatBackend.*
-import ai.antigem.data.agent.acp.AcpChatBackend.Companion.*
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.str
 
 internal fun AcpChatBackend.clearSessionQuota() {
     sessionQuotaRequest++

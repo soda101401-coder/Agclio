@@ -30,7 +30,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import ai.antigem.data.agent.dsh.DshBackendService.*
-import ai.antigem.data.agent.dsh.DshBackendService.Companion.*
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
+import ai.antigem.data.agent.dsh.DshBackendService.Companion.MCP_MANAGER_NAMESPACE
 
 // Plugins, marketplace, settings, providers, credentials, MCP servers, slash commands/skills, goals, jobs, connectors, and schedules.
 

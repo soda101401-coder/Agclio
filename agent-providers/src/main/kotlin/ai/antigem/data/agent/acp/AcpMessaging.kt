@@ -69,7 +69,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import ai.antigem.data.agent.acp.AcpChatBackend.*
-import ai.antigem.data.agent.acp.AcpChatBackend.Companion.*
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.CONTINUATION_PREFIX
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.str
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.int
+import ai.antigem.data.agent.acp.AcpChatBackend.Companion.replaceLast
 
 internal fun AcpChatBackend.sendPromptWithReceiptImpl(conversationId: String, content: String, attachments: List<ChatAttachment>,
     onNotSent: (String) -> Unit): Boolean {

@@ -24,27 +24,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ai.antigem.data.agent.codex.CodexChatBackend.*
 import ai.antigem.data.agent.codex.CodexChatBackend.Companion.BUILTIN_COMMANDS
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.configurable
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.current
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.diagnostics
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.effective
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.enabled
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.fields
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.generation
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.id
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.itemId
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.name
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.origin
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.osPid
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.owner
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.params
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.scope
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.settingsTarget
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.source
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.status
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.threadId
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.toolCount
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.version
 
 internal suspend fun CodexChatBackend.existingBackgroundTerminalBinding(threadId: String) : RustCodexRuntime.Binding? =
     if (!client.usesRustRuntime()) null else
