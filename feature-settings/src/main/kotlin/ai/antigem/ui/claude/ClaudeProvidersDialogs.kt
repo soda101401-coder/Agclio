@@ -1,0 +1,406 @@
+package ai.antigem.ui.claude
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.claude.ClaudeFetchRaw
+import ai.antigem.data.agent.claude.ClaudeModelsMapping
+import ai.antigem.data.agent.claude.ClaudeProvider
+import ai.antigem.data.agent.claude.ClaudeProviderModel
+import ai.antigem.data.agent.claude.ClaudeRawKey
+import ai.antigem.data.agent.claude.contextLabel
+import ai.antigem.data.agent.claude.tokenLabel
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.QuotaAmber
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsChoiceMenuOption
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.settings.SettingsInsetBlock
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider, onDismiss: () -> Unit, onSave: (ClaudeProviderModel) -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var name by remember { mutableStateOf(model.name.orEmpty()) }
+    var ctx by remember { mutableStateOf(if (model.context_length > 0) model.context_length.toString() else "") }
+    var out by remember { mutableStateOf(if (model.max_output_tokens > 0) model.max_output_tokens.toString() else "") }
+    var thinkMode by remember { mutableStateOf(model.thinking_mode) }
+    var budgetText by remember { mutableStateOf(if (model.thinking_budget > 0) model.thinking_budget.toString() else "16000") }
+    val ctxValue = parseTokens(ctx)
+    val outValue = parseTokens(out)
+    val budget = budgetText.trim().toIntOrNull()
+    val budgetOk = thinkMode != "budget" || (budget != null && budget >= 1024)
+    val inherited = if (provider.thinking_budget > 0) "思考预算：${tokenLabel(provider.thinking_budget.toLong())}" else "不设思考预算"
+    DsConfirmDialog(
+        title = model.id,
+        confirmLabel = "确定",
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = ctxValue != null && outValue != null && budgetOk,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onSave(
+                model.copy(
+                    name = name.trim().ifBlank { null }, context_length = ctxValue ?: 0, max_output_tokens = outValue ?: 0,
+                    thinking_mode = thinkMode, thinking_budget = if (thinkMode == "budget") budget ?: 0 else 0
+                )
+            )
+        }
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.claude_providers_page_display_name_optional), modifier = Modifier.fillMaxWidth(), placeholder = "留空则显示模型 ID", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsTextField(
+                value = ctx,
+                onValueChange = { ctx = it },
+                label = stringResource(R.string.claude_providers_page_context_window_tokens),
+                isError = ctxValue == null,
+                placeholder = if (provider.default_context > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_context)).toString()) else "例如 128k、200000、1m",
+                supportingText = stringResource(R.string.claude_providers_page_used_by_the_context_chip_and_for),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsTextField(
+                value = out,
+                onValueChange = { out = it },
+                label = stringResource(R.string.claude_providers_page_max_output_tokens_optional),
+                isError = outValue == null,
+                placeholder = if (provider.default_max_output > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_max_output)).toString()) else stringResource(R.string.claude_providers_page_e_g_8k),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(stringResource(R.string.claude_chat_controls_thinking), style = AgclioDesign.typography.rowTitle)
+            if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("" to "跟随提供商", "off" to "从不发送", "budget" to "自定义预算").forEach { (mode, label) ->
+                    DsPresetChip(selected = thinkMode == mode, onClick = { thinkMode = mode }, label = label)
+                }
+            }
+            if (thinkMode == "") Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            if (thinkMode == "off") Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            if (thinkMode == "budget") {
+                DsTextField(
+                    value = budgetText,
+                    onValueChange = { budgetText = it.filter(Char::isDigit) },
+                    label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
+                    isError = !budgetOk,
+                    supportingText = stringResource(R.string.claude_providers_page_at_least_1024_sent_when_thinking_is),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "例如 16000",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FetchedModelsDialog(
+    providerName: String,
+    models: List<ClaudeProviderModel>,
+    current: List<ClaudeProviderModel>,
+    onDismiss: () -> Unit,
+    onAdd: (List<ClaudeProviderModel>) -> Unit
+) {
+    val existing = remember(current) { current.map { it.id }.toSet() }
+    var picked by remember { mutableStateOf(models.map { it.id }.filter { it !in existing }.toSet()) }
+    var query by remember { mutableStateOf("") }
+    val shown = models.filter { query.isBlank() || it.id.contains(query, true) || it.name.orEmpty().contains(query, true) }
+    DsConfirmDialog(
+        title = stringResource(R.string.claude_providers_page_models_2, providerName.toString(), models.size.toString()),
+        confirmLabel = if (picked.isEmpty()) stringResource(R.string.claude_providers_page_update_sizes) else stringResource(R.string.claude_providers_page_add, picked.size.toString()),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { onAdd(models.filter { it.id in picked }) },
+        onDismiss = onDismiss
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (models.size > 8) {
+                DsTextField(value = query, onValueChange = { query = it }, placeholder = stringResource(R.string.browser_screen_search), modifier = Modifier.fillMaxWidth())
+            }
+            Row {
+                DsButton(text = stringResource(R.string.claude_providers_page_select_all), kind = DsButtonKind.TEXT, onClick = { picked = picked + shown.map { it.id }.filter { it !in existing } })
+                DsButton(text = stringResource(R.string.claude_providers_page_none), kind = DsButtonKind.TEXT, onClick = { picked = picked - shown.map { it.id }.toSet() })
+            }
+            LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                items(shown, key = { it.id }) { m ->
+                    val added = m.id in existing
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                            .clickable(enabled = !added) { picked = if (m.id in picked) picked - m.id else picked + m.id },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DsCheckbox(checked = added || m.id in picked, onCheckedChange = null, enabled = !added)
+                        Spacer(Modifier.width(6.dp))
+                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
+                            Text(
+                                listOfNotNull(m.id, m.contextLabel(), "支持推理".takeIf { m.can_think }, "已添加".takeIf { added }).joinToString(" · "),
+                                style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The request and the raw answer of a model fetch, so a server problem can be told from an app problem. */
+@Composable
+internal fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val verdict = when {
+        raw.status == 0 -> "服务端没有响应（网络或 URL 有问题）。"
+        raw.status !in 200..299 -> "服务端拒绝了请求（HTTP ${raw.status}）：不是应用这边的问题。"
+        raw.entries == 0 -> "服务端返回 HTTP ${raw.status}，没列出任何模型：应用没有可显示的内容。"
+        raw.kept < raw.entries -> "服务端列出 ${raw.entries} 条记录，应用保留了 ${raw.kept} 条（其余没有「id」或被过滤了）。"
+        else -> "服务端列出 ${raw.entries} 个模型，应用全部保留了。"
+    }
+    val text = buildString {
+        appendLine("GET ${raw.url}")
+        raw.request_headers.forEach { appendLine(it) }
+        appendLine()
+        appendLine("HTTP ${raw.status}")
+        append(raw.body)
+        if (raw.truncated) append("\n…（已截断）")
+    }
+    DsConfirmDialog(
+        title = stringResource(R.string.claude_providers_page_raw_response),
+        confirmLabel = stringResource(R.string.copy_text),
+        dismissLabel = stringResource(R.string.accounts_ui_close),
+        onConfirm = {
+            clipboard.setText(AnnotatedString(text))
+            AppToastHelper.showToast("已复制", ChatToastType.SUCCESS)
+        },
+        onDismiss = onDismiss
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(verdict, style = AgclioDesign.typography.rowTitle)
+            Text("GET ${raw.url}", style = AgclioDesign.typography.codeInline)
+            raw.request_headers.forEach { Text(it, style = AgclioDesign.typography.codeInline, color = muted) }
+            DsHairlineDivider()
+            Text(stringResource(R.string.claude_providers_page_http_listed_kept, raw.status.toString(), raw.entries.toString(), raw.kept.toString()), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            if (raw.pages > 0) {
+                Text(
+                    stringResource(R.string.claude_providers_page_page_read_pagination, raw.pages.toString(), (if (raw.pages == 1) "" else "s").toString(), (raw.pagination.ifBlank { "无" }).toString()),
+                    style = AgclioDesign.typography.rowSubtitle, color = muted
+                )
+            }
+            if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), style = AgclioDesign.typography.rowSubtitle, color = QuotaAmber)
+            Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            SettingsInsetBlock(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp)) {
+                    Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", style = AgclioDesign.typography.codeInline)
+                }
+            }
+        }
+    }
+}
+
+/** A text field for a path / name with a dropdown of suggestions (typing anything still works). */
+@Composable
+private fun SuggestField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    options: List<ClaudeRawKey>,
+    placeholder: String = "自动检测",
+    autoLabel: String = "自动检测"
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        DsTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = label,
+            placeholder = placeholder,
+            modifier = Modifier.fillMaxWidth(),
+            trailingIcon = {
+                DsIconButton(
+                    icon = DsRoundedIcons.Down,
+                    label = stringResource(R.string.claude_providers_page_choose),
+                    onClick = { open = !open }
+                )
+            }
+        )
+        val suggestions = options
+        DsAnchoredChoiceMenu(
+            expanded = open,
+            options = buildList {
+                add(DsChoiceMenuOption(id = "", label = autoLabel))
+                suggestions.forEach { o ->
+                    add(
+                        DsChoiceMenuOption(
+                            id = o.path,
+                            label = o.path.ifBlank { "（顶层）" },
+                            subtitle = o.sample.takeIf { it.isNotBlank() },
+                        )
+                    )
+                }
+            },
+            selectedId = value,
+            onSelect = { onValueChange(it) },
+            onDismissRequest = { open = false },
+            maxMenuWidth = 300.dp,
+        )
+    }
+}
+
+/**
+ * Tells the fetch how to read a provider whose model list the app does not understand by itself: where the array is,
+ * which field is the id / name / size, and how the pages are chained. Suggestions come from the last fetch's answer.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ModelsMappingDialog(
+    raw: ClaudeFetchRaw?,
+    initial: ClaudeModelsMapping,
+    onDismiss: () -> Unit,
+    onApply: (ClaudeModelsMapping) -> Unit
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var m by remember { mutableStateOf(initial) }
+    val lists = raw?.lists.orEmpty()
+    val topKeys = raw?.top_keys.orEmpty()
+    // the keys of the list being mapped (the chosen path, else the first list found)
+    val current = lists.firstOrNull { it.path == m.list_path } ?: lists.firstOrNull()
+    val itemKeys = current?.keys.orEmpty()
+    var sizeText by remember { mutableStateOf(if (initial.page_size > 0) initial.page_size.toString() else "") }
+    DsConfirmDialog(
+        title = stringResource(R.string.claude_providers_page_field_mapping_pagination_2),
+        confirmLabel = stringResource(R.string.claude_providers_page_apply_fetch),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { onApply(m) },
+        onDismiss = onDismiss
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (raw == null || lists.isEmpty()) stringResource(R.string.claude_providers_page_fetch_once_to_get_suggestions_from_the)
+                else stringResource(R.string.claude_providers_page_suggestions_come_from_the_last_answer_leave),
+                style = AgclioDesign.typography.rowSubtitle, color = muted
+            )
+            Text(stringResource(R.string.claude_providers_page_where_the_models_are), style = AgclioDesign.typography.rowTitle)
+            SuggestField(
+                m.list_path, { m = m.copy(list_path = it) }, "列表路径",
+                lists.map { ClaudeRawKey(it.path, "${it.count} 项" + if (it.strings) "（ID 为纯文本）" else "") }
+            )
+            Text(stringResource(R.string.claude_providers_page_fields_of_one_model), style = AgclioDesign.typography.rowTitle)
+            SuggestField(m.id_field, { m = m.copy(id_field = it) }, "ID", itemKeys)
+            SuggestField(m.name_field, { m = m.copy(name_field = it) }, "显示名称", itemKeys, "无")
+            SuggestField(m.context_field, { m = m.copy(context_field = it) }, "上下文窗口", itemKeys, "无")
+            SuggestField(m.max_output_field, { m = m.copy(max_output_field = it) }, "最大输出", itemKeys, "无")
+            DsTextField(
+                value = m.strip_prefix,
+                onValueChange = { m = m.copy(strip_prefix = it) },
+                label = stringResource(R.string.claude_providers_page_remove_from_the_start_of_every_id),
+                placeholder = stringResource(R.string.claude_providers_page_e_g_models),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text(stringResource(R.string.claude_providers_page_pagination), style = AgclioDesign.typography.rowTitle)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("" to "自动检测", "none" to "不分页", "cursor" to "游标", "token" to "页令牌", "next_url" to "下一页 URL").forEach { (mode, label) ->
+                    DsPresetChip(selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = label)
+                }
+            }
+            Text(
+                when (m.pagination) {
+                    "" -> "从第一次响应里自动判断：has_more + last_id（Anthropic）、nextPageToken / next_page_token（Google），或者一个下一页 URL。" +
+                        (raw?.takeIf { it.pages > 0 }?.let { " 上次抓取：${it.pages} 页，${it.pagination.ifBlank { "无" }}。" } ?: "")
+                    "none" -> stringResource(R.string.claude_providers_page_only_the_first_page_is_read)
+                    "cursor" -> stringResource(R.string.claude_providers_page_while_the_flag_is_true_the_next)
+                    "token" -> stringResource(R.string.claude_providers_page_the_next_request_sends_the_token_from)
+                    else -> stringResource(R.string.claude_providers_page_the_next_request_goes_to_the_url)
+                },
+                style = AgclioDesign.typography.rowSubtitle, color = muted
+            )
+            if (m.pagination == "cursor") {
+                SuggestField(m.more_field, { m = m.copy(more_field = it) }, "表示还有下一页的字段", topKeys, "has_more")
+            }
+            if (m.pagination == "cursor" || m.pagination == "token" || m.pagination == "next_url") {
+                SuggestField(
+                    m.next_field, { m = m.copy(next_field = it) },
+                    when (m.pagination) { "cursor" -> "包含最后一个 ID 的字段"; "token" -> "包含下一页令牌的字段"; else -> "包含下一页 URL 的字段" },
+                    topKeys, "默认"
+                )
+            }
+            if (m.pagination == "cursor" || m.pagination == "token") {
+                DsTextField(
+                    value = m.page_param,
+                    onValueChange = { m = m.copy(page_param = it) },
+                    label = stringResource(R.string.claude_providers_page_query_parameter_to_send_it_in),
+                    placeholder = if (m.pagination == "cursor") "after_id" else "page_token",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (m.pagination != "none") {
+                DsTextField(
+                    value = sizeText,
+                    onValueChange = { sizeText = it.filter(Char::isDigit); m = m.copy(page_size = sizeText.toIntOrNull() ?: 0) },
+                    label = stringResource(R.string.claude_providers_page_page_size_optional),
+                    placeholder = stringResource(R.string.claude_providers_page_provider_s_default),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (m.page_size > 0) {
+                    DsTextField(
+                        value = m.limit_param,
+                        onValueChange = { m = m.copy(limit_param = it) },
+                        label = stringResource(R.string.claude_providers_page_parameter_name_for_the_page_size),
+                        placeholder = "limit",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Text(stringResource(R.string.claude_providers_page_at_most_100_pages_20_000_models), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            DsButton(
+                text = stringResource(R.string.claude_providers_page_reset),
+                onClick = { m = ClaudeModelsMapping(); sizeText = "" },
+                kind = DsButtonKind.TEXT
+            )
+        }
+    }
+}
