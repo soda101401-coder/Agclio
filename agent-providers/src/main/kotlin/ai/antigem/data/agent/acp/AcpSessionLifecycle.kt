@@ -482,9 +482,14 @@ internal fun AcpChatBackend.run(
             }
             if (executors[id] === executor) {
                 change(id) { it.copy(
-                    error = if (it.transcript.provider.id == "agy" && failure is AcpRpcException)
+                    error = if (it.transcript.provider.id == "agy" && failure is AcpRpcException) {
                         AgyNativeOutcomeReader.rpc(failure.error, System.currentTimeMillis()).notice()
-                        else failure.message ?: "ACP 执行失败",
+                    } else if (failure is AcpRpcException) {
+                        (failure.error as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull
+                            ?.takeIf { msg -> msg.isNotBlank() } ?: failure.message ?: "ACP 执行失败"
+                    } else {
+                        failure.message ?: "ACP 执行失败"
+                    },
                     turnPhase = if (generating) AgentRunPhase.FAILED else it.turnPhase,
                 ) }
             }

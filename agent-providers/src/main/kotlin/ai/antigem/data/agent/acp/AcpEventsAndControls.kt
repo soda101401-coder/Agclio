@@ -142,12 +142,7 @@ internal fun AcpChatBackend.runControl(id: String, block: suspend (Executor, Acp
                 controlNotice("会话尚未准备好，请稍后修改设置。")
             } else {
                 run(id) { owner, connected, _ ->
-                    try { block(owner, connected) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (failure: Exception) {
-                        controlNotice(failure.message ?: "ACP 设置未获确认。")
-                        throw failure
-                    }
+                    block(owner, connected)
                 }
             }
             return@launch

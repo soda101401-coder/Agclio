@@ -174,7 +174,7 @@ internal fun ChatScreenScaffold(
                 contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
             ) { paddingValues ->
                 val layoutDirection = LocalLayoutDirection.current
-                val hasPaseoError = mode.isPaseo && !conversationError.isNullOrBlank()
+                val hasPaseoError = mode.isPaseo && !conversationError.isNullOrBlank() && messages.isNotEmpty()
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -185,7 +185,7 @@ internal fun ChatScreenScaffold(
                             bottom = paddingValues.calculateBottomPadding()
                         )
                 ) {
-                    if (mode.isPaseo && !conversationError.isNullOrBlank()) {
+                    if (hasPaseoError) {
                         Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }

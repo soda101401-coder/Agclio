@@ -215,7 +215,8 @@ internal fun ChatTimeline(
                     val engineStatus = state.engineStatus?.takeUnless { it.isReady }
                     val isExistingChat = isExistingConversation && isLoadingConversation
 
-                    val loadError = conversationError?.takeIf { it.isNotBlank() && currentConv != null }
+                    val acpStripHandlesError = currentConv?.acpProvider != null && !isReadOnlyChat
+                    val loadError = conversationError?.takeIf { it.isNotBlank() && currentConv != null && !acpStripHandlesError }
 
                     // The feed is projected asynchronously. Never mount an empty message list
                     // between accepting a message and receiving its first renderable item.
@@ -265,19 +266,17 @@ internal fun ChatTimeline(
                                         )
                                     }
                                     loadError != null -> {
-                                        SelectionContainer {
-                                            DsEmptyState(
-                                                icon = DsRoundedIcons.Disconnected,
-                                                title = stringResource(R.string.chat_screen_unable_to_load_chat),
-                                                subtitle = loadError,
-                                                actionLabel = stringResource(R.string.chat_screen_retry_loading),
-                                                onAction = {
-                                                    val id = currentConv?.id
-                                                    if (id.isNullOrBlank()) viewModel.retryConnections()
-                                                    else viewModel.selectConversation(id)
-                                                }
-                                            )
-                                        }
+                                        DsEmptyState(
+                                            icon = DsRoundedIcons.Disconnected,
+                                            title = stringResource(R.string.chat_screen_unable_to_load_chat),
+                                            subtitle = loadError,
+                                            actionLabel = stringResource(R.string.chat_screen_retry_loading),
+                                            onAction = {
+                                                val id = currentConv?.id
+                                                if (id.isNullOrBlank()) viewModel.retryConnections()
+                                                else viewModel.selectConversation(id)
+                                            }
+                                        )
                                     }
                                     state.connectingAcp -> {
                                         DsEmptyState(

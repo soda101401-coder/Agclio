@@ -13,6 +13,9 @@ import ai.antigem.ui.components.ChatToastType
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
@@ -52,18 +55,38 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
+internal fun dsNotificationHasExpandableDetail(message: String, detail: String? = null): Boolean {
+    if (!detail.isNullOrBlank()) return true
+    if (message.contains('\n')) return true
+    val visualUnits = message.sumOf { ch -> if (ch.code > 0x00FF) 2 else 1 }
+    return visualUnits > 56
+}
+
+private fun dsSplitNotificationContent(message: String, detail: String?): Pair<String, String?> {
+    val explicitDetail = detail?.trim()?.takeIf { it.isNotEmpty() }
+    if (explicitDetail != null) return message.trim() to explicitDetail
+    val trimmed = message.trim()
+    if (!dsNotificationHasExpandableDetail(trimmed, null)) return trimmed to null
+    val firstLine = trimmed.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: trimmed
+    return firstLine to trimmed
+}
+
 @Composable
 fun DsNotificationCard(
     message: String,
     type: ChatToastType,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    detail: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
     showDismiss: Boolean = false,
     showAppLogo: Boolean = false,
-    backdrop: Boolean = false
+    backdrop: Boolean = false,
+    expanded: Boolean? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
+    maxDetailHeight: Dp = 200.dp
 ) {
     val tone = when (type) {
         ChatToastType.SUCCESS -> DsStatusTone.SUCCESS
@@ -72,23 +95,44 @@ fun DsNotificationCard(
     }
     val icon = dsFeedbackIcon(tone)
     val reducedMotion = AgclioDesign.reducedMotion
-    val estimatedVisualUnits = remember(message) {
-        message.fold(0) { units, ch -> units + if (ch.code > 0x00FF) 2 else 1 }
+    val (summaryText, expandableDetail) = remember(message, detail) {
+        dsSplitNotificationContent(message, detail)
     }
-    val useRolling = !message.contains('\n') && estimatedVisualUnits <= 24
-    val tapDismiss = if (actionLabel == null) onDismiss else null
+    var localExpanded by remember(message, detail) { mutableStateOf(false) }
+    val isExpanded = if (expandableDetail == null) false else (expanded ?: localExpanded)
+    val toggleExpanded: () -> Unit = {
+        val next = !isExpanded
+        if (onExpandedChange != null) onExpandedChange(next) else localExpanded = next
+    }
+    val estimatedVisualUnits = remember(summaryText) {
+        summaryText.fold(0) { units, ch -> units + if (ch.code > 0x00FF) 2 else 1 }
+    }
+    val useRolling = expandableDetail == null && !summaryText.contains('\n') && estimatedVisualUnits <= 24
+    val headerClick: (() -> Unit)? = when {
+        expandableDetail != null -> toggleExpanded
+        actionLabel == null -> onDismiss
+        else -> null
+    }
     val cardInteraction = remember { MutableInteractionSource() }
     val capsuleShape = RoundedCornerShape(AgclioDesign.radii.popover)
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(expandableDetail) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1600L)
+            copied = false
+        }
+    }
+    val disclosureRotation by AppMotion.disclosureRotation(isExpanded)
+
     DsFloatingPopover(
         modifier = modifier
-            .then(if (tapDismiss != null) Modifier.pressScaleFeedback(cardInteraction) else Modifier)
+            .then(if (headerClick != null) Modifier.pressScaleFeedback(cardInteraction) else Modifier)
             .widthIn(min = 180.dp, max = 420.dp)
-            .heightIn(min = 48.dp)
-            .animateContentSize(
-                animationSpec = if (reducedMotion) snap() else AppMotion.Springs.snappy()
-            ),
+            .heightIn(min = 48.dp),
         contentPadding = PaddingValues(0.dp),
-        backdrop = backdrop
+        backdrop = backdrop,
+        animateSizeChanges = true
     ) {
         DisableSelection {
             Row(
@@ -97,11 +141,11 @@ fun DsNotificationCard(
                     .heightIn(min = 48.dp)
                     .clip(capsuleShape)
                     .then(
-                        if (tapDismiss != null) {
+                        if (headerClick != null) {
                             Modifier.clickable(
                                 interactionSource = cardInteraction,
                                 indication = LocalIndication.current,
-                                onClick = tapDismiss
+                                onClick = headerClick
                             )
                         } else {
                             Modifier
@@ -111,98 +155,178 @@ fun DsNotificationCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
-            if (showAppLogo) {
-                Box(modifier = Modifier.size(36.dp)) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = androidx.compose.ui.res.painterResource(
-                                    ai.antigem.core.resources.R.drawable.ic_agclio_notification
-                                ),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp)
+                if (showAppLogo) {
+                    Box(modifier = Modifier.size(36.dp)) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = androidx.compose.ui.res.painterResource(
+                                        ai.antigem.core.resources.R.drawable.ic_agclio_notification
+                                    ),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .size(15.dp)
+                                .align(Alignment.BottomEnd)
+                                .offset(x = 2.dp, y = 2.dp),
+                            shape = CircleShape,
+                            color = dsStatusContentColor(tone),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.5.dp,
+                                MaterialTheme.colorScheme.surfaceContainerHigh
                             )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.size(9.dp)
+                                )
+                            }
                         }
                     }
-                    Surface(
-                        modifier = Modifier
-                            .size(15.dp)
-                            .align(Alignment.BottomEnd)
-                            .offset(x = 2.dp, y = 2.dp),
-                        shape = CircleShape,
-                        color = dsStatusContentColor(tone),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.5.dp,
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.size(9.dp)
-                            )
-                        }
-                    }
-                }
-            } else {
-                Icon(icon, contentDescription = null, tint = dsStatusContentColor(tone),
-                    modifier = Modifier.size(22.dp))
-            }
-            Column(
-                modifier = Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                if (useRolling) {
-                    DsRollingText(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (!subtitle.isNullOrBlank()) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = if (!subtitle.isNullOrBlank()) 1 else 2
-                    )
                 } else {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = dsStatusContentColor(tone),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Column(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (useRolling) {
+                        DsRollingText(
+                            text = summaryText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (!subtitle.isNullOrBlank()) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = if (!subtitle.isNullOrBlank()) 1 else 2
+                        )
+                    } else {
+                        Text(
+                            text = summaryText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (!subtitle.isNullOrBlank()) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = if (expandableDetail != null || !subtitle.isNullOrBlank()) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (actionLabel != null && onAction != null) {
+                    DsButton(text = actionLabel, onClick = onAction, kind = DsButtonKind.TEXT)
+                }
+                if (expandableDetail != null) {
+                    val toggleInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .pressScaleFeedback(toggleInteraction)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = toggleInteraction,
+                                indication = LocalIndication.current,
+                                onClick = toggleExpanded
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = DsRoundedIcons.Right,
+                            contentDescription = if (isExpanded) "收起日志" else "展开日志",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(DsRoundedIcons.popoverSize)
+                                .graphicsLayer { rotationZ = disclosureRotation }
+                        )
+                    }
+                }
+                if ((showDismiss || isExpanded) && onDismiss != null) {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        modifier = Modifier.size(32.dp),
+                        iconSize = DsRoundedIcons.popoverSize
                     )
                 }
             }
-            if (actionLabel != null && onAction != null) {
-                DsButton(text = actionLabel, onClick = onAction, kind = DsButtonKind.TEXT)
-            }
-            if (showDismiss && onDismiss != null) {
-                DsIconButton(
-                    icon = DsRoundedIcons.Close,
-                    label = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.accounts_ui_close),
-                    onClick = onDismiss,
-                    modifier = Modifier.size(32.dp),
-                    iconSize = DsRoundedIcons.popoverSize
-                )
-            }
+        }
+        if (expandableDetail != null) {
+            DsExpandableContent(expanded = isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = AgclioDesign.spacing.md,
+                            end = AgclioDesign.spacing.md,
+                            bottom = AgclioDesign.spacing.sm
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(AgclioDesign.radii.md),
+                        color = dsGroupedCanvasColor(),
+                        tonalElevation = AgclioDesign.elevation.flat
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = expandableDetail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = maxDetailHeight)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DsButton(
+                            text = if (copied) "已复制" else "复制日志",
+                            onClick = {
+                                clipboard.setText(AnnotatedString(expandableDetail))
+                                copied = true
+                            },
+                            kind = DsButtonKind.TEXT,
+                            leadingIcon = DsRoundedIcons.Copy,
+                            minHeight = 32.dp
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** Recoverable service disconnect: one row, pill without detail; card with a real reason. */
+/** Recoverable service disconnect: compact single row by default; long reason folds behind an expand toggle. */
 @Composable
 fun DsConnectionNotice(
     title: String,
@@ -214,14 +338,17 @@ fun DsConnectionNotice(
     onDetailAction: (() -> Unit)? = null
 ) {
     val reason = detail?.trim()?.takeIf { it.isNotEmpty() }
-    val expanded = reason != null || (detailActionLabel != null && onDetailAction != null)
+    var detailExpanded by remember(title, reason) { mutableStateOf(false) }
+    val disclosureRotation by AppMotion.disclosureRotation(detailExpanded)
     val colors = MaterialTheme.colorScheme
     val fill = dsGroupedCardColor()
     val foreground = dsReadableForeground(fill, colors.onSurface)
     val muted = dsReadableForeground(fill, colors.onSurfaceVariant)
+    val hasExpandedCard = detailExpanded && reason != null
+    val shape = if (hasExpandedCard) RoundedCornerShape(AgclioDesign.radii.cardGroup) else RoundedCornerShape(AgclioDesign.radii.lg)
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = if (expanded) RoundedCornerShape(AgclioDesign.radii.cardGroup) else CircleShape,
+        shape = shape,
         color = fill,
         contentColor = foreground,
         border = androidx.compose.foundation.BorderStroke(
@@ -229,31 +356,103 @@ fun DsConnectionNotice(
         ),
         tonalElevation = AgclioDesign.elevation.flat
     ) {
-        Row(
-            Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            Icon(DsRoundedIcons.Disconnected, null,
-                modifier = Modifier.size(if (expanded) DsRoundedIcons.settingsSize else DsRoundedIcons.popoverSize),
-                tint = muted)
-            Column(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
-            ) {
-                Text(title, style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = foreground)
-                if (reason != null) {
-                    Text(reason, style = MaterialTheme.typography.bodySmall, color = muted,
-                        modifier = Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState()))
-                }
-                if (detailActionLabel != null && onDetailAction != null) {
-                    Text(detailActionLabel, style = MaterialTheme.typography.labelMedium,
-                        color = foreground, modifier = Modifier.clickable(onClick = onDetailAction)
-                            .heightIn(min = 40.dp).wrapContentHeight(Alignment.CenterVertically))
+        Column(Modifier.fillMaxWidth()) {
+            DisableSelection {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (reason != null) {
+                                Modifier
+                                    .clip(shape)
+                                    .clickable { detailExpanded = !detailExpanded }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
+                    Icon(
+                        DsRoundedIcons.Disconnected,
+                        contentDescription = null,
+                        modifier = Modifier.size(DsRoundedIcons.popoverSize),
+                        tint = dsStatusContentColor(DsStatusTone.DANGER)
+                    )
+                    Text(
+                        title,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        color = foreground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (reason != null) {
+                        val toggleInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .pressScaleFeedback(toggleInteraction)
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = toggleInteraction,
+                                    indication = LocalIndication.current,
+                                    onClick = { detailExpanded = !detailExpanded }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = DsRoundedIcons.Right,
+                                contentDescription = if (detailExpanded) "收起详情" else "展开详情",
+                                tint = muted,
+                                modifier = Modifier
+                                    .size(DsRoundedIcons.popoverSize)
+                                    .graphicsLayer { rotationZ = disclosureRotation }
+                            )
+                        }
+                    }
+                    if (detailActionLabel != null && onDetailAction != null) {
+                        DsButton(
+                            text = detailActionLabel,
+                            onClick = onDetailAction,
+                            kind = DsButtonKind.TEXT,
+                            minHeight = 36.dp
+                        )
+                    }
+                    DsButton(text = actionLabel, onClick = onAction, minHeight = 36.dp)
                 }
             }
-            DsButton(text = actionLabel, onClick = onAction, minHeight = 40.dp)
+            if (reason != null) {
+                DsExpandableContent(expanded = detailExpanded) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = AgclioDesign.spacing.md,
+                                end = AgclioDesign.spacing.md,
+                                bottom = AgclioDesign.spacing.sm
+                            ),
+                        shape = RoundedCornerShape(AgclioDesign.radii.md),
+                        color = dsGroupedCanvasColor(),
+                        tonalElevation = AgclioDesign.elevation.flat
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = muted,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 112.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

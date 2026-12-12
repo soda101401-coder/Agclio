@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -46,26 +48,38 @@ import kotlinx.coroutines.flow.collectLatest
 class DsNoticeVisuals(
     override val message: String,
     val subtitle: String? = null,
+    val detail: String? = null,
     val type: ChatToastType,
     override val duration: SnackbarDuration,
     override val actionLabel: String? = null,
     override val withDismissAction: Boolean = false,
-    val showAppLogo: Boolean = false
+    val showAppLogo: Boolean = false,
+    val dedupeKey: String? = null,
+    val isLongDuration: Boolean = false
 ) : SnackbarVisuals
 
 suspend fun SnackbarHostState.showAppToast(toast: ChatToast) {
+    val activeVisuals = currentSnackbarData?.visuals as? DsNoticeVisuals
+    if (!toast.dedupeKey.isNullOrBlank() &&
+        activeVisuals?.dedupeKey == toast.dedupeKey &&
+        activeVisuals.message == toast.message &&
+        activeVisuals.detail == toast.detail
+    ) {
+        return
+    }
+    val longDuration = toast.longDuration || toast.type == ChatToastType.ERROR
     val visuals = DsNoticeVisuals(
         message = toast.message,
         subtitle = toast.subtitle,
+        detail = toast.detail,
         type = toast.type,
-        duration = if (toast.longDuration || toast.type == ChatToastType.ERROR) {
-            SnackbarDuration.Long
-        } else {
-            SnackbarDuration.Short
-        },
+        // Driven by DsNotificationSnackbarRenderer so expanding a log notice pauses auto-dismiss.
+        duration = SnackbarDuration.Indefinite,
         actionLabel = toast.actionLabel,
         withDismissAction = toast.showDismiss,
-        showAppLogo = toast.showAppLogo
+        showAppLogo = toast.showAppLogo,
+        dedupeKey = toast.dedupeKey,
+        isLongDuration = longDuration
     )
     val result = showSnackbar(visuals)
     if (result == SnackbarResult.ActionPerformed) {
@@ -143,8 +157,12 @@ fun DsNotificationSnackbarRenderer(
     transition.targetState = active != null
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val accessibilityManager = LocalAccessibilityManager.current
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val maxDetailHeight = (screenHeightDp * 0.30f).dp.coerceIn(120.dp, 220.dp)
     val dismissThresholdPx = with(density) { 28.dp.toPx() }
     val dragOffsetY = remember { Animatable(0f) }
+    var expanded by remember(active) { mutableStateOf(false) }
 
     LaunchedEffect(active) {
         if (active != null && dragOffsetY.value != 0f) {
@@ -152,9 +170,26 @@ fun DsNotificationSnackbarRenderer(
         }
     }
 
+    // M08 timed auto-dismiss: pauses while user expands a log notification so it never vanishes mid-read.
+    LaunchedEffect(active, expanded, accessibilityManager) {
+        val current = active ?: return@LaunchedEffect
+        if (expanded) return@LaunchedEffect
+        val nv = current.visuals as? DsNoticeVisuals ?: return@LaunchedEffect
+        val baseMs = if (nv.isLongDuration) 8000L else 4000L
+        val hasControls = nv.actionLabel != null || nv.withDismissAction ||
+            dsNotificationHasExpandableDetail(nv.message, nv.detail)
+        val timeoutMs = accessibilityManager?.calculateRecommendedTimeoutMillis(
+            originalTimeoutMillis = baseMs,
+            containsIcons = true,
+            containsText = true,
+            containsControls = hasControls
+        ) ?: baseMs
+        delay(timeoutMs)
+        if (state.currentSnackbarData === current) current.dismiss()
+    }
+
     Box(modifier) {
-        // Preserve Material's queue, timeout and accessibility duration without stacking
-        // its visual transition on top of the shared M08 notification motion.
+        // Preserve Material's queue without stacking its visual transition on top of M08 motion.
         SnackbarHost(hostState = state) { }
         AnimatedVisibility(
             visibleState = transition,
@@ -169,6 +204,7 @@ fun DsNotificationSnackbarRenderer(
                 DsNotificationCard(
                     message = visuals.message,
                     subtitle = noticeVisuals?.subtitle,
+                    detail = noticeVisuals?.detail,
                     type = type,
                     actionLabel = visuals.actionLabel,
                     onAction = { if (state.currentSnackbarData === data) data.performAction() },
@@ -176,6 +212,9 @@ fun DsNotificationSnackbarRenderer(
                     showDismiss = visuals.withDismissAction,
                     showAppLogo = noticeVisuals?.showAppLogo == true,
                     backdrop = backdrop,
+                    expanded = expanded,
+                    onExpandedChange = { expanded = it },
+                    maxDetailHeight = maxDetailHeight,
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .graphicsLayer {
@@ -187,7 +226,9 @@ fun DsNotificationSnackbarRenderer(
                                 scaleY = 1f - fraction * 0.5f
                             }
                         }
-                        .pointerInput(data, reduced) {
+                        .then(
+                            if (expanded) Modifier
+                            else Modifier.pointerInput(data, reduced) {
                             detectVerticalDragGestures(
                                 onVerticalDrag = { _, dragAmount ->
                                     val next = (dragOffsetY.value + dragAmount * 0.65f).coerceIn(-dismissThresholdPx * 2.4f, 12f)
@@ -211,6 +252,7 @@ fun DsNotificationSnackbarRenderer(
                                 }
                             )
                         }
+                        )
                 )
             }
         }

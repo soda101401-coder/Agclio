@@ -18,6 +18,7 @@ data class ChatToast(
     val id: Long = nextToastId(),
     val message: String,
     val subtitle: String? = null,
+    val detail: String? = null,
     val type: ChatToastType = ChatToastType.INFO,
     val longDuration: Boolean = false,
     val actionLabel: String? = null,
@@ -72,6 +73,7 @@ object AppToastHelper {
         showDismiss: Boolean = false,
         dedupeKey: String? = null,
         subtitle: String? = null,
+        detail: String? = null,
         showAppLogo: Boolean = false
     ) {
         val trimmed = message.trim()
@@ -81,6 +83,7 @@ object AppToastHelper {
             ChatToast(
                 message = trimmed,
                 subtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() },
+                detail = detail?.trim()?.takeIf { it.isNotEmpty() },
                 type = resolvedType,
                 longDuration = longDuration || (actionLabel != null && onAction != null),
                 actionLabel = actionLabel?.takeIf { it.isNotBlank() },
