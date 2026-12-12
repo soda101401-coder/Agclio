@@ -102,6 +102,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -578,11 +581,15 @@ internal fun <T> SettingsPickerSubPage(
             )
         } else {
             DsGroupedCard {
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().selectableGroup()) {
                     filtered.forEachIndexed { index, item ->
                         if (index > 0) ai.antigem.ui.designsystem.DsHairlineDivider()
                         val selected = isSelected(item)
                         DsObjectRow(
+                            modifier = Modifier.semantics {
+                                role = Role.RadioButton
+                                this.selected = selected
+                            },
                             title = itemTitle(item),
                             subtitle = itemSubtitle(item),
                             enabled = itemEnabled(item),
