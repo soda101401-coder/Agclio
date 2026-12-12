@@ -51,7 +51,7 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                 .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("AGY 原生终端", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
+                    DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy,
                         onClick = { operation { reload() } })
                 }
                 Text("仅显示 Hub 明确归属于当前会话的终端，不管理 Android 独立终端及其他 Agent。",
