@@ -8,7 +8,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.ChatToastType
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
@@ -68,28 +72,45 @@ fun DsNotificationCard(
     }
     val icon = dsFeedbackIcon(tone)
     val reducedMotion = AgclioDesign.reducedMotion
-    val useRolling = !message.contains('\n') && message.length <= 42
+    val estimatedVisualUnits = remember(message) {
+        message.fold(0) { units, ch -> units + if (ch.code > 0x00FF) 2 else 1 }
+    }
+    val useRolling = !message.contains('\n') && estimatedVisualUnits <= 24
+    val tapDismiss = if (actionLabel == null) onDismiss else null
+    val cardInteraction = remember { MutableInteractionSource() }
+    val capsuleShape = RoundedCornerShape(AgclioDesign.radii.popover)
     DsFloatingPopover(
         modifier = modifier
+            .then(if (tapDismiss != null) Modifier.pressScaleFeedback(cardInteraction) else Modifier)
             .widthIn(min = 180.dp, max = 420.dp)
             .heightIn(min = 48.dp)
-            .width(IntrinsicSize.Max)
             .animateContentSize(
                 animationSpec = if (reducedMotion) snap() else AppMotion.Springs.snappy()
             ),
-        contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.lg, vertical = 12.dp),
+        contentPadding = PaddingValues(0.dp),
         backdrop = backdrop
     ) {
-        Row(
-            modifier = Modifier
-                .defaultMinSize(minHeight = 24.dp)
-                .then(
-                    if (actionLabel == null && onDismiss != null)
-                        Modifier.clickable(onClick = onDismiss) else Modifier
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
+        DisableSelection {
+            Row(
+                modifier = Modifier
+                    .widthIn(min = 180.dp)
+                    .heightIn(min = 48.dp)
+                    .clip(capsuleShape)
+                    .then(
+                        if (tapDismiss != null) {
+                            Modifier.clickable(
+                                interactionSource = cardInteraction,
+                                indication = LocalIndication.current,
+                                onClick = tapDismiss
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
             if (showAppLogo) {
                 Box(modifier = Modifier.size(36.dp)) {
                     Surface(
@@ -175,6 +196,7 @@ fun DsNotificationCard(
                     modifier = Modifier.size(32.dp),
                     iconSize = DsRoundedIcons.popoverSize
                 )
+            }
             }
         }
     }
