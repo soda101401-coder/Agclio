@@ -108,16 +108,21 @@ private fun PdfArtifactContent(file: File) {
 @Composable
 private fun ApkArtifactContent(file: File) {
     val context = LocalContext.current
-    val info by produceState<android.content.pm.PackageInfo?>(null, file) {
-        value = withContext(Dispatchers.IO) {
+    var result by remember(file) { mutableStateOf<Result<android.content.pm.PackageInfo?>?>(null) }
+    LaunchedEffect(file) {
+        result = withContext(Dispatchers.IO) {
             runCatching { context.packageManager.getPackageArchiveInfo(file.absolutePath,
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong())) }.getOrNull()
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong())) }
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val pkg = info
-        if (pkg == null) Text(stringResource(R.string.agclio_artifact_invalid_apk))
-        else {
+        val loaded = result
+        val pkg = loaded?.getOrNull()
+        if (loaded == null) {
+            DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
+        } else if (pkg == null) {
+            Text(stringResource(R.string.agclio_artifact_invalid_apk))
+        } else {
             DsGroupedCard {
                 DsSettingsRow(title = stringResource(R.string.agclio_artifact_package), subtitle = pkg.packageName)
                 DsSettingsRow(title = stringResource(R.string.agclio_artifact_version), subtitle = "${pkg.versionName.orEmpty()} (${pkg.longVersionCode})")
