@@ -2,125 +2,42 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.local.RustPermissionManager
-import ai.antigem.core.resources.R
-import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
-import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
-import ai.antigem.data.agent.withDraftWorkspace
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
-import ai.antigem.data.agent.AgentControlChoice
-import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.agent.NativeConversationCatalog
-import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.agent.HistoryReadTracker
-import ai.antigem.data.agent.claude.BridgeStartup
-import ai.antigem.data.agent.acp.AcpElicitationForm
-import ai.antigem.data.agent.opencode.a
-import ai.antigem.data.agent.opencode.dbl
-import ai.antigem.data.agent.opencode.long
-import ai.antigem.data.agent.opencode.o
-import ai.antigem.data.agent.opencode.obj
-import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
-import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.SessionUsageSummary
-import ai.antigem.domain.model.SupplementDelivery
 import ai.antigem.domain.model.ToolCall
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import java.util.UUID
-
-/** Whether Codex can be used, as the chat screen and the settings show it. */
-enum class CodexState(val label: String) {
-    CHECKING("检查中…"),
-    READY("就绪"),
-    SIGNED_OUT("未登录"),
-    NOT_INSTALLED("未安装"),
-    DISABLED("服务器上已停用"),
-    OUTDATED("需要更新服务器"),
-    INACTIVE("未运行"),
-    OFFLINE("服务器离线"),
-    ERROR("出错");
-
-    /** Sending a message cannot work in this state. */
-    val isBlocking get() = this == NOT_INSTALLED || this == DISABLED || this == OUTDATED || this == OFFLINE || this == SIGNED_OUT
-}
-
-/** The signed-in account (`account/read`). */
-data class CodexAccount(val type: String, val email: String?, val plan: String?)
-
-/** One usage-limit window (`account/rateLimits/read`): share used, its length and when it resets (epoch seconds). */
-data class CodexLimitWindow(val usedPercent: Double, val windowMinutes: Long?, val resetsAt: Long?)
-
-data class CodexRateLimits(val primary: CodexLimitWindow?, val secondary: CodexLimitWindow?, val plan: String?)
-
-/** A sign-in in progress: open [url] (and type [code], for a device code sign-in). */
-data class CodexLogin(val loginId: String, val url: String, val code: String?,
-    internal val binding: RustCodexRuntime.Binding? = null)
-
-/** A request Codex is waiting on: an approval or a question (answered through the bridge by [key]). */
-data class CodexPending(
-    val key: String,
-    val method: String,
-    val params: JsonObject,
-    val threadId: String?,
-    val turnId: String?,
-    val itemId: String?,
-    internal val binding: RustCodexRuntime.Binding? = null
-) {
-    val isQuestion get() = method == "item/tool/requestUserInput"
-    val isElicitation get() = method == "mcpServer/elicitation/request"
-    // Null is an older server; an empty array is an explicit native catalogue.
-    val commandDecisions: JsonArray? get() = if (method == "item/commandExecution/requestApproval")
-        params["availableDecisions"] as? JsonArray else null
-}
 
 /**
  * Codex chat backend. The bridge runs one `codex app-server` for every Codex chat (thread); this class lists threads
@@ -172,11 +89,7 @@ class CodexChatBackend(
     val rateLimits: StateFlow<CodexRateLimits?> = _rateLimits.asStateFlow()
     internal val _focusedNativeAccount = MutableStateFlow<Pair<String, NativeThreadAccount>?>(null)
     val focusedNativeAccount = _focusedNativeAccount.asStateFlow()
-    val chatRateLimits: StateFlow<CodexRateLimits?> = combine(store.currentConversation, _rateLimits, focusedNativeAccount) { conv, defaults, focused ->
-        val owner = conv?.takeIf { it.agent == AgentKind.CODEX }?.id?.let(::nativeRuntimeId)
-        if (owner == null || owner == defaultAccountScope()) defaults
-        else focused?.takeIf { it.first == conv?.id }?.second?.limits
-    }.stateIn(backendScope, SharingStarted.Eagerly, null)
+    val chatRateLimits: StateFlow<CodexRateLimits?> = createChatRateLimits()
     internal val _login = MutableStateFlow<CodexLogin?>(null)
     /** The sign-in in progress, if any. */
     val login: StateFlow<CodexLogin?> = _login.asStateFlow()
@@ -194,10 +107,7 @@ class CodexChatBackend(
     val nativeServiceTierChoice: StateFlow<NativeServiceTierChoice?> = _nativeServiceTierChoice.asStateFlow()
 
     /** Shared service-tier choices for the full model picker and next-turn controls. */
-    fun serviceTierOptions(tiers: List<NativeServiceTier>?): List<NativeServiceTier> =
-        if (tiers.isNullOrEmpty()) emptyList() else listOf(
-            NativeServiceTier("default", application.getString(R.string.agent_control_standard), "")
-        ) + tiers
+    fun serviceTierOptions(tiers: List<NativeServiceTier>?): List<NativeServiceTier> = serviceTierOptionsImpl(tiers)
 
     internal val _modelsError = MutableStateFlow<String?>(null)
     val modelsError: StateFlow<String?> = _modelsError.asStateFlow()
@@ -215,7 +125,7 @@ class CodexChatBackend(
     // Revisions already dispatched to CLI. Newer choices are next-turn input,
     // not server settings, and must survive unrelated native notifications.
     internal fun controlRevisions() = Triple(modelSelectionRevision.get(), effortSelectionRevision.get(), planSelectionRevision.get())
-    @Volatile private var submittedControls = Triple(0L, 0L, 0L)
+    @Volatile internal var submittedControls = Triple(0L, 0L, 0L)
     internal var nativeControlsRevision = 0L
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
@@ -223,15 +133,11 @@ class CodexChatBackend(
     data class PersistentModeSelection(val modelId: String, val enabled: Boolean)
 
     internal data class PersistentRestore(val conversationId: String, val modelId: String, val effort: String)
-    @Volatile private var persistentRestore: PersistentRestore? = null
+    @Volatile internal var persistentRestore: PersistentRestore? = null
 
-    val persistentMode: Flow<PersistentModeSelection?> = combine(efforts, effort, selectedModelId) { _, current, modelId ->
-        CodexPersistentModeOptions(modelEfforts[modelId].orEmpty()).persistentEffort?.let {
-            PersistentModeSelection(modelId, isCodexPersistentEffort(current))
-        }
-    }.distinctUntilChanged()
+    val persistentMode: Flow<PersistentModeSelection?> = createPersistentMode()
     internal val permissionSelectionRevision = java.util.concurrent.atomic.AtomicLong()
-    @Volatile private var validatingPermission: Pair<String, Long>? = null
+    @Volatile internal var validatingPermission: Pair<String, Long>? = null
     internal val requestedPermission = MutableStateFlow("inherit")
     val permissionMode: StateFlow<String> = requestedPermission.asStateFlow()
     internal val _effectivePermission = MutableStateFlow<CodexEffectivePermission?>(null)
@@ -277,13 +183,13 @@ class CodexChatBackend(
     /** Codex's commands and the skills it has, for the "/" menu of a Codex chat. */
     val slashCommands: StateFlow<List<ai.antigem.data.remote.SlashCommandItem>> = _slashCommands.asStateFlow()
     // skill name → SKILL.md path (a "/name" message is sent as that skill)
-    @Volatile private var skillPaths: Map<String, String> = emptyMap()
+    @Volatile internal var skillPaths: Map<String, String> = emptyMap()
 
     internal val _notice = MutableStateFlow<String?>(null)
     /** Retry / reroute notice of the chat on screen. */
     val notice: StateFlow<String?> = _notice.asStateFlow()
 
-    private val _cliJob = MutableStateFlow<CodexCliJob?>(null)
+    internal val _cliJob = MutableStateFlow<CodexCliJob?>(null)
     /** The last install / update of Codex started from the app. */
     val cliJob: StateFlow<CodexCliJob?> = _cliJob.asStateFlow()
 
@@ -310,7 +216,7 @@ class CodexChatBackend(
      * The chat the screen asked for last, set at once on the caller's thread. The worker catches up later: a slower load
      * of a chat opened before must not show its result (or end the loading state) for the chat opened after it.
      */
-    @Volatile private var wantedId: String? = null
+    @Volatile internal var wantedId: String? = null
     /** Threads that exist in Codex (a new chat exists only in the app until its first message). */
     internal val created = java.util.Collections.synchronizedSet(HashSet<String>())
     internal val running = HashSet<String>()
@@ -327,205 +233,46 @@ class CodexChatBackend(
     internal val eventStreams = mutableMapOf<RustCodexRuntime.Binding?, EventStream>()
     internal var turnStartedAt = 0L
     internal var loopJob: Job? = null
-    private var eventsJob: Job? = null
+    internal var eventsJob: Job? = null
     internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 80, ::emitNow)
     internal val historyPublisher = AgentCoalescingTask(backendScope, kotlin.coroutines.EmptyCoroutineContext, 700) { refreshThreads() }
     // reasoning efforts per model id, and each model's default
-    @Volatile private var modelEfforts: Map<String, List<String>> = emptyMap()
-    @Volatile private var modelEffortDescriptions: Map<String, Map<String, String>> = emptyMap()
-    @Volatile private var modelDefaultEffort: Map<String, String> = emptyMap()
+    @Volatile internal var modelEfforts: Map<String, List<String>> = emptyMap()
+    @Volatile internal var modelEffortDescriptions: Map<String, Map<String, String>> = emptyMap()
+    @Volatile internal var modelDefaultEffort: Map<String, String> = emptyMap()
 
     // ------------------------------------------------------------------ lifecycle
 
     /** Codex is enabled: check the server, load account, models and chats, follow the event stream. */
     internal fun isFocusedNativeChat(conversation: Conversation? = store.currentConversation.value): Boolean =
-        conversation?.agent == AgentKind.CODEX && conversation.acpProvider == null &&
-            !conversation.paseo && !conversation.isCloud
+        isFocusedNativeChatImpl(conversation)
 
-    internal fun isFocusedDefaultChat(conversation: Conversation? = store.currentConversation.value): Boolean {
-        if (conversation == null || !isFocusedNativeChat(conversation)) return false
-        val owner = nativeRuntimeId(conversation.id)
-        return owner == null || owner == ai.antigem.data.local.RuntimeEnvironments.current(application).id
-    }
+    internal fun isFocusedDefaultChat(conversation: Conversation? = store.currentConversation.value): Boolean =
+        isFocusedDefaultChatImpl(conversation)
 
-    fun start() {
-        if (loopJob?.isActive == true) return
-        loopJob = backendScope.launch {
-            // Local status/account reads can launch app-server. Only the focused
-            // chat requests that initial connection; the UI loads its own catalogue.
-            launch {
-                store.currentConversation.map { isFocusedDefaultChat(it) }.distinctUntilChanged().collect { focused ->
-                    if (focused && client.usesRustRuntime()) {
-                        refreshStatus()
-                    }
-                }
-            }
-            if (!client.usesRustRuntime()) {
-                refreshStatus()
-                if (_state.value == CodexState.READY || _state.value == CodexState.SIGNED_OUT) refreshModels()
-                if (_state.value == CodexState.READY) refreshSkills()
-            } else if (!isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null) {
-                _state.value = CodexState.INACTIVE
-            }
-            while (isActive) {
-                refreshThreadsPeriodically()
-                delay(if (_state.value == CodexState.READY) 60_000 else 15_000)
-                if (_state.value != CodexState.READY &&
-                    (!client.usesRustRuntime() || isFocusedDefaultChat() ||
-                        RustCodexRuntime.existingBinding(application) != null)) refreshStatus()
-            }
-        }
-        eventsJob = backendScope.launch(worker) {
-            kotlinx.coroutines.coroutineScope {
-                val jobs = mutableMapOf<RustCodexRuntime.Binding?, Job>()
-                val auth = AuthPreferences.getInstance(application)
-                var remoteScope: String? = null
-                combine(RustCodexRuntime.bindingRevision,
-                    ai.antigem.data.local.LocalServerManager.rustHostStatus,
-                    auth.observeRemoteMode(), auth.agyBridgeHttpUrl,
-                    ai.antigem.data.local.RuntimeEnvironments.observeCurrent(application)) { _, _, _, _, _ -> Unit }.collect {
-                    val selectedRemote = defaultAccountScope().takeIf { AuthPreferences.isRemoteEndpoint() }
-                    if (remoteScope != selectedRemote) {
-                        jobs.remove(null)?.cancel()
-                        eventStreams.remove(null)
-                        loginAttempts.remove(null)
-                        earlyLoginCompletions.keys.removeAll { it.first == null }
-                        remoteScope = selectedRemote
-                    }
-                    val bindings = if (client.usesRustRuntime()) RustCodexRuntime.activeBindings(application)
-                        else listOf(null)
-                    for (binding in jobs.keys.toList() - bindings.toSet()) {
-                        jobs.remove(binding)?.cancel()
-                        eventStreams.remove(binding)
-                        loginAttempts.remove(binding)
-                        pendingAll.values.removeAll { it.binding === binding }
-                        emitNow()
-                    }
-                    for (binding in bindings) {
-                        if (jobs[binding]?.isActive == true) continue
-                        val stream = EventStream(binding)
-                        eventStreams[binding] = stream
-                        jobs[binding] = launch { followEvents(stream) }
-                    }
-                    publishLogin()
-                }
-            }
-        }
-    }
+    fun start() = startImpl()
 
-    internal fun controlsDefault(binding: RustCodexRuntime.Binding?): Boolean =
-        if (binding == null) AuthPreferences.isRemoteEndpoint()
-        else !AuthPreferences.isRemoteEndpoint() && RustCodexRuntime.existingBinding(application) === binding
+    internal fun controlsDefault(binding: RustCodexRuntime.Binding?): Boolean = controlsDefaultImpl(binding)
 
     /** Codex was turned off: stop everything and forget its chats. */
-    fun stop() {
-        loopJob?.cancel(); loopJob = null
-        eventsJob?.cancel(); eventsJob = null
-        historyPublisher.cancel()
-        limitsJob?.cancel(); limitsJob = null
-        messagePublisher.cancel()
-        historyRefreshQueue.cancel()
-        historyReads.clear()
-        detach()
-        _conversations.value = emptyList()
-        _login.value = null
-        _account.value = null
-        _rateLimits.value = null
-        _status.value = null
-        _state.value = CodexState.DISABLED
-        backendScope.launch(worker) {
-            loginAttempts.clear()
-            startingLogin.clear()
-            earlyLoginCompletions.clear()
-            if (!RustCodexRuntime.isAgentEnabled(application)) {
-                conversationCatalog.localRows.clear()
-                conversationCatalog.nativeRows = emptyList()
-                pendingAll.clear()
-                running.clear()
-                shadows.clear()
-                sentTo.clear()
-                created.clear()
-                eventStreams.clear()
-                runCatching { RustCodexRuntime.stopIfDisabled(application) }
-            }
-        }
-    }
+    fun stop() = stopImpl()
 
     /** Leaves the chat on screen (another agent's chat opens). */
-    override fun detach() {
-        _effectivePermission.value = null
-        nativeChildParents.clear()
-        requestedPermission.value = "inherit"
-        _nativeServiceTierChoice.value = null
-        _nativeServiceTiers.value = emptyMap()
-        nativeModePresets.value = emptyList()
-        wantedId = null
-        _isStreaming.value = false
-        _isLoadingConversation.value = false
-        _pendingApprovals.value = emptyList()
-        _queuedMessages.value = emptyList()
-        _notice.value = null
-        _runState.value = AgentRunSnapshot.IDLE
-        _contextState.value = ContextWindowState.EMPTY
-        _sessionUsage.value = SessionUsageSummary.EMPTY
-        backendScope.launch(worker) {
-            effectivePermissionJob?.cancel(); effectivePermissionJob = null
-            queueRefreshJob?.cancel(); queueRefreshJob = null
-            queueReadSequence++
-            switchTo(null)
-            _messages.value = emptyList()
-        }
-    }
+    override fun detach() = detachImpl()
 
     /** Selection changes reset only settings state; active threads retain their bindings. */
-    fun onDefaultRuntimeChanged() {
-        cliObserver.refresh()
-        limitsJob?.cancel(); limitsJob = null
-        _account.value = null
-        _rateLimits.value = null
-        _status.value = null
-        _state.value = CodexState.CHECKING
-        if (AuthPreferences.isRemoteEndpoint() || isFocusedDefaultChat()) retryConnections()
-        else backendScope.launch {
-            // Switching back to an existing service does not produce another
-            // attachment event. Refresh the selected history without disturbing
-            // the open conversation in another environment.
-            RustCodexRuntime.existingBinding(application)?.let { refreshThreads(it) }
-        }
-    }
+    fun onDefaultRuntimeChanged() = onDefaultRuntimeChangedImpl()
 
-    override fun retryConnections() {
-        backendScope.launch {
-            if (!client.usesRustRuntime() || !isFocusedNativeChat() || isFocusedDefaultChat()) {
-                refreshStatus(showProgress = true)
-            }
-            refreshModels()
-            refreshThreads()
-            backendScope.launch(worker) { attachedId?.takeIf { it in created }?.let { reload(it) } }
-        }
-    }
+    override fun retryConnections() = retryConnectionsImpl()
 
-    override fun onAppForegrounded() {
-        backendScope.launch {
-            if (!client.usesRustRuntime() || RustCodexRuntime.existingBinding(application) != null) refreshStatus()
-            refreshThreads()
-            backendScope.launch(worker) { attachedId?.takeIf { it in created }?.let { reload(it) } }
-        }
-    }
+    override fun onAppForegrounded() = onAppForegroundedImpl()
 
     /**
      * Asks the bridge whether Codex is there and signed in. An unreachable bridge right after the app starts keeps
      * "Checking…" and is asked again every 2 s (the local server is still coming up).
      */
     /** Marks an idle, retired local Codex daemon as not running instead of showing an error. */
-    suspend fun markInactiveIfIdle() {
-        if (!client.usesRustRuntime()) return
-        if (isFocusedDefaultChat() || RustCodexRuntime.existingBinding(application) != null) return
-        if (_state.value !in setOf(CodexState.DISABLED, CodexState.NOT_INSTALLED, CodexState.OUTDATED)) {
-            _state.value = CodexState.INACTIVE
-            _status.value = _status.value?.copy(error = null)
-        }
-    }
+    suspend fun markInactiveIfIdle() = markInactiveIfIdleImpl()
 
     suspend fun refreshStatus(showProgress: Boolean = false) = refreshStatusImpl(showProgress)
 
@@ -538,29 +285,12 @@ class CodexChatBackend(
 
     internal fun limitsOf(o: JsonObject?) : CodexRateLimits? = limitsOfImpl(o)
 
-    private val cliObserver by lazy {
-        AgentCliJobObserver(backendScope, "Codex", _cliJob, client::startCliJob, client::cliJob,
-            waitThroughMissing = true, notify = { _toasts.tryEmit(it) },
-            onFinished = { ok ->
-                refreshStatus()
-                if (ok) {
-                    refreshModels()
-                    refreshThreads()
-                }
-            })
-    }
+    internal val cliObserver by lazy { createCliObserver() }
 
     fun startCliJob(action: String) = cliObserver.start(action)
     fun refreshCliJob() = cliObserver.refresh()
 
-    fun restartServer(onDone: (String?) -> Unit = {}) {
-        backendScope.launch {
-            val r = client.restart()
-            refreshStatus()
-            refreshModels()
-            onDone(r.exceptionOrNull()?.message)
-        }
-    }
+    fun restartServer(onDone: (String?) -> Unit = {}) = restartServerImpl(onDone)
 
     // ------------------------------------------------------------------ account
 
@@ -585,13 +315,10 @@ class CodexChatBackend(
 
     internal val bootCache = CodexBootCache(application)
     internal val modelReadRevision = java.util.concurrent.atomic.AtomicLong()
-    @Volatile private var modelCatalogOwner: Pair<String, String?>? = null
+    @Volatile internal var modelCatalogOwner: Pair<String, String?>? = null
 
     init {
-        val origin = defaultAccountScope()
-        if (restoreCachedCatalog(origin)) {
-            modelCatalogOwner = origin to null
-        }
+        initCachedCatalog()
     }
 
     fun refreshModels() = refreshModelsImpl()
@@ -702,16 +429,7 @@ class CodexChatBackend(
     enum class AppCommand { MODEL_PICKER, SETTINGS, MCP, NEW_CHAT, GOAL, BACKGROUND_TERMINALS, SUBAGENTS }
 
     /** The app action of [text] ("/model", "/status"…), or null when it is not one. */
-    fun appCommand(text: String): AppCommand? = when (text.trim().lowercase()) {
-        "/model", "/models" -> AppCommand.MODEL_PICKER
-        "/status", "/usage", "/limits", "/account", "/login", "/logout" -> AppCommand.SETTINGS
-        "/mcp" -> AppCommand.MCP
-        "/goal" -> AppCommand.GOAL
-        "/agents", "/subagents" -> AppCommand.SUBAGENTS
-        "/ps", "/clean" -> AppCommand.BACKGROUND_TERMINALS
-        "/new", "/clear" -> AppCommand.NEW_CHAT
-        else -> null
-    }
+    fun appCommand(text: String): AppCommand? = appCommandImpl(text)
 
     data class NativeGoal(
         val threadId: String, val objective: String, val status: String,
@@ -810,12 +528,7 @@ class CodexChatBackend(
         internal val generation: Long? = null
     )
 
-    internal fun requireCurrentCodexThread(threadId: String) {
-        val current = store.currentConversation.value
-        check(current?.agent == AgentKind.CODEX && current.id == threadId && wantedId == threadId) {
-            "当前 Codex 会话已切换，请重新打开管理面板。"
-        }
-    }
+    internal fun requireCurrentCodexThread(threadId: String) = requireCurrentCodexThreadImpl(threadId)
 
     data class NativeInstructionField(
         val key: String,
@@ -856,16 +569,7 @@ class CodexChatBackend(
     ) : Result<Unit> = writeModelInstructionsImpl(text, target)
 
     // The documented Codex config keys, not an independent prompt store.
-    internal val nativeInstructionKeys = linkedMapOf(
-        "developer_instructions" to false,
-        "model_instructions_file" to false,
-        "experimental_compact_prompt_file" to false,
-        "include_environment_context" to true,
-        "include_environment_context_time" to true,
-        "include_permissions_instructions" to true,
-        "include_apps_instructions" to true,
-        "include_collaboration_mode_instructions" to true
-    )
+    internal val nativeInstructionKeys = createNativeInstructionKeys()
 
     suspend fun nativeInstructionSettings(target: String = mcpSettingsTarget()): Result<NativeInstructionSettings> = runCatching {
         readInstructionSettings(mcpBinding(null, target), target)
@@ -1094,29 +798,9 @@ class CodexChatBackend(
         /** The small model Codex's own app names chats with (when the plan offers it; else the chat's model). */
         internal const val TITLE_MODEL = "gpt-5.6-luna"
         /** One title of at most 36 characters, as Codex's own app asks for it. */
-        internal val TITLE_SCHEMA = buildJsonObject {
-            put("type", "object")
-            put("properties", buildJsonObject {
-                put("title", buildJsonObject { put("type", "string"); put("minLength", 1); put("maxLength", 36) })
-            })
-            put("required", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive("title"))))
-            put("additionalProperties", false)
-        }
+        internal val TITLE_SCHEMA = createCodexTitleSchema()
 
         /** Codex's own commands in the "/" menu of a Codex chat. */
-        val BUILTIN_COMMANDS = listOf(
-            ai.antigem.data.remote.SlashCommandItem("goal", "/goal", "原生持续目标、预算与进度管理", "app"),
-            ai.antigem.data.remote.SlashCommandItem("agents", "/agents", "查看原生子 Agent 及独立执行历史", "app"),
-            ai.antigem.data.remote.SlashCommandItem("ps", "/ps", "查看和管理 Codex 原生后台终端", "app"),
-            ai.antigem.data.remote.SlashCommandItem("compact", "/compact", "总结此前的对话以释放上下文", "command"),
-            ai.antigem.data.remote.SlashCommandItem("review", "/review", "检查尚未提交的改动（或：/review 要检查什么）", "command"),
-            ai.antigem.data.remote.SlashCommandItem("plan", "/plan", "计划模式：动手前先规划（或：/plan 任务）", "command"),
-            ai.antigem.data.remote.SlashCommandItem("fork", "/fork", "把这个聊天复制成新聊天", "command"),
-            ai.antigem.data.remote.SlashCommandItem("model", "/model", "选择模型", "app"),
-            ai.antigem.data.remote.SlashCommandItem("status", "/status", "账号、额度限制和设置", "app"),
-            ai.antigem.data.remote.SlashCommandItem("mcp", "/mcp", "Codex 可用的 MCP 服务", "app"),
-            ai.antigem.data.remote.SlashCommandItem("new", "/new", "新建 Codex 聊天", "app")
-        )
+        val BUILTIN_COMMANDS = createCodexBuiltinCommands()
     }
 }
-
