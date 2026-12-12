@@ -9,9 +9,6 @@
     <string name="agclio_attachment_menu_dsh_session_ref">\@引用会话</string>
     <string name="agclio_attachment_menu_dsh_trajectory">轨迹账本</string>
     <string name="agclio_attachment_menu_dsh_goal">目标</string>
-    <string name="agclio_attachment_menu_dsh_agent_preset">Agent 预设</string>
-    <string name="agclio_dsh_agent_preset_title">Agent 预设</string>
-    <string name="agclio_dsh_agent_preset_empty">暂无可用预设</string>
     <string name="agclio_dsh_current_goal">当前目标</string>
     <string name="agclio_dsh_no_active_goal">当前会话没有活跃目标。</string>
 </resources>

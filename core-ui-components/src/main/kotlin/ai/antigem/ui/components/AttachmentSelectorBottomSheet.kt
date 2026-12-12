@@ -66,7 +66,6 @@ fun AttachmentSelectorBottomSheet(
     onOpenDshSessionRef: (() -> Unit)? = null,
     onOpenDshTrajectory: (() -> Unit)? = null,
     onOpenDshGoal: (() -> Unit)? = null,
-    onOpenDshAgentPreset: (() -> Unit)? = null,
     anchor: IntRect? = null
 ) {
     val menuPadding = AgclioDesign.spacing.sm
@@ -99,8 +98,7 @@ fun AttachmentSelectorBottomSheet(
                         (codexPersistentModeEnabled != null && onSetCodexPersistentMode != null) ||
                         onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null ||
                         (paseoFoldLabel != null && onTogglePaseoFold != null) || onDelegatePaseoTask != null ||
-                        onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null ||
-                        onOpenDshAgentPreset != null) {
+                        onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null) {
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs))
                     }
                     if (onOpenSkills != null) {
@@ -142,9 +140,6 @@ fun AttachmentSelectorBottomSheet(
                     }
                     if (onOpenDshGoal != null) {
                         AttachmentAction(stringResource(R.string.agclio_attachment_menu_dsh_goal), DsRoundedIcons.Plan, afterClose == null) { close { onOpenDshGoal() } }
-                    }
-                    if (onOpenDshAgentPreset != null) {
-                        AttachmentAction(stringResource(R.string.agclio_attachment_menu_dsh_agent_preset), DsRoundedIcons.Agent, afterClose == null) { close { onOpenDshAgentPreset() } }
                     }
                     if (onOpenNativeCli != null) {
                         AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {
