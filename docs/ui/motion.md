@@ -47,7 +47,7 @@
 | 编号 | 用途 | 归属与行为 |
 | --- | --- | --- |
 | S01 | Agent 思考与执行呼吸圆点 | `AgentWorkingGlyph`；呼吸与扩散，结束或减少动效时静态。 |
-| S02 | Agent 运行胶囊 | TurnStatusPill / AgentRunSnapshot；呼吸弧线、完成勾选变形，由真实阶段驱动；专用缓动由 AppMotion.Easings.RunArcBreathing / RunCompletionPop 管理 |
+| S02 | Agent 运行胶囊 | 由真实运行阶段驱动，不用动画模拟进度 |
 | S03 | 输入框流光 | 聊天输入组件；保留主题与现有执行状态契约 |
 | S04 | 滚动边缘回弹 | BouncyOverscroll；由真实滚动和物理参数驱动 |
 | S05 | 悬浮导航拖动与吸附 | FloatingSwitcherWidget；跟手移动、吸附与取消 |
