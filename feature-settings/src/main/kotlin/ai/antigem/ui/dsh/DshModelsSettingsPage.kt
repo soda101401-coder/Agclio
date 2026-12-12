@@ -19,7 +19,6 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
-import ai.antigem.ui.settings.SettingsSubPage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -306,65 +305,47 @@ fun DshModelsSettingsPage(
 
     // Add provider dedicated subpage
     if (showAddCard) {
-        SettingsSubPage(title = "添加模型提供方", onBack = { showAddCard = false }) {
-            feedback?.let { (msg, ok) ->
-                DsHintBanner(
-                    text = msg,
-                    icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
-                    tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                    actionLabel = "关闭",
-                    onAction = { feedback = null }
-                )
-            }
-            AddProviderCard(
-                backend = backend,
-                mode = if (dormantCatalogRows.isEmpty()) AddProviderMode.CUSTOM else addMode,
-                onModeChange = { addMode = it },
-                dormantCatalogRows = dormantCatalogRows,
-                takenRoutes = takenRoutes,
-                namespaces = namespaces,
-                busy = busy,
-                onBusyChange = { busy = it },
-                onSuccess = { msg ->
-                    showAddCard = false
-                    feedback = msg to true
-                    reload(refreshCatalog = true)
-                },
-                onError = { err -> feedback = err to false },
-                onCancel = { showAddCard = false }
-            )
-        }
+        AddProviderSubPage(
+            backend = backend,
+            mode = if (dormantCatalogRows.isEmpty()) AddProviderMode.CUSTOM else addMode,
+            onModeChange = { addMode = it },
+            dormantCatalogRows = dormantCatalogRows,
+            takenRoutes = takenRoutes,
+            namespaces = namespaces,
+            busy = busy,
+            feedback = feedback,
+            onDismissFeedback = { feedback = null },
+            onBusyChange = { busy = it },
+            onSuccess = { msg ->
+                showAddCard = false
+                feedback = msg to true
+                reload(refreshCatalog = true)
+            },
+            onError = { err -> feedback = err to false },
+            onCancel = { showAddCard = false }
+        )
     }
 
     // Active editor dedicated subpage
     editingProvider?.let { target ->
         val ns = namespaces[target.entry.settingsNs]
         if (ns != null) {
-            SettingsSubPage(title = "配置 · ${target.entry.displayName}", onBack = { editingProvider = null }) {
-                feedback?.let { (msg, ok) ->
-                    DsHintBanner(
-                        text = msg,
-                        icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
-                        tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                        actionLabel = "关闭",
-                        onAction = { feedback = null }
-                    )
-                }
-                EditProviderCard(
-                    backend = backend,
-                    row = target,
-                    namespace = ns,
-                    busy = busy,
-                    onBusyChange = { busy = it },
-                    onSuccess = { msg ->
-                        editingProvider = null
-                        feedback = msg to true
-                        reload(refreshCatalog = true)
-                    },
-                    onError = { err -> feedback = err to false },
-                    onCancel = { editingProvider = null }
-                )
-            }
+            EditProviderSubPage(
+                backend = backend,
+                row = target,
+                namespace = ns,
+                busy = busy,
+                feedback = feedback,
+                onDismissFeedback = { feedback = null },
+                onBusyChange = { busy = it },
+                onSuccess = { msg ->
+                    editingProvider = null
+                    feedback = msg to true
+                    reload(refreshCatalog = true)
+                },
+                onError = { err -> feedback = err to false },
+                onCancel = { editingProvider = null }
+            )
         }
     }
 
@@ -433,6 +414,7 @@ private fun ProviderSummaryRow(
         title = row.entry.displayName,
         meta = meta,
         menuLabel = "提供方操作",
+        onClick = if (canEdit && !busy) onEdit else null,
         menu = if (canEdit || row.removable) {
             {
                 if (canEdit) {

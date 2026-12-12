@@ -7,28 +7,32 @@ import ai.antigem.protocol.dsh.DshDiscoveredModel
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsContentCard
-import ai.antigem.ui.settings.SettingsInsetBlock
+import ai.antigem.ui.settings.SettingsKeyValueCard
+import ai.antigem.ui.settings.SettingsKeyValueItem
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSubPage
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -103,11 +106,13 @@ internal data class ProviderRowState(
 internal enum class AddProviderMode { CATALOG, CUSTOM }
 
 @Composable
-internal fun EditProviderCard(
+internal fun EditProviderSubPage(
     backend: DshChatBackend,
     row: ProviderRowState,
     namespace: DshSettingsNamespace,
     busy: Boolean,
+    feedback: Pair<String, Boolean>?,
+    onDismissFeedback: () -> Unit,
     onBusyChange: (Boolean) -> Unit,
     onSuccess: (String) -> Unit,
     onError: (String) -> Unit,
@@ -121,54 +126,154 @@ internal fun EditProviderCard(
     var modelsDraft by remember(row.entry.provider) { mutableStateOf(row.currentModels) }
     var confirmClearKey by remember(row.entry.provider) { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
-        SettingsContentCard {
-            Text(
-                "路由 ${row.entry.provider} · 命名空间 ${row.entry.settingsNs}",
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    fun saveChanges() {
+        val trimmedKey = apiKeyDraft.trim()
+        val trimmedUrl = baseUrlDraft.trim()
+        if (trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey)) {
+            onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
+            return
+        }
+        if (trimmedUrl.isNotEmpty() && !isValidHttpUrl(trimmedUrl)) {
+            onError("Base URL 必须以 http:// 或 https:// 开头")
+            return
+        }
+        val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
+        val basePath = row.entry.settingsPath
+        val ops = buildList {
+            if (trimmedKey.isNotEmpty() && row.apiKeyEnv == null) {
+                add(DshSettingsOp.Set(basePath + "apiKeyEnv", JsonPrimitive(keyRef)))
+            }
+            if (trimmedUrl != row.currentBaseUrl.orEmpty()) {
+                if (trimmedUrl.isEmpty()) add(DshSettingsOp.Unset(basePath + "baseURL"))
+                else add(DshSettingsOp.Set(basePath + "baseURL", JsonPrimitive(trimmedUrl)))
+            }
+            if (row.entry.declared) {
+                val dn = displayNameDraft.trim()
+                if (dn != row.entry.displayName) {
+                    if (dn.isEmpty()) add(DshSettingsOp.Unset(basePath + "displayName"))
+                    else add(DshSettingsOp.Set(basePath + "displayName", JsonPrimitive(dn)))
+                }
+                if (protocolDraft != row.currentProtocol) {
+                    add(DshSettingsOp.Set(basePath + "api", JsonPrimitive(protocolDraft)))
+                }
+            }
+            val validModels = modelsDraft.filter { it.id.isNotBlank() }
+            if (validModels != row.currentModels) {
+                if (validModels.isEmpty()) add(DshSettingsOp.Unset(basePath + "models"))
+                else add(DshSettingsOp.Set(basePath + "models", encodeModelRows(validModels)))
+            }
+        }
+        scope.launch {
+            onBusyChange(true)
+            var errMsg: String? = null
+            if (ops.isNotEmpty()) {
+                backend.mutateSettings(row.entry.settingsNs, ops, namespace.revision)
+                    .onFailure { errMsg = it.message ?: "保存提供方配置失败" }
+            }
+            if (errMsg == null && trimmedKey.isNotEmpty()) {
+                backend.setCredential(keyRef, trimmedKey)
+                    .onFailure { errMsg = it.message ?: "更新 API Key 失败" }
+            }
+            onBusyChange(false)
+            if (errMsg != null) onError(errMsg!!)
+            else onSuccess("已更新「${row.entry.displayName}」")
+        }
+    }
 
-        DsTextField(
-            value = apiKeyDraft,
-            onValueChange = { apiKeyDraft = it },
-            label = if (row.credential?.configured == true) "更新 API Key（留空保持当前密钥）" else "API Key",
-            placeholder = row.credential?.masked ?: "粘贴新的 API Key",
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth()
-        )
+    val credentialSummary = when {
+        row.credential?.configured == true -> buildString {
+            append(row.credential.masked?.takeIf { it.isNotBlank() } ?: "已配置")
+            row.credential.source?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+        }
+        row.active -> "已就绪（内置/登录鉴权）"
+        else -> "未配置"
+    }
 
-        if (row.entry.declared) {
-            DsTextField(
-                value = displayNameDraft,
-                onValueChange = { displayNameDraft = it },
-                label = "显示名称",
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text("接口协议", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DsSlidingSelector(
-                options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
-                selected = protocolDraft,
-                onSelect = { protocolDraft = it },
-                style = DsSlidingSelectorStyle.Soft,
-                modifier = Modifier.fillMaxWidth()
+    SettingsSubPage(
+        title = "配置 · ${row.entry.displayName}",
+        onBack = { if (!busy) onCancel() },
+        onSave = { saveChanges() },
+        canSave = !busy
+    ) {
+        feedback?.let { (msg, ok) ->
+            DsHintBanner(
+                text = msg,
+                icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
+                tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
+                actionLabel = "关闭",
+                onAction = onDismissFeedback
             )
         }
 
-        DsTextField(
-            value = baseUrlDraft,
-            onValueChange = { baseUrlDraft = it },
-            label = "Base URL",
-            placeholder = row.entry.defaultBaseURL ?: "留空使用默认端点",
-            singleLine = true,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth()
-        )
+        SettingsSection(title = "提供方信息") {
+            val infoRows = buildList {
+                add(SettingsKeyValueItem("路由 ID", row.entry.provider, monospace = true))
+                if (row.entry.settingsNs.isNotBlank()) {
+                    add(SettingsKeyValueItem("配置命名空间", row.entry.settingsNs, monospace = true))
+                }
+                add(SettingsKeyValueItem("凭证状态", credentialSummary))
+                row.entry.defaultBaseURL?.takeIf { it.isNotBlank() }?.let { url ->
+                    add(SettingsKeyValueItem("默认端点", url, monospace = true))
+                }
+            }
+            SettingsKeyValueCard(rows = infoRows)
+        }
+
+        SettingsSection(title = "连接与鉴权") {
+            SettingsContentCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (row.entry.declared) {
+                        DsTextField(
+                            value = displayNameDraft,
+                            onValueChange = { displayNameDraft = it },
+                            label = "显示名称",
+                            singleLine = true,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "接口协议",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            DsSlidingSelector(
+                                options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
+                                selected = protocolDraft,
+                                onSelect = { protocolDraft = it },
+                                style = DsSlidingSelectorStyle.Soft,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    DsPasswordField(
+                        value = apiKeyDraft,
+                        onValueChange = { apiKeyDraft = it },
+                        label = if (row.credential?.configured == true) "更新 API Key" else "API Key",
+                        showDescription = "显示密钥",
+                        hideDescription = "隐藏密钥",
+                        supportingText = if (row.credential?.configured == true) {
+                            "留空保持当前密钥（${row.credential.masked ?: "已保存"}）"
+                        } else {
+                            "粘贴新的 API Key，将写入本机安全存储"
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    DsTextField(
+                        value = baseUrlDraft,
+                        onValueChange = { baseUrlDraft = it },
+                        label = "Base URL",
+                        placeholder = row.entry.defaultBaseURL ?: "留空使用默认端点",
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
 
         ModelListSection(
             models = modelsDraft,
@@ -195,77 +300,18 @@ internal fun EditProviderCard(
             }
         )
 
-        DsActionPair(
-            secondaryLabel = "取消",
-            primaryLabel = if (busy) "保存中…" else "保存修改",
-            onSecondary = onCancel,
-            secondaryEnabled = !busy,
-            primaryEnabled = !busy,
-            primaryLoading = busy,
-            onPrimary = {
-                val trimmedKey = apiKeyDraft.trim()
-                val trimmedUrl = baseUrlDraft.trim()
-                if (trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey)) {
-                    onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
-                    return@DsActionPair
-                }
-                if (trimmedUrl.isNotEmpty() && !isValidHttpUrl(trimmedUrl)) {
-                    onError("Base URL 必须以 http:// 或 https:// 开头")
-                    return@DsActionPair
-                }
-                val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
-                val basePath = row.entry.settingsPath
-                val ops = buildList {
-                    if (trimmedKey.isNotEmpty() && row.apiKeyEnv == null) {
-                        add(DshSettingsOp.Set(basePath + "apiKeyEnv", JsonPrimitive(keyRef)))
-                    }
-                    if (trimmedUrl != row.currentBaseUrl.orEmpty()) {
-                        if (trimmedUrl.isEmpty()) add(DshSettingsOp.Unset(basePath + "baseURL"))
-                        else add(DshSettingsOp.Set(basePath + "baseURL", JsonPrimitive(trimmedUrl)))
-                    }
-                    if (row.entry.declared) {
-                        val dn = displayNameDraft.trim()
-                        if (dn != row.entry.displayName) {
-                            if (dn.isEmpty()) add(DshSettingsOp.Unset(basePath + "displayName"))
-                            else add(DshSettingsOp.Set(basePath + "displayName", JsonPrimitive(dn)))
-                        }
-                        if (protocolDraft != row.currentProtocol) {
-                            add(DshSettingsOp.Set(basePath + "api", JsonPrimitive(protocolDraft)))
-                        }
-                    }
-                    val validModels = modelsDraft.filter { it.id.isNotBlank() }
-                    if (validModels != row.currentModels) {
-                        if (validModels.isEmpty()) add(DshSettingsOp.Unset(basePath + "models"))
-                        else add(DshSettingsOp.Set(basePath + "models", encodeModelRows(validModels)))
-                    }
-                }
-                scope.launch {
-                    onBusyChange(true)
-                    var errMsg: String? = null
-                    if (ops.isNotEmpty()) {
-                        backend.mutateSettings(row.entry.settingsNs, ops, namespace.revision)
-                            .onFailure { errMsg = it.message ?: "保存提供方配置失败" }
-                    }
-                    if (errMsg == null && trimmedKey.isNotEmpty()) {
-                        backend.setCredential(keyRef, trimmedKey)
-                            .onFailure { errMsg = it.message ?: "更新 API Key 失败" }
-                    }
-                    onBusyChange(false)
-                    if (errMsg != null) onError(errMsg!!)
-                    else onSuccess("已更新「${row.entry.displayName}」")
-                }
-            },
-        )
-        }
         if (row.credential?.configured == true && row.credential.writable) {
-            DsDangerRow(
-                label = "清除 API Key",
-                detail = "需确认",
-                enabled = !busy,
-                onClick = { confirmClearKey = true },
-            )
+            SettingsSection(title = "危险操作") {
+                DsDangerRow(
+                    label = "清除 API Key",
+                    detail = "需确认",
+                    enabled = !busy,
+                    onClick = { confirmClearKey = true },
+                )
+            }
         }
     }
+
     if (confirmClearKey) {
         DsConfirmDialog(
             title = "清除 API Key？",
@@ -296,114 +342,137 @@ internal fun ModelListSection(
     busy: Boolean,
     onDiscover: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            "模型列表（${models.size}）",
-            style = AgclioDesign.typography.rowTitle
-        )
-        DsJoinedActionPair(
-            first = DsAction(
-                label = "拉取模型列表",
-                leadingIcon = DsRoundedIcons.Search,
-                enabled = !busy,
-                onClick = onDiscover
-            ),
-            second = DsAction(
-                label = "手动添加模型",
-                leadingIcon = DsRoundedIcons.Add,
-                enabled = !busy,
-                onClick = { onModelsChange(models + ModelRowDraft()) }
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
+    SettingsSection(title = "模型列表（${models.size}）") {
+        DsSettingsGroup(2) { idx ->
+            when (idx) {
+                0 -> DsSettingsRow(
+                    title = "拉取模型列表",
+                    subtitle = "从当前端点自动探测可用模型",
+                    icon = DsRoundedIcons.Download,
+                    showChevron = true,
+                    enabled = !busy,
+                    onClick = onDiscover
+                )
+                else -> DsSettingsRow(
+                    title = "手动添加模型",
+                    subtitle = "新增自定义模型 ID、上下文窗口与输出上限",
+                    icon = DsRoundedIcons.Add,
+                    showChevron = true,
+                    enabled = !busy,
+                    onClick = { onModelsChange(models + ModelRowDraft()) }
+                )
+            }
+        }
 
-        models.forEachIndexed { idx, row ->
-            SettingsInsetBlock(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
+        if (models.isEmpty()) {
+            Text(
+                text = "暂未添加自定义模型；留空时将使用该提供方的默认模型目录。",
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        } else {
+            models.forEachIndexed { idx, row ->
+                SettingsContentCard {
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = row.id.ifBlank { "模型 #${idx + 1}" },
-                            style = AgclioDesign.typography.rowTitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DsIconButton(
-                            icon = DsRoundedIcons.Delete,
-                            label = "删除模型",
-                            tint = MaterialTheme.colorScheme.error,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = row.name.ifBlank { row.id }.ifBlank { "模型 #${idx + 1}" },
+                                style = AgclioDesign.typography.rowTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            DsIconButton(
+                                icon = DsRoundedIcons.Delete,
+                                label = "删除模型",
+                                tint = MaterialTheme.colorScheme.error,
+                                enabled = !busy,
+                                onClick = { onModelsChange(models.filterIndexed { i, _ -> i != idx }) },
+                            )
+                        }
+                        DsTextField(
+                            value = row.id,
+                            onValueChange = { next ->
+                                onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(id = next) else m })
+                            },
+                            label = "模型 ID",
+                            placeholder = "如 gpt-4.1 / claude-sonnet-4-6",
+                            singleLine = true,
                             enabled = !busy,
-                            onClick = { onModelsChange(models.filterIndexed { i, _ -> i != idx }) },
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    }
-                    DsTextField(
-                        value = row.id,
-                        onValueChange = { next ->
-                            onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(id = next) else m })
-                        },
-                        label = "模型 ID",
-                        placeholder = "如 gpt-4.1 / claude-sonnet-4-6",
-                        singleLine = true,
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
                         DsTextField(
                             value = row.name,
                             onValueChange = { next ->
                                 onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(name = next) else m })
                             },
                             label = "显示名称（可选）",
+                            placeholder = "在模型选择器中展示的名称",
                             singleLine = true,
                             enabled = !busy,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        DsTextField(
-                            value = row.contextWindow,
-                            onValueChange = { next ->
-                                onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(contextWindow = next) else m })
-                            },
-                            label = "上下文窗口",
-                            placeholder = "128000",
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            enabled = !busy,
-                            modifier = Modifier.width(128.dp)
-                        )
-                    }
-                    DsHairlineDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !busy) {
-                                onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(supportsImages = !row.supportsImages) else m })
-                            }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            "支持图片输入（Vision）",
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        DsSwitch(
-                            checked = row.supportsImages,
-                            onCheckedChange = { checked ->
-                                onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(supportsImages = checked) else m })
-                            },
-                            enabled = !busy
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DsTextField(
+                                value = row.contextWindow,
+                                onValueChange = { next ->
+                                    onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(contextWindow = next) else m })
+                                },
+                                label = "上下文窗口",
+                                placeholder = "如 128000",
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f)
+                            )
+                            DsTextField(
+                                value = row.maxTokens,
+                                onValueChange = { next ->
+                                    onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(maxTokens = next) else m })
+                                },
+                                label = "最大输出 Tokens",
+                                placeholder = "可选，如 8192",
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        DsHairlineDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !busy) {
+                                    onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(supportsImages = !row.supportsImages) else m })
+                                }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "支持图片输入（Vision）",
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            DsSwitch(
+                                checked = row.supportsImages,
+                                onCheckedChange = { checked ->
+                                    onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(supportsImages = checked) else m })
+                                },
+                                enabled = !busy
+                            )
+                        }
                     }
                 }
             }

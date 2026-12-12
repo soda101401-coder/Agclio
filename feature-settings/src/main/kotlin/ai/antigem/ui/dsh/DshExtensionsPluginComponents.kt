@@ -173,6 +173,9 @@ internal fun DshBundleCard(
         }
     }
     val account = connectorAccount
+    val hasMenuActions = !account?.buttons.isNullOrEmpty() ||
+        (latestVersion != null && onUpdate != null) ||
+        onRemove != null
     ai.antigem.ui.designsystem.DsObjectCard(
         title = bundle.displayTitle,
         meta = buildString {
@@ -184,44 +187,46 @@ internal fun DshBundleCard(
         menuLabel = "插件操作",
         checked = bundle.enabled,
         onCheckedChange = { next -> if (!busy && bundle.readOnlyReason == null) onToggle(next) },
-        menu = {
-            account?.buttons?.forEach { button ->
-                val buttonEnabled = !connectorBusy && when (button.commandKind) {
-                    "open" -> !account.operation?.authorizationUrl.isNullOrBlank()
-                    "cancel" -> account.operation != null
-                    else -> true
+        menu = if (hasMenuActions) {
+            {
+                account?.buttons?.forEach { button ->
+                    val buttonEnabled = !connectorBusy && when (button.commandKind) {
+                        "open" -> !account.operation?.authorizationUrl.isNullOrBlank()
+                        "cancel" -> account.operation != null
+                        else -> true
+                    }
+                    val leading = when (button.commandKind) {
+                        "open" -> DsRoundedIcons.External
+                        "cancel" -> DsRoundedIcons.Close
+                        "start" -> DsRoundedIcons.Link
+                        else -> null
+                    }
+                    ai.antigem.ui.designsystem.DsActionItem(
+                        text = { Text(button.label) },
+                        leadingIcon = leading?.let { icon -> { Icon(icon, null) } },
+                        enabled = buttonEnabled,
+                        onClick = { onConnectorButton(account, button) },
+                    )
                 }
-                val leading = when (button.commandKind) {
-                    "open" -> DsRoundedIcons.External
-                    "cancel" -> DsRoundedIcons.Close
-                    "start" -> DsRoundedIcons.Link
-                    else -> null
+                if (latestVersion != null && onUpdate != null) {
+                    ai.antigem.ui.designsystem.DsActionItem(
+                        text = { Text("更新到 v$latestVersion") },
+                        leadingIcon = { Icon(DsRoundedIcons.Download, null) },
+                        enabled = !busy,
+                        onClick = { onUpdate.invoke(latestVersion) },
+                    )
                 }
-                ai.antigem.ui.designsystem.DsActionItem(
-                    text = { Text(button.label) },
-                    leadingIcon = leading?.let { icon -> { Icon(icon, null) } },
-                    enabled = buttonEnabled,
-                    onClick = { onConnectorButton(account, button) },
-                )
+                if (onRemove != null) {
+                    ai.antigem.ui.designsystem.DsActionItem(
+                        text = { Text("卸载") },
+                        leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                        destructive = true,
+                        enabled = !busy,
+                        onClick = onRemove,
+                    )
+                }
             }
-            if (latestVersion != null && onUpdate != null) {
-                ai.antigem.ui.designsystem.DsActionItem(
-                    text = { Text("更新到 v$latestVersion") },
-                    leadingIcon = { Icon(DsRoundedIcons.Download, null) },
-                    enabled = !busy,
-                    onClick = { onUpdate.invoke(latestVersion) },
-                )
-            }
-            if (onRemove != null) {
-                ai.antigem.ui.designsystem.DsActionItem(
-                    text = { Text("卸载") },
-                    leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
-                    destructive = true,
-                    enabled = !busy,
-                    onClick = onRemove,
-                )
-            }
-        },
+        } else null,
         footer = {
             readableError?.let { err ->
                 Text(err, style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)

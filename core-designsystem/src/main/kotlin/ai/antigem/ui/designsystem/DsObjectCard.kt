@@ -1,6 +1,7 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ fun DsObjectCard(
     onCheckedChange: ((Boolean) -> Unit)? = null,
     menuLabel: String = "更多操作",
     menu: (@Composable ColumnScope.() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -54,6 +56,7 @@ fun DsObjectCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(
                     horizontal = AgclioDesign.spacing.lg,
                     vertical = AgclioDesign.spacing.md,
