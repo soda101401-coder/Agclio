@@ -186,7 +186,7 @@ internal fun DshBundleCard(
         },
         menuLabel = "插件操作",
         checked = bundle.enabled,
-        onCheckedChange = { next -> if (!busy && bundle.readOnlyReason == null) onToggle(next) },
+        onCheckedChange = onToggle.takeIf { !busy && bundle.readOnlyReason == null },
         menu = if (hasMenuActions) {
             {
                 account?.buttons?.forEach { button ->
