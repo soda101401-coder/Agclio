@@ -363,39 +363,18 @@ internal fun A2UiCompareView(node: A2UiNode.Compare) {
             val accent = toneForegroundColor(item.tone)
             val badgeBg = toneContainerColor(item.tone)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = item.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
                     Text(
-                        text = item.before,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFeatureSettings = "tnum",
-                            textDecoration = TextDecoration.LineThrough
-                        ),
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "→",
-                        style = MaterialTheme.typography.titleSmall,
+                        text = item.label,
+                        style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = item.after,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        color = accent,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                     item.delta?.takeIf { it.isNotBlank() }?.let { delta ->
                         Box(
@@ -413,6 +392,38 @@ internal fun A2UiCompareView(node: A2UiNode.Compare) {
                             )
                         }
                     }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    Text(
+                        text = item.before,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFeatureSettings = "tnum",
+                            textDecoration = TextDecoration.LineThrough
+                        ),
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "→",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = item.after,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1.2f),
+                    )
                 }
             }
         }
