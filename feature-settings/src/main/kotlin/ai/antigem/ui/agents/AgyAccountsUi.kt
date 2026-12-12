@@ -7,6 +7,8 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.theme.AgclioDesign
@@ -150,99 +152,109 @@ fun AgyAccountsCard(
     }
 
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            val st = state
-            DsSettingsRow(
-                title = stringResource(R.string.upgrade_201_saved_accounts),
-                trailingText = st?.accounts?.size?.toString(),
-                showChevron = true, onClick = { expanded = !expanded }
-            )
-            DsExpandableContent(expanded = expanded) {
+        val st = state
+        DsSettingsRow(
+            title = stringResource(R.string.upgrade_201_saved_accounts),
+            icon = DsRoundedIcons.Account,
+            trailingText = st?.accounts?.size?.toString(),
+            expanded = expanded,
+            onClick = { expanded = !expanded }
+        )
+        DsExpandableContent(expanded = expanded) {
             Column {
-            if (busy) DsActivityIndicator(diameter = 14.dp)
-            when {
-                st == null && error != null -> {
-                    DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
-                }
-                st == null -> DsLoadingRow(stringResource(R.string.upgrade_201_loading))
-                !st.supported -> Text(
-                    stringResource(R.string.upgrade_201_keychain_accounts_unavailable),
-                    style = AgclioDesign.typography.rowSubtitle, color = subtle
-                )
-                else -> {
-                    // signed in with a login that has no saved copy
-                    if (st.current.signedIn && !st.current.saved) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(st.current.email.ifBlank { stringResource(R.string.upgrade_201_signed_in_account) }, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(stringResource(R.string.upgrade_201_signed_in_not_saved), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            DsButton(
-                                text = stringResource(R.string.upgrade_201_save),
-                                enabled = !busy,
-                                kind = DsButtonKind.TEXT,
-                                onClick = {
-                                    AgyAccounts.saveCurrent { err ->
-                                        if (err == null) AppToastHelper.showToast(context.getString(R.string.upgrade_201_saved_account, st.current.email), ChatToastType.SUCCESS) else failed(err)
-                                    }
-                                }
-                            )
+                DsHairlineDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    if (busy) DsActivityIndicator(diameter = 14.dp)
+                    when {
+                        st == null && error != null -> {
+                            DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
                         }
-                    }
-                    st.accounts.forEach { acc ->
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(30.dp).background(dsSoftSelectedFill(), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(acc.name.trim().take(1).uppercase().ifBlank { "?" }, style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(acc.name, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    if (acc.active) stringResource(R.string.upgrade_201_signed_in_now) else stringResource(R.string.upgrade_201_last_used, formatAccountTime(acc.usedAt.takeIf { it > 0 } ?: acc.savedAt)),
-                                    style = AgclioDesign.typography.rowSubtitle, color = subtle
-                                )
-                            }
-                            if (acc.active) {
-                                DsStatusPill(label = stringResource(R.string.upgrade_201_active), tone = DsStatusTone.SUCCESS, lifecycleDot = true)
-                            } else {
-                                DsButton(text = stringResource(R.string.upgrade_201_switch), enabled = !busy, kind = DsButtonKind.TEXT, onClick = { switchTo(acc) })
-                            }
-                            DsIconButton(
-                                icon = DsRoundedIcons.Delete,
-                                label = stringResource(R.string.upgrade_201_delete_saved_copy_label),
-                                enabled = !busy,
-                                tint = subtle,
-                                iconSize = 18.dp,
-                                onClick = {
-                                    ask = AccountsAsk(
-                                        title = context.getString(R.string.upgrade_201_delete_saved_copy, acc.name),
-                                        text = context.getString(if (acc.active) R.string.upgrade_201_delete_copy_stays_signed_in else R.string.upgrade_201_sign_in_again_after_delete),
-                                        confirm = context.getString(R.string.browser_screen_remove), destructive = true,
-                                        onConfirm = { AgyAccounts.delete(acc.email) { err -> if (err != null) failed(err) } }
+                        st == null -> DsLoadingRow(stringResource(R.string.upgrade_201_loading))
+                        !st.supported -> Text(
+                            stringResource(R.string.upgrade_201_keychain_accounts_unavailable),
+                            style = AgclioDesign.typography.rowSubtitle, color = subtle
+                        )
+                        else -> {
+                            // signed in with a login that has no saved copy
+                            if (st.current.signedIn && !st.current.saved) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(st.current.email.ifBlank { stringResource(R.string.upgrade_201_signed_in_account) }, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(stringResource(R.string.upgrade_201_signed_in_not_saved), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    DsButton(
+                                        text = stringResource(R.string.upgrade_201_save),
+                                        enabled = !busy,
+                                        kind = DsButtonKind.TEXT,
+                                        onClick = {
+                                            AgyAccounts.saveCurrent { err ->
+                                                if (err == null) AppToastHelper.showToast(context.getString(R.string.upgrade_201_saved_account, st.current.email), ChatToastType.SUCCESS) else failed(err)
+                                            }
+                                        }
                                     )
                                 }
-                            )
+                            }
+                            st.accounts.forEach { acc ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier.size(30.dp).background(dsSoftSelectedFill(), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(acc.name.trim().take(1).uppercase().ifBlank { "?" }, style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(acc.name, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            if (acc.active) stringResource(R.string.upgrade_201_signed_in_now) else stringResource(R.string.upgrade_201_last_used, formatAccountTime(acc.usedAt.takeIf { it > 0 } ?: acc.savedAt)),
+                                            style = AgclioDesign.typography.rowSubtitle, color = subtle
+                                        )
+                                    }
+                                    if (acc.active) {
+                                        DsStatusPill(label = stringResource(R.string.upgrade_201_active), tone = DsStatusTone.SUCCESS, lifecycleDot = true)
+                                    } else {
+                                        DsButton(text = stringResource(R.string.upgrade_201_switch), enabled = !busy, kind = DsButtonKind.TEXT, onClick = { switchTo(acc) })
+                                    }
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.Delete,
+                                        label = stringResource(R.string.upgrade_201_delete_saved_copy_label),
+                                        enabled = !busy,
+                                        tint = subtle,
+                                        iconSize = 18.dp,
+                                        onClick = {
+                                            ask = AccountsAsk(
+                                                title = context.getString(R.string.upgrade_201_delete_saved_copy, acc.name),
+                                                text = context.getString(if (acc.active) R.string.upgrade_201_delete_copy_stays_signed_in else R.string.upgrade_201_sign_in_again_after_delete),
+                                                confirm = context.getString(R.string.browser_screen_remove), destructive = true,
+                                                onConfirm = { AgyAccounts.delete(acc.email) { err -> if (err != null) failed(err) } }
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            if (st.accounts.isEmpty() && !(st.current.signedIn && !st.current.saved)) {
+                                Text(stringResource(R.string.upgrade_201_no_saved_accounts), style = AgclioDesign.typography.rowSubtitle, color = subtle)
+                            }
+                            if (error != null) DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
                         }
                     }
-                    if (st.accounts.isEmpty() && !(st.current.signedIn && !st.current.saved)) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(stringResource(R.string.upgrade_201_no_saved_accounts), fontSize = 12.5.sp, color = subtle)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (error != null) DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
                 }
             }
-            }
-            }
-            if (st?.supported == true && auth.isLoggedIn && entry?.isReady == true) {
-                DsSettingsRow(title = stringResource(R.string.upgrade_201_add_account),
-                    showChevron = true, enabled = !busy, onClick = { addAccount() })
-            }
+        }
+        if (st?.supported == true && auth.isLoggedIn && entry?.isReady == true) {
+            DsInsetDivider()
+            DsSettingsRow(
+                title = stringResource(R.string.upgrade_201_add_account),
+                icon = DsRoundedIcons.Add,
+                showChevron = true,
+                enabled = !busy,
+                onClick = { addAccount() }
+            )
         }
     }
 

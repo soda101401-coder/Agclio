@@ -83,17 +83,31 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
                 }
                 val enabled = hook.enabled
                 val mutable = !hook.managed && !hook.currentHash.isNullOrBlank()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsButton(text = when (enabled) { true -> "停用"; false -> "启用"; null -> "状态未知" },
-                        kind = DsButtonKind.SECONDARY, enabled = !busy && mutable && enabled != null,
-                        modifier = Modifier.weight(1f), onClick = {
-                            if (enabled != null) mutate { backend.setNativeHookEnabled(hook, !enabled) }
-                        })
-                    if (mutable && hook.source != "plugin" && hook.handlerType == "command" &&
-                        !hook.handler.isNullOrBlank() && hook.trustStatus in setOf("untrusted", "modified")) {
-                        DsButton(text = "审核", kind = DsButtonKind.SECONDARY, enabled = !busy,
-                            modifier = Modifier.weight(1f), onClick = { review = hook })
-                    }
+                val canReview = mutable && hook.source != "plugin" && hook.handlerType == "command" &&
+                    !hook.handler.isNullOrBlank() && hook.trustStatus in setOf("untrusted", "modified")
+                val toggleLabel = when (enabled) { true -> "停用"; false -> "启用"; null -> "状态未知" }
+                if (canReview) {
+                    DsJoinedActionPair(
+                        first = DsAction(
+                            label = toggleLabel,
+                            enabled = !busy && mutable && enabled != null,
+                            onClick = { if (enabled != null) mutate { backend.setNativeHookEnabled(hook, !enabled) } }
+                        ),
+                        second = DsAction(
+                            label = "审核",
+                            enabled = !busy,
+                            onClick = { review = hook }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    DsButton(
+                        text = toggleLabel,
+                        kind = DsButtonKind.SECONDARY,
+                        enabled = !busy && mutable && enabled != null,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { if (enabled != null) mutate { backend.setNativeHookEnabled(hook, !enabled) } }
+                    )
                 }
                 if (hook.trustStatus in setOf("untrusted", "modified") &&
                     (hook.source == "plugin" || hook.handlerType != "command")) {

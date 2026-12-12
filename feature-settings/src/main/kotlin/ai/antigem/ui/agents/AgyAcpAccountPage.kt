@@ -238,11 +238,21 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 else -> "正在检查 AGY"
             })
             if (signingIn && loginUrl != null) {
-                DsButton(text = "打开 Google 授权页面", onClick = {
-                    loginUrl?.let { openAgentSignInBrowser(context, it) }
-                }, kind = DsButtonKind.SECONDARY)
+                DsActionPair(
+                    secondaryLabel = "取消",
+                    primaryLabel = "打开 Google 授权页面",
+                    onSecondary = { operation?.cancel() },
+                    onPrimary = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                DsButton(
+                    text = "取消",
+                    kind = DsButtonKind.SECONDARY,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { operation?.cancel() }
+                )
             }
-            DsButton(text = "取消", kind = DsButtonKind.TEXT, onClick = { operation?.cancel() })
         }
         (failure ?: account?.verificationError)?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         val canBrowser = account?.offersGoogleLogin == true && runtime.supportsStdio
@@ -340,13 +350,12 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             historyResult?.let { DsHintBanner(text = it) }
         }
         if (account?.canLogout == true && account?.state != "unauthenticated") {
-            DsButton(
-                text = "退出登录",
-                onClick = { confirmLogout = true },
-                modifier = Modifier.fillMaxWidth(),
-                kind = DsButtonKind.DANGER,
+            DsDangerRow(
+                label = "退出登录",
+                detail = "需确认",
+                icon = DsRoundedIcons.Logout,
                 enabled = !busy && !installing && terminal == null,
-                leadingIcon = DsRoundedIcons.Logout
+                onClick = { confirmLogout = true },
             )
         }
         DsHintBanner(text = "使用官方 AGY CLI 认证，凭据由 AGY 管理。登录状态查询不会创建会话。")

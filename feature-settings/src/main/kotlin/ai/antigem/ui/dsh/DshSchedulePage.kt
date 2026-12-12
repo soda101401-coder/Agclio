@@ -1,4 +1,8 @@
 package ai.antigem.ui.dsh
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.core.resources.R
@@ -61,6 +65,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.util.TimeZone
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 
 @Composable
 internal fun DshSchedulePage(backend: DshChatBackend) {
@@ -105,29 +111,14 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
             return@SettingsPageBody
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            DsButton(
-                text = "新建定时任务",
-                leadingIcon = Icons.Outlined.Add,
-                onClick = { showCreateDialog = true },
-                modifier = Modifier.weight(1f)
-            )
-        }
+        DsButton(
+            text = "新建定时任务",
+            leadingIcon = Icons.Outlined.Add,
+            onClick = { showCreateDialog = true },
+            modifier = Modifier.fillMaxWidth()
+        )
 
         val endedCount = remember(schedules) { schedules.count { it.isEnded } }
-        if (endedCount > 0) {
-            DsButton(
-                text = stringResource(R.string.dsh_schedule_cleanup_action),
-                kind = DsButtonKind.SECONDARY,
-                leadingIcon = Icons.Outlined.DeleteOutline,
-                enabled = busyId == null,
-                onClick = { confirmCleanup = true },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
 
         feedback?.let { (msg, ok) ->
             DsHintBanner(
@@ -232,51 +223,72 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                         )
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DsButton(
-                            text = "立即执行",
-                            kind = DsButtonKind.SECONDARY,
-                            leadingIcon = Icons.Outlined.PlayArrow,
-                            enabled = !isBusy && !entry.executionActive,
-                            onClick = {
-                                scope.launch {
-                                    busyId = entry.id
-                                    backend.runScheduleNow(entry.id)
-                                        .onSuccess { feedback = "已触发「${entry.title}」立即执行" to true }
-                                        .onFailure { feedback = (it.message ?: "触发执行失败") to false }
-                                    busyId = null
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        DsButton(
-                            text = if (isHistoryExpanded) "收起记录" else "投递记录",
-                            kind = DsButtonKind.TEXT,
-                            onClick = {
-                                if (isHistoryExpanded) {
-                                    expandedHistoryId = null
-                                } else {
-                                    expandedHistoryId = entry.id
-                                    scope.launch {
-                                        historyLoadingId = entry.id
-                                        backend.scheduleHistory(entry.id, limit = 10)
-                                            .onSuccess { list -> historyMap = historyMap + (entry.id to list) }
-                                            .onFailure { feedback = (it.message ?: "读取投递记录失败") to false }
-                                        if (historyLoadingId == entry.id) historyLoadingId = null
+                        var schedMenuOpen by remember(entry.id) { mutableStateOf(false) }
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = "更多操作",
+                                enabled = !isBusy,
+                                onClick = { schedMenuOpen = true }
+                            )
+                            DsAnchoredPopup(
+                                expanded = schedMenuOpen,
+                                onDismissRequest = { schedMenuOpen = false },
+                                fitContent = true
+                            ) {
+                                DsActionItem(
+                                    text = { Text("立即执行") },
+                                    leadingIcon = { Icon(DsRoundedIcons.Play, contentDescription = null) },
+                                    enabled = !isBusy && !entry.executionActive,
+                                    onClick = {
+                                        schedMenuOpen = false
+                                        scope.launch {
+                                            busyId = entry.id
+                                            backend.runScheduleNow(entry.id)
+                                                .onSuccess { feedback = "已触发「${entry.title}」立即执行" to true }
+                                                .onFailure { feedback = (it.message ?: "触发执行失败") to false }
+                                            busyId = null
+                                        }
                                     }
-                                }
+                                )
+                                DsActionItem(
+                                    text = { Text(if (isHistoryExpanded) "收起记录" else "投递记录") },
+                                    leadingIcon = { Icon(DsRoundedIcons.History, contentDescription = null) },
+                                    onClick = {
+                                        schedMenuOpen = false
+                                        if (isHistoryExpanded) {
+                                            expandedHistoryId = null
+                                        } else {
+                                            expandedHistoryId = entry.id
+                                            scope.launch {
+                                                historyLoadingId = entry.id
+                                                backend.scheduleHistory(entry.id, limit = 10)
+                                                    .onSuccess { list -> historyMap = historyMap + (entry.id to list) }
+                                                    .onFailure { feedback = (it.message ?: "读取投递记录失败") to false }
+                                                if (historyLoadingId == entry.id) historyLoadingId = null
+                                            }
+                                        }
+                                    }
+                                )
+                                DsHairlineDivider()
+                                DsActionItem(
+                                    text = { Text("删除定时任务") },
+                                    leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
+                                    destructive = true,
+                                    enabled = !isBusy,
+                                    onClick = {
+                                        schedMenuOpen = false
+                                        confirmDelete = entry
+                                    }
+                                )
                             }
-                        )
-                        DsButton(
-                            text = "删除",
-                            kind = DsButtonKind.DANGER,
-                            enabled = !isBusy,
-                            onClick = { confirmDelete = entry }
-                        )
+                        }
                     }
 
                     if (isHistoryExpanded) {
@@ -314,6 +326,15 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                     }
                 }
             }
+        }
+        if (endedCount > 0) {
+            DsDangerRow(
+                label = stringResource(R.string.dsh_schedule_cleanup_action),
+                detail = "需确认",
+                icon = DsRoundedIcons.Delete,
+                enabled = busyId == null,
+                onClick = { confirmCleanup = true }
+            )
         }
     }
 

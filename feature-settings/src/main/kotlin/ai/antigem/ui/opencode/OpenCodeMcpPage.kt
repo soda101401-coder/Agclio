@@ -80,6 +80,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonPrimitive
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import androidx.compose.foundation.layout.Box
 
 private class OpenCodeMcpPreset(val name: String, val subtitle: String, val icon: ImageVector, val draft: McpDraft?)
 
@@ -123,6 +126,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
+    var pendingRemoveMcp by remember { mutableStateOf<String?>(null) }
     val revision by backend.mcpRevision.collectAsState()
     var location by remember { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
     val directory = location?.directory
@@ -254,37 +258,48 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                         )
                     }
                     if (srv.saved) {
-                    DsButton(
-                        text = stringResource(R.string.chat_screen_edit),
-                        kind = DsButtonKind.TEXT,
-                        onClick = {
-                            val c = srv.config
-                            draft = if (c?.str("type") == "local") McpDraft(
-                                name = srv.name, remote = false,
-                                command = c.a("command").orEmpty().joinToString(" ") { e -> (e as? JsonPrimitive)?.content.orEmpty().let { if (it.contains(' ')) "\"$it\"" else it } },
-                                env = c.o("environment")?.entries?.joinToString("\n") { "${it.key}=${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
-                                isNew = false, disabled = c.bool("disabled") == true
-                            ) else McpDraft(
-                                name = srv.name, url = c.str("url").orEmpty(),
-                                headers = c.o("headers")?.entries?.joinToString("\n") { "${it.key}: ${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
-                                isNew = false, disabled = c.bool("disabled") == true
+                        var srvMenuOpen by remember(srv.name) { mutableStateOf(false) }
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = "更多操作",
+                                onClick = { srvMenuOpen = true }
                             )
-                        }
-                    )
-                    DsIconButton(
-                        icon = DsRoundedIcons.Delete,
-                        label = stringResource(R.string.browser_screen_remove),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            scope.launch {
-                                backend.client.removeMcp(srv.name, location = current ?: return@launch)
-                                    .onSuccess { AppToastHelper.showToast("${srv.name} 已移除", ChatToastType.SUCCESS) }
-                                    .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
-                                reload()
+                            DsAnchoredPopup(
+                                expanded = srvMenuOpen,
+                                onDismissRequest = { srvMenuOpen = false },
+                                fitContent = true
+                            ) {
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.chat_screen_edit)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Edit, contentDescription = null) },
+                                    onClick = {
+                                        srvMenuOpen = false
+                                        val c = srv.config
+                                        draft = if (c?.str("type") == "local") McpDraft(
+                                            name = srv.name, remote = false,
+                                            command = c.a("command").orEmpty().joinToString(" ") { e -> (e as? JsonPrimitive)?.content.orEmpty().let { if (it.contains(' ')) "\"$it\"" else it } },
+                                            env = c.o("environment")?.entries?.joinToString("\n") { "${it.key}=${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
+                                            isNew = false, disabled = c.bool("disabled") == true
+                                        ) else McpDraft(
+                                            name = srv.name, url = c.str("url").orEmpty(),
+                                            headers = c.o("headers")?.entries?.joinToString("\n") { "${it.key}: ${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
+                                            isNew = false, disabled = c.bool("disabled") == true
+                                        )
+                                    }
+                                )
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.browser_screen_remove)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
+                                    destructive = true,
+                                    onClick = {
+                                        srvMenuOpen = false
+                                        pendingRemoveMcp = srv.name
+                                    }
+                                )
                             }
                         }
-                    )
-                }
+                    }
                 } }
             )
             srv.error?.takeIf { it.isNotBlank() }?.let {
@@ -390,6 +405,26 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         }
     })
 
+    pendingRemoveMcp?.let { name ->
+        DsConfirmDialog(
+            title = "移除 MCP 服务「$name」？",
+            message = "移除后 OpenCode 将不再连接该 MCP 服务。",
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { pendingRemoveMcp = null },
+            onConfirm = {
+                pendingRemoveMcp = null
+                scope.launch {
+                    val targetLoc = location ?: return@launch
+                    backend.client.removeMcp(name, location = targetLoc)
+                        .onSuccess { AppToastHelper.showToast("$name 已移除", ChatToastType.SUCCESS) }
+                        .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
+                    reload()
+                }
+            }
+        )
+    }
     draft?.let { d ->
         val target = location
         if (target != null) AgentMcpServerEditor(d.copy(disabled = d.disabled ?: false), serverHint = stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode), onDismiss = { draft = null }) { saved, done ->

@@ -1,5 +1,6 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 
@@ -403,10 +404,13 @@ private fun ProjectCard(
                     Text(r.display_name.ifBlank { r.resource_id }, style = AgclioDesign.typography.codeInline)
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            if (onNewChat != null) AgentSettingAction(stringResource(R.string.agy_cloud_ui_new_chat_here), DsRoundedIcons.Add, onClick = onNewChat)
-            AgentSettingAction("项目资源", DsRoundedIcons.Cloud, onClick = onRepos)
         }
+        DsHairlineDivider()
+        if (onNewChat != null) {
+            AgentSettingAction(stringResource(R.string.agy_cloud_ui_new_chat_here), DsRoundedIcons.Add, onClick = onNewChat)
+            DsInsetDivider()
+        }
+        AgentSettingAction("项目资源", DsRoundedIcons.Cloud, onClick = onRepos)
     }
 }
 

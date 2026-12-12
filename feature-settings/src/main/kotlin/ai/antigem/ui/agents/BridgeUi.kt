@@ -14,6 +14,8 @@ import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.material.icons.outlined.Logout
 
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -59,6 +61,9 @@ import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.BridgeInfo
 import ai.antigem.data.remote.RemoteServerManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 
 private val Ok: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.AppColors.success
 private val Warn: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.AppColors.warning
@@ -138,16 +143,24 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     val job = remoteJob.takeIf { remote }
     LaunchedEffect(remote, runtime.id, runtime.isInstalled, nativeJob?.inventoryRevision) { BridgeInfo.refreshAgyCli() }
 
+    val running = nativeJob?.running ?: (job?.running == true)
+    val managed = ai.antigem.data.local.LocalCliJobs.available(context)
+    val installed = cli?.installed == true
+    val hasJobFeedback = nativeJob != null || job != null
+
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            val running = nativeJob?.running ?: (job?.running == true)
-            val managed = ai.antigem.data.local.LocalCliJobs.available(context)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
             ai.antigem.ui.settings.AgentSettingsStatusHeader(
                 agent = ai.antigem.domain.model.AgentKind.AGY,
                 title = "Antigravity CLI",
                 status = when {
                     cli == null -> stringResource(R.string.bridge_ui_checking)
-                    cli?.installed == true -> cli?.version.orEmpty().ifBlank { stringResource(R.string.main_ui_installed_version_unknown) }
+                    installed -> cli?.version.orEmpty().ifBlank { stringResource(R.string.main_ui_installed_version_unknown) }
                     else -> stringResource(
                         R.string.bridge_ui_agy_is_not_installed_on,
                         stringResource(if (remote) R.string.main_ui_the_server else R.string.main_ui_this_device)
@@ -155,51 +168,64 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 }
             )
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            val installed = cli?.installed == true
             if (!installed && (managed || (cli?.installed == false && error == null))) {
-                Spacer(Modifier.height(8.dp))
                 DsButton(
                     text = stringResource(R.string.bridge_ui_install_agy),
                     onClick = { BridgeInfo.installAgy() },
+                    modifier = Modifier.fillMaxWidth(),
                     kind = DsButtonKind.PRIMARY,
                     enabled = !running,
                     loading = running
                 )
             }
-            if (installed) {
-                val updatedTo by BridgeInfo.agyUpdatedTo.collectAsState()
-                Spacer(Modifier.height(8.dp))
-                ai.antigem.ui.settings.AgentCliUpdateAction("agy", runtime, cli?.version,
-                    enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exitCode) {
-                    BridgeInfo.updateAgy(context)
-                }
-                // a newer agy was installed: the server was restarted so the hub runs it
-                updatedTo?.takeIf { remote }?.let {
-                    Spacer(Modifier.height(6.dp))
-                    DsHintBanner(text = stringResource(R.string.bridge_ui_updated_to_agy_the_server_restarted_to, it.toString()), tone = DsStatusTone.SUCCESS)
+        }
+        if (installed) {
+            val updatedTo by BridgeInfo.agyUpdatedTo.collectAsState()
+            DsHairlineDivider()
+            ai.antigem.ui.settings.AgentCliUpdateAction(
+                "agy", runtime, cli?.version,
+                enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exitCode
+            ) {
+                BridgeInfo.updateAgy(context)
+            }
+            // a newer agy was installed: the server was restarted so the hub runs it
+            updatedTo?.takeIf { remote }?.let {
+                Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xs)) {
+                    DsHintBanner(
+                        text = stringResource(R.string.bridge_ui_updated_to_agy_the_server_restarted_to, it.toString()),
+                        tone = DsStatusTone.SUCCESS
+                    )
                 }
             }
-            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, running, job?.exitCode,
-                job?.log.orEmpty(), agent = "agy", local = nativeJob)
-            ai.antigem.ui.settings.AgentSettingsDetails(
-                title = stringResource(R.string.agclio_agent_cli_details),
-                icon = DsRoundedIcons.Terminal
-            ) {
-                cli?.takeIf { it.installed && it.deployed != null }?.let {
-                    val state = when {
-                        it.executionVerified == true -> "已验证 Hub 运行"
-                        it.deployed == true -> "已绑定当前环境"
-                        else -> "已安装到组件库"
-                    }
-                    Text(state, style = AgclioDesign.typography.rowSubtitle, color = subtle)
-                }
-                cli?.path?.takeIf { it.isNotBlank() }?.let { Text(it, style = AgclioDesign.typography.codeInline, color = subtle) }
-                Text(
-                    if (!remote && ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") stringResource(R.string.upgrade_201_agy_x64_install_note)
-                    else stringResource(R.string.main_ui_installed_with_google_s_official_installer_antigravity, if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)),
-                    style = AgclioDesign.typography.rowSubtitle, color = subtle
+        }
+        if (hasJobFeedback) {
+            Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg)) {
+                ai.antigem.ui.settings.AgentCliJobFeedback(
+                    job?.kind, running, job?.exitCode,
+                    job?.log.orEmpty(), agent = "agy", local = nativeJob
                 )
             }
+        }
+        if (installed) DsInsetDivider() else DsHairlineDivider()
+        ai.antigem.ui.settings.AgentSettingsDetails(
+            title = stringResource(R.string.agclio_agent_cli_details),
+            icon = DsRoundedIcons.Terminal,
+            standalone = false,
+        ) {
+            cli?.takeIf { it.installed && it.deployed != null }?.let {
+                val state = when {
+                    it.executionVerified == true -> "已验证 Hub 运行"
+                    it.deployed == true -> "已绑定当前环境"
+                    else -> "已安装到组件库"
+                }
+                Text(state, style = AgclioDesign.typography.rowSubtitle, color = subtle)
+            }
+            cli?.path?.takeIf { it.isNotBlank() }?.let { Text(it, style = AgclioDesign.typography.codeInline, color = subtle) }
+            Text(
+                if (!remote && ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") stringResource(R.string.upgrade_201_agy_x64_install_note)
+                else stringResource(R.string.main_ui_installed_with_google_s_official_installer_antigravity, if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)),
+                style = AgclioDesign.typography.rowSubtitle, color = subtle
+            )
         }
     }
 }
@@ -211,42 +237,64 @@ fun AgyAccountCard(
     auth: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo,
     onSignOut: () -> Unit,
     onCancelSignIn: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showSignOutRow: Boolean = false,
 ) {
     val cli by BridgeInfo.agyCli.collectAsState()
     val action = entry?.action
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Text(stringResource(R.string.claude_settings_screen_account), style = AgclioDesign.typography.rowTitle)
-            Spacer(Modifier.height(6.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
             when {
                 entry == null -> Text(stringResource(R.string.bridge_ui_checking), style = AgclioDesign.typography.rowSubtitle, color = subtle)
                 cli?.installed == false -> Text(stringResource(R.string.upgrade_201_install_agy_then_sign_in), style = AgclioDesign.typography.rowSubtitle, color = subtle)
-                entry.isReady -> Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(auth.displayName.ifBlank { auth.email.ifBlank { stringResource(R.string.claude_settings_screen_signed_in) } }, style = AgclioDesign.typography.rowTitle)
-                        listOf(auth.email.takeIf { it != auth.displayName }.orEmpty(), auth.userTier.ifBlank { auth.planName })
-                            .filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotBlank() }
-                            ?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = subtle) }
+                entry.isReady -> {
+                    val primaryName = auth.displayName.ifBlank { auth.email.ifBlank { stringResource(R.string.claude_settings_screen_signed_in) } }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                primaryName.trim().take(1).uppercase().ifBlank { "A" },
+                                style = AgclioDesign.typography.rowTitle,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(primaryName, style = AgclioDesign.typography.rowTitle)
+                            listOf(auth.email.takeIf { it != auth.displayName }.orEmpty(), auth.userTier.ifBlank { auth.planName })
+                                .filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotBlank() }
+                                ?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = subtle) }
+                        }
                     }
-                    }
-                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout,
-                        destructive = true, onClick = onSignOut)
                 }
                 entry.isSignedOut -> {
                     Text(stringResource(R.string.main_ui_sign_in_with_google_to_chat_with), style = AgclioDesign.typography.rowSubtitle, color = subtle)
-                    Spacer(Modifier.height(8.dp))
                     DsButton(
                         text = stringResource(R.string.upgrade_201_sign_in_google_button),
                         onClick = { entry.action?.onClick?.invoke() },
+                        modifier = Modifier.fillMaxWidth(),
                         kind = DsButtonKind.PRIMARY
                     )
                 }
                 entry.pending && action != null -> {
                     entry.detail?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = subtle) }
-                    Spacer(Modifier.height(8.dp))
                     var checking by remember(entry.label) { mutableStateOf(false) }
                     DsActionPair(
                         secondaryLabel = stringResource(R.string.accounts_ui_cancel),
@@ -260,9 +308,18 @@ fun AgyAccountCard(
                 else -> {
                     DsStatusPill(label = entry.label, dotColor = entry.color)
                     entry.detail?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = subtle, maxLines = 4) }
-                    Text(stringResource(R.string.upgrade_201_signin_when_antigravity_running), style = AgclioDesign.typography.rowSubtitle, color = subtle, modifier = Modifier.padding(top = 4.dp))
+                    Text(stringResource(R.string.upgrade_201_signin_when_antigravity_running), style = AgclioDesign.typography.rowSubtitle, color = subtle)
                 }
             }
+        }
+        if (showSignOutRow && entry?.isReady == true) {
+            DsHairlineDivider()
+            AgentSettingAction(
+                title = stringResource(R.string.accounts_ui_sign_out),
+                icon = DsRoundedIcons.Logout,
+                destructive = true,
+                onClick = onSignOut
+            )
         }
     }
 }

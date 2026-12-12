@@ -1,4 +1,6 @@
 package ai.antigem.ui.codex
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.settings.SettingsPageBody
 
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -107,6 +109,7 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     var loading by remember(target, threadId) { mutableStateOf(false) }
     var error by remember(target, threadId) { mutableStateOf<String?>(null) }
     var draft by remember(target, threadId) { mutableStateOf<McpDraft?>(null) }
+    var pendingRemoveName by remember { mutableStateOf<String?>(null) }
 
     suspend fun reload() {
         loading = true
@@ -173,43 +176,50 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                     title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) },
                     subtitle = listOfNotNull(label, authLabel, srv.pluginId?.let { "插件：$it" },
                         "原生服务".takeIf { !srv.configurable && srv.pluginId == null }).joinToString(" · "),
-                    trailing = { if (srv.configurable) Row(verticalAlignment = Alignment.CenterVertically) {
-                        DsIconButton(
-                        icon = DsRoundedIcons.Edit,
-                        label = stringResource(R.string.chat_screen_edit),
-                        onClick = {
-                            draft = if (c.str("url") == null) McpDraft(
-                                name = srv.name, remote = false,
-                                command = (listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() })
-                                    .joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it },
-                                env = stringsOf(c, "env").entries.joinToString("\n") { "${it.key}=${it.value}" },
-                                isNew = false, disabled = c["enabled"] == JsonPrimitive(false)
-                            ) else McpDraft(
-                                name = srv.name, url = c.str("url").orEmpty(),
-                                headers = stringsOf(c, "http_headers").entries.joinToString("\n") { "${it.key}: ${it.value}" },
-                                isNew = false, disabled = c["enabled"] == JsonPrimitive(false)
+                    trailing = { if (srv.configurable) {
+                        var menuOpen by remember(srv.name) { mutableStateOf(false) }
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = "更多操作",
+                                onClick = { menuOpen = true }
                             )
-                        }
-                    )
-                    DsIconButton(
-                        icon = DsRoundedIcons.Delete,
-                        label = stringResource(R.string.browser_screen_remove),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            scope.launch {
-                                backend.removeMcp(srv.name, expectedTarget = target, threadId = threadId)
-                                    .onSuccess { AppToastHelper.showToast("${srv.name} 已移除", ChatToastType.SUCCESS) }
-                                    .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
-                                reload()
+                            DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }, fitContent = true) {
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.chat_screen_edit)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Edit, contentDescription = null) },
+                                    onClick = {
+                                        menuOpen = false
+                                        draft = if (c.str("url") == null) McpDraft(
+                                            name = srv.name, remote = false,
+                                            command = (listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() })
+                                                .joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it },
+                                            env = stringsOf(c, "env").entries.joinToString("\n") { "${it.key}=${it.value}" },
+                                            isNew = false, disabled = c["enabled"] == JsonPrimitive(false)
+                                        ) else McpDraft(
+                                            name = srv.name, url = c.str("url").orEmpty(),
+                                            headers = stringsOf(c, "http_headers").entries.joinToString("\n") { "${it.key}: ${it.value}" },
+                                            isNew = false, disabled = c["enabled"] == JsonPrimitive(false)
+                                        )
+                                    }
+                                )
+                                DsHairlineDivider()
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.browser_screen_remove)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
+                                    destructive = true,
+                                    onClick = {
+                                        menuOpen = false
+                                        pendingRemoveName = srv.name
+                                    }
+                                )
                             }
                         }
-                    )
                     } }
                 )
                 if ((!c.str("url").isNullOrBlank() || !srv.httpOrigin.isNullOrBlank()) &&
                     (srv.authStatus == "notLoggedIn" || srv.status == "authenticationRequired")) {
-                    DsSettingsRow(title = "授权", trailing = {
-                        DsButton(text = "打开浏览器", kind = DsButtonKind.TEXT, onClick = {
+                    DsSettingsRow(title = "授权", trailingText = "打开浏览器", showChevron = true, onClick = {
                             scope.launch {
                                 backend.startMcpOAuth(srv.name, threadId = threadId, expectedTarget = target).onSuccess { url ->
                                     runCatching {
@@ -222,7 +232,6 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                                     AppToastHelper.showToast("无法启动 MCP 授权", ChatToastType.ERROR)
                                 }
                             }
-                        })
                     })
                 }
                 srv.error?.takeIf { it.isNotBlank() }?.let {
@@ -240,6 +249,25 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
         })
     }
 
+    pendingRemoveName?.let { name ->
+        DsConfirmDialog(
+            title = "移除 MCP 服务「$name」？",
+            message = "移除后 Codex 将不再连接该 MCP 服务。",
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { pendingRemoveName = null },
+            onConfirm = {
+                pendingRemoveName = null
+                scope.launch {
+                    backend.removeMcp(name, expectedTarget = target, threadId = threadId)
+                        .onSuccess { AppToastHelper.showToast("$name 已移除", ChatToastType.SUCCESS) }
+                        .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
+                    reload()
+                }
+            }
+        )
+    }
     draft?.let { d ->
         AgentMcpServerEditor(d.copy(disabled = d.disabled ?: false), serverHint = stringResource(R.string.codex_mcp_page_it_runs_on_the_server_in_codex), onDismiss = { draft = null }) { saved, done ->
             scope.launch {

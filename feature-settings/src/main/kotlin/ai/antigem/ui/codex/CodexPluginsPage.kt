@@ -1,5 +1,8 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
@@ -76,7 +79,6 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
-import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.CancellationException
@@ -89,6 +91,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsSwitch
 
 private fun toast(msg: String, ok: Boolean = true) =
     AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
@@ -220,6 +225,8 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
     val ops = remember { mutableStateMapOf<String, String>() } // plugin id / marketplace name → running action
     // Marketplaces tab: the marketplace whose plugins are shown under it, and the filter of that list
     var expandedMarket by remember { mutableStateOf<String?>(null) }
+    var pendingUninstall by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingRemoveMarket by remember { mutableStateOf<Pair<String, String>?>(null) }
     var marketQuery by remember { mutableStateOf("") }
     var scrollToMarket by remember { mutableStateOf<String?>(null) }
     // a repository Codex couldn't add as a marketplace: (source, why) for the "Set up with AI" dialog
@@ -443,21 +450,46 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     if (installed.isEmpty()) item(key = "none") { Hint(stringResource(R.string.codex_plugins_page_no_plugins_installed_find_some_in_discover)) }
                     items(installed.size, key = { "i_${installed[it].id}_$it" }) { i ->
                         val p = installed[i]
+                        var pluginMenuOpen by remember(p.id) { mutableStateOf(false) }
                         PluginCard(p, ops[p.id]) {
-                            DsButton(text = "能力", onClick = { showDetail(p) }, kind = DsButtonKind.TEXT, size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT)
-                            if (p.enabled != null && p.canInstall && p.disabledReason == null)
-                                DsButton(text = if (p.enabled) "停用" else "启用",
-                                    onClick = { toggle(p) }, kind = DsButtonKind.TEXT, size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT)
-                            DsButton(
-                                text = stringResource(R.string.claude_settings_screen_uninstall),
-                                onClick = {
-                                    run(p.id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", p.id) }) { "${AgentCatalogText.name(p.title)} 已卸载" }
-                                },
-                                kind = DsButtonKind.SECONDARY,
-                                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                                enabled = ops[p.id] == null,
-                                contentColor = QuotaRed
-                            )
+                            if (p.enabled != null && p.canInstall && p.disabledReason == null) {
+                                DsSwitch(
+                                    checked = p.enabled,
+                                    enabled = ops[p.id] == null,
+                                    onCheckedChange = { toggle(p) }
+                                )
+                            }
+                            Box {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.More,
+                                    label = "更多操作",
+                                    enabled = ops[p.id] == null,
+                                    onClick = { pluginMenuOpen = true }
+                                )
+                                DsAnchoredPopup(
+                                    expanded = pluginMenuOpen,
+                                    onDismissRequest = { pluginMenuOpen = false },
+                                    fitContent = true
+                                ) {
+                                    DsActionItem(
+                                        text = { Text("查看能力") },
+                                        leadingIcon = { Icon(DsRoundedIcons.Info, contentDescription = null) },
+                                        onClick = {
+                                            pluginMenuOpen = false
+                                            showDetail(p)
+                                        }
+                                    )
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.claude_settings_screen_uninstall)) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
+                                        destructive = true,
+                                        onClick = {
+                                            pluginMenuOpen = false
+                                            pendingUninstall = p.id to AgentCatalogText.name(p.title)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -478,7 +510,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                             DsButton(
                                 text = stringResource(R.string.claude_settings_screen_install),
                                 onClick = { install(p) },
-                                kind = DsButtonKind.PRIMARY,
+                                kind = DsButtonKind.SECONDARY,
                                 enabled = ops[p.id] == null && p.canInstall
                             )
                         }
@@ -489,7 +521,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                         Hint(stringResource(R.string.codex_plugins_page_a_marketplace_is_a_git_repository_with))
                     }
                     item(key = "add") {
-                        ClaudeCard {
+                        SettingsContentCard {
                             Text(stringResource(R.string.claude_settings_screen_add_a_marketplace), style = AgclioDesign.typography.rowTitle)
                             Hint(stringResource(R.string.codex_plugins_page_github_owner_repo_owner_repo_branch_or))
                             lastFailed?.let { failed ->
@@ -551,7 +583,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                             val op = ops["m:" + m.name]
                             // Codex' own catalog (cached under .tmp/plugins) can't be removed
                             val builtIn = m.path?.contains("/.tmp/plugins/") == true
-                            ClaudeCard {
+                            SettingsContentCard {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Row(
                                         Modifier.weight(1f).clickable { expandedMarket = if (open) null else m.name; marketQuery = "" },
@@ -565,24 +597,39 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                     }
                                     if (op != null) Progress(op)
                                     else {
-                                        DsIconButton(
-                                            icon = DsRoundedIcons.Refresh,
-                                            label = stringResource(R.string.codex_plugins_page_update_catalog),
-                                            onClick = {
-                                                run("m:" + m.name, "update", "marketplace/upgrade", buildJsonObject { put("marketplaceName", m.name) }) { res ->
-                                                    val errs = (res as? JsonObject)?.a("errors").orEmpty().mapNotNull { (it as? JsonObject)?.str("message") }
-                                                    if (errs.isEmpty()) "${m.title} 已是最新" else "${m.title}：${errs.first()}"
+                                        var mktMenuOpen by remember(m.name) { mutableStateOf(false) }
+                                        Box {
+                                            DsIconButton(
+                                                icon = DsRoundedIcons.More,
+                                                label = "更多操作",
+                                                onClick = { mktMenuOpen = true }
+                                            )
+                                            DsAnchoredPopup(expanded = mktMenuOpen, onDismissRequest = { mktMenuOpen = false }, fitContent = true) {
+                                                DsActionItem(
+                                                    text = { Text(stringResource(R.string.codex_plugins_page_update_catalog)) },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Refresh, contentDescription = null) },
+                                                    onClick = {
+                                                        mktMenuOpen = false
+                                                        run("m:" + m.name, "update", "marketplace/upgrade", buildJsonObject { put("marketplaceName", m.name) }) { res ->
+                                                            val errs = (res as? JsonObject)?.a("errors").orEmpty().mapNotNull { (it as? JsonObject)?.str("message") }
+                                                            if (errs.isEmpty()) "${m.title} 已是最新" else "${m.title}：${errs.first()}"
+                                                        }
+                                                    }
+                                                )
+                                                if (!builtIn) {
+                                                    DsHairlineDivider()
+                                                    DsActionItem(
+                                                        text = { Text(stringResource(R.string.browser_screen_remove)) },
+                                                        leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
+                                                        destructive = true,
+                                                        onClick = {
+                                                            mktMenuOpen = false
+                                                            pendingRemoveMarket = m.name to m.title
+                                                        }
+                                                    )
                                                 }
                                             }
-                                        )
-                                        if (!builtIn) DsIconButton(
-                                            icon = DsRoundedIcons.Delete,
-                                            label = stringResource(R.string.browser_screen_remove),
-                                            tint = QuotaRed.copy(alpha = 0.8f),
-                                            onClick = {
-                                                run("m:" + m.name, "remove", "marketplace/remove", buildJsonObject { put("marketplaceName", m.name) }) { "${m.title} 已移除" }
-                                            }
-                                        )
+                                        }
                                     }
                                 }
                             }
@@ -611,7 +658,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                         if (!p.installed) DsButton(
                                             text = stringResource(R.string.claude_settings_screen_install),
                                             onClick = { install(p) },
-                                            kind = DsButtonKind.PRIMARY,
+                                            kind = DsButtonKind.SECONDARY,
                                             enabled = ops[p.id] == null && p.canInstall
                                         )
                                     }
@@ -630,6 +677,34 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             title = AgentCatalogText.name(p.title), message = body, confirmLabel = "复制 ID", dismissLabel = "关闭",
             onConfirm = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(p.id)); detail = null },
             onDismiss = { detail = null }
+        )
+    }
+    pendingUninstall?.let { (id, title) ->
+        DsConfirmDialog(
+            title = "卸载插件「$title」？",
+            message = "卸载后将停用该插件提供的全部能力。",
+            confirmLabel = stringResource(R.string.claude_settings_screen_uninstall),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { pendingUninstall = null },
+            onConfirm = {
+                pendingUninstall = null
+                run(id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", id) }) { "$title 已卸载" }
+            }
+        )
+    }
+    pendingRemoveMarket?.let { (name, title) ->
+        DsConfirmDialog(
+            title = "移除插件市场「$title」？",
+            message = "移除后将不再从该市场拉取插件目录。",
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { pendingRemoveMarket = null },
+            onConfirm = {
+                pendingRemoveMarket = null
+                run("m:" + name, "remove", "marketplace/remove", buildJsonObject { put("marketplaceName", name) }) { "$title 已移除" }
+            }
         )
     }
     aiSetup?.let { (src, why) ->
@@ -726,7 +801,7 @@ private fun PluginIcon(p: CxPlugin) {
 
 @Composable
 private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit) {
-    ClaudeCard {
+    SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PluginIcon(p)
             Column(Modifier.weight(1f)) {

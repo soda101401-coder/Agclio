@@ -81,6 +81,8 @@ import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.launch
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.designsystem.DsActionPair
 
 /** The pages of Settings → Codex (each opens from the Codex row list). */
 enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
@@ -287,20 +289,13 @@ fun CodexSettingsScreen(
                     } else {
                         Text(stringResource(R.string.codex_settings_screen_finish_signing_in_in_your_browser_codex), style = AgclioDesign.typography.rowSubtitle)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DsButton(
-                            text = stringResource(R.string.codex_settings_screen_open_sign_in_page),
-                            onClick = { openAgentSignInBrowser(context, l.url) },
-                            kind = DsButtonKind.PRIMARY
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        DsButton(
-                            text = stringResource(R.string.accounts_ui_cancel),
-                            onClick = { backend.cancelLogin() },
-                            kind = DsButtonKind.TEXT,
-                            size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD
-                        )
-                    }
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                        primaryLabel = stringResource(R.string.codex_settings_screen_open_sign_in_page),
+                        onSecondary = { backend.cancelLogin() },
+                        onPrimary = { openAgentSignInBrowser(context, l.url) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Text(l.url, style = AgclioDesign.typography.codeInline, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -336,18 +331,18 @@ fun CodexSettingsScreen(
                         kind = DsButtonKind.TEXT
                     )
                 }
-                state == CodexState.READY && account != null -> {
-                    Spacer(Modifier.height(8.dp))
-                    ai.antigem.ui.designsystem.DsDangerRow(
-                        label = stringResource(R.string.accounts_ui_sign_out),
-                        detail = "需确认",
-                        onClick = { backend.logout() },
-                    )
-                }
+                state == CodexState.READY && account != null -> Unit
                 state == CodexState.NOT_INSTALLED -> {
-                    Spacer(Modifier.height(8.dp))
-                    AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
-                        enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
+                    Spacer(Modifier.height(10.dp))
+                    DsButton(
+                        text = stringResource(R.string.codex_settings_screen_install_codex),
+                        kind = DsButtonKind.PRIMARY,
+                        leadingIcon = DsRoundedIcons.Download,
+                        enabled = !jobRunning,
+                        loading = jobRunning,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { backend.startCliJob("install") }
+                    )
                 }
                 state != CodexState.READY && state != CodexState.CHECKING -> {
                     Spacer(Modifier.height(8.dp))
@@ -368,6 +363,27 @@ fun CodexSettingsScreen(
                 }
             }
             ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex", local = nativeJob)
+        }
+        if (page == CodexSettingsPage.ACCOUNT && state == CodexState.READY && account != null) {
+            var confirmSignOut by remember { mutableStateOf(false) }
+            ai.antigem.ui.designsystem.DsDangerRow(
+                label = stringResource(R.string.accounts_ui_sign_out),
+                icon = DsRoundedIcons.Logout,
+                detail = "需确认",
+                onClick = { confirmSignOut = true },
+            )
+            if (confirmSignOut) DsConfirmDialog(
+                title = stringResource(R.string.accounts_ui_sign_out),
+                message = "退出后需要重新登录 ChatGPT 账号才能继续使用 Codex。",
+                confirmLabel = stringResource(R.string.accounts_ui_sign_out),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                destructive = true,
+                onDismiss = { confirmSignOut = false },
+                onConfirm = {
+                    confirmSignOut = false
+                    backend.logout()
+                },
+            )
         }
 
         // ---- usage
@@ -457,17 +473,14 @@ fun CodexSettingsScreen(
                     statusColor = agentStatusColor(state)
                 )
             }
-            ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
-            SettingsContentCard {
+            SettingsSection(title = stringResource(R.string.agent_secondary_service_actions)) {
                 if (state == CodexState.NOT_INSTALLED) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (status?.termux_package == true) stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_this_phone)
+                    DsHintBanner(
+                        text = if (status?.termux_package == true) stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_this_phone)
                         else stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_the_server),
-                        style = AgclioDesign.typography.rowSubtitle
+                        tone = DsStatusTone.NEUTRAL
                     )
                 }
-                Spacer(Modifier.height(10.dp))
                 var confirmRestart by remember { mutableStateOf(false) }
                 val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("codex", runtime.id,
                     nativeJob?.inventoryRevision ?: 0L) else null
@@ -520,7 +533,6 @@ fun CodexSettingsScreen(
                     })
                 ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex", local = nativeJob)
                 status?.error?.takeIf { state != CodexState.READY }?.let {
-                    Spacer(Modifier.height(6.dp))
                     DsHintBanner(text = it, tone = DsStatusTone.DANGER)
                 }
             }

@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Icon
 
 /** Project-scoped grants created by OpenCode's native "always" approval decision. */
 @Composable
@@ -107,22 +109,43 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                         style = AgclioDesign.typography.rowSubtitle
                     )
                 }
-                DsButton(
-                    text = "编辑",
-                    kind = DsButtonKind.TEXT,
-                    enabled = !busy && canEdit,
-                    onClick = {
-                        editAction = rule.action
-                        editResource = rule.resource
-                        editing = rule
+                var ruleMenuOpen by remember(rule) { mutableStateOf(false) }
+                Box {
+                    DsIconButton(
+                        icon = DsRoundedIcons.More,
+                        label = "更多操作",
+                        enabled = !busy && (canEdit || canRemove),
+                        onClick = { ruleMenuOpen = true }
+                    )
+                    DsAnchoredPopup(
+                        expanded = ruleMenuOpen,
+                        onDismissRequest = { ruleMenuOpen = false },
+                        fitContent = true
+                    ) {
+                        if (canEdit) {
+                            DsActionItem(
+                                text = { Text("编辑") },
+                                leadingIcon = { Icon(DsRoundedIcons.Edit, contentDescription = null) },
+                                onClick = {
+                                    ruleMenuOpen = false
+                                    editAction = rule.action
+                                    editResource = rule.resource
+                                    editing = rule
+                                }
+                            )
+                        }
+                        if (canRemove) {
+                            DsActionItem(
+                                text = { Text("撤销", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    ruleMenuOpen = false
+                                    removing = rule
+                                }
+                            )
+                        }
                     }
-                )
-                DsButton(
-                    text = "撤销",
-                    kind = DsButtonKind.TEXT,
-                    enabled = !busy && canRemove,
-                    onClick = { removing = rule }
-                )
+                }
             }
         }
         if (location?.isNative == true && (!canEdit || !canRemove) && permissions.orEmpty().isNotEmpty()) {

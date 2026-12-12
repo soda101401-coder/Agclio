@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import ai.antigem.ui.settings.SettingsSection
 
 /** OpenCode owns the plugin runtime; shared Skills remain a separate inventory. */
 @Composable
@@ -65,15 +66,30 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
     LaunchedEffect(backend, project?.path, revision) {
         pageOperation.run { reload() }
     }
-    SettingsContentCard {
-        DsSectionHeader("OpenCode 原生插件", subtitle = inventory?.directory ?: "当前选中的工作区")
-        val actions = buildList {
-            if (canInstall) add(DsAction("添加 npm 插件", { pluginSpec = ""; showAddPlugin = true }, DsButtonKind.SECONDARY,
-                enabled = !busy && inventory != null, leadingIcon = DsRoundedIcons.Add))
-            if (inventory?.canCheck == true) add(DsAction("检查更新", { scope.launch { pageOperation.run { reload(checkUpdates = true) } } },
-                DsButtonKind.TEXT, enabled = !busy))
+    SettingsSection(
+        title = "OpenCode 原生插件",
+        footer = "此处显示 OpenCode 自身加载的插件。共享 Skills 仍在下方管理。桌面 GUI 插件不会在 Android 执行。"
+    ) {
+        val actionRows = buildList {
+            if (canInstall) add(Triple("添加 npm 插件", DsRoundedIcons.Add, { pluginSpec = ""; showAddPlugin = true }))
+            if (inventory?.canCheck == true) add(Triple("检查更新", DsRoundedIcons.Download, { scope.launch { pageOperation.run { reload(checkUpdates = true) } }; Unit }))
+            add(Triple("浏览 OpenCode 社区插件目录", DsRoundedIcons.External, { uriHandler.openUri("https://github.com/awesome-opencode/awesome-opencode") }))
         }
-        if (actions.isNotEmpty()) DsActionGroup(actions = actions)
+        DsSettingsGroup(actionRows.size) { idx ->
+            val (label, icon, click) = actionRows[idx]
+            DsSettingsRow(
+                title = label,
+                subtitle = if (icon == DsRoundedIcons.External) "awesome-opencode（npm 包与生态插件索引）" else null,
+                icon = icon,
+                showChevron = true,
+                enabled = icon == DsRoundedIcons.External || (!busy && (icon != DsRoundedIcons.Add || inventory != null)),
+                onClick = click,
+            )
+        }
+        SettingsContentCard {
+            inventory?.directory?.takeIf { it.isNotBlank() }?.let { dir ->
+                Text(dir, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (busy) DsLoadingRow(label = "正在与 OpenCode 同步插件…")
         val items = inventory?.entries
@@ -124,16 +140,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                 }
             }
         }
-        DsSettingsGroup(1) {
-            DsSettingsRow(
-                title = "浏览 OpenCode 社区插件目录",
-                subtitle = "awesome-opencode（npm 包与生态插件索引）",
-                icon = DsRoundedIcons.External,
-                onClick = { uriHandler.openUri("https://github.com/awesome-opencode/awesome-opencode") }
-            )
         }
-        Text("此处显示 OpenCode 自身加载的插件。共享 Skills 仍在下方管理。桌面 GUI 插件不会在 Android 执行。",
-            style = AgclioDesign.typography.rowSubtitle)
     }
     if (canInstall && showAddPlugin) {
         val trimmed = pluginSpec.trim()

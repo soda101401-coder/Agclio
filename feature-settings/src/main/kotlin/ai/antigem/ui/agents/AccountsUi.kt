@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.label
@@ -83,23 +85,14 @@ fun AccountsDialog(
 @Composable
 private fun AccountOverviewRow(item: AccountOverviewItem, onClick: () -> Unit) {
     val entry = item.entry
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AgentMark(entry.agent, size = 36.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(entry.agent.label(), style = AgclioDesign.typography.rowTitle,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(entry.label, style = AgclioDesign.typography.rowSubtitle,
-                color = entry.color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            item.identity?.takeIf { it.isNotBlank() }?.let { identity ->
-                Text(identity, style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        DsButton(
-            text = stringResource(if (entry.isSignedOut) R.string.claude_settings_screen_sign_in else R.string.accounts_ui_manage),
-            kind = if (entry.isSignedOut) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
-            minHeight = 36.dp, onClick = onClick
-        )
-    }
+    val sub = listOfNotNull(entry.label.takeIf { it.isNotBlank() }, item.identity?.takeIf { it.isNotBlank() })
+        .joinToString(" · ")
+    DsSettingsRow(
+        title = entry.agent.label(),
+        subtitle = sub.ifBlank { null },
+        leading = { AgentMark(entry.agent, size = 36.dp) },
+        trailingText = stringResource(if (entry.isSignedOut) R.string.claude_settings_screen_sign_in else R.string.accounts_ui_manage),
+        showChevron = true,
+        onClick = onClick
+    )
 }

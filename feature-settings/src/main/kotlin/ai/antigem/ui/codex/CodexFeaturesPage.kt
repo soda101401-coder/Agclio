@@ -42,52 +42,57 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     }
     LaunchedEffect(backend) { reload() }
     SettingsPageBody {
-        SettingsContentCard {
-            Text("实验功能", style = AgclioDesign.typography.rowTitle)
-            Text("更改对新会话生效。",
-                style = AgclioDesign.typography.rowSubtitle)
-            notice?.let { DsHintBanner(text = it, tone = noticeTone) }
-            if (!busy && features?.none { it.stage == "beta" } == true)
-                DsEmptyState(icon = DsRoundedIcons.Settings, title = "此版本未公开可配置的实验功能", kind = DsEmptyStateKind.INLINE)
-        }
+        DsSectionHeader("实验功能")
+        notice?.let { DsHintBanner(text = it, tone = noticeTone) }
         val betaFeatures = features.orEmpty().filter { it.stage == "beta" }
         if (betaFeatures.isNotEmpty()) {
-            SettingsContentCard {
-                betaFeatures.forEachIndexed { idx, feature ->
-                    val required = policy?.featureRequirements?.get(feature.name)
-                    if (idx > 0) ai.antigem.ui.designsystem.DsHairlineDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(feature.title.ifBlank { feature.name }, style = AgclioDesign.typography.rowTitle)
-                            if (feature.description.isNotBlank()) Text(feature.description, style = AgclioDesign.typography.rowSubtitle)
-                            Text(
-                                "默认${if (feature.defaultEnabled) "开启" else "关闭"}" +
-                                    if (required != null) " · 受策略锁定" else "",
-                                style = AgclioDesign.typography.rowSubtitle
-                            )
-                        }
-                        ai.antigem.ui.designsystem.DsSwitch(
+            DsSettingsGroup(count = betaFeatures.size) { idx ->
+                val feature = betaFeatures[idx]
+                val required = policy?.featureRequirements?.get(feature.name)
+                val statusNote = "默认${if (feature.defaultEnabled) "开启" else "关闭"}" +
+                    if (required != null) " · 受策略锁定" else ""
+                val subtitle = listOfNotNull(
+                    feature.description.takeIf { it.isNotBlank() },
+                    statusNote
+                ).joinToString(" · ")
+                DsSettingsRow(
+                    title = feature.title.ifBlank { feature.name },
+                    subtitle = subtitle,
+                    enabled = !busy && required == null,
+                    onClick = { pending = feature },
+                    trailing = {
+                        DsSwitch(
                             checked = feature.enabled,
                             enabled = !busy && required == null,
                             onCheckedChange = { pending = feature }
                         )
                     }
-                }
+                )
+            }
+            Text(
+                "更改对新会话生效。",
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        } else if (!busy) {
+            SettingsContentCard {
+                DsEmptyState(icon = DsRoundedIcons.Settings, title = "此版本未公开可配置的实验功能", kind = DsEmptyStateKind.INLINE)
             }
         }
         var showPolicy by remember { mutableStateOf(false) }
-        SettingsContentCard {
-            ai.antigem.ui.designsystem.DsSettingsRow(
+        DsGroupedCard {
+            DsSettingsRow(
                 title = "查看生效策略详情",
                 expanded = showPolicy,
                 onClick = { showPolicy = !showPolicy }
             )
-            ai.antigem.ui.designsystem.DsExpandableContent(expanded = showPolicy) {
-                Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            DsExpandableContent(expanded = showPolicy) {
+                DsHairlineDivider()
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     policy?.let { snapshot ->
                         snapshot.restrictions.forEach { (key, value) ->
                             Text(key, style = AgclioDesign.typography.rowTitle)

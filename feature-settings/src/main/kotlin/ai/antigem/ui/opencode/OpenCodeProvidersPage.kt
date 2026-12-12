@@ -1,5 +1,8 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSheet
 import ai.antigem.ui.settings.SettingsSubPage
@@ -89,7 +92,6 @@ import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.delay
@@ -103,6 +105,7 @@ import ai.antigem.ui.components.ModelBrandLogo
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import androidx.compose.foundation.layout.Box
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 
 /** Subscriptions people sign in with most, shown as quick tiles (id → tile title and hint). */
 private val QUICK = listOf(
@@ -200,8 +203,24 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     val byId = integrations.associateBy { it.id }
 
     var menuCredId by remember { mutableStateOf<String?>(null) }
+    var pendingDisconnect by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val pending = providerLocation?.let { location ->
+        integrations.filter { backend.providerSignIn(location, it.id, loginStates)?.active == true }
+    }.orEmpty()
+    if (pending.isNotEmpty()) {
+        DsSettingsGroup(count = pending.size) { idx ->
+            val integration = pending[idx]
+            DsSettingsRow(
+                title = integration.name,
+                subtitle = "正在登录 · 点按继续",
+                leading = { ProviderMarkIcon(integration.id, integration.name, size = 22.dp) },
+                showChevron = true,
+                onClick = { signingIn = integration }
+            )
+        }
+    }
 
-    ClaudeCard {
+    SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.open_code_providers_page_your_providers), style = AgclioDesign.typography.rowTitle)
@@ -214,17 +233,6 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
         val connected = integrations.filter { it.connected }
-        val pending = providerLocation?.let { location ->
-            integrations.filter { backend.providerSignIn(location, it.id, loginStates)?.active == true }
-        }.orEmpty()
-        pending.forEach { integration ->
-            DsSettingsRow(
-                title = integration.name,
-                subtitle = "正在登录 · 点按继续",
-                leading = { ProviderMarkIcon(integration.id, integration.name, size = 22.dp) },
-                onClick = { signingIn = integration }
-            )
-        }
         if (connected.isEmpty() && error == null && !loading) {
             Text(stringResource(R.string.open_code_providers_page_nothing_connected_yet_opencode_s_free_models), style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
@@ -289,17 +297,12 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                                     )
                                 }
                                 DsActionItem(
-                                    text = { Text(stringResource(R.string.agy_cloud_ui_disconnect), color = AppColors.danger) },
-                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                    text = { Text(stringResource(R.string.agy_cloud_ui_disconnect)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                                    destructive = true,
                                     onClick = {
                                         menuCredId = null
-                                        scope.launch {
-                                            val target = providerLocation ?: return@launch
-                                            backend.client.removeCredential(conn.id, target)
-                                                .onSuccess { toast("${integ.name} 已断开"); backend.refreshModels() }
-                                                .onFailure { toast("无法断开：${it.message}", ok = false) }
-                                            reload(target)
-                                        }
+                                        pendingDisconnect = conn.id to integ.name
                                     }
                                 )
                             }
@@ -310,9 +313,30 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
         }
     }
 
+    pendingDisconnect?.let { (credId, name) ->
+        DsConfirmDialog(
+            title = "断开 $name？",
+            message = "将移除该提供方的已保存凭据，如需使用需重新连接。",
+            confirmLabel = stringResource(R.string.agy_cloud_ui_disconnect),
+            dismissLabel = stringResource(R.string.common_cancel),
+            destructive = true,
+            onDismiss = { pendingDisconnect = null },
+            onConfirm = {
+                pendingDisconnect = null
+                scope.launch {
+                    val target = providerLocation ?: return@launch
+                    backend.client.removeCredential(credId, target)
+                        .onSuccess { toast("$name 已断开"); backend.refreshModels() }
+                        .onFailure { toast("无法断开：${it.message}", ok = false) }
+                    reload(target)
+                }
+            }
+        )
+    }
+
     ModelsCard(backend)
 
-    ClaudeCard {
+    SettingsContentCard {
         Text(stringResource(R.string.agy_cloud_ui_connect), style = AgclioDesign.typography.rowTitle)
         val tiles = QUICK.filter { byId.containsKey(it.first) }
         tiles.forEach { (id, title, hint) ->
@@ -397,7 +421,7 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
     var editingProviderId by remember { mutableStateOf<String?>(null) }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
 
-    ClaudeCard {
+    SettingsContentCard {
         Text(stringResource(R.string.open_code_providers_page_models), style = AgclioDesign.typography.rowTitle)
         groups.forEach { (providerId, models) ->
             val providerOn = providerId !in hiddenProviders
@@ -434,10 +458,19 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
                 DsSwitch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) })
             }
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DsButton(text = stringResource(R.string.open_code_providers_page_all_on), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, true) })
-                DsButton(text = stringResource(R.string.open_code_providers_page_all_off), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, false) })
-            }
+            DsJoinedActionPair(
+                first = DsAction(
+                    label = stringResource(R.string.open_code_providers_page_all_on),
+                    enabled = providerOn,
+                    onClick = { backend.setProviderModelsEnabled(providerId, true) }
+                ),
+                second = DsAction(
+                    label = stringResource(R.string.open_code_providers_page_all_off),
+                    enabled = providerOn,
+                    onClick = { backend.setProviderModelsEnabled(providerId, false) }
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
             if (models.size > 12) {
                 DsSearchField(
                     value = query,
