@@ -1,0 +1,286 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
+
+package ai.antigem.ui.chat
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.agent.AgentConnection
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.domain.model.Conversation
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.FileLinkHandler
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+@Composable
+internal fun ChatComposerAgentBanners(
+    viewModel: ChatViewModel,
+    state: ChatComposerUiState,
+    callbacks: ChatComposerCallbacks,
+    fileLinkHandler: FileLinkHandler,
+    currentConv: Conversation?,
+    activeControls: AgentChatControls?,
+    hasBackendControls: Boolean,
+    acpError: String?,
+) {
+    val context = LocalContext.current
+    val claudeBackend = viewModel.claudeBackend
+    val openCodeBackend = viewModel.openCodeBackend
+    val messages = state.messages
+    val chatSubagents = state.chatSubagents
+    val claudeChatState = state.claudeChatState
+    val isClaudeChat = state.isClaudeChat
+    val isOpenCodeChat = state.isOpenCodeChat
+    val isReadOnlyChat = state.isReadOnlyChat
+    val isActivelyRunning = state.isActivelyRunning
+    val openClaudeSetup = callbacks.openClaudeSetup
+    fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
+
+    if (isOpenCodeChat && !isReadOnlyChat) {
+        val focusedInteractions = remember(openCodeBackend, currentConv?.id) {
+            val id = currentConv?.id
+            openCodeBackend.childInteractions.map { requests ->
+                requests.filter { it.parentId == id }
+            }.distinctUntilChanged()
+        }
+        val childInteractions by focusedInteractions.collectAsStateWithLifecycle(initialValue = emptyList())
+        childInteractions.forEach { request ->
+            ai.antigem.ui.designsystem.DsHintBanner(
+                text = request.title + " · " + listOfNotNull(
+                    "等待审批".takeIf { request.needsApproval },
+                    "等待回复".takeIf { request.needsInput }
+                ).joinToString(" / "),
+                actionLabel = "打开子 Agent",
+                onAction = { viewModel.selectConversation(request.sessionId) }
+            )
+        }
+        ai.antigem.ui.opencode.OpenCodeNativeRevertPanel(openCodeBackend, currentConv?.id, isActivelyRunning)
+    }
+
+    // Claude startup/status and live subagent navigation; model options live in the shared popover.
+    if (isClaudeChat) {
+        DsExpandableContent(
+            expanded = state.claudeStartup != null
+        ) {
+            ai.antigem.ui.claude.ClaudeStartupNotice(state.claudeStartup ?: "")
+        }
+        if (messages.isNotEmpty() && !state.serverRestarting) {
+            ai.antigem.ui.claude.ClaudeStatusBanner(
+                state = claudeChatState,
+                onSignIn = { callbacks.onOpenClaudeLogin() },
+                onSetup = openClaudeSetup,
+                onRestartServer = { LocalServerManager.restartServer(context) },
+                onRetry = { viewModel.claudeAccount.refreshStatus() }
+            )
+        }
+        LaunchedEffect(claudeBackend) {
+            claudeBackend.controlMessages.collect { message ->
+                showToast(message, ChatToastType.INFO)
+            }
+        }
+    }
+    // Both native backends publish parent-linked child conversations.
+    if ((isClaudeChat || isOpenCodeChat || state.isDshChat) && chatSubagents.isNotEmpty()) {
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+            ai.antigem.ui.claude.ClaudeSubagentsControl(
+                chatSubagents, onOpen = { id -> fileLinkHandler.onOpenConversation(id) }
+            )
+        }
+    }
+    // Only surface ACP connection/install strip above composer when disconnected or connecting;
+    // reasoning tiers & execution permissions live in the clean Level-1 ComposerModelCardPopover.
+    if (hasBackendControls && !isReadOnlyChat) {
+        activeControls?.takeIf { it.connection != AgentConnection.READY }?.let { controls ->
+            val isCustomAcp = currentConv?.acpProvider?.let {
+                it.isNotBlank() && it !in setOf("agy", "codex", "claude", "opencode")
+            } == true
+            AgentConnectionStrip(
+                agent = currentConv?.agent ?: state.draftAgent,
+                connection = controls.connection,
+                connectionError = acpError,
+                onConnect = viewModel::reconnectChatControls,
+                acpProviderName = currentConv?.acpProviderName?.takeIf { isCustomAcp },
+                onOpenAcpSettings = if (currentConv?.acpProvider != null) callbacks.onOpenAcpSettings else null,
+            )
+        }
+    }
+
+    // an Antigravity cloud chat: its project, web preview, run a command, the chat on the web
+    if (state.isAgyChat && currentConv?.isCloud == true) {
+        ai.antigem.ui.cloud.CloudChatStrip(
+            projectName = state.cloudProjects.firstOrNull { it.id == currentConv?.cloudProjectId }?.name,
+            onProject = { callbacks.onOpenCloudProjects() },
+            onPreview = {
+                if (messages.isEmpty()) AppToastHelper.showToast(
+                    context.getString(R.string.main_ui_send_the_cloud_agent_a_message_first), ChatToastType.INFO
+                ) else callbacks.onOpenCloudPreview()
+            },
+            onRunCommand = { callbacks.onOpenCloudRunCommand() }
+        )
+    }
+
+    // a subagent's chat can only be read: a note instead of the input
+    if (isReadOnlyChat) {
+        ai.antigem.ui.claude.ReadOnlySubagentNote(currentConv?.subagentTypeName)
+    }
+}
+
+@Composable
+internal fun ChatComposerLiveStrips(
+    viewModel: ChatViewModel,
+    state: ChatComposerUiState,
+) {
+    val isReadOnlyChat = state.isReadOnlyChat
+
+    // DSH account quota / session-expired / sign-in-required inline alert banner.
+    val dshAccountAlert by viewModel.dshBackend.accountAlert.collectAsStateWithLifecycle()
+    val dshAccountState by viewModel.dshBackend.accountState.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshAccountAlert != null) {
+        dshAccountAlert?.let { alert ->
+            ai.antigem.ui.dsh.DshAccountAlertBanner(
+                alert = alert,
+                topUpUrl = dshAccountState.links?.topUpUrl,
+                onSignIn = { viewModel.dshBackend.startOfficialSignIn(autoInstallIfMissing = false) },
+                onDismiss = { viewModel.dshBackend.dismissAccountAlert() }
+            )
+        }
+    }
+
+    // Shared Plan Mode status pill with one-tap exit across DSH, Codex, and Claude.
+    val dshActionCards by viewModel.dshBackend.actionCards.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshActionCards.isNotEmpty()) {
+        ai.antigem.ui.dsh.DshActionCardsPanel(
+            cards = dshActionCards,
+            onAct = { cardId, verb -> viewModel.dshBackend.actOnActionCard(cardId, verb) }
+        )
+    }
+
+    val dshTeam by viewModel.dshBackend.agentTeamState.collectAsStateWithLifecycle()
+    val dshJobs by viewModel.dshBackend.backgroundJobs.collectAsStateWithLifecycle()
+    // The live goal is reached from the composer `+` menu, like 轨迹账本 and @引用会话;
+    // it no longer renders as its own floating card above the composer.
+    val hasDshLiveStrip = dshJobs.isNotEmpty() || dshTeam?.tasks.orEmpty().isNotEmpty() || dshTeam?.enabled == true
+    DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && hasDshLiveStrip) {
+        ai.antigem.ui.dsh.DshSessionToolsStrip(
+            backend = viewModel.dshBackend,
+            jobs = dshJobs,
+            teamState = dshTeam
+        )
+    }
+
+    val dshPlanActive by viewModel.dshBackend.planModeActive.collectAsStateWithLifecycle()
+    val codexPlanActive by viewModel.codexBackend.planMode.collectAsStateWithLifecycle()
+    val claudePermMode by viewModel.claudeBackend.permissionMode.collectAsStateWithLifecycle()
+    val isPlanModeActive = !isReadOnlyChat && when {
+        state.isDshChat -> dshPlanActive
+        state.isCodexChat -> codexPlanActive == true
+        state.isClaudeChat -> claudePermMode.equals("plan", ignoreCase = true)
+        else -> false
+    }
+    DsExpandableContent(expanded = isPlanModeActive) {
+        PlanModeStatusBar(
+            onExit = {
+                when {
+                    state.isDshChat -> viewModel.dshBackend.exitPlanMode()
+                    state.isCodexChat -> viewModel.codexBackend.setPlanMode(false)
+                    state.isClaudeChat -> viewModel.claudeBackend.setPermissionMode("default")
+                }
+            }
+        )
+    }
+
+    val pendingThreadContexts by viewModel.pendingThreadContexts.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = !isReadOnlyChat && pendingThreadContexts.isNotEmpty()) {
+        PendingThreadContextStrip(
+            contexts = pendingThreadContexts,
+            onRemove = viewModel::removePendingThreadContext,
+        )
+    }
+}
+
+@Composable
+private fun PlanModeStatusBar(
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(AgclioDesign.radii.pill),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+            border = BorderStroke(
+                AgclioDesign.borders.hairline,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .clickable(onClick = onExit)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Plan,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "计划模式",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = "· 退出",
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                )
+                Icon(
+                    imageVector = DsRoundedIcons.Close,
+                    contentDescription = "退出计划模式",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+        }
+    }
+}
