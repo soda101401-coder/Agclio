@@ -1,0 +1,22 @@
+diff --git a/src/monitor/dispatch.c b/src/monitor/dispatch.c
+index f7783c4..eadd8ca 100644
+--- a/src/monitor/dispatch.c
++++ b/src/monitor/dispatch.c
+@@ -5050,7 +5050,7 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+         if (xlate_bad(p))
+             return xlate_errno(p);
+         int is_proc = !cng_g_no_proc && (byfd || (p && p[0] == '/' && p[1] == 'p' && strncmp(p, "/proc", 5) == 0));
+-        int bounce = a2 && (byfd || is_proc);
++        int bounce = a2 && (byfd || is_proc || cng_g_fake_id);
+         long ob = bounce ? (long)sb : a2;
+         long r = reissue(a0, (long)p, ob, a3, a4, a5, __NR_newfstatat);
+         if (bounce) {
+@@ -5106,7 +5106,7 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+         if (xlate_bad(p))
+             return xlate_errno(p);
+         int is_proc = !cng_g_no_proc && (byfd || (p && p[0] == '/' && p[1] == 'p' && strncmp(p, "/proc", 5) == 0));
+-        int bounce = a4 && (byfd || is_proc);
++        int bounce = a4 && (byfd || is_proc || cng_g_fake_id);
+         long ob = bounce ? (long)sx : a4;
+         long r = reissue(a0, (long)p, a2, a3, ob, a5, __NR_statx);
+         if (bounce) {

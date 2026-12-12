@@ -1,0 +1,30 @@
+diff --git a/src/monitor/sigsys.c b/src/monitor/sigsys.c
+index 2430ef6..d9eec3b 100644
+--- a/src/monitor/sigsys.c
++++ b/src/monitor/sigsys.c
+@@ -828,7 +828,7 @@ static int cng_scratch_slot(long tid) {
+     for (unsigned k = 0; k < CNG_SCR_N; k++) {
+         unsigned i = (h + k) % CNG_SCR_N;
+         long t = cng_scr[i].tid;
+-        if (t == 0 || t == tid || scr_tid_live(t))
++        if (t == 0 || t == tid || cng_scr[i].busy || scr_tid_live(t))
+             continue;
+         if (!cng_claim_slot(&cng_scr[i].tid, t, tid))
+             continue; /* another thread reclaimed it first */
+@@ -863,6 +863,7 @@ static inline int cng_scratch_slot_fast(unsigned long tls) {
+         if (i >= 0 && i < CNG_SCR_N &&
+             __atomic_load_n(&cng_scr[i].tls, __ATOMIC_ACQUIRE) == tls &&
+             cng_scr[i].pid == cur_pid &&
++            __atomic_load_n(&cng_scr[i].tid, __ATOMIC_ACQUIRE) == sys_gettid() &&
+             __atomic_load_n(&cng_scr[i].hi, __ATOMIC_ACQUIRE) != 0) {
+             return i;
+         }
+@@ -1436,7 +1437,7 @@ void cng_scratch_fork_child(void) {
+             my_slot = k;
+             cng_scr[k].tid = new_pid;
+             cng_scr[k].pid = new_pid;
+-            cng_scr[k].busy = 0;
++            /* Preserve cng_scr[k].busy while still executing on this scratch stack. */
+             cng_scr[k].uc = 0;
+             cng_scr[k].gf = 0;
+             cng_scr[k].attach = 0;

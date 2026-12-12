@@ -1,0 +1,189 @@
+diff --git a/Makefile b/Makefile
+index 8e99ada..54418bd 100644
+--- a/Makefile
++++ b/Makefile
+@@ -19,7 +19,8 @@ CFLAGS := --target=$(TARGET) -O2 -Wall -Wextra \
+ # x28: Go keeps its g there and its signal handlers trust it, also when a
+ # signal comes in the middle of Burrow's.
+ LDFLAGS := --target=$(TARGET) -fuse-ld=lld -static -nostdlib -no-pie \
+-	-Wl,--image-base=0x5600000000 -Wl,--build-id=none -Wl,-z,noexecstack
++	-Wl,--image-base=0x5600000000 -Wl,--build-id=none -Wl,-z,noexecstack \
++	-Wl,-z,max-page-size=16384
+ 
+ SOURCES := $(wildcard src/*.c) src/start.S
+ 
+diff --git a/src/burrow.h b/src/burrow.h
+index f50e265..4d3d4e0 100644
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -333,4 +333,5 @@ int l2s_file(const char* host, char* final); /* the file of the faked hard link
+ long l2s_dirents(long dirfd, char* buf, long size); /* getdents64() entries of faked hard links as files */
+ 
+ /* elf.c */
++extern uint64_t host_page_size;
+ __attribute__((noreturn)) void load_and_run(long* sp);
+diff --git a/src/elf.c b/src/elf.c
+index 9460331..854a3c5 100644
+--- a/src/elf.c
++++ b/src/elf.c
+@@ -40,13 +40,98 @@ struct image {
+ 
+ extern void burrow_jump(uint64_t entry, long* sp) __attribute__((noreturn));
+ 
+-static uint64_t page_size = 4096;
++uint64_t host_page_size = 4096;
+ 
+-static uint64_t down(uint64_t v) { return v & ~(page_size - 1); }
+-static uint64_t up(uint64_t v) { return (v + page_size - 1) & ~(page_size - 1); }
++static uint64_t down(uint64_t v) { return v & ~(host_page_size - 1); }
++static uint64_t up(uint64_t v) { return (v + host_page_size - 1) & ~(host_page_size - 1); }
+ 
+ static int is_error(long r) { return r < 0 && r > -4096; }
+ 
++static int seg_prot(uint32_t flags) {
++    return (flags & 4 ? PROT_READ : 0) | (flags & 2 ? PROT_WRITE : 0) | (flags & 1 ? PROT_EXEC : 0);
++}
++
++static int needs_anon_fallback(const struct phdr* ph, int phnum) {
++    uint64_t mask = host_page_size - 1;
++    for (int i = 0; i < phnum; i++) {
++        if (ph[i].type != PT_LOAD || ph[i].memsz == 0) continue;
++        if (ph[i].filesz > 0 && ((ph[i].vaddr & mask) != (ph[i].offset & mask))) return 1;
++        uint64_t s1 = down(ph[i].vaddr), e1 = up(ph[i].vaddr + ph[i].memsz);
++        for (int j = 0; j < i; j++) {
++            if (ph[j].type != PT_LOAD || ph[j].memsz == 0) continue;
++            uint64_t s2 = down(ph[j].vaddr), e2 = up(ph[j].vaddr + ph[j].memsz);
++            if (s1 < e2 && s2 < e1) return 1;
++        }
++    }
++    return 0;
++}
++
++/* Fallback for 4 KB-aligned guest ELFs on 16 KB host pages: map anonymous
++ * pages without clobbering shared pages, pread64 file data, and apply union
++ * protections across overlapping page intervals. */
++static void map_elf_anon(long fd, const char* host, const struct phdr* ph, int phnum, uint64_t bias) {
++    uint64_t pts[128];
++    int npts = 0;
++    for (int i = 0; i < phnum; i++) {
++        const struct phdr* p = &ph[i];
++        if (p->type != PT_LOAD || p->memsz == 0) continue;
++        uint64_t start = bias + down(p->vaddr);
++        uint64_t end = bias + up(p->vaddr + p->memsz);
++        pts[npts++] = start;
++        pts[npts++] = end;
++        uint64_t cur = start;
++        while (cur < end) {
++            int covered = 0;
++            uint64_t stop = end;
++            for (int j = 0; j < i; j++) {
++                if (ph[j].type != PT_LOAD || ph[j].memsz == 0) continue;
++                uint64_t js = bias + down(ph[j].vaddr);
++                uint64_t je = bias + up(ph[j].vaddr + ph[j].memsz);
++                if (js <= cur && cur < je) {
++                    cur = je;
++                    covered = 1;
++                    break;
++                }
++                if (js > cur && js < stop) stop = js;
++            }
++            if (covered) continue;
++            long r = sys6(NR_mmap, (long) cur, (long) (stop - cur), PROT_READ | PROT_WRITE,
++                          MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS, -1, 0);
++            if (is_error(r)) die("cannot map ", host);
++            cur = stop;
++        }
++        uint64_t done = 0;
++        while (done < p->filesz) {
++            long n = sys(NR_pread64, fd, (char*) (bias + p->vaddr) + done, p->filesz - done, p->offset + done);
++            if (n <= 0) die("cannot read ", host);
++            done += (uint64_t) n;
++        }
++    }
++    for (int i = 1; i < npts; i++) {
++        uint64_t v = pts[i];
++        int j = i - 1;
++        while (j >= 0 && pts[j] > v) {
++            pts[j + 1] = pts[j];
++            j--;
++        }
++        pts[j + 1] = v;
++    }
++    for (int k = 0; k + 1 < npts; k++) {
++        if (pts[k] == pts[k + 1]) continue;
++        int prot = 0, covered = 0;
++        for (int i = 0; i < phnum; i++) {
++            if (ph[i].type != PT_LOAD || ph[i].memsz == 0) continue;
++            uint64_t s = bias + down(ph[i].vaddr);
++            uint64_t e = bias + up(ph[i].vaddr + ph[i].memsz);
++            if (s <= pts[k] && pts[k + 1] <= e) {
++                prot |= seg_prot(ph[i].flags);
++                covered = 1;
++            }
++        }
++        if (covered && sys(NR_mprotect, pts[k], pts[k + 1] - pts[k], prot, 0) < 0) die("cannot protect ", host);
++    }
++}
++
+ /* Maps the ELF file @host; its PT_INTERP into @interp (guest path) if any. */
+ static void map_elf(const char* host, struct image* out, char* interp) {
+     long fd = sys(NR_openat, AT_FDCWD, host, O_RDONLY | O_CLOEXEC, 0);
+@@ -74,6 +159,7 @@ static void map_elf(const char* host, struct image* out, char* interp) {
+         if (is_error(at)) die("no room for ", host);
+         bias = (uint64_t) at - low;
+     }
++    int anon_fallback = needs_anon_fallback(ph, eh.phnum);
+     out->phdr = 0;
+     if (interp) interp[0] = 0;
+     for (int i = 0; i < eh.phnum; i++) {
+@@ -88,7 +174,8 @@ static void map_elf(const char* host, struct image* out, char* interp) {
+         if (p->type != PT_LOAD) continue;
+         if (!out->phdr && eh.phoff >= p->offset && eh.phoff + size <= p->offset + p->filesz)
+             out->phdr = bias + p->vaddr + (eh.phoff - p->offset);
+-        int prot = (p->flags & 4 ? PROT_READ : 0) | (p->flags & 2 ? PROT_WRITE : 0) | (p->flags & 1 ? PROT_EXEC : 0);
++        if (anon_fallback) continue;
++        int prot = seg_prot(p->flags);
+         uint64_t start = bias + down(p->vaddr);
+         uint64_t file_end = bias + p->vaddr + p->filesz;
+         uint64_t mem_end = bias + p->vaddr + p->memsz;
+@@ -108,6 +195,7 @@ static void map_elf(const char* host, struct image* out, char* interp) {
+             if (is_error(r)) die("cannot map the bss of ", host);
+         }
+     }
++    if (anon_fallback) map_elf_anon(fd, host, ph, eh.phnum, bias);
+     sys(NR_close, fd, 0, 0, 0);
+     out->base = bias;
+     out->entry = bias + eh.entry;
+@@ -121,7 +209,7 @@ void load_and_run(long* sp) {
+     while (envp[e]) e++;
+     uint64_t* auxv = (uint64_t*) (envp + e + 1);
+     for (uint64_t* a = auxv; a[0] != AT_NULL; a += 2)
+-        if (a[0] == AT_PAGESZ) page_size = a[1];
++        if (a[0] == AT_PAGESZ) host_page_size = a[1];
+ 
+     struct image program, interpreter = {0, 0, 0, 0};
+     char interp[PATH_MAX], host[PATH_MAX];
+diff --git a/src/sysv.c b/src/sysv.c
+index 2580520..17eba5f 100644
+--- a/src/sysv.c
++++ b/src/sysv.c
+@@ -28,7 +28,6 @@
+ #define SHM_RDONLY 010000
+ #define SHM_RND 020000
+ #define SHM_EXEC 0100000
+-#define SHMLBA 4096
+ #define O_RDWR 2
+ #define MAP_SHARED 0x01
+ #define REMOVED_LIFETIME 60 /* seconds */
+@@ -152,9 +151,9 @@ static long shm_at(long id, uintptr_t addr, long flags) {
+     struct kstat st;
+     long r = sys(NR_fstat, fd, &st, 0, 0);
+     if (r >= 0) {
+-        if (flags & SHM_RND) addr &= ~(uintptr_t) (SHMLBA - 1);
++        if (flags & SHM_RND) addr &= ~(uintptr_t) (host_page_size - 1);
+         long prot = PROT_READ | (flags & SHM_RDONLY ? 0 : PROT_WRITE) | (flags & SHM_EXEC ? PROT_EXEC : 0);
+-        if (addr & (SHMLBA - 1)) r = -EINVAL;
++        if (addr & (host_page_size - 1)) r = -EINVAL;
+         else r = sys6(NR_mmap, (long) addr, st.size, prot, MAP_SHARED | (addr ? MAP_FIXED : 0), fd, 0);
+     }
+     sys(NR_close, fd, 0, 0, 0);

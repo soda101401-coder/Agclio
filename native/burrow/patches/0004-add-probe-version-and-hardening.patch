@@ -1,0 +1,138 @@
+diff --git a/src/main.c b/src/main.c
+index d933847..18666ad 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -179,6 +179,62 @@ static __attribute__((noreturn)) void supervise(long child) {
+     __builtin_unreachable();
+ }
+ 
++static void write_out(const char* s) {
++    sys(NR_write, 1, s, length_of(s), 0);
++}
++
++static void probe_status(const char* name, long r) {
++    write_out(name);
++    if (r >= 0) {
++        write_out("=ok\n");
++    } else {
++        char digits[24];
++        write_out("=err:");
++        format_unsigned(digits, (unsigned long) -r);
++        write_out(digits);
++        write_out("\n");
++    }
++}
++
++static __attribute__((noreturn)) void run_probe(char** envp) {
++    uint64_t pagesz = 0;
++    long e = 0;
++    while (envp[e]) e++;
++    for (uint64_t* a = (uint64_t*) (envp + e + 1); a[0] != 0; a += 2) {
++        if (a[0] == 6 /* AT_PAGESZ */) {
++            pagesz = a[1];
++            break;
++        }
++    }
++    char digits[24];
++    write_out("pagesz=");
++    format_unsigned(digits, (unsigned long) pagesz);
++    write_out(digits);
++    write_out("\n");
++
++    long mfd = sys(279 /* NR_memfd_create */, "burrow-probe", 1 /* MFD_CLOEXEC */, 0, 0);
++    if (mfd >= 0) sys(NR_close, mfd, 0, 0, 0);
++    probe_status("memfd_create", mfd);
++
++    long nnp = sys(NR_prctl, PR_SET_NO_NEW_PRIVS, 1, 0, 0);
++    probe_status("no_new_privs", nnp);
++
++    struct {
++        uint16_t code;
++        uint8_t jt, jf;
++        uint32_t k;
++    } allow = {0x06 /* BPF_RET | BPF_K */, 0, 0, 0x7fff0000u /* SECCOMP_RET_ALLOW */};
++    struct {
++        unsigned short len;
++        void* filter;
++    } prog = {1, &allow};
++    long sc = sys(NR_seccomp, 1 /* SECCOMP_SET_MODE_FILTER */, 0, &prog, 0);
++    probe_status("seccomp_filter", sc);
++
++    sys(NR_exit_group, 0, 0, 0, 0);
++    __builtin_unreachable();
++}
++
+ static void launch(long argc, char** argv, char** envp) {
+     const char* root = 0;
+     const char* workdir = "/";
+@@ -190,6 +246,12 @@ static void launch(long argc, char** argv, char** envp) {
+             break;
+         }
+         if (a[0] != '-') break;
++        if (same(a, "-V") || same(a, "--version")) {
++            write_out("burrow 0.1 (agclio-patched)\n");
++            sys(NR_exit_group, 0, 0, 0, 0);
++            __builtin_unreachable();
++        }
++        if (same(a, "--probe")) run_probe(envp);
+         if (i + 1 >= argc) die("missing value for ", a);
+         if (same(a, "-r")) root = argv[++i];
+         else if (same(a, "-b")) add_bind(argv[++i]);
+diff --git a/src/path.c b/src/path.c
+index 0d585e9..4f10855 100644
+--- a/src/path.c
++++ b/src/path.c
+@@ -390,7 +390,12 @@ static long walk(const char* path, int follow, char* host, char* out) {
+ /* /proc/self/exe, while the root has /proc bound (not after a chroot() into a
+  * directory without it: Chromium tells its sandbox's chroot() by this). */
+ static int is_self_exe(const char* p) {
+-    if (!same(p, "/proc/self/exe") && !same(p, "/proc/thread-self/exe")) return 0;
++    if (!same(p, "/proc/self/exe") && !same(p, "/proc/thread-self/exe")) {
++        if (!starts_with(p, "/proc/")) return 0;
++        const char* q = p + 6;
++        unsigned long pid = parse_unsigned(&q);
++        if (q == p + 6 || !same(q, "/exe") || (long) pid != sys(NR_getpid, 0, 0, 0, 0)) return 0;
++    }
+     for (int i = 0; i < cfg.bind_count; i++)
+         if (same(cfg.binds[i].guest, "/proc")) return 1;
+     return 0;
+diff --git a/src/trap.c b/src/trap.c
+index b671800..c6244c6 100644
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -387,6 +387,7 @@ static int empty(const char* path) { return path != 0 && path[0] == 0; }
+ 
+ #define SYSFS_MAGIC 0x62656572
+ #define CGROUP2_MAGIC 0x63677270
++#define TMPFS_MAGIC 0x01021994
+ 
+ /* statfs(), fstatfs(): a binding of a directory onto /sys is sysfs to the guest
+  * (systemd's sd-device refuses other file systems), /sys/fs/cgroup cgroup2. */
+@@ -405,6 +406,10 @@ static long do_statfs(long nr, const uint64_t* x) {
+     }
+     long* sf = (long*) x[1]; /* sf[0] = f_type, sf[10] = f_flags */
+     if (is_readonly_guest(guest)) sf[10] |= 1 /* ST_RDONLY */;
++    if (starts_with(guest, "/dev/shm") && (guest[8] == 0 || guest[8] == '/')) {
++        sf[0] = TMPFS_MAGIC;
++        return 0;
++    }
+     if (sf[0] == SYSFS_MAGIC || sf[0] == CGROUP2_MAGIC || !starts_with(guest, "/sys/")) return 0;
+     sf[0] = starts_with(guest, "/sys/fs/cgroup") && (guest[14] == 0 || guest[14] == '/') ? CGROUP2_MAGIC : SYSFS_MAGIC;
+     return 0;
+@@ -1275,6 +1280,7 @@ static long emulate(long nr, const uint64_t* x) {
+          * Flatpak's) confine the path themselves. */
+         if (how == 0) return -EFAULT;
+         if (how->resolve != 0) return -ENOSYS;
++        if ((how->flags & 020040000) == 020040000) return -95 /* EOPNOTSUPP */;
+         int follow = !(how->flags & O_NOFOLLOW) && (how->flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+         char host[PATH_MAX], resolved[PATH_MAX];
+         long r = host_path_resolved(dirfd, path, follow, host, resolved);
+@@ -1655,7 +1661,7 @@ static __attribute__((noinline)) void on_sigsys(int sig, struct ksiginfo* info,
+  * sigaltstack meanwhile: a nested signal (a trapped syscall in a guest SIGSYS
+  * handler) must go below it, not at the top of the guest's sigaltstack, where
+  * the outer frame lives. Without one, a nested signal goes below it anyway. */
+-#define STACKS 32
++#define STACKS 128
+ #define STACK_SIZE (128 * 1024)
+ static char* stacks;
+ static int stack_owner[STACKS];

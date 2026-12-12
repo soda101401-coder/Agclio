@@ -5,7 +5,22 @@
   "crest": {
     "repository": "https://github.com/Crest-IDE/Crest-Chroot.git",
     "revision": "1ccad611c9c5156e3cdefcb3e2a569a01672fe47",
-    "binary_name": "libcrest_chroot.so"
+    "binary_name": "libcrest_chroot.so",
+    "patches_dir": "native/crest/patches",
+    "patches": [
+      {
+        "file": "0001-fix-pcache-race-and-proc-bypass.patch",
+        "sha256": "2a4e3f3d05deb5f356b31b27b5405e7a05b8dc6c13d7b7cd59a02cd921e5751b"
+      },
+      {
+        "file": "0002-fix-scratch-slot-tls-tid-and-fork-race.patch",
+        "sha256": "15186740017dc4017043095d19b99070cd9afa1fd22844265fde110096a64f7f"
+      },
+      {
+        "file": "0003-fix-stat-remap-fault-safety.patch",
+        "sha256": "662b7bc734cd39c2fb8b1b006dcc3b2fc347c892881e4ab5621c0e826eb4aec3"
+      }
+    ]
   },
   "termux_jni": {
     "source": "native/termux-jni/termux.c",
@@ -20,7 +35,26 @@
   "burrow": {
     "repository": "https://github.com/RickyTr99/burrow.git",
     "revision": "a41d53cb6e45ae5050e0a3b3e2753b5a413a5cce",
-    "binary_name": "libburrow.so"
+    "binary_name": "libburrow.so",
+    "patches_dir": "native/burrow/patches",
+    "patches": [
+      {
+        "file": "0001-fix-l2s-concurrency-boundary-and-rename.patch",
+        "sha256": "a2a29db828646bb76eca83af71d7aa5f87cd635a6e31b5a97de21926c2d4a145"
+      },
+      {
+        "file": "0002-fix-16kb-page-size-elf-and-shmlba.patch",
+        "sha256": "67288154c1ff264006b7f95301004cc21cf6c37593d157d1e8c061ca509e0bcf"
+      },
+      {
+        "file": "0003-add-readonly-bind-mounts.patch",
+        "sha256": "acb778c0ff4bd23487d55e785efa5f2096a2ba8be82dfaae225c1f96795c65ca"
+      },
+      {
+        "file": "0004-add-probe-version-and-hardening.patch",
+        "sha256": "0fd5e5544b735d735646b9d403f9e737bb538439268f99511d77cde414ad84bc"
+      }
+    ]
   },
   "release_tag_prefix": "native-executors-arm64-"
 }

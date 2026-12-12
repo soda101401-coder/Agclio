@@ -1,0 +1,550 @@
+diff --git a/src/burrow.h b/src/burrow.h
+index 4d3d4e0..22d2b42 100644
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -64,7 +64,7 @@ enum {
+ 
+ enum {
+     EPERM = 1, ENOENT = 2, ESRCH = 3, EINTR = 4, EIO = 5, E2BIG = 7, ENOEXEC = 8, EBADF = 9, ENOMEM = 12, EACCES = 13,
+-    EFAULT = 14, EXDEV = 18, ENOTDIR = 20, EISDIR = 21, EINVAL = 22, EMFILE = 24, EMLINK = 31, ERANGE = 34, ENAMETOOLONG = 36, ENOSYS = 38,
++    EFAULT = 14, EXDEV = 18, ENOTDIR = 20, EISDIR = 21, EINVAL = 22, EMFILE = 24, EROFS = 30, EMLINK = 31, ERANGE = 34, ENAMETOOLONG = 36, ENOSYS = 38,
+     ELOOP = 40,
+ };
+ 
+@@ -181,6 +181,7 @@ struct bind {
+     char host[512];
+     long guest_length, host_length;
+     int walked;
++    int readonly;
+ };
+ 
+ enum { RUID, EUID, SUID, FSUID, RGID, EGID, SGID, FSGID, ID_COUNT };
+@@ -261,6 +262,7 @@ long to_host(const char* guest, int follow, char* host, char* resolved);
+ long host_path(long dirfd, const char* path, int follow, char* host);
+ long host_path_resolved(long dirfd, const char* path, int follow, char* host, char* resolved);
+ int guest_mount_id(const char* guest);
++int is_readonly_guest(const char* guest);
+ long host_to_guest(const char* host, char* out, long size);
+ /* Records this process's root after chroot(), for /proc/<pid>/root in other processes. */
+ void record_root(void);
+diff --git a/src/config.c b/src/config.c
+index bcc0a98..527aade 100644
+--- a/src/config.c
++++ b/src/config.c
+@@ -43,7 +43,7 @@ static char* put_number(char* at, char* end, unsigned long value) {
+ 
+ long encode_config(char* to, long size, const char* exe, const char* host_exe, const char* name) {
+     char* end = to + size;
+-    char* at = put(to, end, "9");
++    char* at = put(to, end, "10");
+     at = put(at, end, cfg.root);
+     at = put(at, end, cfg.self);
+     at = put_number(at, end, cfg.real_uid);
+@@ -65,6 +65,7 @@ long encode_config(char* to, long size, const char* exe, const char* host_exe, c
+         at = put(at, end, cfg.binds[i].guest);
+         at = put(at, end, cfg.binds[i].host);
+         at = put_number(at, end, (unsigned long) cfg.binds[i].walked);
++        at = put_number(at, end, (unsigned long) cfg.binds[i].readonly);
+     }
+     if (at == 0) return -E2BIG;
+     at[-1] = 0;
+@@ -93,7 +94,7 @@ static int take_number(const char** s, unsigned long* value) {
+ int decode_config(const char* s) {
+     char version[8];
+     unsigned long v;
+-    if (!take(&s, version, sizeof(version)) || !same(version, "9")) return 0;
++    if (!take(&s, version, sizeof(version)) || !same(version, "10")) return 0;
+     if (!take(&s, cfg.root, sizeof(cfg.root)) || !take(&s, cfg.self, sizeof(cfg.self))) return 0;
+     if (!take_number(&s, &v)) return 0;
+     cfg.real_uid = (uint32_t) v;
+@@ -124,9 +125,12 @@ int decode_config(const char* s) {
+     cfg.bind_count = (int) v;
+     for (int i = 0; i < cfg.bind_count; i++) {
+         struct bind* b = &cfg.binds[i];
+-        if (!take(&s, b->guest, sizeof(b->guest)) || !take(&s, b->host, sizeof(b->host)) || !take_number(&s, &v))
++        unsigned long ro;
++        if (!take(&s, b->guest, sizeof(b->guest)) || !take(&s, b->host, sizeof(b->host)) || !take_number(&s, &v) ||
++            !take_number(&s, &ro))
+             return 0;
+         b->walked = v != 0;
++        b->readonly = ro != 0;
+         b->guest_length = length_of(b->guest);
+         b->host_length = length_of(b->host);
+     }
+diff --git a/src/main.c b/src/main.c
+index 643ad25..d933847 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -38,11 +38,28 @@ static void add_bind(const char* spec) {
+         if (fd < 0 || fd_path(fd, b->host, sizeof(b->host)) <= 0) die("cannot open the binding ", spec);
+         sys(NR_close, fd, 0, 0, 0);
+     }
+-    /* A relative guest path is from the guest's root. */
+-    const char* guest = spec[colon] ? spec + colon + 1 : spec;
++    /* A relative guest path is from the guest's root; optional third :ro/:rw token. */
++    b->walked = 0;
++    b->readonly = 0;
++    const char* guest = spec;
++    long g = colon;
++    if (spec[colon] == ':') {
++        const char* rest = spec + colon + 1;
++        long colon2 = 0;
++        while (rest[colon2] && rest[colon2] != ':') colon2++;
++        if (rest[colon2] == ':') {
++            const char* opt = rest + colon2 + 1;
++            if (same(opt, "ro")) b->readonly = 1;
++            else if (same(opt, "rw")) b->readonly = 0;
++            else die("bad binding option: ", spec);
++        }
++        if (colon2 > 0) {
++            guest = rest;
++            g = colon2;
++        }
++    }
+     long slash = guest[0] != '/';
+     if (slash) b->guest[0] = '/';
+-    long g = guest == spec ? colon : length_of(guest);
+     if (slash + g >= (long) sizeof(b->guest)) die("binding too long: ", spec);
+     memcpy(b->guest + slash, guest, g);
+     b->guest[slash + g] = 0;
+diff --git a/src/path.c b/src/path.c
+index fb47456..0d585e9 100644
+--- a/src/path.c
++++ b/src/path.c
+@@ -596,6 +596,12 @@ int guest_mount_id(const char* guest) {
+     return b != 0 ? (int) (b - cfg.binds) : -1;
+ }
+ 
++int is_readonly_guest(const char* guest) {
++    if (guest == 0 || guest[0] != '/') return 0;
++    const struct bind* b = binding_of(guest, length_of(guest));
++    return b != 0 && b->readonly;
++}
++
+ long host_path_resolved(long dirfd, const char* path, int follow, char* host, char* resolved) {
+     char guest[PATH_MAX];
+     if (path == 0) return -EFAULT;
+diff --git a/src/procfs.c b/src/procfs.c
+index 1cec910..89d5512 100644
+--- a/src/procfs.c
++++ b/src/procfs.c
+@@ -491,6 +491,7 @@ struct guest_mount {
+     char root[512];
+     struct host_mount* from;
+     int parent;
++    int readonly;
+ };
+ 
+ #define HOST_TEXT (1 << 20)
+@@ -581,7 +582,8 @@ static struct host_mount* mount_of(struct host_mount* mounts, int count, const c
+ }
+ 
+ /* Adds @guest, from @from at @root below its own root; the new count. */
+-static int add_mount(struct guest_mount* out, int count, const char* guest, struct host_mount* from, const char* root) {
++static int add_mount(struct guest_mount* out, int count, const char* guest, struct host_mount* from, const char* root,
++                     int readonly) {
+     if (count >= MAX_MOUNTS) return count;
+     struct guest_mount* g = &out[count];
+     long base = same(from->root, "/") ? 0 : length_of(from->root);
+@@ -590,6 +592,7 @@ static int add_mount(struct guest_mount* out, int count, const char* guest, stru
+     memcpy(g->root, from->root, base);
+     append(g->root + base, *root ? root : base ? "" : "/");
+     g->from = from;
++    g->readonly = readonly;
+     return count + 1;
+ }
+ 
+@@ -633,6 +636,18 @@ static void out_number(struct output* o, unsigned long v) {
+     out_string(o, number);
+ }
+ 
++static void out_options(struct output* o, const char* options, int readonly) {
++    if (readonly && starts_with(options, "rw") && (options[2] == 0 || options[2] == ',')) {
++        out_string(o, "ro");
++        out_string(o, options + 2);
++    } else if (readonly && !(starts_with(options, "ro") && (options[2] == 0 || options[2] == ','))) {
++        out_string(o, "ro,");
++        out_string(o, options);
++    } else {
++        out_string(o, options);
++    }
++}
++
+ static void write_mounts(struct output* o, struct guest_mount* out, int count, int info) {
+     for (int i = 0; i < count; i++) {
+         struct guest_mount* g = &out[i];
+@@ -649,7 +664,7 @@ static void write_mounts(struct output* o, struct guest_mount* out, int count, i
+             out_string(o, " ");
+             out_escaped(o, g->guest);
+             out_string(o, " ");
+-            out_string(o, g->from->options);
++            out_options(o, g->from->options, g->readonly);
+             out_string(o, " ");
+             out_string(o, tail);
+         } else {
+@@ -661,7 +676,7 @@ static void write_mounts(struct output* o, struct guest_mount* out, int count, i
+             out_string(o, " ");
+             out_string(o, type);
+             out_string(o, " ");
+-            out_string(o, g->from->options);
++            out_options(o, g->from->options, g->readonly);
+             /* The super options after their rw or ro, as the kernel lists both. */
+             while (*super && *super != ',') super++;
+             out_string(o, super);
+@@ -675,7 +690,7 @@ static void write_mounts(struct output* o, struct guest_mount* out, int count, i
+ static int guest_mounts(struct host_mount* mounts, int hosts, struct guest_mount* out) {
+     struct host_mount* root = mount_of(mounts, hosts, cfg.root);
+     if (root == 0) return 0;
+-    int count = add_mount(out, 0, "/", root, "/");
++    int count = add_mount(out, 0, "/", root, "/", 0);
+     if (count) memcpy(out[0].root, "/", 2); /* the guest's root is the whole of it */
+     for (int b = 0; b < cfg.bind_count; b++) {
+         struct bind* bind = &cfg.binds[b];
+@@ -683,9 +698,10 @@ static int guest_mounts(struct host_mount* mounts, int hosts, struct guest_mount
+         if (m == 0) continue;
+         /* From the rootfs, it is below the guest's / (findmnt's "[/tmp/x]"). */
+         if (count && at_or_below(bind->host, cfg.root) && bind->host_length > cfg.root_length)
+-            count = add_mount(out, count, bind->guest, out[0].from, bind->host + cfg.root_length);
++            count = add_mount(out, count, bind->guest, out[0].from, bind->host + cfg.root_length, bind->readonly);
+         else
+-            count = add_mount(out, count, bind->guest, m, same(m->point, "/") ? bind->host : bind->host + length_of(m->point));
++            count = add_mount(out, count, bind->guest, m,
++                              same(m->point, "/") ? bind->host : bind->host + length_of(m->point), bind->readonly);
+         if (bind->walked) continue;
+         for (int i = 0; i < hosts; i++) {
+             const char* point = mounts[i].point;
+@@ -695,7 +711,7 @@ static int guest_mounts(struct host_mount* mounts, int hosts, struct guest_mount
+             const char* rest = point + bind->host_length;
+             if (bind->guest_length + length_of(rest) >= (long) sizeof(guest)) continue;
+             append(append(guest, bind->guest), rest);
+-            if (!covered(guest, b)) count = add_mount(out, count, guest, &mounts[i], "");
++            if (!covered(guest, b)) count = add_mount(out, count, guest, &mounts[i], "", bind->readonly);
+         }
+     }
+     /* Each mount's parent: the deepest one above it, or an earlier one at the same place. */
+diff --git a/src/trap.c b/src/trap.c
+index df0ac65..b671800 100644
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -345,6 +345,8 @@ static void fake_statx(long r, struct kstatx* stx) {
+     if (stx->mask & STATX_GID) stx->gid = gid;
+ }
+ 
++#define O_TRUNC 01000
++
+ /* An *at() syscall on the path (@dirfd, @path) with its host path instead. */
+ #define ON_HOST(follow, call)                                    \
+     do {                                                         \
+@@ -353,6 +355,34 @@ static void fake_statx(long r, struct kstatx* stx) {
+         return r_ < 0 ? r_ : (call);                             \
+     } while (0)
+ 
++#define ON_HOST_RW(follow, call)                                             \
++    do {                                                                     \
++        char host[PATH_MAX], resolved[PATH_MAX];                             \
++        long r_ = host_path_resolved(dirfd, path, (follow), host, resolved); \
++        if (r_ < 0) return r_;                                               \
++        if (is_readonly_guest(resolved)) return -EROFS;                      \
++        return (call);                                                       \
++    } while (0)
++
++static int fd_is_readonly(long fd) {
++    char host[PATH_MAX], guest[PATH_MAX];
++    if (fd_path(fd, host, PATH_MAX) <= 0) return 0;
++    if (host[0] != '/' || !guest_sees(host) || host_to_guest(host, guest, PATH_MAX) < 0) return 0;
++    return is_readonly_guest(guest);
++}
++
++static long check_ro_open(const char* resolved, const char* host, long flags) {
++    if ((flags & O_PATH) || !is_readonly_guest(resolved)) return 0;
++    if ((flags & 3) != O_RDONLY || (flags & O_TRUNC)) return -EROFS;
++    if (flags & O_CREAT) {
++        if (flags & O_EXCL) return -EROFS;
++        struct kstat st;
++        if (sys(NR_newfstatat, AT_FDCWD, host, &st, (flags & O_NOFOLLOW) ? AT_SYMLINK_NOFOLLOW : 0) < 0)
++            return -EROFS;
++    }
++    return 0;
++}
++
+ static int empty(const char* path) { return path != 0 && path[0] == 0; }
+ 
+ #define SYSFS_MAGIC 0x62656572
+@@ -366,17 +396,17 @@ static long do_statfs(long nr, const uint64_t* x) {
+     if (nr == NR_statfs) {
+         long dirfd = AT_FDCWD;
+         const char* path = (const char*) x[0];
+-        if ((r = host_path(dirfd, path, 1, host)) < 0) return r;
++        if ((r = host_path_resolved(dirfd, path, 1, host, guest)) < 0) return r;
+         if ((r = sys(NR_statfs, host, x[1], 0, 0)) < 0) return r;
+     } else {
+         if ((r = sys(NR_fstatfs, x[0], x[1], 0, 0)) < 0) return r;
+         if (fd_path((long) x[0], host, PATH_MAX) <= 0) return 0;
++        if (host[0] != '/' || !guest_sees(host) || host_to_guest(host, guest, PATH_MAX) < 0) return 0;
+     }
+-    long* type = (long*) x[1]; /* f_type, the first field */
+-    if (*type == SYSFS_MAGIC || *type == CGROUP2_MAGIC || host[0] != '/' || !guest_sees(host) ||
+-        host_to_guest(host, guest, PATH_MAX) < 0 || !starts_with(guest, "/sys/"))
+-        return 0;
+-    *type = starts_with(guest, "/sys/fs/cgroup") && (guest[14] == 0 || guest[14] == '/') ? CGROUP2_MAGIC : SYSFS_MAGIC;
++    long* sf = (long*) x[1]; /* sf[0] = f_type, sf[10] = f_flags */
++    if (is_readonly_guest(guest)) sf[10] |= 1 /* ST_RDONLY */;
++    if (sf[0] == SYSFS_MAGIC || sf[0] == CGROUP2_MAGIC || !starts_with(guest, "/sys/")) return 0;
++    sf[0] = starts_with(guest, "/sys/fs/cgroup") && (guest[14] == 0 || guest[14] == '/') ? CGROUP2_MAGIC : SYSFS_MAGIC;
+     return 0;
+ }
+ 
+@@ -459,8 +489,11 @@ static long do_getcwd(char* buf, long size) {
+ /* fchownat(): a fake root's chown succeeds on any file it can see. */
+ static long do_chown(long dirfd, const char* path, long flags) {
+     struct kstat st;
+-    if (empty(path) && (flags & AT_EMPTY_PATH)) return sys(NR_fstat, dirfd, &st, 0, 0);
+-    ON_HOST(!(flags & AT_SYMLINK_NOFOLLOW), sys(NR_newfstatat, AT_FDCWD, host, &st, AT_SYMLINK_NOFOLLOW));
++    if (empty(path) && (flags & AT_EMPTY_PATH)) {
++        if (fd_is_readonly(dirfd)) return -EROFS;
++        return sys(NR_fstat, dirfd, &st, 0, 0);
++    }
++    ON_HOST_RW(!(flags & AT_SYMLINK_NOFOLLOW), sys(NR_newfstatat, AT_FDCWD, host, &st, AT_SYMLINK_NOFOLLOW));
+ }
+ 
+ /* newfstatat() of @path into @st, the last component followed if @follow;
+@@ -526,19 +559,21 @@ static long do_statx(long dirfd, const char* path, long flags, long mask, struct
+  * translate. A host path too long for sockaddr_un goes through its directory,
+  * opened as *@dir (closed by the caller after the syscall, -1 if none):
+  * /proc/self/fd/<dir>/<name>. */
+-static long socket_address(const char* addr, long length, int follow, void* un, long* un_length, long* dir) {
++static long socket_address(const char* addr, long length, int follow, int check_ro, void* un, long* un_length,
++                           long* dir) {
+     struct sockaddr {
+         uint16_t family;
+         char path[108];
+     }* out = un;
+     *dir = -1;
+     if (addr == 0 || length <= 2 || *(const uint16_t*) addr != AF_UNIX || addr[2] == 0 /* abstract */) return 0;
+-    char path[109], host[PATH_MAX];
++    char path[109], host[PATH_MAX], resolved[PATH_MAX];
+     long n = length - 2 < 108 ? length - 2 : 108;
+     memcpy(path, addr + 2, n);
+     path[n] = 0;
+-    long r = host_path(AT_FDCWD, path, follow, host);
++    long r = host_path_resolved(AT_FDCWD, path, follow, host, resolved);
+     if (r < 0) return r;
++    if (check_ro && is_readonly_guest(resolved)) return -EROFS;
+     long h = length_of(host);
+     if (h >= 108) {
+         long slash = h;
+@@ -584,7 +619,7 @@ static long do_socket_path(long nr, long fd, const char* addr, long length) {
+     char un[110];
+     long un_length, dir;
+     if (nr == NR_connect && dns_address(addr, length, un)) return sys(nr, fd, un, 16, 0);
+-    long r = socket_address(addr, length, nr == NR_connect, un, &un_length, &dir);
++    long r = socket_address(addr, length, nr == NR_connect, nr == NR_bind, un, &un_length, &dir);
+     if (r < 0) return r;
+     if (r == 0) return sys(nr, fd, addr, length, 0);
+     r = sys(nr, fd, un, un_length, 0);
+@@ -636,7 +671,7 @@ static long do_sendmsg(long fd, const struct kmsghdr* m, long flags) {
+         copy.namelen = 16;
+     } else if (m != 0 && m->name != 0) {
+         long un_length;
+-        long r = socket_address(m->name, m->namelen, 1, un, &un_length, &dir);
++        long r = socket_address(m->name, m->namelen, 1, 0, un, &un_length, &dir);
+         if (r < 0) return r;
+         if (r > 0) {
+             if (!changed) copy = *m, changed = 1;
+@@ -654,7 +689,7 @@ static long do_sendto(const uint64_t* x) {
+     long un_length, dir;
+     if (dns_address((const char*) x[4], (long) x[5], un))
+         return sys6(NR_sendto, (long) x[0], (long) x[1], (long) x[2], (long) x[3], (long) un, 16);
+-    long r = socket_address((const char*) x[4], (long) x[5], 1, un, &un_length, &dir);
++    long r = socket_address((const char*) x[4], (long) x[5], 1, 0, un, &un_length, &dir);
+     if (r < 0) return r;
+     if (r == 0) return sys6(NR_sendto, (long) x[0], (long) x[1], (long) x[2], (long) x[3], (long) x[4], (long) x[5]);
+     r = sys6(NR_sendto, (long) x[0], (long) x[1], (long) x[2], (long) x[3], (long) un, un_length);
+@@ -1074,7 +1109,7 @@ static int walked_host(const char* host) {
+ 
+ /* Binds the guest path @guest (@g bytes) to the host path @host (@h bytes),
+  * replacing a binding of the same guest path. */
+-static long add_binding(const char* guest, long g, const char* host, long h, int walked) {
++static long add_binding(const char* guest, long g, const char* host, long h, int walked, int readonly) {
+     if (g >= (long) sizeof(cfg.binds[0].guest) || h >= (long) sizeof(cfg.binds[0].host)) return -ENAMETOOLONG;
+     int i = 0;
+     while (i < cfg.bind_count && !same(cfg.binds[i].guest, guest)) i++;
+@@ -1085,6 +1120,7 @@ static long add_binding(const char* guest, long g, const char* host, long h, int
+     b->guest_length = g;
+     b->host_length = h;
+     b->walked = walked;
++    b->readonly = readonly;
+     if (i == cfg.bind_count) cfg.bind_count++;
+     return 0;
+ }
+@@ -1097,7 +1133,15 @@ static long add_binding(const char* guest, long g, const char* host, long h, int
+ static long do_mount(const char* source, const char* target, long flags) {
+     char host[PATH_MAX], guest[PATH_MAX], from[PATH_MAX], below[PATH_MAX];
+     if (!may_mount()) return -EPERM;
+-    if (!(flags & 4096 /* MS_BIND */) || (flags & 32 /* MS_REMOUNT */)) return 0;
++    if (!(flags & 4096 /* MS_BIND */)) return 0;
++    int ro = (flags & 1 /* MS_RDONLY */) != 0;
++    if (flags & 32 /* MS_REMOUNT */) {
++        long g = mount_point(target, guest);
++        if (g < 0) return g;
++        for (int i = 0; i < cfg.bind_count; i++)
++            if (same(cfg.binds[i].guest, guest)) cfg.binds[i].readonly = ro;
++        return 0;
++    }
+     if (source == 0) return -EFAULT;
+     long r = host_path(AT_FDCWD, source, 1, host);
+     if (r < 0) return r;
+@@ -1105,7 +1149,7 @@ static long do_mount(const char* source, const char* target, long flags) {
+     if (g < 0) return g;
+     long f = (flags & 16384 /* MS_REC */) ? mount_point(source, from) : -1;
+     int n = cfg.bind_count; /* the bindings so far: binding / below itself must not copy the new one */
+-    r = add_binding(guest, g, host, length_of(host), walked_host(host));
++    r = add_binding(guest, g, host, length_of(host), walked_host(host), ro);
+     if (r < 0 || f < 0) return r;
+     if (f == 1) f = 0; /* "/": every binding is below it */
+     for (int i = 0; i < n; i++) {
+@@ -1120,7 +1164,7 @@ static long do_mount(const char* source, const char* target, long flags) {
+         if (g + b->guest_length - f >= (long) sizeof(below)) return -ENAMETOOLONG;
+         memcpy(below, guest, g);
+         memcpy(below + g, b->guest + f, b->guest_length - f + 1);
+-        r = add_binding(below, g + b->guest_length - f, b->host, b->host_length, b->walked);
++        r = add_binding(below, g + b->guest_length - f, b->host, b->host_length, b->walked, b->readonly || ro);
+         if (r < 0) return r;
+     }
+     return 0;
+@@ -1190,6 +1234,7 @@ static long do_chroot(const char* path) {
+         memmove(k->host, b->host, b->host_length + 1);
+         k->host_length = b->host_length;
+         k->walked = b->walked;
++        k->readonly = b->readonly;
+         k->guest_length = b->guest_length - g;
+         memmove(k->guest, b->guest + g, k->guest_length + 1);
+     }
+@@ -1217,7 +1262,11 @@ static long emulate(long nr, const uint64_t* x) {
+         long r = open_direct(dirfd, path, flags, (long) x[3]);
+         if (r != -ELOOP && r != -EINVAL && r != -EACCES) return l2s_path_fd(r, flags);
+         int follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+-        ON_HOST(follow, l2s_path_fd(open_as_root(NR_openat, host, flags, flags, (long) x[3]), flags));
++        char host[PATH_MAX], resolved[PATH_MAX];
++        r = host_path_resolved(dirfd, path, follow, host, resolved);
++        if (r < 0) return r;
++        if ((r = check_ro_open(resolved, host, flags)) < 0) return r;
++        return l2s_path_fd(open_as_root(NR_openat, host, flags, flags, (long) x[3]), flags);
+     }
+     case NR_openat2: {
+         const struct open_how* how = (const struct open_how*) x[2];
+@@ -1227,8 +1276,12 @@ static long emulate(long nr, const uint64_t* x) {
+         if (how == 0) return -EFAULT;
+         if (how->resolve != 0) return -ENOSYS;
+         int follow = !(how->flags & O_NOFOLLOW) && (how->flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+-        ON_HOST(follow, l2s_path_fd(open_as_root(NR_openat2, host, (long) how->flags, (long) how, (long) x[3]),
+-                                    (long) how->flags));
++        char host[PATH_MAX], resolved[PATH_MAX];
++        long r = host_path_resolved(dirfd, path, follow, host, resolved);
++        if (r < 0) return r;
++        if ((r = check_ro_open(resolved, host, (long) how->flags)) < 0) return r;
++        return l2s_path_fd(open_as_root(NR_openat2, host, (long) how->flags, (long) how, (long) x[3]),
++                           (long) how->flags);
+     }
+     case NR_getdents64: {
+         long r;
+@@ -1260,12 +1313,13 @@ static long emulate(long nr, const uint64_t* x) {
+     case NR_unshare: return do_unshare((long) x[0]);
+     case NR_ptrace: return do_traceme();
+     case NR_mprotect: return do_mprotect(x);
+-    case NR_mkdirat: ON_HOST(0, sys(NR_mkdirat, AT_FDCWD, host, x[2], 0));
+-    case NR_mknodat: ON_HOST(0, sys(NR_mknodat, AT_FDCWD, host, x[2], x[3]));
++    case NR_mkdirat: ON_HOST_RW(0, sys(NR_mkdirat, AT_FDCWD, host, x[2], 0));
++    case NR_mknodat: ON_HOST_RW(0, sys(NR_mknodat, AT_FDCWD, host, x[2], x[3]));
+     case NR_unlinkat: {
+-        char host[PATH_MAX];
+-        long r = host_path(dirfd, path, 0, host);
++        char host[PATH_MAX], resolved[PATH_MAX];
++        long r = host_path_resolved(dirfd, path, 0, host, resolved);
+         if (r < 0) return r;
++        if (is_readonly_guest(resolved)) return -EROFS;
+         if (!(x[2] & 0x200 /* AT_REMOVEDIR */) && (r = l2s_unlinked(host)) < 0) return r;
+         r = sys(NR_unlinkat, AT_FDCWD, host, x[2], 0);
+         if (r != -EACCES || id(FSUID) != 0) return r;
+@@ -1287,7 +1341,7 @@ static long emulate(long nr, const uint64_t* x) {
+     case NR_symlinkat: {
+         dirfd = (long) (int) x[1];
+         path = (const char*) x[2];
+-        ON_HOST(0, sys(NR_symlinkat, x[0], AT_FDCWD, host, 0));
++        ON_HOST_RW(0, sys(NR_symlinkat, x[0], AT_FDCWD, host, 0));
+     }
+     case NR_linkat: {
+         char from[PATH_MAX], to[PATH_MAX], from_guest[PATH_MAX], to_guest[PATH_MAX];
+@@ -1306,6 +1360,7 @@ static long emulate(long nr, const uint64_t* x) {
+         if (r < 0) return r;
+         r = host_path_resolved((long) (int) x[2], (const char*) x[3], 0, to, to_guest);
+         if (r < 0) return r;
++        if (is_readonly_guest(to_guest)) return -EROFS;
+         int from_mount = guest_mount_id(from_guest);
+         if (from_mount != guest_mount_id(to_guest)) return -EXDEV;
+         r = sys6(NR_linkat, AT_FDCWD, (long) from, AT_FDCWD, (long) to, flags & AT_SYMLINK_FOLLOW, 0);
+@@ -1314,12 +1369,13 @@ static long emulate(long nr, const uint64_t* x) {
+     }
+     case NR_renameat:
+     case NR_renameat2: {
+-        char from[PATH_MAX], to[PATH_MAX], to_inter[PATH_MAX];
++        char from[PATH_MAX], to[PATH_MAX], from_guest[PATH_MAX], to_guest[PATH_MAX], to_inter[PATH_MAX];
+         long flags = nr == NR_renameat ? 0 : (long) x[4];
+-        long r = host_path(dirfd, path, 0, from);
++        long r = host_path_resolved(dirfd, path, 0, from, from_guest);
+         if (r < 0) return r;
+-        r = host_path((long) (int) x[2], (const char*) x[3], 0, to);
++        r = host_path_resolved((long) (int) x[2], (const char*) x[3], 0, to, to_guest);
+         if (r < 0) return r;
++        if (is_readonly_guest(from_guest) || is_readonly_guest(to_guest)) return -EROFS;
+         int had_l2s = 0;
+         if (!(flags & 2 /* RENAME_EXCHANGE */) && !same(from, to)) {
+             struct kstat st_from, st_to;
+@@ -1332,19 +1388,29 @@ static long emulate(long nr, const uint64_t* x) {
+         if (r == 0 && had_l2s) l2s_release(to_inter);
+         return r;
+     }
+-    case NR_fchmodat: ON_HOST(1, sys(NR_fchmodat, AT_FDCWD, host, x[2], 0));
++    case NR_fchmodat: ON_HOST_RW(1, sys(NR_fchmodat, AT_FDCWD, host, x[2], 0));
+     case NR_fchmodat2:
+-        if (empty(path) && (x[3] & AT_EMPTY_PATH)) return sys(NR_fchmodat2, x[0], path, x[2], x[3]);
+-        ON_HOST(!(x[3] & AT_SYMLINK_NOFOLLOW), sys(NR_fchmodat2, AT_FDCWD, host, x[2], x[3] & ~AT_EMPTY_PATH));
++        if (empty(path) && (x[3] & AT_EMPTY_PATH)) {
++            if (fd_is_readonly(dirfd)) return -EROFS;
++            return sys(NR_fchmodat2, x[0], path, x[2], x[3]);
++        }
++        ON_HOST_RW(!(x[3] & AT_SYMLINK_NOFOLLOW), sys(NR_fchmodat2, AT_FDCWD, host, x[2], x[3] & ~AT_EMPTY_PATH));
+     case NR_fchownat: return do_chown(dirfd, path, (long) x[4]);
+     case NR_fchown: {
+         struct kstat st;
++        if (fd_is_readonly((long) x[0])) return -EROFS;
+         return sys(NR_fstat, x[0], &st, 0, 0);
+     }
+     case NR_utimensat:
+-        if (path == 0) return sys(NR_utimensat, x[0], 0, x[2], x[3]);
+-        if (empty(path) && (x[3] & AT_EMPTY_PATH)) return sys(NR_utimensat, x[0], path, x[2], x[3]);
+-        ON_HOST(!(x[3] & AT_SYMLINK_NOFOLLOW), sys(NR_utimensat, AT_FDCWD, host, x[2], x[3]));
++        if (path == 0) {
++            if (fd_is_readonly(dirfd)) return -EROFS;
++            return sys(NR_utimensat, x[0], 0, x[2], x[3]);
++        }
++        if (empty(path) && (x[3] & AT_EMPTY_PATH)) {
++            if (fd_is_readonly(dirfd)) return -EROFS;
++            return sys(NR_utimensat, x[0], path, x[2], x[3]);
++        }
++        ON_HOST_RW(!(x[3] & AT_SYMLINK_NOFOLLOW), sys(NR_utimensat, AT_FDCWD, host, x[2], x[3]));
+     case NR_statfs:
+     case NR_fstatfs: return do_statfs(nr, x);
+     case NR_truncate:
+@@ -1357,8 +1423,11 @@ static long emulate(long nr, const uint64_t* x) {
+     case NR_removexattr:
+     case NR_lremovexattr: {
+         int follow = nr != NR_lsetxattr && nr != NR_lgetxattr && nr != NR_llistxattr && nr != NR_lremovexattr;
++        int mutating = nr == NR_truncate || nr == NR_setxattr || nr == NR_lsetxattr || nr == NR_removexattr ||
++                       nr == NR_lremovexattr;
+         dirfd = AT_FDCWD;
+         path = (const char*) x[0];
++        if (mutating) ON_HOST_RW(follow, sys6(nr, (long) host, (long) x[1], (long) x[2], (long) x[3], (long) x[4], 0));
+         ON_HOST(follow, sys6(nr, (long) host, (long) x[1], (long) x[2], (long) x[3], (long) x[4], 0));
+     }
+     case NR_inotify_add_watch:

@@ -1,0 +1,97 @@
+diff --git a/src/monitor/dispatch.c b/src/monitor/dispatch.c
+index f7783c4..0ed461f 100644
+--- a/src/monitor/dispatch.c
++++ b/src/monitor/dispatch.c
+@@ -2450,55 +2450,40 @@ static unsigned int pcache_hash(int dfd, const char *p, int deref) {
+     return h;
+ }
+ 
+-static int pcache_lookup(int dfd, const char *gp, int deref, char *buf, size_t bufsz) {
+-    if (!gp || gp[0] != '/' || gp[1] == '\0')
+-        return 0;
+-    /* Do not cache proc or dev magic zones */
+-    if ((gp[1] == 'p' && strncmp(gp, "/proc", 5) == 0 && (gp[5] == '/' || gp[5] == '\0')) ||
+-        (gp[1] == 'd' && strncmp(gp, "/dev", 4) == 0 && (gp[4] == '/' || gp[4] == '\0')))
++static int path_may_be_proc(const char *gp) {
++    if (!gp || gp[0] != '/')
+         return 0;
+-
+-    unsigned int cur_gen = __atomic_load_n(&g_pcache_gen, __ATOMIC_ACQUIRE);
+-    unsigned int h = pcache_hash(dfd, gp, deref);
+-    unsigned int idx = h % CNG_PCACHE_N;
+-    struct cng_pcache_entry *e = &g_pcache[idx];
+-
+-    if (__atomic_load_n(&e->gen, __ATOMIC_ACQUIRE) == cur_gen &&
+-        e->hash == h &&
+-        e->dfd == dfd &&
+-        e->deref == deref &&
+-        strcmp(e->guest, gp) == 0) {
+-        size_t n = cng_strlcpy(buf, e->host, bufsz);
+-        if (n < bufsz && __atomic_load_n(&e->gen, __ATOMIC_ACQUIRE) == cur_gen)
+-            return 1;
++    const char *s = gp;
++    for (;;) {
++        while (*s == '/')
++            s++;
++        if (s[0] == '.' && (s[1] == '/' || s[1] == '\0')) {
++            s++;
++            continue;
++        }
++        break;
+     }
++    return strncmp(s, "proc", 4) == 0 && (s[4] == '/' || s[4] == '\0');
++}
++
++/* Disabled: unsynchronized global g_pcache races across concurrent threads
++ * and goes stale when sibling or child processes rename/unlink/symlink paths. */
++static int pcache_lookup(int dfd, const char *gp, int deref, char *buf, size_t bufsz) {
++    (void)dfd;
++    (void)gp;
++    (void)deref;
++    (void)buf;
++    (void)bufsz;
++    (void)g_pcache;
++    (void)pcache_hash;
+     return 0;
+ }
+ 
+ static void pcache_insert(int dfd, const char *gp, int deref, const char *host) {
+-    if (!gp || gp[0] != '/' || !host || host[0] != '/')
+-        return;
+-    if ((gp[1] == 'p' && strncmp(gp, "/proc", 5) == 0) ||
+-        (gp[1] == 'd' && strncmp(gp, "/dev", 4) == 0))
+-        return;
+-
+-    size_t glen = strlen(gp);
+-    size_t hlen = strlen(host);
+-    if (glen >= sizeof(g_pcache[0].guest) || hlen >= sizeof(g_pcache[0].host))
+-        return;
+-
+-    unsigned int cur_gen = __atomic_load_n(&g_pcache_gen, __ATOMIC_ACQUIRE);
+-    unsigned int h = pcache_hash(dfd, gp, deref);
+-    unsigned int idx = h % CNG_PCACHE_N;
+-    struct cng_pcache_entry *e = &g_pcache[idx];
+-
+-    __atomic_store_n(&e->gen, 0, __ATOMIC_RELEASE);
+-    e->dfd = dfd;
+-    e->deref = deref;
+-    e->hash = h;
+-    memcpy(e->guest, gp, glen + 1);
+-    memcpy(e->host, host, hlen + 1);
+-    __atomic_store_n(&e->gen, cur_gen, __ATOMIC_RELEASE);
++    (void)dfd;
++    (void)gp;
++    (void)deref;
++    (void)host;
+ }
+ 
+ static const char *xlate_lim(long dirfd, const char *gp, char *buf,
+@@ -4687,7 +4672,7 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+                  * does and so is the one entitled to answer EXDEV. */
+                 if ((have = have_scanon))
+                     cng_strlcpy(canon, scanon, sizeof canon);
+-            } else if (!gp || gp[0] != '/' || (gp[1] == 'p' && strncmp(gp, "/proc", 5) == 0) || path_has_dotdot(gp)) {
++            } else if (!gp || gp[0] != '/' || path_may_be_proc(gp) || path_has_dotdot(gp)) {
+                 have = synth_canon_at(a0, gp, canon, sizeof canon);
+             }
+             if (have && !strncmp(canon, "/proc", 5) &&
