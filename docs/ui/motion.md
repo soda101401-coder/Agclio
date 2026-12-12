@@ -4,7 +4,7 @@
 
 ## Agclio Motion System V1
 
-20 类公共动效（M01–M20）与 8 类专用动效（S01–S08）按语义索引；具体几何及交互由对应子规范定义。
+20 类公共动效（M01–M20）与 7 类专用动效（S01–S07）按语义索引；具体几何及交互由对应子规范定义。
 
 ### 1. 全局动效令牌
 
@@ -53,7 +53,6 @@
 | S05 | 悬浮导航拖动与吸附 | FloatingSwitcherWidget；跟手移动、吸附与取消 |
 | S06 | 消息右滑引用 | ChatGestures；真实拖动、阈值触感、弹性归位 |
 | S07 | 消息侧边定位器 | 聊天手势导航；滚动显隐、拖动预览（固定宽度、顶部锚定、FAST 高度过渡、文字即时更新）、稳定节点跳转 |
-| S08 | 聊天顶部环境光 | `rememberDsAmbientGlow` / `AppMotion.Durations.TOP_AMBIENT_GLOW_CYCLE`；品牌主光与暖灰辅光双椭圆弥散，AGSL 连续衰减及静态微量抖色，18 秒往复；空白页和执行中流动，阅读时停在当前相位，减少动效时静态；不改变顶栏布局与手势联动 |
 
 普通开关、滑杆、单选、输入焦点、键盘、ModalBottomSheet、AlertDialog、SnackbarHost、下拉刷新、媒体/编辑器/终端保留原生交互和无障碍机制。崩溃页吉祥物保留专用绘制，使用 AppMotion.Durations.CRASH_*。
 
