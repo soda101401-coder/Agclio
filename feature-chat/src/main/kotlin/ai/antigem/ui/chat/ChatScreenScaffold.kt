@@ -16,6 +16,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -95,7 +96,8 @@ internal fun ChatScreenScaffold(
         animationSpec = AppMotion.Springs.snappy(topCapsuleDragPx != 0f || reduced),
         label = "chat_viewport_capsule_parallax"
     )
-    DsMaterialHost {
+    val drawerFullyOpen = drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning
+    DsMaterialHost(enabled = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

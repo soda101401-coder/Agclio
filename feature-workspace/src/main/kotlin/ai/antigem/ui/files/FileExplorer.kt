@@ -250,7 +250,7 @@ private fun FileExplorerBody(
     val topOverlayHeight = with(density) { topOverlayHeightPx.toDp() }
     val bottomOverlayHeight = with(density) { bottomOverlayHeightPx.toDp() }
 
-    DsMaterialHost {
+    DsMaterialHost(enabled = isVisible) {
         Box(
             modifier = modifier
                 .fillMaxSize()

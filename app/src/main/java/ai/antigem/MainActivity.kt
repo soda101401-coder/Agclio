@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -419,6 +420,7 @@ class MainActivity : ComponentActivity() {
                                                 backProgress = backProgress
                                             )
                                     ) {
+                                        CompositionLocalProvider(LocalMaterialPageActive provides (isChatVisible || previewMode == AppViewMode.CHAT)) {
                                         ChatScreen(
                                             viewModel = chatViewModel,
                                             isVisible = isChatVisible,
@@ -433,6 +435,7 @@ class MainActivity : ComponentActivity() {
                                                 navigateToRoute(AppRoute.Files)
                                             }
                                         )
+                                        }
                                     }
 
                                     // Persistent IDE Screen (Mounted on first visit; retains open tabs, daemon connection & state)
@@ -450,6 +453,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                     ) {
                                         if (hasEverOpenedIde) {
+                                            CompositionLocalProvider(LocalMaterialPageActive provides (isIdeVisible || previewMode == AppViewMode.IDE)) {
                                             IdeScreen(
                                                 conversations = chatViewModel.conversations,
                                                 onProjectChanged = chatViewModel::onProjectChanged,
@@ -458,6 +462,7 @@ class MainActivity : ComponentActivity() {
                                                     navigateToRoute(AppRoute.Chat)
                                                 },
                                             )
+                                            }
                                         }
                                     }
 
@@ -474,12 +479,14 @@ class MainActivity : ComponentActivity() {
                                             )
                                     ) {
                                         if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && (terminalSessions.isNotEmpty() || backDestination == AppViewMode.TERMINAL))) {
+                                            CompositionLocalProvider(LocalMaterialPageActive provides (isTerminalVisible || previewMode == AppViewMode.TERMINAL)) {
                                             ai.antigem.ui.components.LocalTerminalContent(
                                                 isVisible = isTerminalVisible,
                                                 onClose = {
                                                     if (activeMode == AppViewMode.TERMINAL) goBack()
                                                 }
                                             )
+                                            }
                                         }
                                     }
 
@@ -498,6 +505,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                     ) {
                                         if (hasEverOpenedFiles) {
+                                            CompositionLocalProvider(LocalMaterialPageActive provides (isFilesVisible || previewMode == AppViewMode.FILES)) {
                                             ai.antigem.ui.files.FileExplorer(
                                                 stateKey = "screen",
                                                 // server / PC: a "This phone" tab too, to copy and move files between them
@@ -520,6 +528,7 @@ class MainActivity : ComponentActivity() {
                                                     navigateToRoute(AppRoute.Ide)
                                                 }
                                             )
+                                            }
                                         }
                                     }
 
@@ -546,6 +555,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                     ) {
                                         if (hasEverOpenedRun) {
+                                            CompositionLocalProvider(LocalMaterialPageActive provides (currentViewMode == AppViewMode.RUN || previewMode == AppViewMode.RUN)) {
                                             ai.antigem.ui.run.RunScreen(
                                                 isVisible = currentViewMode == AppViewMode.RUN,
                                                 onClose = {
@@ -555,6 +565,7 @@ class MainActivity : ComponentActivity() {
                                                     navigateToRoute(AppRoute.Chat)
                                                 }
                                             )
+                                            }
                                         }
                                     }
 

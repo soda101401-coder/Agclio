@@ -492,7 +492,7 @@ fun ChatHistoryDrawer(
         windowInsets = DrawerDefaults.windowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     ) {
         MaterialTheme(colorScheme = colors) {
-            DsMaterialHost {
+            DsMaterialHost(enabled = isOpen) {
                 Box(Modifier.fillMaxSize().imePadding()) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val topEdgeHeight = statusBarTop + 10.dp
