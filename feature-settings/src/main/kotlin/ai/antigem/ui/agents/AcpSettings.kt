@@ -38,14 +38,15 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIndeterminateProgress
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -60,6 +61,7 @@ import ai.antigem.ui.designsystem.dsTextFieldColors
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.SettingsSheet
 import ai.antigem.ui.settings.SettingsSwitch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -109,6 +111,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+
+private data class AcpRowAction(
+    val title: String,
+    val subtitle: String? = null,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
 
 private data class BuiltInAcpDownloadInfo(
     val binary: String,
@@ -485,48 +495,19 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         }
     }
 
-    // Top overview & quick actions (aligned with SharedToolsScreen style)
+    // Slot 1: Top status overview (zero piled buttons)
     SettingsContentCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "ACP 智能体扩展",
-                        style = AgclioDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "已安装 ${providers.size} 个 · 官方目录 ${catalog.size} 个",
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DsPrimaryPillButton(
-                    text = "自定义",
-                    onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "ACP 智能体扩展",
+                    style = AgclioDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DsButton(
-                    text = if (checking) "同步中…" else "刷新目录与本机",
-                    kind = DsButtonKind.TEXT,
-                    minHeight = 36.dp,
-                    enabled = !checking,
-                    loading = checking,
-                    onClick = {
-                        if (!checking) {
-                            runAction {
-                                syncCatalogAndLocal(forceRefresh = true)
-                            }
-                        }
-                    }
+                Text(
+                    text = "已安装 ${providers.size} 个 · 官方目录 ${catalog.size} 个",
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             DsHairlineDivider()
@@ -562,39 +543,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (runtimeReady && (!hasNode || !hasUv) && SharedTools.supported(context)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (!hasNode) {
-                            val nodeBusy = nodeToolState?.running == true
-                            DsButton(
-                                text = if (nodeBusy) "取消 Node.js" else "一键安装 Node.js",
-                                kind = if (nodeBusy) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
-                                minHeight = 34.dp,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    if (nodeBusy) SharedTools.cancel(SharedTool.NODE)
-                                    else SharedTools.install(context, SharedTool.NODE)
-                                }
-                            )
-                        }
-                        if (!hasUv) {
-                            val uvBusy = uvToolState?.running == true
-                            DsButton(
-                                text = if (uvBusy) "取消 uv" else "一键安装 uv",
-                                kind = DsButtonKind.SECONDARY,
-                                minHeight = 34.dp,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    if (uvBusy) SharedTools.cancel(SharedTool.UV)
-                                    else SharedTools.install(context, SharedTool.UV)
-                                }
-                            )
-                        }
-                    }
-                }
                 if (nodeToolState?.running == true) {
                     ComponentTransferProgress(
                         label = stringResource(R.string.component_transfer_installing_named, "Node.js"),
@@ -623,6 +571,68 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
             }
         }
+    }
+
+    // Slot 2: Service & runtime actions as uniform setting rows
+    val topActions = buildList {
+        add(
+            AcpRowAction(
+                title = "添加自定义智能体",
+                icon = DsRoundedIcons.Add,
+                onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
+            )
+        )
+        add(
+            AcpRowAction(
+                title = if (checking) "正在同步目录与本机…" else "刷新目录与本机",
+                icon = DsRoundedIcons.Refresh,
+                enabled = !checking,
+                onClick = {
+                    if (!checking) {
+                        runAction { syncCatalogAndLocal(forceRefresh = true) }
+                    }
+                },
+            )
+        )
+        if (runtimeReady && !hasNode && SharedTools.supported(context)) {
+            val nodeBusy = nodeToolState?.running == true
+            add(
+                AcpRowAction(
+                    title = if (nodeBusy) "取消安装 Node.js" else "一键安装 Node.js",
+                    subtitle = if (nodeBusy) "点击中止下载与解压" else "用于运行 npx / Node 类 ACP 智能体",
+                    icon = DsRoundedIcons.Download,
+                    onClick = {
+                        if (nodeBusy) SharedTools.cancel(SharedTool.NODE)
+                        else SharedTools.install(context, SharedTool.NODE)
+                    },
+                )
+            )
+        }
+        if (runtimeReady && !hasUv && SharedTools.supported(context)) {
+            val uvBusy = uvToolState?.running == true
+            add(
+                AcpRowAction(
+                    title = if (uvBusy) "取消安装 uv" else "一键安装 uv",
+                    subtitle = if (uvBusy) "点击中止下载与解压" else "用于运行 uvx / Python 类 ACP 智能体",
+                    icon = DsRoundedIcons.Download,
+                    onClick = {
+                        if (uvBusy) SharedTools.cancel(SharedTool.UV)
+                        else SharedTools.install(context, SharedTool.UV)
+                    },
+                )
+            )
+        }
+    }
+    DsSettingsGroup(topActions.size) { idx ->
+        val action = topActions[idx]
+        DsSettingsRow(
+            title = action.title,
+            subtitle = action.subtitle,
+            icon = action.icon,
+            showChevron = true,
+            enabled = action.enabled,
+            onClick = action.onClick,
+        )
     }
 
     // Section 1: Installed / Registered ACP Providers
@@ -1255,11 +1265,15 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     placeholder = "例如 gemini --acp 或 npx -y @kilocode/cli acp",
                     colors = dsTextFieldColors(dsGroupedCardColor())
                 )
-                DsButton(
-                    text = if (showAdvanced) "收起高级选项" else "高级选项（工作目录 / 环境变量 / MCP）",
-                    kind = DsButtonKind.TEXT,
-                    onClick = { showAdvanced = !showAdvanced }
-                )
+                DsSettingsGroup(1) {
+                    DsSettingsRow(
+                        title = "高级选项",
+                        subtitle = "工作目录 / 环境变量 / MCP",
+                        icon = DsRoundedIcons.Settings,
+                        expanded = showAdvanced,
+                        onClick = { showAdvanced = !showAdvanced }
+                    )
+                }
                 if (showAdvanced) {
                     DsTextField(value = directory, onValueChange = { directory = it }, label = "工作目录（可选）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 /sdcard/Projects", colors = dsTextFieldColors(dsGroupedCardColor()))
                     DsTextField(value = environment, onValueChange = { environment = it }, label = "环境变量，每行 NAME=value", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", colors = dsTextFieldColors(dsGroupedCardColor()))
@@ -1401,242 +1415,234 @@ private fun AcpAccountDialog(
         }
     }
 
-    DsContentDialog(
+    val verLine = probe?.let { p ->
+        listOfNotNull(p.version?.let { "v$it" }, "ACP v${p.protocol}").joinToString(" · ")
+    } ?: "ACP 认证管理"
+
+    SettingsSheet(
+        title = "${provider.name} · 账号与登录",
+        subtitle = verLine,
+        leading = {
+            AcpAgentIcon(
+                registryId = provider.registryId,
+                name = provider.name,
+                iconUrl = provider.iconUrl,
+            )
+        },
         onDismiss = {
             operation?.cancel()
             terminal?.close()
             onDismiss()
         },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                AcpAgentIcon(
-                    registryId = provider.registryId,
-                    name = provider.name,
-                    iconUrl = provider.iconUrl,
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "${provider.name} · 账号与登录",
-                        style = AgclioDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val verLine = probe?.let { p ->
-                        listOfNotNull(p.version?.let { "v$it" }, "ACP v${p.protocol}").joinToString(" · ")
-                    } ?: "ACP 认证管理"
-                    Text(
-                        text = verLine,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            if (busy) {
-                DsLoadingRow(busyLabel)
-                if (signingIn && loginUrl != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        DsButton(
-                            text = "打开浏览器授权页面",
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 34.dp,
-                            modifier = Modifier.weight(1f),
-                            onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } }
+        // Slot 1: Live auth status
+        if (busy) {
+            DsLoadingRow(busyLabel)
+            if (signingIn && loginUrl != null) {
+                DsSettingsGroup(2) { idx ->
+                    when (idx) {
+                        0 -> DsSettingsRow(
+                            title = "打开浏览器授权页面",
+                            icon = DsRoundedIcons.External,
+                            showChevron = true,
+                            onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
                         )
-                        DsButton(
-                            text = "复制链接",
-                            kind = DsButtonKind.TEXT,
-                            minHeight = 34.dp,
+                        else -> DsSettingsRow(
+                            title = "复制授权链接",
+                            icon = DsRoundedIcons.Copy,
+                            showChevron = true,
                             onClick = {
                                 loginUrl?.let { url ->
                                     context.getSystemService(android.content.ClipboardManager::class.java)
                                         ?.setPrimaryClip(android.content.ClipData.newPlainText("ACP login URL", url))
                                 }
-                            }
-                        )
-                    }
-                }
-                DsButton(
-                    text = "取消",
-                    kind = DsButtonKind.TEXT,
-                    minHeight = 34.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { operation?.cancel() }
-                )
-            }
-            if (!signingIn && (!busy || probe != null)) {
-                probe?.let { info ->
-                    val isAuthed = info.authState.equals("authenticated", ignoreCase = true)
-                    val isUnauthed = info.authState.equals("unauthenticated", ignoreCase = true)
-                    val stateText = when {
-                        isAuthed -> listOfNotNull("已登录", info.accountLabel).joinToString(" · ")
-                        isUnauthed -> "未登录"
-                        info.offersLogin -> "支持账号登录（状态待确认）"
-                        else -> "已就绪（或通过 API Key 环境变量认证）"
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        if (isAuthed || isUnauthed) {
-                            Box(
-                                Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isAuthed) QuotaGreen else MaterialTheme.colorScheme.error)
-                            )
-                        }
-                        Text(
-                            text = stateText,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = when {
-                                isAuthed -> QuotaGreen
-                                isUnauthed -> MaterialTheme.colorScheme.error
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         )
                     }
+                }
+            }
+            DsButton(
+                text = "取消",
+                kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { operation?.cancel() }
+            )
+        }
 
-                    val browserMethods = info.authMethods.filter { it.type == "agent" }
-                    val terminalMethods = if (canTerminal) info.authMethods.filter { it.type == "terminal" } else emptyList()
-                    if (browserMethods.isNotEmpty() || terminalMethods.isNotEmpty()) {
-                        DsHairlineDivider()
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            browserMethods.forEach { method ->
-                                DsButton(
-                                    text = "浏览器登录：${method.name}",
-                                    kind = DsButtonKind.PRIMARY,
-                                    minHeight = 36.dp,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        launchAction(
-                                            label = "正在启动 ${method.name}，请在浏览器中完成登录…",
-                                            isSignIn = true,
-                                        ) {
-                                            probe = backend.signInProvider(provider, method.id) { url ->
-                                                scope.launch {
-                                                    loginUrl = url
-                                                }
-                                            }
-                                            // A browser return can precede the final account response.
-                                            pendingResumeRefresh = !probe?.authState.equals("authenticated", ignoreCase = true)
-                                        }
-                                    }
-                                )
-                                if (method.description.isNotBlank()) {
-                                    Text(
-                                        text = method.description,
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            terminalMethods.forEach { method ->
-                                DsButton(
-                                    text = "终端登录：${method.name}",
-                                    kind = if (browserMethods.isEmpty()) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
-                                    minHeight = 36.dp,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = { openTerminalLogin(method) }
-                                )
-                                if (method.description.isNotBlank()) {
-                                    Text(
-                                        text = method.description,
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
+        val info = probe
+        val isAuthed = info?.authState.equals("authenticated", ignoreCase = true)
+        val isUnauthed = info?.authState.equals("unauthenticated", ignoreCase = true)
 
-                    if (info.canLogout && isAuthed) {
-                        DsButton(
-                            text = "退出当前账号",
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 36.dp,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                launchAction("正在退出登录…") {
-                                    probe = backend.signOutProvider(provider)
-                                }
-                            }
+        if (!signingIn && (!busy || info != null) && info != null) {
+            val stateText = when {
+                isAuthed -> listOfNotNull("已登录", info.accountLabel).joinToString(" · ")
+                isUnauthed -> "未登录"
+                info.offersLogin -> "支持账号登录（状态待确认）"
+                else -> "已就绪（或通过 API Key 环境变量认证）"
+            }
+            SettingsContentCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    if (isAuthed || isUnauthed) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (isAuthed) QuotaGreen else MaterialTheme.colorScheme.error)
                         )
                     }
+                    Text(
+                        text = stateText,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = when {
+                            isAuthed -> QuotaGreen
+                            isUnauthed -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                 }
             }
 
-            if (!busy && loginUrl != null) {
+            val browserMethods = info.authMethods.filter { it.type == "agent" }
+            val terminalMethods = if (canTerminal) info.authMethods.filter { it.type == "terminal" } else emptyList()
+            val primaryBrowser = browserMethods.firstOrNull()?.takeIf { !isAuthed }
+
+            // Single primary CTA allowed in unauthenticated state (Slot 1)
+            if (primaryBrowser != null) {
                 DsButton(
-                    text = "重新在浏览器打开登录链接",
-                    kind = DsButtonKind.SECONDARY,
-                    minHeight = 34.dp,
+                    text = "浏览器登录：${primaryBrowser.name}",
+                    kind = DsButtonKind.PRIMARY,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } }
-                )
-            }
-
-            if (!busy && canTerminal) {
-                DsButton(
-                    text = "在终端中手动登录",
-                    kind = DsButtonKind.SECONDARY,
-                    minHeight = 34.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { openTerminalLogin(null) }
-                )
-            }
-
-            error?.let { err ->
-                DsHintBanner(text = err, tone = DsStatusTone.DANGER)
-            }
-
-            DsHairlineDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DsButton(
-                    text = "API Key / 环境变量",
-                    kind = DsButtonKind.SECONDARY,
-                    minHeight = 34.dp,
-                    modifier = Modifier.weight(1f),
-                    onClick = onConfigureEnv,
-                )
-                DsButton(
-                    text = "重新检测",
-                    kind = DsButtonKind.TEXT,
-                    minHeight = 34.dp,
-                    enabled = !busy && terminal == null,
-                    onClick = { refreshProbe() },
-                )
-                DsButton(
-                    text = "关闭",
-                    kind = DsButtonKind.TEXT,
-                    minHeight = 34.dp,
                     onClick = {
-                        operation?.cancel()
-                        terminal?.close()
-                        onDismiss()
-                    },
+                        launchAction(
+                            label = "正在启动 ${primaryBrowser.name}，请在浏览器中完成登录…",
+                            isSignIn = true,
+                        ) {
+                            probe = backend.signInProvider(provider, primaryBrowser.id) { url ->
+                                scope.launch { loginUrl = url }
+                            }
+                            pendingResumeRefresh = !probe?.authState.equals("authenticated", ignoreCase = true)
+                        }
+                    }
                 )
             }
+
+            // Slot 2: All secondary auth, browser, terminal, env, and re-probe actions as unified rows
+            val extraBrowserMethods = if (primaryBrowser != null) browserMethods.drop(1) else browserMethods
+            val rows = buildList {
+                extraBrowserMethods.forEach { method ->
+                    add(
+                        AcpRowAction(
+                            title = "浏览器登录：${method.name}",
+                            subtitle = method.description.takeIf { it.isNotBlank() },
+                            icon = DsRoundedIcons.External,
+                            onClick = {
+                                launchAction(
+                                    label = "正在启动 ${method.name}，请在浏览器中完成登录…",
+                                    isSignIn = true,
+                                ) {
+                                    probe = backend.signInProvider(provider, method.id) { url ->
+                                        scope.launch { loginUrl = url }
+                                    }
+                                    pendingResumeRefresh = !probe?.authState.equals("authenticated", ignoreCase = true)
+                                }
+                            },
+                        )
+                    )
+                }
+                terminalMethods.forEach { method ->
+                    add(
+                        AcpRowAction(
+                            title = "终端登录：${method.name}",
+                            subtitle = method.description.takeIf { it.isNotBlank() },
+                            icon = DsRoundedIcons.Terminal,
+                            onClick = { openTerminalLogin(method) },
+                        )
+                    )
+                }
+                if (!busy && loginUrl != null) {
+                    add(
+                        AcpRowAction(
+                            title = "重新在浏览器打开登录链接",
+                            icon = DsRoundedIcons.External,
+                            onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
+                        )
+                    )
+                }
+                if (!busy && canTerminal) {
+                    add(
+                        AcpRowAction(
+                            title = "在终端中手动登录",
+                            icon = DsRoundedIcons.Terminal,
+                            onClick = { openTerminalLogin(null) },
+                        )
+                    )
+                }
+                add(
+                    AcpRowAction(
+                        title = "API Key / 环境变量",
+                        icon = DsRoundedIcons.Key,
+                        onClick = onConfigureEnv,
+                    )
+                )
+                add(
+                    AcpRowAction(
+                        title = "重新检测登录状态",
+                        icon = DsRoundedIcons.Refresh,
+                        enabled = !busy && terminal == null,
+                        onClick = { refreshProbe() },
+                    )
+                )
+            }
+            if (rows.isNotEmpty()) {
+                DsSettingsGroup(rows.size) { i ->
+                    val item = rows[i]
+                    DsSettingsRow(
+                        title = item.title,
+                        subtitle = item.subtitle,
+                        icon = item.icon,
+                        showChevron = true,
+                        enabled = item.enabled,
+                        onClick = item.onClick,
+                    )
+                }
+            }
+        } else if (!busy) {
+            DsSettingsGroup(2) { idx ->
+                when (idx) {
+                    0 -> DsSettingsRow(
+                        title = "API Key / 环境变量",
+                        icon = DsRoundedIcons.Key,
+                        showChevron = true,
+                        onClick = onConfigureEnv,
+                    )
+                    else -> DsSettingsRow(
+                        title = "重新检测登录状态",
+                        icon = DsRoundedIcons.Refresh,
+                        showChevron = true,
+                        enabled = terminal == null,
+                        onClick = { refreshProbe() },
+                    )
+                }
+            }
+        }
+
+        error?.let { err ->
+            DsHintBanner(text = err, tone = DsStatusTone.DANGER)
+        }
+
+        // Slot 5: Danger Zone anchored at bottom
+        if (!signingIn && info?.canLogout == true && isAuthed) {
+            DsDangerRow(
+                label = "退出当前账号",
+                onClick = {
+                    launchAction("正在退出登录…") {
+                        probe = backend.signOutProvider(provider)
+                    }
+                },
+            )
         }
     }
 

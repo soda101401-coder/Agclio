@@ -56,6 +56,18 @@
 | **底部半屏 / 大屏 Sheet** | **信息层级重**，确实需要搜索、长列表滚动、多分区或独立浏览任务 | `DsBottomSheet` / `DsContentSheet`：引用历史对话、轨迹账本、会话统计、后台终端列表、变更审阅 |
 | **居中确认弹窗** | **强打断的不可逆确认**或极短表单输入，需要用户停下来明确点「取消 / 确认」 | `DsConfirmDialog`：删除对话、卸载组件、终止终端、清空数据 |
 
+### 设置页 5 槽位统一法（已确认）
+
+设置二级页的内容形态差异很大（有的带表单、有的带日志、有的带远程诊断），统一按 **5 个固定槽位**归口，按需选用、顺位不变，杜绝同类按钮在卡片内并排堆砌：
+
+| 槽位 | 职责 | 公共控件与按钮预算 |
+| --- | --- | --- |
+| **1 · 状态区** | 顶部对象状态与核心开关 | `AgentSettingsStatusHeader` / `DsObjectCard`：名称、真实状态、至多 1 个开关 + 1 个 `⋯` 菜单；**仅在未安装 / 未登录 / 空态**时允许放 1 个整宽 `DsButton(PRIMARY)` |
+| **2 · 操作与配置区** | 服务控制、依赖安装、跳转与诊断入口 | `SettingsSection` / `DsSettingsGroup` + 整行 `AgentSettingAction` / `DsSettingsRow`；对象卡内禁止并排堆胶囊，次要动作进 `⋯` 菜单 |
+| **3 · 表单输入区** | 多字段配置、JSON/规则编辑与高级参数 | 默认收进 `AgentSettingsDetails` 或 `SettingsSheet`，底部至多 1 组 `DsActionPair`（次操作在左、主操作在右） |
+| **4 · 日志与诊断区** | 服务日志、安装输出与诊断详情 | 默认折叠在 `AgentSettingsDetails` 内按需展开，不直接裸铺在页面底部 |
+| **5 · 危险操作区** | 退出登录、卸载移除、清空数据 | 独立 `DsDangerRow` 锚定在页面最底部，点击后进 `DsConfirmDialog` 二次确认 |
+
 - **设置页统一容器收口（`SettingsDesign.kt`）**：所有设置二级页走 `SettingsSubPage`（悬浮顶栏穿透滚动 + 统一间距），搜索/单选列表直接喂数据给 `SettingsPickerSubPage<T>`，一次性支线任务与短表单统一走 `SettingsSheet`（`SettingsFormDialog` 已收口至 `SettingsSheet`）；业务页不再手写 `DsContentDialog` 或重复布局壳。
 - **保留就地锚定浮层**：只要交互由明确按钮触发且一张小卡片即可完成（如行尾 `⋮` 菜单、输入区快捷切换），紧贴锚点原地弹出，不强行改半屏。
 - **收紧居中内容弹窗**：禁止再用居中 `DsContentDialog` 承接信息/状态/详情/列表展示；无就地锚点的按需信息卡改用底部自适应短 `DsBottomSheet`，内容完整折行不截断，靠下拉或遮罩关闭，**不设多余的高对比「关闭」按钮**。

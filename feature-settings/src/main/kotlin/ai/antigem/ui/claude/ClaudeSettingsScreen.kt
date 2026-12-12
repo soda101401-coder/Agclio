@@ -84,8 +84,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -296,35 +300,29 @@ private fun HooksPage(deps: ClaudeSettingsDeps) {
                 isError = parseError != null
             )
             parseError?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
-            DsButton(
-                text = stringResource(R.string.claude_settings_screen_validate_save),
-                kind = DsButtonKind.PRIMARY,
-                enabled = text != original,
-                onClick = {
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.browser_screen_reload),
+                primaryLabel = stringResource(R.string.claude_settings_screen_validate_save),
+                onSecondary = { text = original; parseError = null; deps.config.loadSettings() },
+                onPrimary = {
                     val parsed = runCatching { Json.parseToJsonElement(text) }.getOrElse {
                         parseError = "JSON 无效：${it.message}"
                         null
                     }
                     if (parsed is JsonObject) deps.config.setValue("hooks", parsed)
                     else if (parsed != null) parseError = "hooks 必须是 JSON 对象"
-                }
+                },
+                primaryEnabled = text != original,
             )
         }
     }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        DsButton(
-            text = stringResource(R.string.browser_screen_reload),
-            kind = DsButtonKind.SECONDARY,
-            onClick = { text = original; parseError = null; deps.config.loadSettings() }
-        )
-        DsButton(
-            text = "官方文档",
-            kind = DsButtonKind.TEXT,
-            size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD,
-            onClick = { uri.openUri("https://code.claude.com/docs/en/hooks") }
+    ai.antigem.ui.designsystem.DsSettingsGroup(1) {
+        DsSettingsRow(
+            title = "官方文档",
+            subtitle = "code.claude.com/docs/en/hooks",
+            icon = DsRoundedIcons.External,
+            showChevron = true,
+            onClick = { uri.openUri("https://code.claude.com/docs/en/hooks") },
         )
     }
 }
@@ -402,8 +400,6 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                         auth.authMethod?.let { "通过 $it" }).joinToString(" · "))
                 }
             }
-            AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout,
-                enabled = !busy, destructive = true) { deps.account.logout() }
         } else {
             Hint(stringResource(R.string.claude_settings_screen_sign_in_with_your_claude_subscription_or))
             Spacer(Modifier.height(8.dp))
@@ -449,6 +445,15 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                 }
             }
         }
+    }
+
+    // Slot 5: Danger Zone anchored at bottom of AccountPage
+    if (status?.auth?.loggedIn == true) {
+        DsDangerRow(
+            label = stringResource(R.string.accounts_ui_sign_out),
+            enabled = !busy,
+            onClick = { deps.account.logout() },
+        )
     }
 
     if (showLogin) ClaudeLoginDialog(deps.account) { showLogin = false }
@@ -1087,11 +1092,46 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     )
                                 }
                                 val pEnabled = p.enabled
-                                if (op != null) PluginProgress(op)
-                                else if (pEnabled != null) DsSwitch(
-                                    checked = pEnabled,
-                                    onCheckedChange = { deps.config.pluginAction(if (it) "enable" else "disable", ClaudePluginAction(plugin = p.key, scope = p.scope)) }
-                                )
+                                var pluginMenuOpen by remember(p.key) { mutableStateOf(false) }
+                                if (op != null) {
+                                    PluginProgress(op)
+                                } else {
+                                    if (pEnabled != null) DsSwitch(
+                                        checked = pEnabled,
+                                        onCheckedChange = { deps.config.pluginAction(if (it) "enable" else "disable", ClaudePluginAction(plugin = p.key, scope = p.scope)) }
+                                    )
+                                    Box {
+                                        DsIconButton(
+                                            icon = DsRoundedIcons.More,
+                                            label = "$displayName 更多操作",
+                                            onClick = { pluginMenuOpen = true },
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        DsAnchoredPopup(
+                                            expanded = pluginMenuOpen,
+                                            onDismissRequest = { pluginMenuOpen = false },
+                                            fitContent = true,
+                                        ) {
+                                            DsActionItem(
+                                                text = { Text(stringResource(R.string.claude_settings_screen_update)) },
+                                                leadingIcon = { Icon(DsRoundedIcons.Download, null) },
+                                                onClick = {
+                                                    pluginMenuOpen = false
+                                                    deps.config.pluginAction("update", ClaudePluginAction(plugin = p.key))
+                                                },
+                                            )
+                                            DsHairlineDivider()
+                                            DsActionItem(
+                                                text = { Text(stringResource(R.string.claude_settings_screen_uninstall), color = QuotaRed) },
+                                                leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = QuotaRed) },
+                                                onClick = {
+                                                    pluginMenuOpen = false
+                                                    deps.config.pluginAction("uninstall", ClaudePluginAction(plugin = p.key, scope = p.scope))
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             if (p.description.isNotBlank()) {
                                 Spacer(Modifier.height(8.dp))
@@ -1101,28 +1141,6 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                            ) {
-                                DsButton(
-                                    text = stringResource(R.string.claude_settings_screen_update),
-                                    onClick = { deps.config.pluginAction("update", ClaudePluginAction(plugin = p.key)) },
-                                    kind = DsButtonKind.SECONDARY,
-                                    minHeight = 36.dp,
-                                    modifier = Modifier.weight(1f),
-                                    enabled = op == null
-                                )
-                                DsButton(
-                                    text = stringResource(R.string.claude_settings_screen_uninstall),
-                                    onClick = { deps.config.pluginAction("uninstall", ClaudePluginAction(plugin = p.key, scope = p.scope)) },
-                                    kind = DsButtonKind.SECONDARY,
-                                    minHeight = 36.dp,
-                                    modifier = Modifier.weight(1f),
-                                    enabled = op == null,
-                                    contentColor = QuotaRed
                                 )
                             }
                         }
@@ -1442,9 +1460,9 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                         }
                         if (cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
                             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                            DsButton(
-                                text = "复制到公共项目记忆",
-                                kind = DsButtonKind.TEXT,
+                            AgentSettingAction(
+                                title = "复制到公共项目记忆",
+                                icon = DsRoundedIcons.Share,
                                 onClick = { noteToShare = Triple(a.dir, f, storageScope) }
                             )
                         }
@@ -1587,30 +1605,22 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
         isError = parseError != null
     )
     parseError?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DsButton(
-            text = stringResource(R.string.browser_screen_reload),
-            onClick = { deps.config.loadSettings() },
-            kind = DsButtonKind.SECONDARY,
-            modifier = Modifier.weight(1f)
-        )
-        DsButton(
-            text = stringResource(R.string.claude_settings_screen_validate_save),
-            kind = DsButtonKind.PRIMARY,
-            modifier = Modifier.weight(1f),
-            onClick = {
-                val parsed: JsonElement? = runCatching { Json.parseToJsonElement(text) }.getOrElse {
-                    parseError = "JSON 无效：${it.message}"
-                    null
-                }
-                when (parsed) {
-                    null -> Unit
-                    is JsonObject -> deps.config.saveSettings(parsed, "settings.json 已保存")
-                    else -> parseError = "settings.json 必须是 JSON 对象"
-                }
+    DsActionPair(
+        secondaryLabel = stringResource(R.string.browser_screen_reload),
+        primaryLabel = stringResource(R.string.claude_settings_screen_validate_save),
+        onSecondary = { deps.config.loadSettings() },
+        onPrimary = {
+            val parsed: JsonElement? = runCatching { Json.parseToJsonElement(text) }.getOrElse {
+                parseError = "JSON 无效：${it.message}"
+                null
             }
-        )
-    }
+            when (parsed) {
+                null -> Unit
+                is JsonObject -> deps.config.saveSettings(parsed, "settings.json 已保存")
+                else -> parseError = "settings.json 必须是 JSON 对象"
+            }
+        },
+    )
 }
 
 private data class ClaudeMcpPreset(
