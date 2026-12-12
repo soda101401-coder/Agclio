@@ -98,8 +98,7 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
     }
     val needsExclusive = installed(context, distro) && (
         needsMigration ||
-        (requested != null && LinuxSystemBindings.executorOwner(root) != requested) ||
-        (preference == LinuxExecutorPreference.AUTO && LinuxSystemBindings.executorOwner(root) == LinuxExecutor.BURROW)
+        (requested != null && LinuxSystemBindings.executorOwner(root) != requested)
     )
     if (needsExclusive) {
         // A format change or hardlink migration must not race an already-pinned terminal or Agent.
@@ -126,9 +125,7 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
                     // compatibility has been verified.
                     LinuxSystemBindings.writeExecutorOwner(root, requested)
                 }
-            } else if (convert || LinuxSystemBindings.executorOwner(root) == LinuxExecutor.BURROW) {
-                // AUTO never launches Burrow. Clear its owner only while
-                // idle and only if there is no executor-specific backing.
+            } else if (convert) {
                 require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
                     "This Linux filesystem already uses a different hardlink format"
                 }
@@ -214,7 +211,7 @@ internal fun LinuxEnvironmentManager.canSelectExecutorImpl(context: Context, dis
     val root = rootfs(context, distro)
     val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
     if (preference == LinuxExecutorPreference.AUTO) {
-        return metadata in setOf("CLEAR", "CREST", "PROOT")
+        return metadata in setOf("CLEAR", "CREST", "PROOT", "BURROW")
     }
     val executor = when (preference) {
         LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
@@ -231,7 +228,7 @@ internal fun LinuxEnvironmentManager.requiresHardlinkMigrationImpl(context: Cont
     return when (metadata) {
         LinuxSystemBindings.HardlinkMetadata.CREST -> preference == LinuxExecutorPreference.PROOT || preference == LinuxExecutorPreference.BURROW
         LinuxSystemBindings.HardlinkMetadata.PROOT -> preference == LinuxExecutorPreference.CREST || preference == LinuxExecutorPreference.BURROW
-        LinuxSystemBindings.HardlinkMetadata.BURROW -> preference != LinuxExecutorPreference.BURROW
+        LinuxSystemBindings.HardlinkMetadata.BURROW -> preference == LinuxExecutorPreference.CREST || preference == LinuxExecutorPreference.PROOT
         LinuxSystemBindings.HardlinkMetadata.LEGACY -> true
         else -> false
     }
@@ -241,7 +238,7 @@ internal fun LinuxEnvironmentManager.canLaunchExecutor(context: Context, distro:
     val root = rootfs(context, distro)
     val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
     val owner = runCatching { LinuxSystemBindings.executorOwner(root) }.getOrNull()
-    return LinuxExecutorSelector.candidates(preference, owner).any { executor ->
+    return LinuxExecutorSelector.candidates(preference, owner, metadata).any { executor ->
             LinuxExecutorSelector.acceptsLaunch(metadata, owner, executor) &&
             canExecute(context, LinuxExecutorSelector.policy(executor))
     }

@@ -116,8 +116,8 @@ object SharedTools {
             when {
                 libc != RuntimeLibc.GLIBC -> sdk == null && privateTools.isEmpty() &&
                     mounts.all { it.guest.startsWith("/opt/agclio/cli/") } &&
-                    (policy !in setOf(LinuxExecPolicy.KERNEL_EXEC, LinuxExecPolicy.BURROW) || mounts.isEmpty())
-                policy in setOf(LinuxExecPolicy.KERNEL_EXEC, LinuxExecPolicy.BURROW) ->
+                    (policy != LinuxExecPolicy.KERNEL_EXEC || mounts.isEmpty())
+                policy == LinuxExecPolicy.KERNEL_EXEC ->
                     mounts.isEmpty() && sdk?.mounts.orEmpty().isEmpty()
                 else -> true
             }

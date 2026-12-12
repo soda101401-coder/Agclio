@@ -75,10 +75,13 @@ internal object LinuxExecutorSelector {
     fun acceptsLaunch(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean =
         (owner == null || owner == executor) && acceptsFormat(metadata, owner, executor)
 
-    fun candidates(preference: LinuxExecutorPreference, owner: LinuxExecutor?): List<LinuxExecutor> = when {
+    fun candidates(preference: LinuxExecutorPreference, owner: LinuxExecutor?, metadata: String = "CLEAR"): List<LinuxExecutor> = when {
         preference == LinuxExecutorPreference.AUTO ->
-            owner?.takeIf { it != LinuxExecutor.BURROW }?.let(::listOf)
-                ?: listOf(LinuxExecutor.CREST, LinuxExecutor.PROOT)
+            owner?.let(::listOf) ?: when (metadata) {
+                "CREST" -> listOf(LinuxExecutor.CREST)
+                "PROOT" -> listOf(LinuxExecutor.PROOT)
+                else -> listOf(LinuxExecutor.BURROW, LinuxExecutor.CREST, LinuxExecutor.PROOT)
+            }
         preference == LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
         preference == LinuxExecutorPreference.PROOT -> listOf(LinuxExecutor.PROOT)
         preference == LinuxExecutorPreference.BURROW -> listOf(LinuxExecutor.BURROW)
@@ -88,7 +91,7 @@ internal object LinuxExecutorSelector {
     /** Preflight only; no user argv or execution handle enters selection. */
     fun select(availability: LinuxExecutorAvailability, preference: LinuxExecutorPreference,
         requirements: LinuxExecutorRequirements, preflight: (LinuxExecutor) -> LinuxExecutorAttempt): LinuxExecutorSelection {
-        val order = candidates(preference, availability.executorOwner)
+        val order = candidates(preference, availability.executorOwner, availability.hardlinkMetadata)
         val attempts = mutableListOf<LinuxExecutorAttempt>()
         for (executor in order) {
             val failure = when {
