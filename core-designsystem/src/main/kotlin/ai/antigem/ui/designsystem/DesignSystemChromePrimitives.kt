@@ -86,13 +86,10 @@ fun DsCircleIconButton(
     val surfaceColor = if (glass) Color.Transparent else fill
     val resolvedShadow = if (glass || fill.alpha >= 0.85f) shadowElevation else 0.dp
     val shadowMod = if (resolvedShadow > 0.dp) {
-        val shadowColor = Color.Black.copy(alpha = if (isDark) 0.48f else 0.14f)
-        Modifier.shadow(
+        Modifier.dsSoftPopoverShadow(
             elevation = resolvedShadow,
-            shape = CircleShape,
-            clip = false,
-            ambientColor = shadowColor,
-            spotColor = shadowColor
+            cornerRadius = 999.dp,
+            isDark = isDark
         )
     } else Modifier
     val useLiquidCapsulePress = separatedSurface && containerColor.alpha > 0f
@@ -178,13 +175,10 @@ fun DsTopBarCapsuleSurface(
     val isDark = isAppInDarkTheme()
     val glass = backdropBase != null && dsMaterialHasBackdrop() && backdropBase.alpha > 0f
     val shadowMod = if (shadowElevation > 0.dp && (glass || color.alpha >= 0.85f)) {
-        val shadowColor = Color.Black.copy(alpha = if (isDark) 0.48f else 0.14f)
-        Modifier.shadow(
+        Modifier.dsSoftPopoverShadow(
             elevation = shadowElevation,
-            shape = CircleShape,
-            clip = false,
-            ambientColor = shadowColor,
-            spotColor = shadowColor
+            cornerRadius = 999.dp,
+            isDark = isDark
         )
     } else Modifier
     val backdropMod = when {

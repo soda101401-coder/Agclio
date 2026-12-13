@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -109,8 +110,20 @@ internal fun ChatTopBar(
     val topControlBase = dsElevatedFloatingSurfaceColor()
     val topControlGlass = dsMaterialHasBackdrop()
     val topControlFill = if (topControlGlass) Color.Transparent else dsMaterialCardColor(topControlBase)
-    val topControlBorder = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f))
-    val topControlShadow = if (isDark) 6.dp else 8.dp
+    val topControlBorder = BorderStroke(
+        AgclioDesign.borders.hairline,
+        Brush.verticalGradient(
+            colors = if (isDark) {
+                listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.07f))
+            } else {
+                listOf(
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)
+                )
+            }
+        )
+    )
+    val topControlShadow = if (isDark) 4.dp else 5.dp
     val reducedMotion = AgclioDesign.reducedMotion
     var showAgentDropdown by remember { mutableStateOf(false) }
     var showWorkspaceDropdown by remember { mutableStateOf(false) }
