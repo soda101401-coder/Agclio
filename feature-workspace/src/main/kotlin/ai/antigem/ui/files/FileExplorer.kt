@@ -296,7 +296,9 @@ private fun FileExplorerBody(
                     .zIndex(1f)
                     .onSizeChanged { bottomOverlayHeightPx = it.height }
             ) {
-                if (state.showFloatingBottomDock) {
+                val hasFloatingBottomSurface = state.showFloatingBottomDock ||
+                    (state.selecting && state.onPickFiles == null)
+                if (hasFloatingBottomSurface) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
@@ -317,15 +319,6 @@ private fun FileExplorerBody(
                 ) {
                     if (inDialog) {
                         ai.antigem.ui.components.AppNotificationSnackbarHost(state = state.snackbar)
-                    }
-                    val reducedMotion = AgclioDesign.reducedMotion
-                    AnimatedVisibility(
-                        visible = state.showFloatingBottomDock,
-                        enter = AppMotion.Transitions.selectionBarEnter(reducedMotion),
-                        exit = AppMotion.Transitions.selectionBarExit(reducedMotion),
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    ) {
-                        FileExplorerFloatingBottomDock(state = state)
                     }
                     FileExplorerBottomBar(
                         state = state,

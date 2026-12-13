@@ -10,9 +10,19 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -413,7 +423,27 @@ internal fun FileExplorerBottomBar(
     if (state.selecting && state.selected.isNotEmpty()) {
         lastSelection = state.selected.values.toList()
     }
-    Column(Modifier.fillMaxWidth().animateContentSize(AppMotion.Springs.snappy(reducedMotion))) {
+    val swapEnter = remember(reducedMotion) {
+        if (reducedMotion) EnterTransition.None
+        else fadeIn(tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate)) +
+            slideInVertically(tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate)) { it / 4 } +
+            scaleIn(
+                initialScale = 0.96f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate)
+            )
+    }
+    val swapExit = remember(reducedMotion) {
+        if (reducedMotion) ExitTransition.None
+        else fadeOut(tween(AppMotion.Durations.MICRO, easing = AppMotion.Easings.Standard)) +
+            slideOutVertically(tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.Standard)) { it / 4 } +
+            scaleOut(
+                targetScale = 0.96f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.Standard)
+            )
+    }
+    Column(Modifier.fillMaxWidth()) {
         DsExpandableContent(expanded = state.busy != null) {
             Box(
                 modifier = Modifier
@@ -442,10 +472,21 @@ internal fun FileExplorerBottomBar(
                 }
             }
         }
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+        AnimatedVisibility(
+            visible = state.showFloatingBottomDock,
+            enter = swapEnter,
+            exit = swapExit,
+        ) {
+            FileExplorerFloatingBottomDock(state = state)
+        }
         AnimatedVisibility(
             visible = state.selecting && state.onPickFiles == null,
-            enter = AppMotion.Transitions.selectionBarEnter(reducedMotion),
-            exit = AppMotion.Transitions.selectionBarExit(reducedMotion),
+            enter = swapEnter,
+            exit = swapExit,
         ) {
             val sel = state.selected.values.toList().ifEmpty { lastSelection }
             Box(
@@ -565,6 +606,7 @@ internal fun FileExplorerBottomBar(
                     if (confirmAt != null) confirmAt(state.path, state.side) else onConfirmFolder(state.path)
                 }
             }
+        }
         }
     }
 }
