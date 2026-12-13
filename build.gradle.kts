@@ -24,6 +24,13 @@ val okioVersion = libs.versions.okio.get()
 subprojects {
   // Shared Compose host-test convention. Keep specialized screenshot suites local.
   val module = this
+  pluginManager.withPlugin("org.jetbrains.kotlin.plugin.compose") {
+    module.extensions.configure<org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension> {
+      stabilityConfigurationFiles.add(
+        rootProject.layout.projectDirectory.file("compose-stability.conf")
+      )
+    }
+  }
   pluginManager.withPlugin("com.android.library") {
     module.pluginManager.withPlugin("org.jetbrains.kotlin.plugin.compose") {
       module.extensions.configure<com.android.build.api.dsl.LibraryExtension> {

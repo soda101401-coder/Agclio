@@ -26,8 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+private const val MAX_PRETTY_PRINT_LENGTH = 256 * 1024
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,18 +42,24 @@ fun RawPayloadDialog(
     val context = LocalContext.current
     var wrapLines by remember { mutableStateOf(true) }
 
-    val prettyJson = remember(payloadJson) {
-        try {
-            val trimmed = payloadJson.trim()
-            if (trimmed.startsWith("{")) {
-                JSONObject(trimmed).toString(2)
-            } else if (trimmed.startsWith("[")) {
-                JSONArray(trimmed).toString(2)
-            } else {
+    val prettyJson by produceState(initialValue = payloadJson, payloadJson) {
+        if (payloadJson.length > MAX_PRETTY_PRINT_LENGTH) {
+            value = payloadJson
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            try {
+                val trimmed = payloadJson.trim()
+                if (trimmed.startsWith("{")) {
+                    JSONObject(trimmed).toString(2)
+                } else if (trimmed.startsWith("[")) {
+                    JSONArray(trimmed).toString(2)
+                } else {
+                    payloadJson
+                }
+            } catch (e: Exception) {
                 payloadJson
             }
-        } catch (e: Exception) {
-            payloadJson
         }
     }
 

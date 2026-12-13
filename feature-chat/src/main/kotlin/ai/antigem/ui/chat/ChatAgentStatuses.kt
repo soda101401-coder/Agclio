@@ -81,7 +81,7 @@ internal fun agyAcpStatusEntry(
 }
 
 @Stable
-internal class ChatAgentStatuses(
+internal data class ChatAgentStatuses(
     val runtimeSelection: ai.antigem.data.local.RuntimeEnvironment,
     val enabledAgents: Set<AgentKind>,
     val hasChosenAgents: Boolean,

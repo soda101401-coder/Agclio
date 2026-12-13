@@ -65,9 +65,11 @@ import ai.antigem.ui.components.ProjectPickerDialog
 import ai.antigem.ui.drawer.ArtifactsDrawerContent
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ai.antigem.ui.files.FileLinkOpener
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ArtifactSnapshot
@@ -551,7 +553,9 @@ private fun ChatPreviewDialogs(
     fun openMarkdownInIde(path: String, fallbackContent: String, dismiss: () -> Unit) {
         dismiss()
         scope.launch {
-            val content = try { File(path).readText() } catch (e: Exception) { fallbackContent }
+            val content = withContext(Dispatchers.IO) {
+                try { File(path).readText() } catch (e: Exception) { fallbackContent }
+            }
             IdeDaemonManager.openOrSelectTab(path, File(path).name, content)
             onNavigateToIde()
         }

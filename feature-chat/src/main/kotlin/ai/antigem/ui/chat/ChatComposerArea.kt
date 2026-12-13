@@ -107,7 +107,7 @@ internal data class ChatComposerUiState(
 )
 
 @Stable
-internal class ChatComposerCallbacks(
+internal data class ChatComposerCallbacks(
     val openClaudeSetup: () -> Unit,
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit,
     val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit,

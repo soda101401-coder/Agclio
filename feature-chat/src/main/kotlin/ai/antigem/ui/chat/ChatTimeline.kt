@@ -124,7 +124,7 @@ internal data class ChatTimelineUiState(
 )
 
 @Stable
-internal class ChatTimelineCallbacks(
+internal data class ChatTimelineCallbacks(
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit,
     val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit,
     val onOpenLocalServerOutput: () -> Unit,
