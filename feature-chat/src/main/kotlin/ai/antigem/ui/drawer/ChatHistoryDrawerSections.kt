@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.AgentBrandLogo
@@ -24,13 +25,12 @@ import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsObjectItemMotion
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -48,7 +48,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -59,6 +58,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
@@ -69,6 +69,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -76,26 +77,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
@@ -309,25 +319,46 @@ internal fun ChatHistoryDrawerStickyHeader(
             if (workspaceHistory != null && !teamsOnly) {
                 DsIconButton(DsRoundedIcons.Back, stringResource(R.string.chat_history_drawer_back_to_workspaces), onClick = onBackFromWorkspace)
             }
-            Text(
-                if (teamsOnly) selectedTeam?.root?.title ?: stringResource(R.string.chat_history_drawer_team)
-                else workspaceHistory?.second ?: stringResource(
-                    if (showArchived) R.string.chat_history_drawer_archived_title else R.string.chat_history_drawer_history_title
-                ),
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.onSurface,
+            val reducedMotion = AgclioDesign.reducedMotion
+            val headerTitle = if (teamsOnly) {
+                selectedTeam?.root?.title ?: stringResource(R.string.chat_history_drawer_team)
+            } else {
+                workspaceHistory?.second ?: stringResource(
+                    if (showArchived) R.string.chat_history_drawer_archived_title
+                    else R.string.chat_history_drawer_history_title
+                )
+            }
+            AnimatedContent(
+                targetState = headerTitle to showArchived,
+                transitionSpec = {
+                    val direction = if (targetState.second != initialState.second) {
+                        if (targetState.second) 1 else -1
+                    } else 1
+                    AppMotion.Transitions.tickerSlide(
+                        horizontal = false,
+                        direction = direction,
+                        reducedMotion = reducedMotion
+                    ) using SizeTransform(clip = false)
+                },
+                contentAlignment = Alignment.CenterStart,
                 modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+                label = "drawer_header_title"
+            ) { (title, _) ->
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (!teamsOnly && !searching && !groupByWorkspace && expandedParentIds.isNotEmpty()) {
                 DsIconButton(DsRoundedIcons.Up, stringResource(R.string.chat_history_drawer_collapse_all), onClick = onCollapseAllParents)
             }
             if (!teamsOnly) {
-                DsIconButton(
-                    icon = if (showArchived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
-                    label = stringResource(if (showArchived) R.string.chat_history_drawer_back_to_chats else R.string.chat_history_drawer_archive_short),
-                    tint = colors.onSurfaceVariant,
+                DrawerArchiveToggleButton(
+                    showArchived = showArchived,
+                    colors = colors,
                     onClick = onToggleShowArchived
                 )
             }
@@ -416,6 +447,59 @@ internal fun ChatHistoryDrawerStickyHeader(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DrawerArchiveToggleButton(
+    showArchived: Boolean,
+    colors: ColorScheme,
+    onClick: () -> Unit
+) {
+    val reducedMotion = AgclioDesign.reducedMotion
+    val interactionSource = remember { MutableInteractionSource() }
+    val label = stringResource(
+        if (showArchived) R.string.chat_history_drawer_back_to_chats
+        else R.string.chat_history_drawer_archive_short
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (showArchived) dsSoftSelectedFill() else Color.Transparent,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+        label = "drawer_archive_btn_bg"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (showArchived) colors.onSurface else colors.onSurfaceVariant,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+        label = "drawer_archive_btn_tint"
+    )
+    Box(
+        modifier = Modifier
+            .size(AgclioDesign.sizes.touchTarget)
+            .pressScaleFeedback(interactionSource)
+            .clip(CircleShape)
+            .background(containerColor)
+            .semantics { contentDescription = label }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedContent(
+            targetState = showArchived,
+            transitionSpec = { AppMotion.Transitions.capsuleContent(reducedMotion) },
+            contentAlignment = Alignment.Center,
+            label = "drawer_archive_btn_icon"
+        ) { archived ->
+            Icon(
+                imageVector = if (archived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(AgclioDesign.iconSizes.lg)
+            )
         }
     }
 }
@@ -518,33 +602,40 @@ internal fun ChatHistoryDrawerStatusView(
     errorMessage: String? = null,
     onRetry: (() -> Unit)? = null
 ) {
-    when (state) {
-        "engine_warming" -> {
-            DrawerEngineWarmingUpView()
-        }
+    val reducedMotion = AgclioDesign.reducedMotion
+    AnimatedContent(
+        targetState = Triple(state, showArchived, searchQuery.isNotBlank()),
+        transitionSpec = { AppMotion.Transitions.selectionSwap(reducedMotion) },
+        label = "drawer_status_view"
+    ) { (targetState, targetArchived, hasQuery) ->
+        when (targetState) {
+            "engine_warming" -> {
+                DrawerEngineWarmingUpView()
+            }
 
-        "loading" -> {
-            SidebarChatListSkeleton()
-        }
+            "loading" -> {
+                SidebarChatListSkeleton()
+            }
 
-        "error" -> {
-            DsEmptyState(
-                icon = DsRoundedIcons.Warning,
-                title = errorMessage.orEmpty().ifBlank { stringResource(R.string.chat_history_drawer_no_recent_chats) },
-                actionLabel = if (onRetry != null) stringResource(R.string.agclio_connection_retry) else null,
-                onAction = onRetry
-            )
-        }
+            "error" -> {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Warning,
+                    title = errorMessage.orEmpty().ifBlank { stringResource(R.string.chat_history_drawer_no_recent_chats) },
+                    actionLabel = if (onRetry != null) stringResource(R.string.agclio_connection_retry) else null,
+                    onAction = onRetry
+                )
+            }
 
-        "empty" -> {
-            DsEmptyState(
-                icon = DsIconKind.Chat.vector,
-                title = if (searchQuery.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_found_matching, (if (showArchived) "archived " else "").toString(), searchQuery.toString())
-                    else if (showArchived) stringResource(R.string.chat_history_drawer_no_archived_chats_archive_a_chat_from)
-                    else stringResource(R.string.chat_history_drawer_no_recent_chats)
-            )
+            "empty" -> {
+                DsEmptyState(
+                    icon = if (targetArchived && !hasQuery) DsRoundedIcons.Archive else DsIconKind.Chat.vector,
+                    title = if (hasQuery) stringResource(R.string.chat_history_drawer_no_chats_found_matching, (if (targetArchived) "archived " else "").toString(), searchQuery.toString())
+                        else if (targetArchived) stringResource(R.string.chat_history_drawer_no_archived_chats_archive_a_chat_from)
+                        else stringResource(R.string.chat_history_drawer_no_recent_chats)
+                )
+            }
+            else -> Unit
         }
-        else -> Unit
     }
 }
 
@@ -552,16 +643,15 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
     grouped: Map<String, List<Conversation>>,
     openGroups: Set<String>,
     searching: Boolean,
+    showArchived: Boolean,
     selectedRootId: String?,
     groupLabels: Map<String, String>,
     duplicateLabels: Set<String>,
     subagentsByParent: Map<String, List<Conversation>>,
     visibleExpandedParents: Set<String>,
-    swipedWorkspaceKey: String?,
-    onSwipedWorkspaceKeyChange: (String?) -> Unit,
     onToggleGroupOpen: (String, Boolean) -> Unit,
     onShowWorkspaceDetails: (Triple<String, String, String?>) -> Unit,
-    onOpenProjectInstructions: ((String) -> Unit)?,
+    onArchiveWorkspace: ((List<String>, Boolean, String) -> Unit)?,
     onOpenWorkspaceHistory: (String, String) -> Unit,
     card: Color,
     colors: ColorScheme,
@@ -577,6 +667,7 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
             if (description.length > 28) description.take(13) + "…" + description.takeLast(13)
             else description
         } else null
+        val archivableIds = chats.filter { !it.readOnly }.map { it.id }
 
         val groupTree =
             buildVisibleChatTree(displayChats, subagentsByParent, visibleExpandedParents)
@@ -587,13 +678,13 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
                 description = description,
                 disambiguation = disambiguation,
                 chatCount = chats.size,
+                archivableIds = archivableIds,
                 isOpenGroup = isOpenGroup,
                 searching = searching,
-                swipedWorkspaceKey = swipedWorkspaceKey,
-                onSwipedWorkspaceKeyChange = onSwipedWorkspaceKeyChange,
+                showArchived = showArchived,
                 onToggleGroupOpen = { onToggleGroupOpen(groupName, isOpenGroup) },
                 onShowWorkspaceDetails = onShowWorkspaceDetails,
-                onOpenProjectInstructions = onOpenProjectInstructions,
+                onArchiveWorkspace = onArchiveWorkspace,
                 card = card,
                 colors = colors,
                 groupTree = groupTree,
@@ -605,6 +696,19 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
     }
 }
 
+/** Smooth C1-continuous rubber-band resistance past the left-swipe commit threshold. */
+private fun applyWorkspaceSwipeDamping(rawDragPx: Float, thresholdPx: Float, maxExtraPx: Float): Float {
+    if (rawDragPx >= 0f) return 0f
+    val absDrag = -rawDragPx
+    return if (absDrag <= thresholdPx) {
+        -absDrag
+    } else {
+        val excess = absDrag - thresholdPx
+        val damped = (excess * maxExtraPx) / (excess + maxExtraPx)
+        -(thresholdPx + damped)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LazyItemScope.WorkspaceGroupHeader(
@@ -613,13 +717,13 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     description: String,
     disambiguation: String?,
     chatCount: Int,
+    archivableIds: List<String>,
     isOpenGroup: Boolean,
     searching: Boolean,
-    swipedWorkspaceKey: String?,
-    onSwipedWorkspaceKeyChange: (String?) -> Unit,
+    showArchived: Boolean,
     onToggleGroupOpen: () -> Unit,
     onShowWorkspaceDetails: (Triple<String, String, String?>) -> Unit,
-    onOpenProjectInstructions: ((String) -> Unit)?,
+    onArchiveWorkspace: ((List<String>, Boolean, String) -> Unit)?,
     card: Color,
     colors: ColorScheme,
     groupTree: List<VisibleChatTreeItem>,
@@ -627,9 +731,10 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     onOpenWorkspaceHistory: (String, String) -> Unit,
     historyRow: @Composable (VisibleChatTreeItem) -> Unit
 ) {
-    val workspaceClipboard = LocalClipboardManager.current
-    val copyPathLabel = stringResource(R.string.project_context_copy_path)
-    val projectInstructionsLabel = stringResource(R.string.project_context_title)
+    val archiveActionLabel = stringResource(
+        if (showArchived) R.string.chat_history_drawer_unarchive_short
+        else R.string.chat_history_drawer_archive_short
+    )
     val name = when (groupName) {
         PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
         NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
@@ -638,25 +743,71 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     val localWorkspacePath = if (groupName.startsWith("path:")) {
         groupName.removePrefix("path:").takeIf { it.isNotBlank() }
     } else null
-    val canSwipe = localWorkspacePath != null && onOpenProjectInstructions != null && !searching
+    val canSwipeArchive = !searching && onArchiveWorkspace != null && archivableIds.isNotEmpty()
     val density = LocalDensity.current
-    val revealWidthPx = with(density) { 128.dp.toPx() }
-    var dragOffsetPx by remember(groupName) { mutableFloatStateOf(0f) }
+    val haptic = LocalHapticFeedback.current
+    val reducedMotion = AgclioDesign.reducedMotion
+    val commitThresholdPx = with(density) { 78.dp.toPx() }
+    val maxExtraDragPx = with(density) { 52.dp.toPx() }
+    var headerWidthPx by remember(groupName) { mutableIntStateOf(0) }
+    var rawDragPx by remember(groupName) { mutableFloatStateOf(0f) }
     var isDragging by remember(groupName) { mutableStateOf(false) }
+    var armed by remember(groupName) { mutableStateOf(false) }
+    var committed by remember(groupName) { mutableStateOf(false) }
+    val latestArchivableIds by rememberUpdatedState(archivableIds)
+    val latestShowArchived by rememberUpdatedState(showArchived)
+    val latestName by rememberUpdatedState(name)
+    val latestOnArchiveWorkspace by rememberUpdatedState(onArchiveWorkspace)
+
+    LaunchedEffect(committed) {
+        if (!committed) return@LaunchedEffect
+        val exitDelayMs = AppMotion.Durations.resolve(AppMotion.Durations.FAST, reducedMotion).toLong()
+        if (exitDelayMs > 0L) delay(exitDelayMs)
+        latestOnArchiveWorkspace?.invoke(latestArchivableIds, !latestShowArchived, latestName)
+        // Safety reset in case the workspace stays composed after archiving.
+        delay(450L)
+        committed = false
+        rawDragPx = 0f
+        armed = false
+    }
+
     val targetOffsetPx = when {
-        isDragging -> dragOffsetPx
-        swipedWorkspaceKey == groupName -> -revealWidthPx
+        committed -> -(headerWidthPx.takeIf { it > 0 }?.toFloat() ?: (commitThresholdPx * 3f))
+        isDragging -> applyWorkspaceSwipeDamping(rawDragPx, commitThresholdPx, maxExtraDragPx)
         else -> 0f
     }
-    val reducedMotion = AgclioDesign.reducedMotion
-    val latestSwipedKey by rememberUpdatedState(swipedWorkspaceKey)
-    val latestOnSwipedKeyChange by rememberUpdatedState(onSwipedWorkspaceKeyChange)
     val animatedOffsetPxState = animateFloatAsState(
         targetValue = targetOffsetPx,
-        animationSpec = AppMotion.Springs.gentle(isDragging || reducedMotion),
+        animationSpec = AppMotion.Springs.snappy(isDragging || reducedMotion),
         label = "ws_swipe_offset"
     )
-    val showSwipeActions by remember { derivedStateOf { animatedOffsetPxState.value < -2f } }
+    val showSwipeBackdrop by remember { derivedStateOf { animatedOffsetPxState.value < -2f || committed } }
+    val commitAlpha by animateFloatAsState(
+        targetValue = if (committed) 0f else 1f,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+        label = "ws_archive_commit_alpha"
+    )
+    val accentColor = if (showArchived) AppColors.current.accentTeal else AppColors.current.accentIndigo
+    val bloomProgress by animateFloatAsState(
+        targetValue = if (armed || committed) 1f else 0f,
+        animationSpec = AppMotion.Springs.gentle(reducedMotion),
+        label = "ws_archive_bloom"
+    )
+    val swipeForegroundColor by animateColorAsState(
+        targetValue = if (armed || committed) Color.White else colors.onSurfaceVariant,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+        label = "ws_archive_fg"
+    )
+    val armedIconScale by animateFloatAsState(
+        targetValue = if (armed || committed) 1.15f else 1f,
+        animationSpec = AppMotion.Springs.chatPullBadge(reducedMotion),
+        label = "ws_archive_icon_scale"
+    )
+    val armedIconTilt by animateFloatAsState(
+        targetValue = if (armed || committed) -8f else 0f,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "ws_archive_icon_tilt"
+    )
     val rimCount = when {
         chatCount >= 3 -> 2
         chatCount == 2 -> 1
@@ -682,7 +833,8 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     Column(
         modifier = dsObjectItemMotion()
             .fillMaxWidth()
-            .padding(top = 6.dp),
+            .padding(top = 6.dp)
+            .graphicsLayer { alpha = commitAlpha },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
     Column(
@@ -695,51 +847,71 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         modifier = Modifier
             .fillMaxWidth()
             .background(card)
+            .onSizeChanged { headerWidthPx = it.width }
+            .then(
+                if (canSwipeArchive) {
+                    Modifier.semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction(archiveActionLabel) {
+                                if (!committed) {
+                                    committed = true
+                                }
+                                true
+                            }
+                        )
+                    }
+                } else Modifier
+            )
     ) {
-        if (canSwipe && showSwipeActions) {
-            Row(
+        if (canSwipeArchive && showSwipeBackdrop) {
+            val baseTrackColor = colors.surfaceVariant
+            val pullFraction = ((-animatedOffsetPxState.value) / commitThresholdPx).coerceIn(0f, 1f)
+            Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .padding(1.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(card),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+                    .drawBehind {
+                        drawRect(baseTrackColor)
+                        if (bloomProgress > 0.005f) {
+                            val anchorX = (size.width - 42.dp.toPx()).coerceAtLeast(size.width * 0.5f)
+                            val anchor = Offset(anchorX, size.height * 0.5f)
+                            val maxRadius = hypot(size.width, size.height)
+                            drawCircle(
+                                color = accentColor,
+                                radius = maxRadius * bloomProgress,
+                                center = anchor
+                            )
+                        }
+                    }
+                    .padding(horizontal = AgclioDesign.spacing.lg),
+                contentAlignment = Alignment.CenterEnd
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(62.dp)
-                        .fillMaxHeight()
-                        .background(colors.surfaceVariant)
-                        .clickable {
-                            onSwipedWorkspaceKeyChange(null)
-                            workspaceClipboard.setText(AnnotatedString(description))
-                        },
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    modifier = Modifier.graphicsLayer {
+                        val baseScale = if (reducedMotion) 1f else 0.78f + 0.22f * pullFraction
+                        val scale = baseScale * armedIconScale
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = if (reducedMotion) 1f else (0.35f + 0.65f * pullFraction).coerceIn(0f, 1f)
+                    }
                 ) {
                     Icon(
-                        DsRoundedIcons.Copy,
-                        contentDescription = copyPathLabel,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = if (showArchived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
+                        contentDescription = null,
+                        tint = swipeForegroundColor,
+                        modifier = Modifier
+                            .size(AgclioDesign.iconSizes.lg)
+                            .graphicsLayer {
+                                rotationZ = if (reducedMotion) 0f else armedIconTilt
+                            }
                     )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(64.dp)
-                        .fillMaxHeight()
-                        .background(dsHighContrastFill())
-                        .clickable {
-                            onSwipedWorkspaceKeyChange(null)
-                            onOpenProjectInstructions?.invoke(localWorkspacePath!!)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        DsRoundedIcons.Context,
-                        contentDescription = projectInstructionsLabel,
-                        tint = dsOnHighContrastFill(),
-                        modifier = Modifier.size(18.dp)
+                    Text(
+                        text = archiveActionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = swipeForegroundColor,
+                        maxLines = 1
                     )
                 }
             }
@@ -750,27 +922,47 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                 .offset { IntOffset(animatedOffsetPxState.value.roundToInt(), 0) }
                 .background(card)
                 .then(
-                    if (canSwipe) {
-                        Modifier.pointerInput(groupName, revealWidthPx) {
+                    if (canSwipeArchive) {
+                        Modifier.pointerInput(groupName, commitThresholdPx) {
                             detectHorizontalDragGestures(
                                 onDragStart = {
-                                    isDragging = true
-                                    dragOffsetPx = if (latestSwipedKey == groupName) -revealWidthPx else 0f
+                                    if (!committed) {
+                                        isDragging = true
+                                        rawDragPx = 0f
+                                        armed = false
+                                    }
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
-                                    if (dragAmount < 0f || dragOffsetPx < 0f) {
+                                    if (committed) return@detectHorizontalDragGestures
+                                    if (dragAmount < 0f || rawDragPx < 0f) {
                                         change.consume()
-                                        dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(-revealWidthPx * 1.1f, 0f)
+                                        rawDragPx = (rawDragPx + dragAmount).coerceAtMost(0f)
+                                        val nowArmed = -rawDragPx >= commitThresholdPx
+                                        if (nowArmed != armed) {
+                                            armed = nowArmed
+                                            haptic.performHapticFeedback(
+                                                if (nowArmed) HapticFeedbackType.LongPress
+                                                else HapticFeedbackType.TextHandleMove
+                                            )
+                                        }
                                     }
                                 },
                                 onDragEnd = {
+                                    if (committed) return@detectHorizontalDragGestures
                                     isDragging = false
-                                    latestOnSwipedKeyChange(if (dragOffsetPx < -revealWidthPx * 0.42f) groupName else null)
-                                    dragOffsetPx = 0f
+                                    if (armed) {
+                                        committed = true
+                                    } else {
+                                        rawDragPx = 0f
+                                        armed = false
+                                    }
                                 },
                                 onDragCancel = {
-                                    isDragging = false
-                                    dragOffsetPx = 0f
+                                    if (!committed) {
+                                        isDragging = false
+                                        rawDragPx = 0f
+                                        armed = false
+                                    }
                                 }
                             )
                         }
@@ -779,17 +971,10 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                 .combinedClickable(
                     interactionSource = headerInteraction,
                     indication = LocalIndication.current,
-                    enabled = !searching,
-                    onClick = {
-                        if (swipedWorkspaceKey != null) {
-                            onSwipedWorkspaceKeyChange(null)
-                        } else {
-                            onToggleGroupOpen()
-                        }
-                    },
+                    enabled = !searching && !committed,
+                    onClick = { onToggleGroupOpen() },
                     onLongClick = if (groupName != PINNED_GROUP && groupName != NO_WORKSPACE_GROUP) {
                         {
-                            onSwipedWorkspaceKeyChange(null)
                             onShowWorkspaceDetails(Triple(name, description, localWorkspacePath))
                         }
                     } else null

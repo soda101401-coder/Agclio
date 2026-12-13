@@ -580,8 +580,19 @@ internal fun ChatHistoryItemRow(
                             )
                         },
                         onClick = dismissThen {
-                            claudeActions.archive(conv.id, !conv.archived)
-                            AppToastHelper.showToast(if (conv.archived) context.getString(R.string.main_ui_chat_unarchived) else context.getString(R.string.main_ui_chat_archived), ChatToastType.SUCCESS)
+                            val previousArchived = conv.archived
+                            val targetArchived = !previousArchived
+                            claudeActions.archive(conv.id, targetArchived)
+                            AppToastHelper.showNotice(
+                                message = context.getString(
+                                    if (targetArchived) R.string.main_ui_chat_archived
+                                    else R.string.main_ui_chat_unarchived
+                                ),
+                                type = ChatToastType.SUCCESS,
+                                actionLabel = context.getString(R.string.browser_screen_undo),
+                                onAction = { claudeActions.archive(conv.id, previousArchived) },
+                                dedupeKey = "chat_archive_${conv.id}"
+                            )
                         }
                     )
                 }
