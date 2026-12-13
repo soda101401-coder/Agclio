@@ -134,7 +134,7 @@ internal fun ChatScreenScaffold(
                                             base = MaterialTheme.colorScheme.background,
                                             edge = DsEdge.Top,
                                             backdrop = materialVisible,
-                                            solidFraction = 0.16f
+                                            solidFraction = 0.24f
                                         )
                                 )
                             }

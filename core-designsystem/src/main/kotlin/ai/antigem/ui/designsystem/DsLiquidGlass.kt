@@ -21,6 +21,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
@@ -301,6 +303,60 @@ internal fun Modifier.dsDrawFrostedBackdrop(
     },
 )
 
+/**
+ * Renders a progressive vertical edge blur + gradient veil on the shared Kyant [Backdrop]
+ * (status bar -> row-1 capsules at top, or gesture bar -> composer top edge at bottom),
+ * fading smoothly to 0% alpha via [BlendMode.DstIn] so row-2 floating pills stay crisp.
+ */
+internal fun Modifier.dsDrawProgressiveEdgeBackdrop(
+    backdrop: Backdrop,
+    edge: DsEdge,
+    blurRadius: Dp,
+    fadeBrush: Brush,
+): Modifier {
+    val maskBrush = when (edge) {
+        DsEdge.Top -> Brush.verticalGradient(
+            0f to Color.Black,
+            0.40f to Color.Black,
+            0.76f to Color.Black.copy(alpha = 0.44f),
+            1f to Color.Transparent,
+        )
+        DsEdge.Bottom -> Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.24f to Color.Black.copy(alpha = 0.40f),
+            0.60f to Color.Black,
+            1f to Color.Black,
+        )
+    }
+    return this
+        .graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
+        .drawBackdrop(
+            backdrop = backdrop,
+            shape = { RectangleShape },
+            shadow = null,
+            innerShadow = null,
+            highlight = null,
+            effects = {
+                if (size.width >= 1f && size.height >= 1f) {
+                    blur(blurRadius.toPx().coerceAtLeast(0.5f))
+                }
+            },
+            onDrawBackdrop = { drawBackdrop ->
+                if (size.width > 0f && size.height > 0f) {
+                    drawBackdrop()
+                }
+            },
+            onDrawSurface = {
+                if (size.width > 0f && size.height > 0f) {
+                    drawRect(brush = fadeBrush)
+                    drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
+                }
+            },
+        )
+}
+
 internal fun Modifier.dsDrawInteractiveLiquidGlass(
     isDark: Boolean,
     backdrop: Backdrop,
@@ -375,7 +431,9 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     // so glass stays rich over bright content without washing out.
                     val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
                     val veilColor = if (isDark) Color.Black else Color.White
-                    drawRect(veilColor.copy(alpha = lerp(minScrim, maxScrim, lumNorm)))
+                    val effectiveMin = if (isDark) minScrim else maxOf(minScrim, 0.34f)
+                    val effectiveMax = if (isDark) maxScrim else maxOf(maxScrim, 0.72f)
+                    drawRect(veilColor.copy(alpha = lerp(effectiveMin, effectiveMax, lumNorm)))
                     val press = activeInteraction?.pressProgress ?: 0f
                     if (press > 0f) {
                         drawRect(

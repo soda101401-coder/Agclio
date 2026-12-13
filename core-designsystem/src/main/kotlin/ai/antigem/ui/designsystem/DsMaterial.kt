@@ -48,7 +48,7 @@ internal val LocalDsTopBarEdgeMaterialProvided = compositionLocalOf { false }
 
 /** Translucent glass tint bounds that still honor user cardTransparency (0%..60%). */
 private const val MIN_FROSTED_TINT_ALPHA_DARK = 0.40f
-private const val MIN_FROSTED_TINT_ALPHA_LIGHT = 0.48f
+private const val MIN_FROSTED_TINT_ALPHA_LIGHT = 0.64f
 private const val MAX_FROSTED_TINT_ALPHA_DARK = 0.94f
 private const val MAX_FROSTED_TINT_ALPHA_LIGHT = 0.96f
 private const val MIN_LIQUID_GLASS_TINT_ALPHA_DARK = 0.36f
@@ -297,20 +297,23 @@ fun Modifier.dsEdgeMaterial(
     val clampedSolid = solidFraction.coerceIn(0f, 0.85f)
     val transparencyRatio = if (isLiquidGlass) 0f else (ThemeManager.cardTransparency / 100f).coerceIn(0f, 0.60f)
     val alphaScale = (1f - transparencyRatio * 0.45f).coerceIn(0.70f, 1f)
-    val fade = remember(base, edge, clampedSolid, alphaScale) {
+    val liquidBackdrop = if (backdrop) LocalLiquidBackdrop.current else null
+    val useProgressiveBlur = liquidBackdrop != null && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
+    val midAlpha = if (useProgressiveBlur) 0.54f else 0.64f
+    val fade = remember(base, edge, clampedSolid, alphaScale, midAlpha) {
         when (edge) {
             DsEdge.Top -> if (clampedSolid > 0f) {
                 Brush.verticalGradient(
                     0f to base.copy(alpha = 0.96f * alphaScale),
-                    clampedSolid to base.copy(alpha = 0.86f * alphaScale),
-                    (clampedSolid + (1f - clampedSolid) * 0.55f) to base.copy(alpha = 0.32f * alphaScale),
+                    clampedSolid to base.copy(alpha = 0.88f * alphaScale),
+                    (clampedSolid + (1f - clampedSolid) * 0.52f) to base.copy(alpha = midAlpha * alphaScale),
                     1f to base.copy(alpha = 0f)
                 )
             } else {
                 Brush.verticalGradient(
                     0f to base.copy(alpha = 0.96f * alphaScale),
-                    0.42f to base.copy(alpha = 0.78f * alphaScale),
-                    0.76f to base.copy(alpha = 0.28f * alphaScale),
+                    0.36f to base.copy(alpha = 0.84f * alphaScale),
+                    0.72f to base.copy(alpha = midAlpha * alphaScale),
                     1f to base.copy(alpha = 0f)
                 )
             }
@@ -319,20 +322,28 @@ fun Modifier.dsEdgeMaterial(
                 if (clampedSolid > 0f) {
                     Brush.verticalGradient(
                         0f to base.copy(alpha = 0f),
-                        solidStart * 0.45f to base.copy(alpha = 0.28f * alphaScale),
-                        solidStart to base.copy(alpha = 0.86f * alphaScale),
-                        1f to base.copy(alpha = 0.96f * alphaScale)
+                        solidStart * 0.42f to base.copy(alpha = midAlpha * alphaScale),
+                        solidStart to base.copy(alpha = 0.88f * alphaScale),
+                        1f to base.copy(alpha = 0.97f * alphaScale)
                     )
                 } else {
                     Brush.verticalGradient(
                         0f to base.copy(alpha = 0f),
-                        0.24f to base.copy(alpha = 0.28f * alphaScale),
-                        0.58f to base.copy(alpha = 0.78f * alphaScale),
-                        1f to base.copy(alpha = 0.96f * alphaScale)
+                        0.28f to base.copy(alpha = midAlpha * alphaScale),
+                        0.64f to base.copy(alpha = 0.84f * alphaScale),
+                        1f to base.copy(alpha = 0.97f * alphaScale)
                     )
                 }
             }
         }
+    }
+    if (useProgressiveBlur && liquidBackdrop != null) {
+        return dsDrawProgressiveEdgeBackdrop(
+            backdrop = liquidBackdrop,
+            edge = edge,
+            blurRadius = 12.dp,
+            fadeBrush = fade,
+        )
     }
     return background(fade)
 }

@@ -82,11 +82,11 @@ fun Modifier.dsFloatingControlElevation(
     isDark: Boolean = false,
     enabled: Boolean = true,
 ): Modifier = if (!enabled) this else shadow(
-    elevation = 2.dp,
+    elevation = 1.5.dp,
     shape = shape,
     clip = false,
-    ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.24f),
-    spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.30f),
+    ambientColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.10f),
+    spotColor = Color.Black.copy(alpha = if (isDark) 0.40f else 0.14f),
 )
 
 /** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
