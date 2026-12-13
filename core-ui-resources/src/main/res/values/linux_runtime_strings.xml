@@ -135,12 +135,16 @@
     <string name="linux_independent_download_pending">Preparing or downloading image layer</string>
     <string name="linux_executor_migration_hint">Simulated hardlinks need conversion</string>
     <string name="linux_executor_migration_title">Convert hardlinks and switch executor</string>
-    <string name="linux_executor_migration_message">Switching %1$s to %2$s requires converting its simulated hardlinks. Sessions running in this environment may be stopped. Other environments are unaffected.</string>
+    <string name="linux_executor_migration_message">Switching %1$s to %2$s requires converting simulated hardlinks and may stop sessions in this environment. Save your work first.</string>
     <string name="linux_executor_migration_confirm">Convert and switch</string>
     <string name="linux_executor_in_use_title">Environment is in use</string>
-    <string name="linux_executor_in_use_message">Stop sessions in %1$s and switch to %2$s? Other environments remain running.</string>
+    <string name="linux_executor_in_use_message">Sessions in %1$s will stop. Simulated hardlinks will be converted if needed before switching to %2$s. Save your work first.</string>
     <string name="linux_executor_stop_confirm">Stop and switch</string>
     <string name="linux_executor_cleanup_unconfirmed">The app can’t confirm that an earlier terminal or CLI process stopped. Under Maintenance, choose Recover environment records, then try again. This is not chat history.</string>
     <string name="linux_executor_busy_after_release">This environment still has active processes. The executor has not changed. Close its running tasks and retry.</string>
     <string name="linux_executor_switching">Switching executor…</string>
+    <string name="linux_executor_releasing">Stopping sessions in this environment…</string>
+    <string name="linux_executor_waiting">Waiting for processes to release the environment…</string>
+    <string name="linux_executor_converting">Converting simulated hardlinks. Keep the app open…</string>
+    <string name="linux_executor_checking">Checking executor availability…</string>
 </resources>

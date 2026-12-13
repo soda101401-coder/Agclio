@@ -75,6 +75,8 @@ object LinuxEnvironmentManager {
         _states.value = _states.value + (distro to status)
     }
 
+    enum class ExecutorSwitchStage { RELEASING, WAITING, CONVERTING }
+
     /** Read from disk so the UI and separate runtime service share one preference. */
     fun executorPreference(context: Context, distro: LinuxTerminalRuntime): LinuxExecutorPreference =
         executorPreferenceImpl(context, distro)
@@ -95,7 +97,8 @@ object LinuxEnvironmentManager {
         distro: LinuxTerminalRuntime,
         preference: LinuxExecutorPreference,
         migrateHardlinks: Boolean = false,
-    ): Unit = releaseAndSetExecutorPreferenceImpl(context, distro, preference, migrateHardlinks)
+        onStage: (ExecutorSwitchStage) -> Unit = {},
+    ): Unit = releaseAndSetExecutorPreferenceImpl(context, distro, preference, migrateHardlinks, onStage)
 
     fun canExecute(context: Context, preference: LinuxExecutorPreference): Boolean =
         canExecutePreferenceImpl(context, preference)

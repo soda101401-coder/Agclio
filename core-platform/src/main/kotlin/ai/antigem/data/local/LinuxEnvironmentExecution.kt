@@ -69,6 +69,7 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
     distro: LinuxTerminalRuntime,
     preference: LinuxExecutorPreference,
     migrateHardlinks: Boolean = false,
+    onStage: (LinuxEnvironmentManager.ExecutorSwitchStage) -> Unit = {},
 ) {
     check(!LinuxMaintenanceTransaction.pending(context, distro)) {
         "Interrupted Linux environment maintenance; recover it before switching executors"
@@ -109,6 +110,7 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
             val convert = requiresHardlinkMigration(context, distro, preference)
             if (convert) {
                 require(migrateHardlinks) { "Hardlink conversion requires confirmation" }
+                onStage(LinuxEnvironmentManager.ExecutorSwitchStage.CONVERTING)
                 // Persistent bind directories keep executor links that the
                 // rootfs conversion below would otherwise leave dangling.
                 recoverPersistentLinks(context, distro, "executor switch")
@@ -146,10 +148,11 @@ internal suspend fun LinuxEnvironmentManager.releaseAndSetExecutorPreferenceImpl
     distro: LinuxTerminalRuntime,
     preference: LinuxExecutorPreference,
     migrateHardlinks: Boolean = false,
+    onStage: (LinuxEnvironmentManager.ExecutorSwitchStage) -> Unit = {},
 ): Unit = kotlinx.coroutines.withContext(Dispatchers.IO) {
     val app = context.applicationContext
     try {
-        setExecutorPreference(app, distro, preference, migrateHardlinks)
+        setExecutorPreferenceImpl(app, distro, preference, migrateHardlinks, onStage)
         return@withContext
     } catch (_: LinuxEnvironmentBusyException) {
         // The caller confirmed releasing this distribution's active users.
@@ -157,6 +160,7 @@ internal suspend fun LinuxEnvironmentManager.releaseAndSetExecutorPreferenceImpl
 
     LinuxEnvironmentLease.beginExecutorSwitch(app, distro).use {
         val runtimeId = RuntimeEnvironments.independentLinux(app, distro).id
+        onStage(LinuxEnvironmentManager.ExecutorSwitchStage.RELEASING)
         // Stop only existing owners of the selected environment. The shared
         // Rust host and all other environments stay alive.
         kotlinx.coroutines.supervisorScope {
@@ -188,10 +192,11 @@ internal suspend fun LinuxEnvironmentManager.releaseAndSetExecutorPreferenceImpl
         // Only the actual exclusive lease authorizes conversion/publication.
         for (attempt in 1..80) {
             try {
-                setExecutorPreference(app, distro, preference, migrateHardlinks)
+                setExecutorPreferenceImpl(app, distro, preference, migrateHardlinks, onStage)
                 return@withContext
             } catch (busy: LinuxEnvironmentBusyException) {
                 if (attempt == 80) throw busy
+                if (attempt == 1) onStage(LinuxEnvironmentManager.ExecutorSwitchStage.WAITING)
                 kotlinx.coroutines.delay(250L)
             }
         }

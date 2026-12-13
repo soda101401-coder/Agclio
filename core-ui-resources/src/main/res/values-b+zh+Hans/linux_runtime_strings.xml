@@ -135,12 +135,16 @@
     <string name="linux_independent_download_pending">正在准备或下载镜像层</string>
     <string name="linux_executor_migration_hint">存在模拟硬链接，切换前需要转换</string>
     <string name="linux_executor_migration_title">转换硬链接并切换执行器</string>
-    <string name="linux_executor_migration_message">将 %1$s 切换至 %2$s 需要转换模拟硬链接文件，可能停止该环境中的会话。其他运行环境不受影响。</string>
+    <string name="linux_executor_migration_message">切换到 %2$s 需要转换 %1$s 中的模拟硬链接，必要时会停止该环境中的会话。请先保存工作。</string>
     <string name="linux_executor_migration_confirm">转换并切换</string>
     <string name="linux_executor_in_use_title">环境正在使用中</string>
-    <string name="linux_executor_in_use_message">是否停止 %1$s 中的会话并切换至 %2$s？其他运行环境不受影响。</string>
+    <string name="linux_executor_in_use_message">将停止 %1$s 中的会话，必要时自动转换模拟硬链接，再切换至 %2$s。请先保存工作。</string>
     <string name="linux_executor_stop_confirm">停止并切换</string>
     <string name="linux_executor_cleanup_unconfirmed">还不能确认之前的终端或 CLI 进程已退出。请到「维护 → 恢复环境记录」处理后重试。这些记录不是聊天记录。</string>
     <string name="linux_executor_busy_after_release">该环境仍有进程占用，执行器尚未切换。请结束该环境中的运行任务后重试。</string>
     <string name="linux_executor_switching">正在切换执行器…</string>
+    <string name="linux_executor_releasing">正在停止当前环境的会话…</string>
+    <string name="linux_executor_waiting">正在等待进程退出并释放环境…</string>
+    <string name="linux_executor_converting">正在转换模拟硬链接，请勿关闭应用…</string>
+    <string name="linux_executor_checking">正在检查执行器是否可用…</string>
 </resources>

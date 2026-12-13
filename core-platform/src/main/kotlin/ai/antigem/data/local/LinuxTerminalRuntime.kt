@@ -6,7 +6,7 @@ import java.io.File
 enum class LinuxExecutor(val id: String, val title: String) {
     PROOT("proot", "PRoot"),
     CREST("crest", "Crest-Chroot"),
-    BURROW("burrow", "Burrow (实验性)")
+    BURROW("burrow", "Burrow")
 }
 
 /**

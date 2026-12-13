@@ -21,6 +21,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LinuxEnvironmentBusyException
 import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.LinuxEnvironmentManager.ExecutorSwitchStage
 import ai.antigem.data.local.LinuxEnvironmentUnconfirmedException
 import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.local.LinuxExecutorPreference
@@ -158,6 +159,8 @@ private fun IndependentLinuxDetail(
     val supported = LinuxEnvironmentManager.canExecute(context, preference)
     val executorScope = rememberCoroutineScope()
     var savingExecutor by remember(selected) { mutableStateOf(false) }
+    var switchStage by remember(selected) { mutableStateOf<ExecutorSwitchStage?>(null) }
+    var checkingPolicy by remember(selected) { mutableStateOf(false) }
     var executorError by remember(selected) { mutableStateOf<String?>(null) }
     fun executorFailureMessage(failure: Exception): String? = when (failure) {
         is LinuxEnvironmentUnconfirmedException -> context.getString(R.string.linux_executor_cleanup_unconfirmed)
@@ -202,6 +205,7 @@ private fun IndependentLinuxDetail(
     LaunchedEffect(selected, selectedStatus, preference, refresh) {
         openPolicy = null
         if (LinuxEnvironmentManager.installed(context, selected)) {
+            checkingPolicy = true
             try {
                 openPolicy = withTimeout(8_000L) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -212,6 +216,7 @@ private fun IndependentLinuxDetail(
                 executorError = "读取执行器状态超时，请稍后重试"
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { executorError = failure.message }
+            finally { checkingPolicy = false }
         }
     }
     var ticketDiagnostics by remember(selected) { mutableStateOf<List<String>?>(null) }
@@ -279,8 +284,7 @@ private fun IndependentLinuxDetail(
             }
         }
         inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-        var pendingForceExecutor by remember(selected) { mutableStateOf<LinuxExecutorPreference?>(null) }
-        var pendingMigrateExecutor by remember(selected) { mutableStateOf<LinuxExecutorPreference?>(null) }
+        var pendingSwitch by remember(selected) { mutableStateOf<Pair<LinuxExecutorPreference, Boolean>?>(null) }
         val busy = selectedStatus?.phase?.busy == true || backupBusy
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
@@ -329,7 +333,7 @@ private fun IndependentLinuxDetail(
                 onClick = {
                     if (choice != preference && !savingExecutor) {
                         if (requiresMigration) {
-                            pendingMigrateExecutor = choice
+                            pendingSwitch = choice to true
                         } else {
                             savingExecutor = true
                             executorError = null
@@ -343,7 +347,7 @@ private fun IndependentLinuxDetail(
                                     refresh++
                                 } catch (cancelled: CancellationException) { throw cancelled }
                                 catch (_: LinuxEnvironmentBusyException) {
-                                    pendingForceExecutor = choice
+                                    pendingSwitch = choice to false
                                 }
                                 catch (failure: Exception) {
                                     val needsMigration = failure is IllegalArgumentException &&
@@ -351,7 +355,7 @@ private fun IndependentLinuxDetail(
                                             LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
                                         }
                                     if (needsMigration) {
-                                        pendingMigrateExecutor = choice
+                                        pendingSwitch = choice to true
                                     } else {
                                         executorError = executorFailureMessage(failure)
                                     }
@@ -363,8 +367,15 @@ private fun IndependentLinuxDetail(
                     }
                 })
         }
-        if (savingExecutor) {
-            ai.antigem.ui.designsystem.DsIndeterminateProgress(stringResource(R.string.linux_executor_switching))
+        if (savingExecutor || checkingPolicy) {
+            val label = when {
+                !savingExecutor -> R.string.linux_executor_checking
+                switchStage == ExecutorSwitchStage.RELEASING -> R.string.linux_executor_releasing
+                switchStage == ExecutorSwitchStage.WAITING -> R.string.linux_executor_waiting
+                switchStage == ExecutorSwitchStage.CONVERTING -> R.string.linux_executor_converting
+                else -> R.string.linux_executor_switching
+            }
+            ai.antigem.ui.designsystem.DsIndeterminateProgress(stringResource(label))
         }
         executorError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()
@@ -507,7 +518,7 @@ private fun IndependentLinuxDetail(
         }
             }
         }
-        pendingMigrateExecutor?.let { targetChoice ->
+        pendingSwitch?.let { (targetChoice, migrationRequired) ->
             val targetName = when (targetChoice) {
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
                 LinuxExecutorPreference.CREST -> "Crest"
@@ -515,13 +526,16 @@ private fun IndependentLinuxDetail(
                 LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
             }
             DsConfirmDialog(
-                title = stringResource(R.string.linux_executor_migration_title),
-                message = stringResource(R.string.linux_executor_migration_message, selected.title, targetName),
-                confirmLabel = stringResource(R.string.linux_executor_migration_confirm),
+                title = stringResource(if (migrationRequired) R.string.linux_executor_migration_title else R.string.linux_executor_in_use_title),
+                message = stringResource(
+                    if (migrationRequired) R.string.linux_executor_migration_message else R.string.linux_executor_in_use_message,
+                    selected.title, targetName,
+                ),
+                confirmLabel = stringResource(if (migrationRequired) R.string.linux_executor_migration_confirm else R.string.linux_executor_stop_confirm),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                onDismiss = { pendingMigrateExecutor = null },
+                onDismiss = { pendingSwitch = null },
                 onConfirm = {
-                    pendingMigrateExecutor = null
+                    pendingSwitch = null
                     savingExecutor = true
                     executorError = null
                     executorScope.launch {
@@ -530,66 +544,20 @@ private fun IndependentLinuxDetail(
                                 context = context,
                                 distro = selected,
                                 preference = targetChoice,
+                                // Both dialogs explicitly cover conversion if required after sessions stop.
                                 migrateHardlinks = true,
+                                onStage = { switchStage = it },
                             )
                             openPolicy = null
                             preference = targetChoice
                             refresh++
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (busyFailure: LinuxEnvironmentBusyException) {
-                            executorError = executorFailureMessage(busyFailure)
-                            refresh++
                         } catch (failure: Exception) {
                             executorError = executorFailureMessage(failure)
                             refresh++
                         } finally {
-                            savingExecutor = false
-                        }
-                    }
-                }
-            )
-        }
-        pendingForceExecutor?.let { targetChoice ->
-            val targetName = when (targetChoice) {
-                LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
-                LinuxExecutorPreference.CREST -> "Crest"
-                LinuxExecutorPreference.PROOT -> "PRoot"
-                LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
-            }
-            DsConfirmDialog(
-                title = stringResource(R.string.linux_executor_in_use_title),
-                message = stringResource(R.string.linux_executor_in_use_message, selected.title, targetName),
-                confirmLabel = stringResource(R.string.linux_executor_stop_confirm),
-                dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                onDismiss = { pendingForceExecutor = null },
-                onConfirm = {
-                    pendingForceExecutor = null
-                    savingExecutor = true
-                    executorError = null
-                    executorScope.launch {
-                        try {
-                            LinuxEnvironmentManager.releaseAndSetExecutorPreference(context, selected, targetChoice)
-                            openPolicy = null
-                            preference = targetChoice
-                            refresh++
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (busyFailure: LinuxEnvironmentBusyException) {
-                            executorError = executorFailureMessage(busyFailure)
-                            refresh++
-                        } catch (failure: Exception) {
-                            val needsMigration = failure is IllegalArgumentException &&
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, targetChoice)
-                                }
-                            if (needsMigration) {
-                                pendingMigrateExecutor = targetChoice
-                            } else {
-                                executorError = executorFailureMessage(failure)
-                            }
-                            refresh++
-                        } finally {
+                            switchStage = null
                             savingExecutor = false
                         }
                     }
