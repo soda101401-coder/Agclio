@@ -329,10 +329,12 @@ object GitHubManager {
                     if (pending.isNotEmpty()) onLine?.invoke(pending.toString())
                     return@withContext LocalCommandResult(124, (output.toString() + "\n[timed out]").trim(), System.currentTimeMillis() - started)
                 }
-                Thread.sleep(40)
+                kotlinx.coroutines.delay(40)
             }
             if (pending.isNotEmpty()) onLine?.invoke(pending.toString())
             LocalCommandResult(channel.exitStatus, output.toString().trim(), System.currentTimeMillis() - started)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             LocalCommandResult(255, e.message ?: "SSH error", System.currentTimeMillis() - started)
         } finally {

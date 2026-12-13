@@ -77,11 +77,14 @@ internal fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<I
     val forwards by RemoteServerManager.localForwards.collectAsState()
     val ssh by RemoteServerManager.sshState.collectAsState()
     val live = AuthPreferences.currentRemoteMode
+    val persistScope = rememberCoroutineScope()
 
     fun persist(next: List<AuthPreferences.PortForward>) {
         list = next
-        prefs.savePortForwardsSync(next)
-        RemoteServerManager.resyncTunnels()
+        persistScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            prefs.savePortForwardsSync(next)
+            RemoteServerManager.resyncTunnels()
+        }
     }
     fun edit(index: Int) {
         val item = list.getOrNull(index)

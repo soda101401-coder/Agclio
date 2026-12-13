@@ -575,29 +575,31 @@ internal fun ServersSubScreen(
                             }
                             suspend fun applySettings() {
                                 onSaveServerUrls(hub, bridge)
-                                authPrefs.saveSecurityToken(tokenToSave)
-                                authPrefs.saveRemoteModeSync(remote)
-                                authPrefs.saveRemoteTunnelSync(remote && tunnel)
-                                if (!remote) {
-                                    val independent = phoneLinux ?: LinuxTerminalRuntime.DEBIAN
-                                    authPrefs.setEnvironmentType(RuntimeEnvironments.independentSelection(independent))
-                                    authPrefs.applyLocalRuntimeUrls()
-                                }
-                                if (remote) {
-                                    authPrefs.saveSshSettings(sshHost.trim(), sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
-                                    authPrefs.saveSshKeySync(sshKey, sshPassphrase)
-                                    authPrefs.saveRemoteBinariesSync(remoteBridgeBin, remoteAgyBin, remoteClaudeBin, remoteOpenCodeBin, remoteCodexBin)
-                                    authPrefs.saveRemoteInstallDirSync(remoteInstallDir)
-                                    authPrefs.saveRemoteListenSync(listenBridge, listenHub, listenBind)
-                                    authPrefs.saveEdgeHeaderSync(edgeName, edgeValue)
-                                } else {
-                                    // A Linux guest resolves its own CLI. Do not write hidden paths
-                                    // belonging to other environments when applying its selection.
-                                    if (phoneLinux == null) {
-                                        authPrefs.saveAgyBinaryPath(agyBinPath.trim().ifBlank { authPrefs.getDefaultAgyBinaryPath() })
-                                        authPrefs.saveClaudeBinaryPath(claudeBinPath.trim().ifBlank { authPrefs.getDefaultClaudeBinaryPath() })
-                                        authPrefs.saveOpenCodeBinaryPath(openCodeBinPath.trim().ifBlank { authPrefs.getDefaultOpenCodeBinaryPath() })
-                                        authPrefs.saveCodexBinaryPath(codexBinPath.trim().ifBlank { authPrefs.getDefaultCodexBinaryPath() })
+                                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                    authPrefs.saveSecurityToken(tokenToSave)
+                                    authPrefs.saveRemoteModeSync(remote)
+                                    authPrefs.saveRemoteTunnelSync(remote && tunnel)
+                                    if (!remote) {
+                                        val independent = phoneLinux ?: LinuxTerminalRuntime.DEBIAN
+                                        authPrefs.setEnvironmentType(RuntimeEnvironments.independentSelection(independent))
+                                        authPrefs.applyLocalRuntimeUrls()
+                                    }
+                                    if (remote) {
+                                        authPrefs.saveSshSettings(sshHost.trim(), sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
+                                        authPrefs.saveSshKeySync(sshKey, sshPassphrase)
+                                        authPrefs.saveRemoteBinariesSync(remoteBridgeBin, remoteAgyBin, remoteClaudeBin, remoteOpenCodeBin, remoteCodexBin)
+                                        authPrefs.saveRemoteInstallDirSync(remoteInstallDir)
+                                        authPrefs.saveRemoteListenSync(listenBridge, listenHub, listenBind)
+                                        authPrefs.saveEdgeHeaderSync(edgeName, edgeValue)
+                                    } else {
+                                        // A Linux guest resolves its own CLI. Do not write hidden paths
+                                        // belonging to other environments when applying its selection.
+                                        if (phoneLinux == null) {
+                                            authPrefs.saveAgyBinaryPath(agyBinPath.trim().ifBlank { authPrefs.getDefaultAgyBinaryPath() })
+                                            authPrefs.saveClaudeBinaryPath(claudeBinPath.trim().ifBlank { authPrefs.getDefaultClaudeBinaryPath() })
+                                            authPrefs.saveOpenCodeBinaryPath(openCodeBinPath.trim().ifBlank { authPrefs.getDefaultOpenCodeBinaryPath() })
+                                            authPrefs.saveCodexBinaryPath(codexBinPath.trim().ifBlank { authPrefs.getDefaultCodexBinaryPath() })
+                                        }
                                     }
                                 }
                             }

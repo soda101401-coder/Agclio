@@ -401,6 +401,8 @@ private fun DshJobsDialog(
                     outputText = sb.toString().takeLast(24_000)
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             streamError = e.message
         }

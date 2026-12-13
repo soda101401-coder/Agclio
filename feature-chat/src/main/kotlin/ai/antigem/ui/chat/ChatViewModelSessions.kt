@@ -164,11 +164,13 @@ internal fun ChatViewModel.startNewChatInternal(
             ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
         backendRegistry.detachAllExcept()
         paseoBackend.detach()
+        clearPendingThreadContexts()
         restoreAttachmentsFor(null)
         store.currentConversation.value = acpBackend.create(agent, provider, workspace)
         return
     }
     backendRegistry.detachAllExcept(keep = agent)
+    clearPendingThreadContexts()
     restoreAttachmentsFor(null)
     backendRegistry.backendOf(agent).startNewChat()
 }

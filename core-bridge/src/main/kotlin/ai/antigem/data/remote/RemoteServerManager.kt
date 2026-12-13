@@ -716,6 +716,9 @@ object RemoteServerManager {
         start(context, force = false)
     }
 
+    @Volatile
+    private var foregroundCheckJob: kotlinx.coroutines.Job? = null
+
     /**
      * Proactively verifies the SSH control session and remote bridge when returning from background,
      * waking any backoff sleep or replacing half-open sockets immediately.
@@ -724,28 +727,43 @@ object RemoteServerManager {
         val app = context.applicationContext
         appContext = app
         if (!isRemote) return
-        scope.launch {
-            AgyBridgeService.instance.evictIdleConnections()
-            val s = control
-            val alive = s != null && s.isConnected && kotlinx.coroutines.withTimeoutOrNull(4_000L) {
-                val probe = kotlinx.coroutines.CompletableDeferred<Boolean>()
-                scope.launch {
-                    probe.complete(runCatching {
-                        s.sendKeepAliveMsg()
-                        true
-                    }.getOrDefault(false))
+        if (foregroundCheckJob?.isActive == true) return
+        foregroundCheckJob = scope.launch {
+            try {
+                AgyBridgeService.instance.evictIdleConnections()
+                val s = control
+                val alive = s != null && s.isConnected && kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                    kotlinx.coroutines.coroutineScope {
+                        val probe = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                s.sendKeepAliveMsg()
+                                true
+                            }.getOrDefault(false)
+                        }
+                        try {
+                            probe.await()
+                        } finally {
+                            if (probe.isActive) {
+                                probe.cancel()
+                                runCatching { s.disconnect() }
+                            }
+                        }
+                    }
+                } == true
+                if (!alive) {
+                    runCatching { s?.disconnect() }
+                    synchronized(this@RemoteServerManager) {
+                        if (control === s) control = null
+                        supervisor?.cancel()
+                        supervisor = null
+                    }
+                    ensureSupervisor(app)
+                } else {
+                    ensureSupervisor(app)
+                    runCatching { reconcileStatus() }
                 }
-                probe.await()
-            } == true
-            if (!alive) {
-                runCatching { s?.disconnect() }
-                if (control === s) control = null
-                supervisor?.cancel()
-                supervisor = null
-                ensureSupervisor(app)
-            } else {
-                ensureSupervisor(app)
-                runCatching { reconcileStatus() }
+            } finally {
+                foregroundCheckJob = null
             }
         }
     }

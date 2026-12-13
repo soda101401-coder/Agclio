@@ -175,7 +175,7 @@ internal fun ChatViewModel.sendNow(
                     (batchAttachments + current.orEmpty()).distinctBy { it.id }
                 }
             }
-            if (stagedThreadContexts.isNotEmpty()) {
+            if (focused && stagedThreadContexts.isNotEmpty()) {
                 _pendingThreadContexts.update { current -> (stagedThreadContexts + current).distinctBy { it.threadId } }
             }
             if (onUndelivered != null) onUndelivered(failedId, content)
@@ -375,34 +375,55 @@ internal fun ChatViewModel.sendNow(
     if (wantsMemory) {
         val agent = origin.agent!!
         viewModelScope.launch(Dispatchers.Main) {
-            val memText = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                kotlinx.coroutines.withTimeoutOrNull(2_000L) {
-                    ai.antigem.data.memory.MemoryBridgeClient.context(
-                        project = ctxWorkspace,
-                        agent = agent.name.lowercase(),
-                        message = content,
-                        limit = ai.antigem.data.memory.AgentMemory.listLimit.value
-                    ).getOrNull()?.text?.takeIf { it.isNotBlank() }
+            recallSendGate.withLock {
+                fun sameDestination() = !nativeTerminalOpen && origin.snapshot().matchesDestination(currentSendOrigin().snapshot())
+                if (!sameDestination()) {
+                    recoverUnsent(chatId.orEmpty())
+                    return@withLock
                 }
+                val memText = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                        ai.antigem.data.memory.MemoryBridgeClient.context(
+                            project = ctxWorkspace,
+                            agent = agent.name.lowercase(),
+                            message = content,
+                            limit = ai.antigem.data.memory.AgentMemory.listLimit.value
+                        ).getOrNull()?.text?.takeIf { it.isNotBlank() }
+                    }
+                }
+                if (!sameDestination()) {
+                    recoverUnsent(chatId.orEmpty())
+                    return@withLock
+                }
+                val securityPending = _confirmedComposerChoices.value.any { (key, value) ->
+                    key.binding.backend === sendBackend && value.inFlight != null && value.securityScope != null &&
+                        (key.binding.conversationId == origin.conversationId ||
+                            (value.securityScope != ai.antigem.data.agent.AgentControlScope.SESSION &&
+                                key.binding.scope == sendBackend?.confirmedChatOptionsScope()))
+                }
+                if (securityPending) {
+                    recoverUnsent(chatId.orEmpty())
+                    return@withLock
+                }
+                val finalPrompt = if (memText != null) {
+                    val hiddenMem = PromptExpansion.hidden(memText)
+                    if (agent == AgentKind.DSH) "$prompt\n\n$hiddenMem" else "$hiddenMem\n\n$prompt"
+                } else prompt
+                val ok = runCatching {
+                    backendRegistry.backendOf(agent).sendMessageWithReceipt(finalPrompt, onNotSent = recoverUnsent) { acceptedId ->
+                        armMemory(acceptedId)
+                        if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
+                            gc.markAccepted(
+                                acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
+                                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
+                                includeMemoryWrite = allowMemoryWrite,
+                            )
+                        if (memText != null) ai.antigem.data.memory.AgentMemory.markSent(acceptedId)
+                    }
+                }.getOrDefault(false)
+                if (ok) rememberCopies(chatId, refs, origin, batchAttachments)
+                else recoverUnsent(chatId.orEmpty())
             }
-            val finalPrompt = if (memText != null) {
-                val hiddenMem = PromptExpansion.hidden(memText)
-                if (agent == AgentKind.DSH) "$prompt\n\n$hiddenMem" else "$hiddenMem\n\n$prompt"
-            } else prompt
-            val ok = runCatching {
-                backendRegistry.backendOf(agent).sendMessageWithReceipt(finalPrompt, onNotSent = recoverUnsent) { acceptedId ->
-                    armMemory(acceptedId)
-                    if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
-                        gc.markAccepted(
-                            acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
-                            agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
-                            includeMemoryWrite = allowMemoryWrite,
-                        )
-                    if (memText != null) ai.antigem.data.memory.AgentMemory.markSent(acceptedId)
-                }
-            }.getOrDefault(false)
-            if (ok) rememberCopies(chatId, refs, origin, batchAttachments)
-            else recoverUnsent(chatId.orEmpty())
         }
         return SendMessageResult.SUBMITTED
     }

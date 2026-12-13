@@ -131,12 +131,12 @@ object ThemeMcp {
             })
             "theme_apply" -> {
                 val t = target(args) ?: return error("No theme \"${args.optString("id")}\". Use theme_list.")
-                val mode = ThemeManager.select(t)
+                val mode = onMain { ThemeManager.select(t) }
                 text("Using ${t.name} for the ${if (t.dark) "dark" else "light"} side" + (mode?.let { ", and switched the app to ${it.lowercase()} mode" } ?: "") + ".")
             }
             "theme_set_mode" -> {
                 val m = when (args.optString("mode").lowercase()) { "light" -> "LIGHT"; "dark" -> "DARK"; "system", "auto" -> "SYSTEM"; else -> return error("Use system, light or dark.") }
-                ThemeManager.setMode(m)
+                onMain { ThemeManager.setMode(m) }
                 text("Theme mode is now ${m.lowercase()}.")
             }
             "theme_create" -> {
@@ -148,9 +148,11 @@ object ThemeMcp {
                 val base = args.optString("base").trim().ifBlank { null }?.let { ThemeManager.find(it) ?: return error("No base theme \"$it\".") }
                     ?: BuiltInThemes.default(dark)
                 if (base.dark != dark) problems += "base ${base.name} is a ${if (base.dark) "dark" else "light"} theme; its colors were still used where you gave none"
-                val t = ThemeManager.saveCustom(AppTheme(id = "", name = nm.take(40), dark = dark, about = args.optString("about").take(200), base = base.id, colors = colors))
                 val apply = args.optBoolean("apply", true)
-                val mode = if (apply) ThemeManager.select(t) else null
+                val (t, mode) = onMain {
+                    val saved = ThemeManager.saveCustom(AppTheme(id = "", name = nm.take(40), dark = dark, about = args.optString("about").take(200), base = base.id, colors = colors))
+                    saved to (if (apply) ThemeManager.select(saved) else null)
+                }
                 report(t, problems, mode, apply)
             }
             "theme_update" -> {
@@ -159,27 +161,33 @@ object ThemeMcp {
                 val problems = ArrayList<String>()
                 val changes = colorsOf(args, problems)
                 val remove = args.optJSONArray("remove")?.let { a -> (0 until a.length()).map { a.optString(it).trim().lowercase() } }.orEmpty()
-                val updated = ThemeManager.saveCustom(t.copy(
-                    name = args.optString("name").trim().ifBlank { t.name }.take(40),
-                    about = if (args.has("about")) args.optString("about").take(200) else t.about,
-                    colors = (t.colors - remove.toSet()) + changes
-                ))
-                val apply = args.optBoolean("apply") || ThemeManager.current.id == updated.id
-                val mode = if (args.optBoolean("apply")) ThemeManager.select(updated) else null
+                val applyArg = args.optBoolean("apply")
+                val (updated, apply, mode) = onMain {
+                    val saved = ThemeManager.saveCustom(t.copy(
+                        name = args.optString("name").trim().ifBlank { t.name }.take(40),
+                        about = if (args.has("about")) args.optString("about").take(200) else t.about,
+                        colors = (t.colors - remove.toSet()) + changes
+                    ))
+                    val shouldApply = applyArg || ThemeManager.current.id == saved.id
+                    val m = if (applyArg) ThemeManager.select(saved) else null
+                    Triple(saved, shouldApply, m)
+                }
                 report(updated, problems, mode, apply)
             }
             "theme_duplicate" -> {
                 val t = target(args) ?: return error("No theme \"${args.optString("id")}\".")
                 val nm = args.optString("name").trim().ifBlank { "${t.name} copy" }
                 // the copy keeps every resolved color, so it looks the same even if the original changes later
-                val copy = ThemeManager.saveCustom(AppTheme(id = "", name = nm.take(40), dark = t.dark, about = t.about, base = t.id,
-                    colors = ThemeManager.resolvedColors(t).filterKeys { it in ThemeTokens.keys }))
+                val copy = onMain {
+                    ThemeManager.saveCustom(AppTheme(id = "", name = nm.take(40), dark = t.dark, about = t.about, base = t.id,
+                        colors = ThemeManager.resolvedColors(t).filterKeys { it in ThemeTokens.keys }))
+                }
                 json(themeJson(copy).put("note", "Edit it with theme_update."))
             }
             "theme_delete" -> {
                 val t = ThemeManager.find(args.optString("id")) ?: return error("No theme \"${args.optString("id")}\".")
                 if (t.builtIn) return error("Built-in themes cannot be deleted.")
-                ThemeManager.deleteCustom(t.id)
+                onMain { ThemeManager.deleteCustom(t.id) }
                 text("Deleted ${t.name}.")
             }
             "theme_export" -> {
@@ -190,13 +198,23 @@ object ThemeMcp {
             "theme_import" -> {
                 val o = runCatching { JSONObject(args.optString("json")) }.getOrNull() ?: return error("json is not valid JSON.")
                 val t = ThemeManager.fromJson(o) ?: return error("The JSON needs at least a name and colors.")
-                val saved = ThemeManager.saveCustom(t.copy(id = ThemeManager.newId(t.name)))
-                val mode = if (args.optBoolean("apply")) ThemeManager.select(saved) else null
-                report(saved, emptyList(), mode, args.optBoolean("apply"))
+                val applyArg = args.optBoolean("apply")
+                val (saved, mode) = onMain {
+                    val s = ThemeManager.saveCustom(t.copy(id = ThemeManager.newId(t.name)))
+                    s to (if (applyArg) ThemeManager.select(s) else null)
+                }
+                report(saved, emptyList(), mode, applyArg)
             }
             else -> error("Unknown tool $name")
         }
     } catch (e: Exception) {
         error("$name failed: ${e.message ?: e.javaClass.simpleName}")
     }
+
+    private inline fun <T> onMain(crossinline block: () -> T): T =
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            block()
+        } else {
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Main.immediate) { block() }
+        }
 }
