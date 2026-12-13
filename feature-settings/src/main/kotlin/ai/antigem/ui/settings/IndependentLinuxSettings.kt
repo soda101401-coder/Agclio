@@ -194,11 +194,11 @@ private fun IndependentLinuxDetail(
                 }
             } catch (_: TimeoutCancellationException) {
                 pendingInstall = false
-                diagnosticError = "读取环境状态超时，请稍后重试或检查运行中的终端会话"
+                diagnosticError = context.getString(R.string.linux_inspect_environment_timeout)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 pendingInstall = false
-                diagnosticError = error.message ?: "Environment inspection failed"
+                diagnosticError = error.message ?: context.getString(R.string.linux_inspect_environment_failed)
             }
         }
     }
@@ -213,7 +213,7 @@ private fun IndependentLinuxDetail(
                     }
                 }
             } catch (_: TimeoutCancellationException) {
-                executorError = "读取执行器状态超时，请稍后重试"
+                executorError = context.getString(R.string.linux_inspect_executor_timeout)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { executorError = failure.message }
             finally { checkingPolicy = false }

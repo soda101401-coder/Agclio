@@ -80,6 +80,9 @@
     <string name="linux_backup_unknown">Backup source unverified</string>
     <string name="linux_settings_distribution">Environment</string>
     <string name="linux_settings_reading">Reading status…</string>
+    <string name="linux_inspect_environment_timeout">Reading the environment status timed out. Try again or check active terminal sessions.</string>
+    <string name="linux_inspect_environment_failed">Couldn’t read the environment status.</string>
+    <string name="linux_inspect_executor_timeout">Reading the executor status timed out. Try again.</string>
     <string name="linux_settings_system">System management</string>
     <string name="linux_settings_maintenance">Maintenance</string>
     <string name="linux_settings_repair_reset">Repair, reset &amp; remove</string>

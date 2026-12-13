@@ -80,6 +80,9 @@
     <string name="linux_backup_unknown">备份来源未独立验证</string>
     <string name="linux_settings_distribution">运行环境</string>
     <string name="linux_settings_reading">正在读取状态…</string>
+    <string name="linux_inspect_environment_timeout">读取环境状态超时，请稍后重试或检查运行中的终端会话</string>
+    <string name="linux_inspect_environment_failed">无法读取环境状态</string>
+    <string name="linux_inspect_executor_timeout">读取执行器状态超时，请稍后重试</string>
     <string name="linux_settings_system">系统管理</string>
     <string name="linux_settings_maintenance">环境维护</string>
     <string name="linux_settings_repair_reset">修复、重置与删除</string>
