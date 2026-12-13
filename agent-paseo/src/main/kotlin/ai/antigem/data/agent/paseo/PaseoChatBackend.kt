@@ -1,10 +1,12 @@
 package ai.antigem.data.agent.paseo
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.local.LocalAgentLifecycleSignal
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentRunPhase
@@ -185,6 +187,7 @@ class PaseoChatBackend(
     internal val selection get() = _connectionConfig.value.selection
     internal var currentId: String? = null
     internal class TimelineReplica {
+        @Volatile var lastAccessedAtMs: Long = System.currentTimeMillis()
         var position: PaseoTimelinePosition? = null
         var generation = 0L
         var recovering = false
@@ -313,7 +316,23 @@ class PaseoChatBackend(
             for (signal in timelinePublications) {
                 delay(24)
                 for (id in dirtyTimelines.toList()) {
-                    if (dirtyTimelines.remove(id)) publishTimeline(id)
+                    if (dirtyTimelines.remove(id)) {
+                        touchTimelineReplica(id)
+                        publishTimeline(id)
+                    }
+                }
+                if (timelineReplicas.size > MAX_INACTIVE_TIMELINE_REPLICAS + 2) {
+                    trimInactiveTimelineReplicas(MAX_INACTIVE_TIMELINE_REPLICAS)
+                }
+            }
+        }
+        scope.launch(Dispatchers.Default) {
+            LocalAgentLifecycleSignal.trimMemoryEvents.collect { level ->
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                ) {
+                    trimInactiveTimelineReplicas(maxInactive = 0)
                 }
             }
         }
@@ -439,7 +458,11 @@ class PaseoChatBackend(
     /** Refreshes native slash commands & skills for the active Paseo session via `list_commands_request`. */
     fun refreshSlashCommands() = refreshSlashCommandsImpl()
 
-    fun selectConversation(id: String) = selectConversationImpl(id)
+    fun selectConversation(id: String) {
+        touchTimelineReplica(id)
+        selectConversationImpl(id)
+        trimInactiveTimelineReplicas(MAX_INACTIVE_TIMELINE_REPLICAS)
+    }
 
     fun sendMessage(
         text: String,
@@ -495,11 +518,53 @@ class PaseoChatBackend(
 
     fun refresh() = refreshImpl()
 
-    suspend fun loadMessages(id: String): List<ChatMessage> = loadMessagesImpl(id)
+    suspend fun loadMessages(id: String): List<ChatMessage> {
+        val messages = loadMessagesImpl(id)
+        touchTimelineReplica(id)
+        trimInactiveTimelineReplicas(MAX_INACTIVE_TIMELINE_REPLICAS)
+        return messages
+    }
 
     fun rename(id: String, title: String) = renameImpl(id, title)
 
     fun archive(id: String) = archiveImpl(id)
 
+    private fun touchTimelineReplica(id: String) {
+        timelineReplicas[id]?.lastAccessedAtMs = System.currentTimeMillis()
+    }
+
+    internal fun trimInactiveTimelineReplicas(maxInactive: Int) {
+        if (timelineReplicas.size <= maxInactive) return
+        val focusedId = store.currentConversation.value?.id
+        val selectedId = currentId
+        val runningIds = buildSet {
+            _conversations.value.forEach { if (it.isRunning) add(it.id) }
+            turnPhases.value.forEach { (id, phase) -> if (phase.isActive) add(id) }
+            _submissions.value.values.forEach { if (!it.failed) add(it.conversationId) }
+        }
+        val inactive = mutableListOf<Pair<String, TimelineReplica>>()
+        for ((id, replica) in timelineReplicas.entries) {
+            if (id == focusedId || id == selectedId || id in runningIds) continue
+            val isRecovering = synchronized(replica) { replica.recovering }
+            if (isRecovering) continue
+            inactive.add(id to replica)
+        }
+        val toEvict = inactive.size - maxInactive
+        if (toEvict <= 0) return
+        inactive.sortBy { it.second.lastAccessedAtMs }
+        for (i in 0 until toEvict) {
+            val (id, replica) = inactive[i]
+            if (id == store.currentConversation.value?.id || id == currentId) continue
+            val canRemove = synchronized(replica) { !replica.recovering }
+            if (canRemove && timelineReplicas.remove(id, replica)) {
+                dirtyTimelines.remove(id)
+            }
+        }
+    }
+
     fun close() = client.close()
+
+    private companion object {
+        const val MAX_INACTIVE_TIMELINE_REPLICAS = 5
+    }
 }

@@ -38,7 +38,7 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.
             putAll(acp)
             putAll(paseo)
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
 
 internal fun ChatViewModel.buildCurrentModelDisplayNameFlow(): StateFlow<String> = combine(
@@ -61,7 +61,7 @@ internal fun ChatViewModel.buildCurrentModelDisplayNameFlow(): StateFlow<String>
         providerLabel != null -> providerLabel
         else -> ""
     }
-}.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+}.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
 internal fun ChatViewModel.buildMessagesFlow(): StateFlow<List<ChatMessage>> = combine(
     rawMessages,
@@ -77,7 +77,7 @@ internal fun ChatViewModel.buildMessagesFlow(): StateFlow<List<ChatMessage>> = c
         msg.copy(tokenUsage = baseUsage.copy(quotaDeltaLabel = delta))
     }
     if (changed) updated else list
-}.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+}.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
 
 /**
@@ -127,7 +127,7 @@ internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
         val groups = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, live)
         val group = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(modelId, claudeBackend.modelLabel(modelId), groups, overrides)
         listOfNotNull(group?.toModelQuota(modelId, pill))
-    }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 /** Codex's plan limits as the model pill's quota (the account's limits apply to every model). */
 
 internal fun ChatViewModel.buildCodexQuotasFlow(): Flow<List<ModelQuota>> = combine(codexBackend.selectedModelId, codexBackend.chatRateLimits) { modelId, limits ->
@@ -153,7 +153,7 @@ internal fun ChatViewModel.buildCodexQuotasFlow(): Flow<List<ModelQuota>> = comb
             weeklyResetCountdown = secondary?.let { countdown(it.resetsAt) }
         )
     )
-}
+}.distinctUntilChanged().flowOn(Dispatchers.Default)
 
 /** On-demand presentation of existing quota state; opening a panel does not create a persistent subscription. */
 internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> {

@@ -223,7 +223,7 @@ internal fun ChatViewModel.buildMessageCheckpointsFlow(): StateFlow<Map<String, 
                 put(messageId, cp)
             }
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
 internal fun ChatViewModel.initCheckpointObservers() {
     // Re-read settings on an actual storage selection change, including remote connections.

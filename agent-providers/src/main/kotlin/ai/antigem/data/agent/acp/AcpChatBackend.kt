@@ -2,7 +2,9 @@ package ai.antigem.data.agent.acp
 
 import ai.antigem.core.resources.R
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.util.Base64
+import ai.antigem.data.local.LocalAgentLifecycleSignal
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.RuntimeEnvironments
@@ -374,6 +376,76 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
                 }
                 previous = account
             }
+        }
+        scope.launch {
+            LocalAgentLifecycleSignal.trimMemoryEvents.collect { level ->
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                ) {
+                    trimInactiveSessionCaches()
+                }
+            }
+        }
+    }
+
+    /**
+     * Releases transient protocol payloads and caches for disconnected, idle ACP sessions under
+     * memory pressure. Keeps `transcript.conversation`, `transcript.messages`, and control-relevant
+     * `usage_update` / `available_commands_update` envelopes intact because `AcpTranscriptStore`
+     * loads snapshots at startup and does not expose a per-session disk reload path.
+     */
+    internal fun trimInactiveSessionCaches() {
+        discoveredCache.clear()
+        for ((id, executor) in executors) {
+            val state = mutableSessions.value[id]
+            if (state != null && !state.busy && !state.generating && !state.connected && !state.connecting && !executor.restoring) {
+                executor.replay.clear()
+                executor.replayedPlanRemovals.clear()
+                executor.pendingSessionUpdates = null
+                executor.pendingLiveSessionUpdates = null
+            }
+        }
+        val current = mutableSessions.value
+        var changed = false
+        val trimmed = LinkedHashMap<String, SessionState>(current.size)
+        for ((id, state) in current) {
+            if (state.busy || state.generating || state.connected || state.connecting ||
+                state.approvals.isNotEmpty() || state.elicitations.isNotEmpty()
+            ) {
+                trimmed[id] = state
+                continue
+            }
+            val prunedUpdates = pruneInactiveUpdates(state.transcript.updates)
+            val nextTranscript = if (prunedUpdates.size != state.transcript.updates.size ||
+                state.transcript.turnResults.isNotEmpty()
+            ) {
+                state.transcript.copy(
+                    updates = prunedUpdates,
+                    turnResults = emptyList(),
+                )
+            } else {
+                state.transcript
+            }
+            val nextState = if (nextTranscript !== state.transcript || state.nativeHookEvents.isNotEmpty()) {
+                changed = true
+                state.copy(
+                    transcript = nextTranscript,
+                    nativeHookEvents = emptyList(),
+                )
+            } else {
+                state
+            }
+            trimmed[id] = nextState
+        }
+        if (changed) mutableSessions.value = trimmed
+    }
+
+    private fun pruneInactiveUpdates(updates: List<JsonObject>): List<JsonObject> {
+        if (updates.isEmpty()) return updates
+        return updates.filter { envelope ->
+            val type = ((envelope["params"] as? JsonObject)?.get("update") as? JsonObject)?.str("sessionUpdate")
+            type == "usage_update" || type == "available_commands_update"
         }
     }
 
