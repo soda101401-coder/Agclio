@@ -56,6 +56,7 @@ import kotlinx.coroutines.CoroutineScope
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 /** What a restore puts back. */
 enum class RestoreMode(val title: String, val description: String, val files: Boolean, val chat: Boolean) {
@@ -122,7 +123,14 @@ fun CheckpointRestoreSheet(
         ) {
             SheetHeader(checkpoint, onRestoreChat != null)
             Spacer(Modifier.height(14.dp))
-            when (val s = state) {
+            DsMorphingContent(
+                targetState = state,
+                modifier = Modifier.fillMaxWidth(),
+                contentKey = { it::class },
+                label = "checkpoint_restore_state"
+            ) { s ->
+                Column(Modifier.fillMaxWidth()) {
+            when (s) {
                 SheetState.Loading -> Busy("正在把项目与该检查点对比…")
                 SheetState.Working -> Busy("正在还原…")
                 is SheetState.Failed -> {
@@ -137,7 +145,7 @@ fun CheckpointRestoreSheet(
                 }
                 is SheetState.Ready -> {
                     val pv = s.preview
-                    PreviewBody(projectPath, checkpoint, pv, files = mode.files, storage = boundStorage)
+                    PreviewBody(projectPath, checkpoint, pv, mode = mode, storage = boundStorage)
                     if (agentBusy) {
                         Spacer(Modifier.height(10.dp))
                         Notice(DsRoundedIcons.Warning, AppColors.danger, "智能体还在这个对话里工作。请先停止它，再还原。")
@@ -225,6 +233,8 @@ fun CheckpointRestoreSheet(
                     DsButton(text = stringResource(R.string.browser_screen_done), onClick = onDismiss, kind = DsButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth())
                 }
             }
+                }
+            }
         }
     }
 }
@@ -275,13 +285,20 @@ private fun checkpointTone(color: Color): DsStatusTone = when (color) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: CheckpointPreview, files: Boolean, storage: String) {
+private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: CheckpointPreview, mode: RestoreMode, storage: String) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    if (!files) {
-        Notice(DsRoundedIcons.About, AppColors.info,
-            "文件保持当前状态" + if (pv.files.isNotEmpty()) "（有 ${pv.files.size} 个与这个检查点不同）。" else "。")
-        return
-    }
+    DsMorphingContent(
+        targetState = mode,
+        modifier = Modifier.fillMaxWidth(),
+        direction = { from, to -> to.ordinal.compareTo(from.ordinal) },
+        contentKey = { it.files },
+        label = "checkpoint_preview_mode"
+    ) { currentMode ->
+        Column(Modifier.fillMaxWidth()) {
+            if (!currentMode.files) {
+                Notice(DsRoundedIcons.About, AppColors.info,
+                    "文件保持当前状态" + if (pv.files.isNotEmpty()) "（有 ${pv.files.size} 个与这个检查点不同）。" else "。")
+            } else {
     if (pv.files.isEmpty()) {
         Notice(DsRoundedIcons.Success, AppColors.success, "文件没有变化：项目文件已经和这个时间点一致。")
     } else {
@@ -330,6 +347,9 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
             Icon(DsRoundedIcons.About, null, tint = muted, modifier = Modifier.size(14.dp).padding(top = 2.dp))
             Spacer(Modifier.width(6.dp))
             Text(it.text, fontSize = 11.5.sp, lineHeight = 15.sp, color = muted)
+        }
+    }
+            }
         }
     }
 }
@@ -384,11 +404,23 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
         }
         DsExpandableContent(expanded = open) {
             Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
-                when {
-                    f.binary -> Text(stringResource(R.string.checkpoint_restore_sheet_a_binary_file_it_is_put_back), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    diffError != null -> DsHintBanner(text = diffError.orEmpty(), tone = DsStatusTone.DANGER)
-                    diff == null -> DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading))
-                    else -> DiffBlock(diff!!)
+                val diffPhase = when {
+                    f.binary -> 0
+                    diffError != null -> 1
+                    diff == null -> 2
+                    else -> 3
+                }
+                DsMorphingContent(
+                    targetState = diffPhase,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "checkpoint_file_diff"
+                ) { phase ->
+                    when (phase) {
+                        0 -> Text(stringResource(R.string.checkpoint_restore_sheet_a_binary_file_it_is_put_back), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        1 -> DsHintBanner(text = diffError.orEmpty(), tone = DsStatusTone.DANGER)
+                        2 -> DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading))
+                        else -> DiffBlock(diff.orEmpty())
+                    }
                 }
             }
         }

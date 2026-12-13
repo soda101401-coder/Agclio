@@ -61,6 +61,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.claude.ClaudePluginAction
+import ai.antigem.theme.AppMotion
+import ai.antigem.ui.designsystem.DsSegmentedContent
+import androidx.compose.ui.graphics.graphicsLayer
 
 // ======================================================================== Plugins
 
@@ -177,15 +180,22 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
             if (tab == 2 && i >= 0) listState.animateScrollToItem(2 + i)
             scrollToMarket = null
         }
+        DsSegmentedContent(
+            selected = tab,
+            indexOf = { it },
+            modifier = Modifier.fillMaxSize(),
+            label = "claude_plugins_tab"
+        ) { activeTab ->
+        val tabListState = if (activeTab == 2) listState else androidx.compose.foundation.lazy.rememberLazyListState()
         androidx.compose.foundation.lazy.LazyColumn(
             Modifier.fillMaxSize().then(bounce.modifier),
-            state = listState,
+            state = tabListState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             userScrollEnabled = bounce.userScrollEnabled,
             overscrollEffect = bounce.overscrollEffect
         ) {
-            when (tab) {
+            when (activeTab) {
                 0 -> {
                     if (d.plugins.installed.isEmpty()) item { Hint(stringResource(R.string.claude_settings_screen_no_plugins_installed_find_some_in_discover)) }
                     items(d.plugins.installed.size, key = { "i_${d.plugins.installed[it].key}_${d.plugins.installed[it].scope}_$it" }) { i ->
@@ -385,7 +395,12 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        Icon(if (open) DsRoundedIcons.Up else DsRoundedIcons.Down, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
+                                        val chevronRotation by AppMotion.disclosureRotation(open)
+                                        Icon(
+                                            DsRoundedIcons.Right,
+                                            if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins),
+                                            modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                                        )
                                     }
                                     if (op != null) PluginProgress(op)
                                     else {
@@ -490,6 +505,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                     }
                 }
             }
+        }
         }
     }
     pendingUninstall?.let { (key, scope, name) ->

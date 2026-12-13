@@ -20,6 +20,8 @@ import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -488,41 +490,55 @@ private fun DshJobsDialog(
                         }
                     }
 
-                    selectedJob?.let { job ->
-                        Surface(
-                            shape = RoundedCornerShape(AgclioDesign.radii.md),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = outputText.ifBlank { job.summary ?: "等待输出…" },
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                        streamError?.let { err ->
-                            Text(
-                                text = "输出流中断：$err",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
+                    DsMorphingContent(
+                        targetState = selectedJobId,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "dsh_job_output"
+                    ) { activeJobId ->
+                        val job = jobs.firstOrNull { it.id == activeJobId }
+                        if (job != null) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(AgclioDesign.radii.md),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = outputText.ifBlank { job.summary ?: "等待输出…" },
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                                streamError?.let { err ->
+                                    Text(
+                                        text = "输出流中断：$err",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            if (selectedJob != null && selectedJob.isLive) {
-                DsButton(
-                    text = if (killingId == selectedJob.id) "正在终止…" else "终止该任务",
-                    onClick = { confirmKillJob = selectedJob },
-                    kind = DsButtonKind.DANGER,
-                    enabled = killingId == null,
-                    loading = killingId == selectedJob.id,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            DsExpandableContent(expanded = selectedJob != null && selectedJob.isLive) {
+                selectedJob?.let { liveJob ->
+                    DsButton(
+                        text = if (killingId == liveJob.id) "正在终止…" else "终止该任务",
+                        onClick = { confirmKillJob = liveJob },
+                        kind = DsButtonKind.DANGER,
+                        enabled = killingId == null,
+                        loading = killingId == liveJob.id,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }

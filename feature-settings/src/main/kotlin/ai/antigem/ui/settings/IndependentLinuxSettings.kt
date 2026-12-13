@@ -65,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 private enum class LinuxDetailPage { OVERVIEW, NETWORK, BACKUP, MAINTENANCE }
 
@@ -402,7 +403,17 @@ private fun IndependentLinuxDetail(
             val action = actions[index]
             DsSettingsRow(title = action.first, icon = action.second, onClick = action.third)
         }
-        if (page == LinuxDetailPage.OVERVIEW) {
+        DsSegmentedContent(
+            selected = page,
+            indexOf = { it.ordinal },
+            modifier = Modifier.fillMaxWidth(),
+            label = "independent_linux_detail_page"
+        ) { activePage ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+            ) {
+        if (activePage == LinuxDetailPage.OVERVIEW) {
             DsSectionHeader(stringResource(R.string.linux_settings_system))
             LinuxSystemManagementSettings(cardBg, selected, openPolicy,
                 enabled = installed && !busy && !interrupted && !savingExecutor, onOpenTerminal = onOpenTerminal,
@@ -411,15 +422,15 @@ private fun IndependentLinuxDetail(
                 subtitle = stringResource(R.string.linux_guide_subtitle), onClick = { showGuide = true })
             if (showGuide) LinuxEnvironmentGuide(onDismiss = { showGuide = false })
         }
-        if (page == LinuxDetailPage.NETWORK) {
+        if (activePage == LinuxDetailPage.NETWORK) {
             IndependentLinuxNetworkSettings(cardBg, selected)
         }
-        if (page == LinuxDetailPage.BACKUP) {
+        if (activePage == LinuxDetailPage.BACKUP) {
             LinuxEnvironmentBackupSettings(cardBg, selected, inspected,
                 maintenanceBusy = selectedStatus?.phase?.busy == true,
                 onBusyChanged = { active -> backupBusy = active; if (!active) refresh++ })
         }
-        if (page == LinuxDetailPage.MAINTENANCE) {
+        if (activePage == LinuxDetailPage.MAINTENANCE) {
             DsSectionHeader(stringResource(R.string.linux_settings_repair_reset))
             if (maintenance.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Settings, title = statusLabel, kind = DsEmptyStateKind.INLINE)
             else DsSettingsGroup(maintenance.size, containerColor = cardBg) { index ->
@@ -492,6 +503,8 @@ private fun IndependentLinuxDetail(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+        }
             }
         }
         pendingMigrateExecutor?.let { targetChoice ->

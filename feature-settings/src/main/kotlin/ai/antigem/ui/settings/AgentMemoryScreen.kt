@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 /**
  * Settings → Chat → Agent memory & history: read/manage preserved historical memories and saved chats
@@ -322,29 +323,46 @@ private fun AgentMemoryScopedScreen(
                 style = AgclioDesign.typography.rowSubtitle,
                 color = muted
             )
-            when {
-                previewLoading -> DsLoadingRow(stringResource(R.string.agent_memory_screen_preview_loading))
-                error != null -> ErrorText(error)
-                ctx == null || ctx.text.isBlank() -> Text(
-                    stringResource(R.string.agent_memory_screen_preview_empty),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = muted
-                )
-                else -> {
-                    val more = if (ctx.more > 0) {
-                        stringResource(R.string.agent_memory_screen_preview_more, ctx.more)
-                    } else ""
-                    Text(
-                        stringResource(R.string.agent_memory_screen_preview_summary, ctx.always, ctx.listed, ctx.text.length, more),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = muted
-                    )
-                    DsGroupedCard(containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor()) {
-                        Text(
-                            ctx.text,
-                            modifier = Modifier.padding(AgclioDesign.spacing.md),
-                            style = AgclioDesign.typography.codeBlock
+            val previewPhase = when {
+                previewLoading -> 0
+                error != null -> 1
+                ctx == null || ctx.text.isBlank() -> 2
+                else -> 3
+            }
+            DsMorphingContent(
+                targetState = previewPhase,
+                modifier = Modifier.fillMaxWidth(),
+                label = "agent_memory_preview"
+            ) { phase ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    when (phase) {
+                        0 -> DsLoadingRow(stringResource(R.string.agent_memory_screen_preview_loading))
+                        1 -> error?.let { ErrorText(it) }
+                        2 -> Text(
+                            stringResource(R.string.agent_memory_screen_preview_empty),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = muted
                         )
+                        else -> ctx?.let { c ->
+                            val more = if (c.more > 0) {
+                                stringResource(R.string.agent_memory_screen_preview_more, c.more)
+                            } else ""
+                            Text(
+                                stringResource(R.string.agent_memory_screen_preview_summary, c.always, c.listed, c.text.length, more),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = muted
+                            )
+                            DsGroupedCard(containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor()) {
+                                Text(
+                                    c.text,
+                                    modifier = Modifier.padding(AgclioDesign.spacing.md),
+                                    style = AgclioDesign.typography.codeBlock
+                                )
+                            }
+                        }
                     }
                 }
             }

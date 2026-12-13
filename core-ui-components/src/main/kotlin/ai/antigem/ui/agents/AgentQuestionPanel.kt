@@ -4,13 +4,15 @@ import ai.antigem.theme.chatContentColors
 
 import ai.antigem.ui.designsystem.DsExpandableContent
 
-import ai.antigem.theme.AppMotion
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +61,7 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -264,9 +267,18 @@ internal fun QuestionnaireRequestPanel(
             }
         }
     ) {
+        val reducedMotion = AgclioDesign.reducedMotion
         if (questions.size > 1) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 questions.forEachIndexed { i, q ->
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (i == page) 22.dp else 7.dp,
+                        animationSpec = if (reducedMotion) snap() else spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = 500f
+                        ),
+                        label = "question_page_dot_width"
+                    )
                     Box(
                         Modifier.heightIn(min = 32.dp)
                             .clip(CircleShape)
@@ -274,7 +286,7 @@ internal fun QuestionnaireRequestPanel(
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(Modifier.size(width = if (i == page) 22.dp else 7.dp, height = 5.dp)
+                        Box(Modifier.size(width = dotWidth, height = 5.dp)
                             .clip(CircleShape)
                             .background(when {
                                 i == page -> dsHighContrastFill()
@@ -286,12 +298,10 @@ internal fun QuestionnaireRequestPanel(
             }
         }
 
-        val reducedMotion = AgclioDesign.reducedMotion
-        AnimatedContent(
+        DsMorphingContent(
             targetState = page,
-            transitionSpec = {
-                AppMotion.Transitions.horizontalPush(forward = targetState > initialState, reducedMotion = reducedMotion)
-            },
+            direction = { from, to -> to.compareTo(from) },
+            modifier = Modifier.fillMaxWidth(),
             label = "question_page"
         ) { index ->
             val q = questions[index.coerceIn(0, questions.lastIndex)]

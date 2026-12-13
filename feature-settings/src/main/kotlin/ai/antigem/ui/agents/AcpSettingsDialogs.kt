@@ -67,6 +67,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 @Composable
 internal fun AcpDeleteProviderDialog(
@@ -160,10 +162,12 @@ internal fun AcpEditProviderDialog(
                     onClick = { showAdvanced = !showAdvanced }
                 )
             }
-            if (showAdvanced) {
-                DsTextField(value = directory, onValueChange = { directory = it }, label = "工作目录（可选）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 /sdcard/Projects", colors = dsTextFieldColors(dsGroupedCardColor()))
-                DsTextField(value = environment, onValueChange = { environment = it }, label = "环境变量，每行 NAME=value", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", colors = dsTextFieldColors(dsGroupedCardColor()))
-                DsTextField(value = mcp, onValueChange = { mcp = it }, label = "MCP servers（ACP JSON 数组，可选）", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "例如 [{\"name\":\"fs\",\"command\":\"...\"}]", colors = dsTextFieldColors(dsGroupedCardColor()))
+            DsExpandableContent(expanded = showAdvanced) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                    DsTextField(value = directory, onValueChange = { directory = it }, label = "工作目录（可选）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 /sdcard/Projects", colors = dsTextFieldColors(dsGroupedCardColor()))
+                    DsTextField(value = environment, onValueChange = { environment = it }, label = "环境变量，每行 NAME=value", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", colors = dsTextFieldColors(dsGroupedCardColor()))
+                    DsTextField(value = mcp, onValueChange = { mcp = it }, label = "MCP servers（ACP JSON 数组，可选）", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "例如 [{\"name\":\"fs\",\"command\":\"...\"}]", colors = dsTextFieldColors(dsGroupedCardColor()))
+                }
             }
         }
     }
@@ -306,45 +310,80 @@ internal fun AcpAccountDialog(
             onDismiss()
         },
     ) {
-        // Slot 1: Live auth status
-        if (busy) {
-            DsLoadingRow(busyLabel)
-            if (signingIn && loginUrl != null) {
-                DsSettingsGroup(2) { idx ->
-                    when (idx) {
-                        0 -> DsSettingsRow(
-                            title = "打开浏览器授权页面",
-                            icon = DsRoundedIcons.External,
-                            showChevron = true,
-                            onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
-                        )
-                        else -> DsSettingsRow(
-                            title = "复制授权链接",
-                            icon = DsRoundedIcons.Copy,
-                            showChevron = true,
-                            onClick = {
-                                loginUrl?.let { url ->
-                                    context.getSystemService(android.content.ClipboardManager::class.java)
-                                        ?.setPrimaryClip(android.content.ClipData.newPlainText("ACP login URL", url))
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-            DsButton(
-                text = "取消",
-                kind = DsButtonKind.SECONDARY,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { operation?.cancel() }
-            )
-        }
-
         val info = probe
         val isAuthed = info?.authState.equals("authenticated", ignoreCase = true)
         val isUnauthed = info?.authState.equals("unauthenticated", ignoreCase = true)
+        val accountPhase = when {
+            busy && signingIn -> 0
+            busy && info == null -> 1
+            info != null -> 2
+            else -> 3
+        }
 
-        if (!signingIn && (!busy || info != null) && info != null) {
+        // Slot 1: Live auth status
+        DsMorphingContent(
+            targetState = accountPhase,
+            modifier = Modifier.fillMaxWidth(),
+            label = "acp_account_dialog_state"
+        ) { phase ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            ) {
+        when (phase) {
+            0 -> {
+                DsLoadingRow(busyLabel)
+                DsExpandableContent(expanded = loginUrl != null) {
+                    DsSettingsGroup(2) { idx ->
+                        when (idx) {
+                            0 -> DsSettingsRow(
+                                title = "打开浏览器授权页面",
+                                icon = DsRoundedIcons.External,
+                                showChevron = true,
+                                onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
+                            )
+                            else -> DsSettingsRow(
+                                title = "复制授权链接",
+                                icon = DsRoundedIcons.Copy,
+                                showChevron = true,
+                                onClick = {
+                                    loginUrl?.let { url ->
+                                        context.getSystemService(android.content.ClipboardManager::class.java)
+                                            ?.setPrimaryClip(android.content.ClipData.newPlainText("ACP login URL", url))
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                DsButton(
+                    text = "取消",
+                    kind = DsButtonKind.SECONDARY,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { operation?.cancel() }
+                )
+            }
+            1 -> {
+                DsLoadingRow(busyLabel)
+                DsButton(
+                    text = "取消",
+                    kind = DsButtonKind.SECONDARY,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { operation?.cancel() }
+                )
+            }
+            2 -> if (info != null) {
+                DsExpandableContent(expanded = busy) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        DsLoadingRow(busyLabel)
+                        DsButton(
+                            text = "取消",
+                            kind = DsButtonKind.SECONDARY,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { operation?.cancel() }
+                        )
+                    }
+                }
             val stateText = when {
                 isAuthed -> listOfNotNull("已登录", info.accountLabel).joinToString(" · ")
                 isUnauthed -> "未登录"
@@ -480,23 +519,27 @@ internal fun AcpAccountDialog(
                     )
                 }
             }
-        } else if (!busy) {
-            DsSettingsGroup(2) { idx ->
-                when (idx) {
-                    0 -> DsSettingsRow(
-                        title = "API Key / 环境变量",
-                        icon = DsRoundedIcons.Key,
-                        showChevron = true,
-                        onClick = onConfigureEnv,
-                    )
-                    else -> DsSettingsRow(
-                        title = "重新检测登录状态",
-                        icon = DsRoundedIcons.Refresh,
-                        showChevron = true,
-                        enabled = terminal == null,
-                        onClick = { refreshProbe() },
-                    )
+            }
+            else -> {
+                DsSettingsGroup(2) { idx ->
+                    when (idx) {
+                        0 -> DsSettingsRow(
+                            title = "API Key / 环境变量",
+                            icon = DsRoundedIcons.Key,
+                            showChevron = true,
+                            onClick = onConfigureEnv,
+                        )
+                        else -> DsSettingsRow(
+                            title = "重新检测登录状态",
+                            icon = DsRoundedIcons.Refresh,
+                            showChevron = true,
+                            enabled = terminal == null,
+                            onClick = { refreshProbe() },
+                        )
+                    }
                 }
+            }
+        }
             }
         }
 

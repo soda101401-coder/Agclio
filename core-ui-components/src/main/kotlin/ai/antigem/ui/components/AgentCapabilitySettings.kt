@@ -6,11 +6,13 @@ import ai.antigem.data.agent.canRenderSwitch
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,14 +78,24 @@ fun AgentCapabilitySettings(
                             control.description.takeIf { it.isNotBlank() },
                             choices.firstOrNull { it.id == control.selectedId }?.description?.takeIf { it.isNotBlank() }
                         ).distinct().joinToString("\n")
-                        if (detail.isNotBlank()) Text(detail,
-                            modifier = Modifier.padding(
-                                start = ai.antigem.theme.AgclioDesign.spacing.lg,
-                                end = ai.antigem.theme.AgclioDesign.spacing.lg,
-                                bottom = ai.antigem.theme.AgclioDesign.spacing.sm
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        DsMorphingContent(
+                            targetState = detail,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "agent_capability_detail"
+                        ) { text ->
+                            if (text.isNotBlank()) {
+                                Text(
+                                    text,
+                                    modifier = Modifier.padding(
+                                        start = ai.antigem.theme.AgclioDesign.spacing.lg,
+                                        end = ai.antigem.theme.AgclioDesign.spacing.lg,
+                                        bottom = ai.antigem.theme.AgclioDesign.spacing.sm
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
             }
         }

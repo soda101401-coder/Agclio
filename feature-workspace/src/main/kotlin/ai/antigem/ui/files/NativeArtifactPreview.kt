@@ -129,13 +129,22 @@ private fun PdfArtifactContent(file: File, topPadding: Dp, bottomPadding: Dp) {
             }
         }
     }
+    var knownPageCount by remember(file) { mutableIntStateOf(0) }
+    val shown = result?.getOrNull()
+    if (shown != null && shown.count > 0) {
+        knownPageCount = shown.count
+    }
     Column(
         Modifier
             .fillMaxSize()
             .padding(bottom = bottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val shown = result?.getOrNull()
+        val pdfState = when {
+            shown != null -> 0 to page
+            result == null -> 1 to page
+            else -> 2 to page
+        }
         Box(
             Modifier
                 .weight(1f)
@@ -144,27 +153,37 @@ private fun PdfArtifactContent(file: File, topPadding: Dp, bottomPadding: Dp) {
                 .padding(start = 12.dp, end = 12.dp, top = topPadding + 8.dp, bottom = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            when {
-                shown != null -> Image(shown.bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth())
-                result == null -> DsActivityIndicator()
-                else -> Text(stringResource(R.string.agclio_artifact_invalid_pdf))
+            DsMorphingContent(
+                targetState = pdfState,
+                direction = { from, to -> if (from.second != to.second) to.second.compareTo(from.second) else 0 },
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth(),
+                label = "pdf_artifact_page"
+            ) { (kind, _) ->
+                when (kind) {
+                    0 -> shown?.let {
+                        Image(it.bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth())
+                    }
+                    1 -> DsActivityIndicator()
+                    else -> Text(stringResource(R.string.agclio_artifact_invalid_pdf))
+                }
             }
         }
-        if (shown != null) {
+        DsExpandableContent(expanded = knownPageCount > 0, modifier = Modifier.fillMaxWidth()) {
+            val totalPages = knownPageCount.coerceAtLeast(1)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .animateContentSize(animationSpec = AppMotion.Springs.snappy(AgclioDesign.reducedMotion))
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 DsButton(stringResource(R.string.agclio_artifact_previous), onClick = { page-- }, enabled = page > 0, kind = DsButtonKind.TEXT)
                 DsRollingText(
-                    text = stringResource(R.string.agclio_artifact_page, page + 1, shown.count),
+                    text = stringResource(R.string.agclio_artifact_page, page + 1, totalPages),
                     direction = pageDirection,
                 )
-                DsButton(stringResource(R.string.agclio_artifact_next), onClick = { page++ }, enabled = page + 1 < shown.count, kind = DsButtonKind.TEXT)
+                DsButton(stringResource(R.string.agclio_artifact_next), onClick = { page++ }, enabled = page + 1 < totalPages, kind = DsButtonKind.TEXT)
             }
         }
     }
@@ -194,17 +213,31 @@ private fun ApkArtifactContent(file: File, topPadding: Dp, bottomPadding: Dp) {
     ) {
         val loaded = result
         val pkg = loaded?.getOrNull()
-        if (loaded == null) {
-            DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
-        } else if (pkg == null) {
-            Text(stringResource(R.string.agclio_artifact_invalid_apk))
-        } else {
-            DsGroupedCard {
-                DsSettingsRow(title = stringResource(R.string.agclio_artifact_package), subtitle = pkg.packageName)
-                DsSettingsRow(title = stringResource(R.string.agclio_artifact_version), subtitle = "${pkg.versionName.orEmpty()} (${pkg.longVersionCode})")
+        val apkState = when {
+            loaded == null -> 0
+            pkg == null -> 1
+            else -> 2
+        }
+        DsMorphingContent(
+            targetState = apkState,
+            modifier = Modifier.fillMaxWidth(),
+            label = "apk_artifact_content"
+        ) { state ->
+            when (state) {
+                0 -> DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
+                1 -> Text(stringResource(R.string.agclio_artifact_invalid_apk))
+                else -> {
+                    val info = pkg ?: return@DsMorphingContent
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DsGroupedCard {
+                            DsSettingsRow(title = stringResource(R.string.agclio_artifact_package), subtitle = info.packageName)
+                            DsSettingsRow(title = stringResource(R.string.agclio_artifact_version), subtitle = "${info.versionName.orEmpty()} (${info.longVersionCode})")
+                        }
+                        Text(stringResource(R.string.agclio_artifact_permissions), style = MaterialTheme.typography.titleMedium)
+                        info.requestedPermissions.orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
             }
-            Text(stringResource(R.string.agclio_artifact_permissions), style = MaterialTheme.typography.titleMedium)
-            pkg.requestedPermissions.orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

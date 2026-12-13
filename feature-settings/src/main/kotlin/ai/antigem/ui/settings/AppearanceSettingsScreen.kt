@@ -115,6 +115,7 @@ import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 
 /**
@@ -212,46 +213,59 @@ private fun AppearanceSubScreen(
                         size = DsSlidingSelectorSize.Standard
                     )
                     val isLiquidGlass = manager.glassMaterialStyle == ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS
-                    Text(
-                        text = when {
-                            isLiquidGlass ->
-                                stringResource(R.string.agclio_material_liquid_detail)
-                            !manager.frostedGlassEnabled ->
-                                stringResource(R.string.agclio_material_no_blur_detail)
-                            else ->
-                                stringResource(R.string.agclio_material_frosted_detail)
-                        },
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (!isLiquidGlass) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.agclio_material_blur),
-                                style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                            Text(stringResource(R.string.agclio_material_strength, blur),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        DsSlider(
-                            value = blur.toFloat(),
-                            onValueChange = { manager.updateMaterialBlur(kotlin.math.round(it).toInt(), persist = false) },
-                            onValueChangeFinished = { manager.persistMaterialSettings() },
-                            valueRange = 0f..64f,
-                            modifier = Modifier.fillMaxWidth()
+                    val glassDescKey = when {
+                        isLiquidGlass -> 0
+                        !manager.frostedGlassEnabled -> 1
+                        else -> 2
+                    }
+                    DsMorphingContent(
+                        targetState = glassDescKey,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "appearance_glass_desc"
+                    ) { descKey ->
+                        Text(
+                            text = when (descKey) {
+                                0 -> stringResource(R.string.agclio_material_liquid_detail)
+                                1 -> stringResource(R.string.agclio_material_no_blur_detail)
+                                else -> stringResource(R.string.agclio_material_frosted_detail)
+                            },
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.agclio_material_transparency),
-                                style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                            Text("${manager.cardTransparency}%", style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DsExpandableContent(expanded = !isLiquidGlass) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.agclio_material_blur),
+                                    style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                                Text(stringResource(R.string.agclio_material_strength, blur),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            DsSlider(
+                                value = blur.toFloat(),
+                                onValueChange = { manager.updateMaterialBlur(kotlin.math.round(it).toInt(), persist = false) },
+                                onValueChangeFinished = { manager.persistMaterialSettings() },
+                                valueRange = 0f..64f,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.agclio_material_transparency),
+                                    style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                                Text("${manager.cardTransparency}%", style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            DsSlider(
+                                value = manager.cardTransparency.toFloat(),
+                                onValueChange = { manager.updateCardTransparency(kotlin.math.round(it).toInt(), persist = false) },
+                                onValueChangeFinished = { manager.persistMaterialSettings() },
+                                valueRange = 0f..60f,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                        DsSlider(
-                            value = manager.cardTransparency.toFloat(),
-                            onValueChange = { manager.updateCardTransparency(kotlin.math.round(it).toInt(), persist = false) },
-                            onValueChangeFinished = { manager.persistMaterialSettings() },
-                            valueRange = 0f..60f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                     Text(
                         text = "胶囊选择器样式",

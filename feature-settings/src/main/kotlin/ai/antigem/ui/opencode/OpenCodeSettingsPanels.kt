@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 /** The runtime catalogue is distinct from the installed SKILL.md file inventory. */
 @Composable
@@ -99,10 +100,12 @@ internal fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRev
                 else {
                     DsButton(text = if (expanded) "收起技能（${entries.size}）" else "查看技能（${entries.size}）",
                         kind = DsButtonKind.TEXT, onClick = { expanded = !expanded })
-                    if (expanded) entries.forEachIndexed { index, (id, description) ->
-                        if (index > 0) DsHairlineDivider()
-                        Text(id, style = AgclioDesign.typography.rowTitle)
-                        if (description.isNotBlank()) Text(description, style = AgclioDesign.typography.rowSubtitle)
+                    DsExpandableContent(expanded = expanded) {
+                        entries.forEachIndexed { index, (id, description) ->
+                            if (index > 0) DsHairlineDivider()
+                            Text(id, style = AgclioDesign.typography.rowTitle)
+                            if (description.isNotBlank()) Text(description, style = AgclioDesign.typography.rowSubtitle)
+                        }
                     }
                 }
             }

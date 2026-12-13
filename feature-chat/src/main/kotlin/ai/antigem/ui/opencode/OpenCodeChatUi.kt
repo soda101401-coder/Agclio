@@ -24,6 +24,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -178,7 +179,7 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
             onClick = { expanded = !expanded })
     }
     snapshot?.let { value ->
-        if (expanded) {
+        DsExpandableContent(expanded = expanded) {
             Text("最近 ${value.entries.size} 条记录 · 不含最终模型请求的全部系统指令与工具定义",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {

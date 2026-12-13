@@ -26,8 +26,13 @@ internal fun AgyNativeExtensionsScreen() {
             selected = tab, onSelect = { tab = it }, equalWidth = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp)
         )
-        Box(Modifier.weight(1f)) {
-            when (tab) {
+        DsSegmentedContent(
+            selected = tab,
+            indexOf = { it },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "agy_native_extensions_tab"
+        ) { activeTab ->
+            when (activeTab) {
                 0 -> AgyNativeCustomizationsScreen()
                 1 -> AgyNativePluginsScreen()
                 else -> AgyNativeAgentDefinitionsScreen()

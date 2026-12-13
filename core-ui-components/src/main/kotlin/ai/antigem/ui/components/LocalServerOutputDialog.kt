@@ -27,6 +27,19 @@ import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.theme.*
 import kotlinx.coroutines.delay
 
+private enum class LocalServerDialogMode {
+    REMOTE,
+    EXTERNAL,
+    LOCAL
+}
+
+private enum class NativeServiceListState {
+    LOADING,
+    WARNING,
+    EMPTY,
+    LIST
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalServerOutputDialog(onDismiss: () -> Unit) {
@@ -130,51 +143,84 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
                 }
                 Spacer(Modifier.height(10.dp))
-                if (remote) {
-                    Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(AgclioDesign.radii.md),
-                        color = AppColors.terminalBg, border = BorderStroke(1.dp, AppColors.editorBorder)) {
-                        Column(Modifier.fillMaxSize().padding(10.dp).verticalScroll(rememberScrollState())) {
-                            SelectionContainer {
-                                Text(content, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
-                                    lineHeight = 18.sp, color = AppColors.editorText)
+                val dialogMode = when {
+                    remote -> LocalServerDialogMode.REMOTE
+                    !local -> LocalServerDialogMode.EXTERNAL
+                    else -> LocalServerDialogMode.LOCAL
+                }
+                DsMorphingContent(
+                    targetState = dialogMode,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    label = "local_server_dialog_mode"
+                ) { mode ->
+                    when (mode) {
+                        LocalServerDialogMode.REMOTE -> {
+                            // ui-native: preserve the remote terminal log palette and text selection.
+                            Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(AgclioDesign.radii.md),
+                                color = AppColors.terminalBg, border = BorderStroke(1.dp, AppColors.editorBorder)) {
+                                Column(Modifier.fillMaxSize().padding(10.dp).verticalScroll(rememberScrollState())) {
+                                    SelectionContainer {
+                                        Text(content, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                                            lineHeight = 18.sp, color = AppColors.editorText)
+                                    }
+                                }
                             }
                         }
-                    }
-                } else if (!local) {
-                    DsSectionFooter(text = content)
-                } else {
-                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        DsSectionHeader("Rust Bridge", subtitle = connection.generation?.let { "宿主代次：$it" } ?: "宿主身份未确认")
-                        if (status is LocalServerStatus.Error) DsHintBanner(text = statusText, tone = DsStatusTone.DANGER)
-                        if (hub.selected) {
-                            DsSettingsGroup(1) {
-                                DsSettingsRow(title = "AGY Hub", subtitle = when (hub.phase.name) {
-                                    "READY" -> if (hub.loggedIn == true) "已认证" else "已启动 · 待登录"
-                                    "STARTING" -> "启动中"
-                                    "FAILED", "UNREACHABLE" -> hub.error?.takeIf { it.isNotBlank() } ?: "连接未确认"
-                                    "EXITED" -> "已退出"
-                                    "STOPPED" -> "已停止"
-                                    else -> "未确认"
-                                })
+                        LocalServerDialogMode.EXTERNAL -> {
+                            DsSectionFooter(text = content)
+                        }
+                        LocalServerDialogMode.LOCAL -> {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                                DsSectionHeader("Rust Bridge", subtitle = connection.generation?.let { "宿主代次：$it" } ?: "宿主身份未确认")
+                                if (status is LocalServerStatus.Error) DsHintBanner(text = statusText, tone = DsStatusTone.DANGER)
+                                if (hub.selected) {
+                                    DsSettingsGroup(1) {
+                                        DsSettingsRow(title = "AGY Hub", subtitle = when (hub.phase.name) {
+                                            "READY" -> if (hub.loggedIn == true) "已认证" else "已启动 · 待登录"
+                                            "STARTING" -> "启动中"
+                                            "FAILED", "UNREACHABLE" -> hub.error?.takeIf { it.isNotBlank() } ?: "连接未确认"
+                                            "EXITED" -> "已退出"
+                                            "STOPPED" -> "已停止"
+                                            else -> "未确认"
+                                        })
+                                    }
+                                }
+                                DsSectionHeader("原生服务状态")
+                                val serviceListState = when {
+                                    observed == null && status is LocalServerStatus.Running && inventory == null -> NativeServiceListState.LOADING
+                                    observed == null -> NativeServiceListState.WARNING
+                                    observed.entries.isEmpty() -> NativeServiceListState.EMPTY
+                                    else -> NativeServiceListState.LIST
+                                }
+                                DsMorphingContent(
+                                    targetState = serviceListState,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = "native_service_list_state"
+                                ) { state ->
+                                    when (state) {
+                                        NativeServiceListState.LOADING ->
+                                            DsLoadingRow("正在核验原生服务…")
+                                        NativeServiceListState.WARNING ->
+                                            DsHintBanner(text = "当前宿主的原生服务清单未确认。", tone = DsStatusTone.WARNING)
+                                        NativeServiceListState.EMPTY ->
+                                            DsEmptyState(icon = DsRoundedIcons.Terminal,
+                                                title = "未返回原生服务记录", kind = DsEmptyStateKind.INLINE)
+                                        NativeServiceListState.LIST -> {
+                                            val entries = observed?.entries.orEmpty()
+                                            DsSettingsGroup(entries.size) { index ->
+                                                val entry = entries[index]
+                                                DsSettingsRow(title = entry.agent.name, subtitle = listOfNotNull(
+                                                    entry.generation?.let { "代次 $it" }, entry.exitCode?.let { "退出码 $it" },
+                                                    entry.pendingTurns?.let { "待处理轮次 $it" }).joinToString(" · ").ifBlank { null },
+                                                    trailing = { DsStatusPill(entry.phase.displayLabel(), entry.phase.toVisualStatus().tone) })
+                                            }
+                                        }
+                                    }
+                                }
+                                DsSectionFooter(text = "此处显示实际服务状态，不是 Agent 终端日志。")
                             }
                         }
-                        DsSectionHeader("原生服务状态")
-                        when {
-                            observed == null && status is LocalServerStatus.Running && inventory == null ->
-                                DsLoadingRow("正在核验原生服务…")
-                            observed == null -> DsHintBanner(text = "当前宿主的原生服务清单未确认。", tone = DsStatusTone.WARNING)
-                            observed.entries.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Terminal,
-                                title = "未返回原生服务记录", kind = DsEmptyStateKind.INLINE)
-                            else -> DsSettingsGroup(observed.entries.size) { index ->
-                                val entry = observed.entries[index]
-                                DsSettingsRow(title = entry.agent.name, subtitle = listOfNotNull(
-                                    entry.generation?.let { "代次 $it" }, entry.exitCode?.let { "退出码 $it" },
-                                    entry.pendingTurns?.let { "待处理轮次 $it" }).joinToString(" · ").ifBlank { null },
-                                    trailing = { DsStatusPill(entry.phase.displayLabel(), entry.phase.toVisualStatus().tone) })
-                            }
-                        }
-                        DsSectionFooter(text = "此处显示实际服务状态，不是 Agent 终端日志。")
                     }
                 }
         }

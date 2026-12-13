@@ -64,6 +64,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,47 +171,54 @@ fun SkillsAndPluginsSubScreen(
             }
 
             // Tab Content
-            when (selectedTab) {
-                0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (localImportsAvailable) DsSettingsGroup(2) { index ->
-                        if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_github_skills),
-                            icon = DsRoundedIcons.Add, showChevron = true, onClick = { showSkillsFromGitHub = true })
-                        else DsSettingsRow(title = "本地技能", icon = DsRoundedIcons.Folder,
-                            showChevron = true, onClick = { showLocalSkills = true })
-                    }
-                    SkillsTabView(
-                        skills = skills,
-                        isLoading = isSkillsLoading,
-                        filterScope = skillsFilterScope,
-                        onSetScope = onSetSkillsFilterScope,
-                        onSkillClick = { selectedSkillForDetail = it }
-                    )
-                }
-                1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (localImportsAvailable) DsSettingsGroup(1) {
-                        DsSettingsRow(title = stringResource(R.string.agclio_agent_github_plugins),
-                            icon = DsRoundedIcons.Add, showChevron = true, onClick = { showPluginFromGitHub = true })
-                    }
-                    InstalledPluginsTabView(
-                        plugins = installedPlugins,
-                        isLoading = isInstalledPluginsLoading,
-                        deletingPluginId = deletingPluginId,
-                        onDeletePlugin = onDeletePlugin,
-                        onSkillClick = { skillName ->
-                            val matching = skills.find { it.name.equals(skillName, ignoreCase = true) }
-                            if (matching != null) {
-                                selectedSkillForDetail = matching
-                            }
+            DsSegmentedContent(
+                selected = selectedTab,
+                indexOf = { it },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "skills_and_plugins_tab"
+            ) { activeTab ->
+                when (activeTab) {
+                    0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (localImportsAvailable) DsSettingsGroup(2) { index ->
+                            if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_github_skills),
+                                icon = DsRoundedIcons.Add, showChevron = true, onClick = { showSkillsFromGitHub = true })
+                            else DsSettingsRow(title = "本地技能", icon = DsRoundedIcons.Folder,
+                                showChevron = true, onClick = { showLocalSkills = true })
                         }
+                        SkillsTabView(
+                            skills = skills,
+                            isLoading = isSkillsLoading,
+                            filterScope = skillsFilterScope,
+                            onSetScope = onSetSkillsFilterScope,
+                            onSkillClick = { selectedSkillForDetail = it }
+                        )
+                    }
+                    1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (localImportsAvailable) DsSettingsGroup(1) {
+                            DsSettingsRow(title = stringResource(R.string.agclio_agent_github_plugins),
+                                icon = DsRoundedIcons.Add, showChevron = true, onClick = { showPluginFromGitHub = true })
+                        }
+                        InstalledPluginsTabView(
+                            plugins = installedPlugins,
+                            isLoading = isInstalledPluginsLoading,
+                            deletingPluginId = deletingPluginId,
+                            onDeletePlugin = onDeletePlugin,
+                            onSkillClick = { skillName ->
+                                val matching = skills.find { it.name.equals(skillName, ignoreCase = true) }
+                                if (matching != null) {
+                                    selectedSkillForDetail = matching
+                                }
+                            }
+                        )
+                    }
+                    2 -> GooglePluginsStoreTabView(
+                        catalog = googlePlugins,
+                        isLoading = isGooglePluginsLoading,
+                        installedPlugins = installedPlugins,
+                        installingPluginId = installingGooglePluginId,
+                        onInstall = onInstallGooglePlugin
                     )
                 }
-                2 -> GooglePluginsStoreTabView(
-                    catalog = googlePlugins,
-                    isLoading = isGooglePluginsLoading,
-                    installedPlugins = installedPlugins,
-                    installingPluginId = installingGooglePluginId,
-                    onInstall = onInstallGooglePlugin
-                )
             }
         }
     }

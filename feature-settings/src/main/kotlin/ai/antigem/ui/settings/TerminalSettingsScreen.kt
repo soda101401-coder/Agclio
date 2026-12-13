@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 /**
  * Settings → Terminal: self-contained vertical slice backed directly by [AuthPreferences].
@@ -128,45 +129,50 @@ internal fun TerminalSettingsScreen(
         }
 
 
-        if (useSshTerminal && !remoteMode) {
-            SettingsGroupCard {
-                SettingsDetailRow(
-                    title = "SSH 连接配置",
-                    value = "$sshUser@$sshHost:$sshPort",
-                    icon = DsRoundedIcons.Server,
-                    onClick = onOpenSshConfig
-                )
-            }
-            if (sshTestStatus != null) {
-                DsHintBanner(
-                    text = sshTestStatus ?: "",
-                    tone = sshTestTone
-                )
-            }
-            DsButton(
-                text = stringResource(R.string.settings_dialog_test_ssh_connection),
-                onClick = {
-                    isTestingSsh = true
-                    sshTestTone = DsStatusTone.NEUTRAL
-                    sshTestStatus = "正在测试到 $sshHost:$sshPort 的 SSH 连接…"
-                    coroutineScope.launch {
-                        val res = ai.antigem.data.ssh.SshSessionFactory.testConnection(
-                            host = sshHost.trim(),
-                            port = sshPort,
-                            user = sshUser.trim(),
-                            pass = sshPass
-                        )
-                        isTestingSsh = false
-                        sshTestTone = if (res.isSuccess) DsStatusTone.SUCCESS else DsStatusTone.DANGER
-                        sshTestStatus = if (res.isSuccess) "SSH 连接成功"
-                        else "失败：${res.exceptionOrNull()?.localizedMessage ?: "连接被拒绝"}"
-                    }
-                },
+        DsExpandableContent(expanded = useSshTerminal && !remoteMode) {
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                kind = DsButtonKind.SECONDARY,
-                enabled = !isTestingSsh,
-                loading = isTestingSsh
-            )
+                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+            ) {
+                SettingsGroupCard {
+                    SettingsDetailRow(
+                        title = "SSH 连接配置",
+                        value = "$sshUser@$sshHost:$sshPort",
+                        icon = DsRoundedIcons.Server,
+                        onClick = onOpenSshConfig
+                    )
+                }
+                if (sshTestStatus != null) {
+                    DsHintBanner(
+                        text = sshTestStatus ?: "",
+                        tone = sshTestTone
+                    )
+                }
+                DsButton(
+                    text = stringResource(R.string.settings_dialog_test_ssh_connection),
+                    onClick = {
+                        isTestingSsh = true
+                        sshTestTone = DsStatusTone.NEUTRAL
+                        sshTestStatus = "正在测试到 $sshHost:$sshPort 的 SSH 连接…"
+                        coroutineScope.launch {
+                            val res = ai.antigem.data.ssh.SshSessionFactory.testConnection(
+                                host = sshHost.trim(),
+                                port = sshPort,
+                                user = sshUser.trim(),
+                                pass = sshPass
+                            )
+                            isTestingSsh = false
+                            sshTestTone = if (res.isSuccess) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                            sshTestStatus = if (res.isSuccess) "SSH 连接成功"
+                            else "失败：${res.exceptionOrNull()?.localizedMessage ?: "连接被拒绝"}"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.SECONDARY,
+                    enabled = !isTestingSsh,
+                    loading = isTestingSsh
+                )
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {

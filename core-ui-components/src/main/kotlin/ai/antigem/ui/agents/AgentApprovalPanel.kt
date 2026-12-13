@@ -10,7 +10,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -69,6 +69,7 @@ import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsNestedPopupContent
 import ai.antigem.ui.designsystem.DsPopupBackHeader
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -136,10 +137,9 @@ fun AgentApprovalPanel(
         pulseScale.animateTo(1.015f, AppMotion.standardTween(AppMotion.Durations.MICRO))
         pulseScale.animateTo(1f, AppMotion.Springs.gentle())
     }
-    AnimatedContent(
+    DsMorphingContent(
         targetState = item,
         contentKey = { it.key },
-        transitionSpec = { AppMotion.Transitions.selectionSwap(reducedMotion) },
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -216,90 +216,104 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                         }
                     }
                 }
-            } else if (denying) {
-                DsTextField(
-                    value = feedback,
-                    onValueChange = { feedback = it },
-                    placeholder = denyPlaceholder,
-                    enabled = !submitted,
-                    singleLine = false,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DsActionPair(
-                    secondaryLabel = stringResource(R.string.agent_approval_panel_back),
-                    primaryLabel = denyLabel,
-                    onSecondary = { denying = false },
-                    onPrimary = { submitOnce { item.onDeny(feedback.trim().ifBlank { null }) } },
-                    secondaryEnabled = !submitted,
-                    primaryEnabled = !submitted,
-                    destructive = item.secondary.isEmpty(),
-                    primaryLoading = submitted
-                )
-            } else if (item.secondary.isNotEmpty()) {
-                // plan review: stacked choices
-                DsButton(
-                    text = item.primary.label,
-                    onClick = { submitOnce(item.primary.onClick) },
-                    kind = DsButtonKind.PRIMARY,
-                    enabled = !submitted,
-                    loading = submitted,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                item.secondary.forEach { choice ->
-                    DsButton(
-                        text = choice.label,
-                        onClick = { submitOnce(choice.onClick) },
-                        kind = DsButtonKind.SECONDARY,
-                        enabled = !submitted,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                DsButton(
-                    text = "$denyLabel…",
-                    onClick = { denying = true },
-                    kind = DsButtonKind.TEXT,
-                    enabled = !submitted,
-                    modifier = Modifier.fillMaxWidth()
-                )
             } else {
-                Row(
+                DsMorphingContent(
+                    targetState = denying,
+                    direction = { from, to -> if (to && !from) 1 else if (!to && from) -1 else 0 },
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (item.always.isNotEmpty() || hasBatchActions) {
-                        ApprovalUnifiedOverflowMenu(
-                            expanded = menuOpen,
-                            page = menuPage,
-                            hasBatchActions = hasBatchActions,
-                            alwaysChoices = item.always,
-                            count = count,
-                            submitted = submitted,
-                            onAllowAll = onAllowAll,
-                            onDenyAll = onDenyAll,
-                            onOpen = {
-                                menuPage = if (hasBatchActions) ApprovalMenuPage.ROOT else ApprovalMenuPage.ALWAYS
-                                menuOpen = true
-                            },
-                            onNavigate = { menuPage = it },
-                            onDismiss = {
-                                menuOpen = false
-                                menuPage = ApprovalMenuPage.ROOT
-                            },
-                            onSubmitChoice = ::submitOnce,
-                        )
+                    label = "approval_actions_mode"
+                ) { isDenying ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                    ) {
+                        if (isDenying) {
+                            DsTextField(
+                                value = feedback,
+                                onValueChange = { feedback = it },
+                                placeholder = denyPlaceholder,
+                                enabled = !submitted,
+                                singleLine = false,
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            DsActionPair(
+                                secondaryLabel = stringResource(R.string.agent_approval_panel_back),
+                                primaryLabel = denyLabel,
+                                onSecondary = { denying = false },
+                                onPrimary = { submitOnce { item.onDeny(feedback.trim().ifBlank { null }) } },
+                                secondaryEnabled = !submitted,
+                                primaryEnabled = !submitted,
+                                destructive = item.secondary.isEmpty(),
+                                primaryLoading = submitted
+                            )
+                        } else if (item.secondary.isNotEmpty()) {
+                            // plan review: stacked choices
+                            DsButton(
+                                text = item.primary.label,
+                                onClick = { submitOnce(item.primary.onClick) },
+                                kind = DsButtonKind.PRIMARY,
+                                enabled = !submitted,
+                                loading = submitted,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            item.secondary.forEach { choice ->
+                                DsButton(
+                                    text = choice.label,
+                                    onClick = { submitOnce(choice.onClick) },
+                                    kind = DsButtonKind.SECONDARY,
+                                    enabled = !submitted,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            DsButton(
+                                text = "$denyLabel…",
+                                onClick = { denying = true },
+                                kind = DsButtonKind.TEXT,
+                                enabled = !submitted,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (item.always.isNotEmpty() || hasBatchActions) {
+                                    ApprovalUnifiedOverflowMenu(
+                                        expanded = menuOpen,
+                                        page = menuPage,
+                                        hasBatchActions = hasBatchActions,
+                                        alwaysChoices = item.always,
+                                        count = count,
+                                        submitted = submitted,
+                                        onAllowAll = onAllowAll,
+                                        onDenyAll = onDenyAll,
+                                        onOpen = {
+                                            menuPage = if (hasBatchActions) ApprovalMenuPage.ROOT else ApprovalMenuPage.ALWAYS
+                                            menuOpen = true
+                                        },
+                                        onNavigate = { menuPage = it },
+                                        onDismiss = {
+                                            menuOpen = false
+                                            menuPage = ApprovalMenuPage.ROOT
+                                        },
+                                        onSubmitChoice = ::submitOnce,
+                                    )
+                                }
+                                DsActionPair(
+                                    secondaryLabel = denyLabel,
+                                    primaryLabel = item.primary.label,
+                                    onSecondary = { denying = true },
+                                    onPrimary = { submitOnce(item.primary.onClick) },
+                                    secondaryEnabled = !submitted,
+                                    primaryEnabled = !submitted,
+                                    primaryLoading = submitted,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
-                    DsActionPair(
-                        secondaryLabel = denyLabel,
-                        primaryLabel = item.primary.label,
-                        onSecondary = { denying = true },
-                        onPrimary = { submitOnce(item.primary.onClick) },
-                        secondaryEnabled = !submitted,
-                        primaryEnabled = !submitted,
-                        primaryLoading = submitted,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
             }
         }
@@ -350,6 +364,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
                     .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                     .clickable(enabled = isLongPreview || !item.reason.isNullOrBlank()) {
                         previewExpanded = !previewExpanded

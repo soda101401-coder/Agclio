@@ -60,6 +60,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 private fun describeNetworkError(e: Throwable): String = when (e) {
     is java.net.UnknownHostException -> "找不到主机名"
@@ -545,80 +546,92 @@ internal fun ServersSshPage(
             var authTab by remember(sshKey.isNotBlank()) { mutableStateOf(if (sshKey.isNotBlank()) "key" else "password") }
             Text("认证凭据", style = AgclioDesign.typography.rowTitle)
             SettingsSegments(listOf("password" to "密码", "key" to "私钥"), authTab, { authTab = it })
-            if (authTab == "password") {
-                if (sshKey.isNotBlank()) {
-                    var confirmRemoveKey by remember { mutableStateOf(false) }
-                    Hint("已配置私钥，连接时仍可使用私钥。")
-                    DsDangerRow(
-                        label = "移除私钥",
-                        detail = "需确认",
-                        icon = DsRoundedIcons.Delete,
-                        standalone = false,
-                        onClick = { confirmRemoveKey = true }
-                    )
-                    if (confirmRemoveKey) {
-                        DsConfirmDialog(
-                            title = "移除已保存私钥？",
-                            message = "将清空当前表单中的 SSH 私钥与口令。",
-                            confirmLabel = "移除",
-                            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                            destructive = true,
-                            onDismiss = { confirmRemoveKey = false },
-                            onConfirm = {
-                                confirmRemoveKey = false
-                                onSshKeyChange(""); onSshPassphraseChange(""); onSshTestStatusChange(null); onClearSaveFeedback()
+            DsSegmentedContent(
+                selected = authTab,
+                indexOf = { if (it == "password") 0 else 1 },
+                modifier = Modifier.fillMaxWidth(),
+                label = "servers_ssh_auth_tab"
+            ) { selectedAuthTab ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (selectedAuthTab == "password") {
+                        if (sshKey.isNotBlank()) {
+                            var confirmRemoveKey by remember { mutableStateOf(false) }
+                            Hint("已配置私钥，连接时仍可使用私钥。")
+                            DsDangerRow(
+                                label = "移除私钥",
+                                detail = "需确认",
+                                icon = DsRoundedIcons.Delete,
+                                standalone = false,
+                                onClick = { confirmRemoveKey = true }
+                            )
+                            if (confirmRemoveKey) {
+                                DsConfirmDialog(
+                                    title = "移除已保存私钥？",
+                                    message = "将清空当前表单中的 SSH 私钥与口令。",
+                                    confirmLabel = "移除",
+                                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                                    destructive = true,
+                                    onDismiss = { confirmRemoveKey = false },
+                                    onConfirm = {
+                                        confirmRemoveKey = false
+                                        onSshKeyChange(""); onSshPassphraseChange(""); onSshTestStatusChange(null); onClearSaveFeedback()
+                                    }
+                                )
                             }
+                        }
+                    } else {
+                        DsTextField(
+                            value = sshKey,
+                            onValueChange = { onSshKeyChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
+                            label = stringResource(R.string.servers_settings_screen_private_key_recommended),
+                            placeholder = "-----BEGIN OPENSSH PRIVATE KEY-----",
+                            singleLine = false,
+                            minLines = 3,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsJoinedActionPair(
+                            first = DsAction(
+                                label = stringResource(R.string.servers_settings_screen_choose_key_file),
+                                leadingIcon = DsRoundedIcons.Folder,
+                                onClick = onPickKeyFile
+                            ),
+                            second = DsAction(
+                                label = stringResource(R.string.servers_settings_screen_paste_key),
+                                leadingIcon = DsRoundedIcons.Paste,
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    val text = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                                    if (SshSessionFactory.looksLikePrivateKey(text)) { onSshKeyChange(text.trim()); onClearSaveFeedback() }
+                                    else AppToastHelper.showToast(context.getString(R.string.settings_no_private_key), ChatToastType.ERROR)
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (sshKey.isNotBlank()) {
+                            DsPasswordField(
+                                value = sshPassphrase,
+                                onValueChange = { onSshPassphraseChange(it); onClearSaveFeedback() },
+                                label = stringResource(R.string.servers_settings_screen_key_passphrase_if_it_has_one),
+                                showDescription = "显示口令",
+                                hideDescription = "隐藏口令",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        DsPasswordField(
+                            value = sshPass,
+                            onValueChange = { onSshPassChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
+                            label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
+                            showDescription = "显示密码",
+                            hideDescription = "隐藏密码",
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
-            } else {
-                DsTextField(
-                    value = sshKey,
-                    onValueChange = { onSshKeyChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
-                    label = stringResource(R.string.servers_settings_screen_private_key_recommended),
-                    placeholder = "-----BEGIN OPENSSH PRIVATE KEY-----",
-                    singleLine = false,
-                    minLines = 3,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DsJoinedActionPair(
-                    first = DsAction(
-                        label = stringResource(R.string.servers_settings_screen_choose_key_file),
-                        leadingIcon = DsRoundedIcons.Folder,
-                        onClick = onPickKeyFile
-                    ),
-                    second = DsAction(
-                        label = stringResource(R.string.servers_settings_screen_paste_key),
-                        leadingIcon = DsRoundedIcons.Paste,
-                        onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                            val text = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-                            if (SshSessionFactory.looksLikePrivateKey(text)) { onSshKeyChange(text.trim()); onClearSaveFeedback() }
-                            else AppToastHelper.showToast(context.getString(R.string.settings_no_private_key), ChatToastType.ERROR)
-                        }
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (sshKey.isNotBlank()) {
-                    DsPasswordField(
-                        value = sshPassphrase,
-                        onValueChange = { onSshPassphraseChange(it); onClearSaveFeedback() },
-                        label = stringResource(R.string.servers_settings_screen_key_passphrase_if_it_has_one),
-                        showDescription = "显示口令",
-                        hideDescription = "隐藏口令",
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                DsPasswordField(
-                    value = sshPass,
-                    onValueChange = { onSshPassChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
-                    label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
-                    showDescription = "显示密码",
-                    hideDescription = "隐藏密码",
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
             sshTestStatus?.let {
                 if (it.first == null) DsLoadingRow(label = it.second)

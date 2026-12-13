@@ -51,6 +51,7 @@ import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -144,7 +145,11 @@ fun ClaudeModelSheet(
         if (active != null) item("active") {
             ModelChoiceMessage(stringResource(R.string.claude_chat_controls_this_chat_is_running, active.toString()))
         }
-        if (editingGroups) item("edit") { EditGroupsBanner(AppColors.primary) { editingGroups = false } }
+        item("edit") {
+            DsExpandableContent(expanded = editingGroups) {
+                EditGroupsBanner(AppColors.primary) { editingGroups = false }
+            }
+        }
 
         if (signedOut) item("signed-out") {
             ModelChoiceMessage(stringResource(R.string.claude_chat_controls_sign_in_to_claude_code_settings_claude))

@@ -24,6 +24,7 @@ import ai.antigem.domain.model.QuotaGroup
 import ai.antigem.domain.model.QuotaSummaryResponse
 import ai.antigem.ui.components.ModelBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 /**
  * Antigravity's model picker, laid out like Claude Code's and OpenCode's: one section per quota group with its
@@ -76,7 +77,11 @@ fun ModelSelectorBottomSheet(
             if (groups.size > 1) EditGroupsAction(editing, AppColors.primary) { editing = !editing }
         }
     ) { query, noMatches, choose ->
-        if (editing) item("edit") { EditGroupsBanner(AppColors.primary) { editing = false } }
+        item("edit") {
+            DsExpandableContent(expanded = editing) {
+                EditGroupsBanner(AppColors.primary) { editing = false }
+            }
+        }
 
         var first = true
         sections.forEach { section ->

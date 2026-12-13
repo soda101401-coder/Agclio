@@ -55,6 +55,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.animateContentSize
 
 private const val OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 
@@ -301,13 +303,19 @@ private fun ProviderCard(
             if (p.models.isEmpty()) {
                 Text(stringResource(R.string.claude_providers_page_none_yet_open_edit_to_add_model), style = AgclioDesign.typography.rowSubtitle, color = muted)
             }
-            (if (expanded) p.models else p.models.take(5)).forEach { m ->
-                Column(Modifier.padding(vertical = 3.dp)) {
-                    Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
-                    Text(
-                        listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() }, m.contextLabel(p) ?: "上下文未知", m.thinkingLabel(p)).joinToString(" · "),
-                        style = AgclioDesign.typography.codeInline, color = muted
-                    )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
+            ) {
+                (if (expanded) p.models else p.models.take(5)).forEach { m ->
+                    Column(Modifier.padding(vertical = 3.dp)) {
+                        Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
+                        Text(
+                            listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() }, m.contextLabel(p) ?: "上下文未知", m.thinkingLabel(p)).joinToString(" · "),
+                            style = AgclioDesign.typography.codeInline, color = muted
+                        )
+                    }
                 }
             }
         }

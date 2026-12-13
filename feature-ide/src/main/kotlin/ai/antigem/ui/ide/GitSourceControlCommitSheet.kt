@@ -7,6 +7,7 @@ import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsAction
@@ -17,10 +18,13 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsGroupedCardColor
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -139,7 +143,12 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
     }
 
     val displayHash = details?.shortHash?.ifBlank { reference.hash.take(7) } ?: reference.hash
-    val sheetFraction = if (!loading && details == null && error != null) 0.56f else 0.82f
+    val targetSheetFraction = if (!loading && details == null && error != null) 0.56f else 0.82f
+    val sheetFraction by animateFloatAsState(
+        targetValue = targetSheetFraction,
+        animationSpec = AppMotion.Springs.disclosureFloat(AgclioDesign.reducedMotion),
+        label = "commit_sheet_fraction"
+    )
     val scheme = MaterialTheme.colorScheme
     val cardColor = scheme.surfaceContainerHigh
     val hairlineBorder = scheme.outlineVariant.copy(alpha = 0.45f)
@@ -267,8 +276,18 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                     .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                when {
-                    loading -> {
+                val bodyState = when {
+                    loading -> 0
+                    details == null -> 1
+                    else -> 2
+                }
+                DsMorphingContent(
+                    targetState = bodyState,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "commit_sheet_body"
+                ) { state ->
+                    when (state) {
+                        0 -> {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -284,7 +303,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             )
                         }
                     }
-                    details == null -> {
+                        1 -> {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -372,8 +391,12 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             }
                         }
                     }
-                    else -> {
-                        val commit = details!!
+                        else -> {
+                            val commit = details ?: return@DsMorphingContent
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                            ) {
                         error?.let { errText ->
                             Text(
                                 text = errText,
@@ -575,26 +598,30 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                 }
                             }
                         }
+                            }
+                        }
                     }
                 }
             }
 
             // Pinned Footer
-            if (details != null) {
-                DsHairlineDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsButton(
-                        text = "复制完整 SHA",
-                        onClick = { copyHash(details!!.hash, "已复制完整 SHA") },
-                        kind = DsButtonKind.TEXT,
-                        leadingIcon = DsRoundedIcons.Copy,
-                        size = DsButtonSize.COMPACT
-                    )
+            DsExpandableContent(expanded = details != null) {
+                details?.let { commit ->
+                    DsHairlineDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DsButton(
+                            text = "复制完整 SHA",
+                            onClick = { copyHash(commit.hash, "已复制完整 SHA") },
+                            kind = DsButtonKind.TEXT,
+                            leadingIcon = DsRoundedIcons.Copy,
+                            size = DsButtonSize.COMPACT
+                        )
+                    }
                 }
             }
         }

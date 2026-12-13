@@ -12,6 +12,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsStatusPill
@@ -85,21 +86,32 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                     ) {
                         DsStatusPill(label = phaseLabel, tone = phaseTone)
-                        if (editing) {
-                            DsTextField(
-                                value = editDraft,
-                                onValueChange = { editDraft = it },
-                                placeholder = "输入当前目标",
-                                singleLine = false,
-                                maxLines = 4,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
-                            Text(
-                                text = current.objective,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                        DsMorphingContent(
+                            targetState = editing,
+                            modifier = Modifier.fillMaxWidth(),
+                            direction = { from, to ->
+                                if (!from && to) 1
+                                else if (from && !to) -1
+                                else 0
+                            },
+                            label = "dsh_goal_body",
+                        ) { isEditing ->
+                            if (isEditing) {
+                                DsTextField(
+                                    value = editDraft,
+                                    onValueChange = { editDraft = it },
+                                    placeholder = "输入当前目标",
+                                    singleLine = false,
+                                    maxLines = 4,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                Text(
+                                    text = current.objective,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                         errorMsg?.let { err ->
                             Text(
@@ -111,65 +123,81 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                     }
                 }
 
-                if (editing) {
-                    DsActionPair(
-                        secondaryLabel = "取消",
-                        primaryLabel = "保存目标",
-                        secondaryEnabled = !busy,
-                        primaryEnabled = !busy && editDraft.isNotBlank(),
-                        onSecondary = {
-                            editing = false
-                            errorMsg = null
-                        },
-                        onPrimary = {
-                            val trimmed = editDraft.trim()
-                            if (trimmed.isEmpty()) return@DsActionPair
-                            scope.launch {
-                                busy = true
+                DsMorphingContent(
+                    targetState = editing,
+                    modifier = Modifier.fillMaxWidth(),
+                    direction = { from, to ->
+                        if (!from && to) 1
+                        else if (from && !to) -1
+                        else 0
+                    },
+                    label = "dsh_goal_actions",
+                ) { isEditing ->
+                    if (isEditing) {
+                        DsActionPair(
+                            secondaryLabel = "取消",
+                            primaryLabel = "保存目标",
+                            secondaryEnabled = !busy,
+                            primaryEnabled = !busy && editDraft.isNotBlank(),
+                            onSecondary = {
+                                editing = false
                                 errorMsg = null
-                                backend.editGoal(trimmed)
-                                    .onSuccess { editing = false }
-                                    .onFailure { errorMsg = it.message ?: "保存失败" }
-                                busy = false
-                            }
-                        }
-                    )
-                } else {
-                    val isPaused = current.phase == "paused"
-                    DsJoinedActionPair(
-                        first = DsAction(
-                            label = if (isPaused) "恢复目标" else "暂停目标",
-                            leadingIcon = if (isPaused) DsRoundedIcons.Play else DsRoundedIcons.Pause,
-                            enabled = !busy,
-                            onClick = {
+                            },
+                            onPrimary = {
+                                val trimmed = editDraft.trim()
+                                if (trimmed.isEmpty()) return@DsActionPair
                                 scope.launch {
                                     busy = true
                                     errorMsg = null
-                                    val res = if (isPaused) backend.resumeGoal() else backend.pauseGoal()
-                                    res.onFailure { errorMsg = it.message ?: "操作失败" }
+                                    backend.editGoal(trimmed)
+                                        .onSuccess { editing = false }
+                                        .onFailure { errorMsg = it.message ?: "保存失败" }
                                     busy = false
                                 }
                             }
-                        ),
-                        second = DsAction(
-                            label = "编辑目标",
-                            leadingIcon = DsRoundedIcons.Edit,
-                            enabled = !busy,
-                            onClick = {
-                                editDraft = current.objective
-                                editing = true
-                                errorMsg = null
-                            }
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                        ) {
+                            val isPaused = current.phase == "paused"
+                            DsJoinedActionPair(
+                                first = DsAction(
+                                    label = if (isPaused) "恢复目标" else "暂停目标",
+                                    leadingIcon = if (isPaused) DsRoundedIcons.Play else DsRoundedIcons.Pause,
+                                    enabled = !busy,
+                                    onClick = {
+                                        scope.launch {
+                                            busy = true
+                                            errorMsg = null
+                                            val res = if (isPaused) backend.resumeGoal() else backend.pauseGoal()
+                                            res.onFailure { errorMsg = it.message ?: "操作失败" }
+                                            busy = false
+                                        }
+                                    }
+                                ),
+                                second = DsAction(
+                                    label = "编辑目标",
+                                    leadingIcon = DsRoundedIcons.Edit,
+                                    enabled = !busy,
+                                    onClick = {
+                                        editDraft = current.objective
+                                        editing = true
+                                        errorMsg = null
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
 
-                    DsDangerRow(
-                        label = "清除当前目标",
-                        detail = "清除后不再持续对齐此目标",
-                        enabled = !busy,
-                        onClick = { confirmClear = true },
-                    )
+                            DsDangerRow(
+                                label = "清除当前目标",
+                                detail = "清除后不再持续对齐此目标",
+                                enabled = !busy,
+                                onClick = { confirmClear = true },
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -44,6 +44,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.animateContentSize
 
 private data class McpPreset(
     val name: String,
@@ -298,7 +300,8 @@ internal fun McpSubScreen(
                             DsHintBanner(
                                 text = if (isErrorExpanded) server.error.orEmpty() else server.error.orEmpty().take(160),
                                 icon = DsRoundedIcons.Warning,
-                                tone = DsStatusTone.DANGER
+                                tone = DsStatusTone.DANGER,
+                                modifier = Modifier.animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
                             )
                         }
                         if (server.tools.isNotEmpty()) {

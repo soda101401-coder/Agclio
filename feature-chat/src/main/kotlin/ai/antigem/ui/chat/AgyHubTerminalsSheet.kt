@@ -82,7 +82,7 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                                 enabled = !busy && validIdentity, onClick = { selected = terminal }
                             )
                         }
-                        if (expanded && !validIdentity) {
+                        DsExpandableContent(expanded = expanded && !validIdentity) {
                             DsSectionFooter(text = "原生终端身份不完整，无法安全关闭。")
                         }
                     }

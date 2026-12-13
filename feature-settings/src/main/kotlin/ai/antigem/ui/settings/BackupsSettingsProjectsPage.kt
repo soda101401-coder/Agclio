@@ -68,6 +68,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 data class ProjectBackupManifestItem(
     val name: String,
@@ -370,14 +372,20 @@ internal fun ProjectsBackupRestorePage(
 
                 Spacer(modifier = Modifier.height(AgclioDesign.spacing.lg))
 
-                if (selectedTab == 0) {
+                DsSegmentedContent(
+                    selected = selectedTab,
+                    indexOf = { it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    label = "backup_projects_tab"
+                ) { activeTab ->
+                if (activeTab == 0) {
                     // ==========================================
                     // TAB 0: BACKUP PROJECTS
                     // ==========================================
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
+                        modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -554,8 +562,7 @@ internal fun ProjectsBackupRestorePage(
                     // ==========================================
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -655,11 +662,11 @@ internal fun ProjectsBackupRestorePage(
                             )
                         }
 
-                        if (conflictStrategy == "overwrite") {
+                        DsExpandableContent(expanded = conflictStrategy == "overwrite") {
                             BackupNote(stringResource(R.string.settings_dialog_overwrites_matching_files_directly_inside_target_direc))
                         }
 
-                        if (useCustomRestoreDir) {
+                        DsExpandableContent(expanded = useCustomRestoreDir) {
                             DsTextField(
                                 value = customRestoreDir,
                                 onValueChange = { customRestoreDir = it },
@@ -719,6 +726,7 @@ internal fun ProjectsBackupRestorePage(
                             )
                         }
                     }
+                }
                 }
             }
         }

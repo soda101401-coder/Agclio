@@ -11,6 +11,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
@@ -89,7 +90,21 @@ internal fun CodexGoalCardContent(
         if (busy) DsLoadingRow(label = "正在同步执行目标…")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
-        if (goal == null || editing) {
+        DsMorphingContent(
+            targetState = goal == null || editing,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { from, to ->
+                if (!from && to) 1
+                else if (from && !to) -1
+                else 0
+            },
+            label = "codex_goal_mode",
+        ) { editMode ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm + 2.dp)
+        ) {
+        if (editMode || goal == null) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -142,8 +157,7 @@ internal fun CodexGoalCardContent(
                     editing = false
                 }
             )
-            return@Column
-        }
+        } else {
 
         // Single-row compact status & telemetry header
         val tone = when (goal.status) {
@@ -238,6 +252,9 @@ internal fun CodexGoalCardContent(
             enabled = loaded && !busy,
             onClick = onRequestClear
         )
+        }
+        }
+        }
     }
 }
 

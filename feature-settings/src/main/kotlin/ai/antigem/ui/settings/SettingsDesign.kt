@@ -111,6 +111,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 object SettingsDesign {
     val PageGutter: Dp @Composable get() = AgclioDesign.spacing.lg
@@ -692,8 +693,15 @@ internal fun <T> AgentModeSetting(options: List<T>, selected: T, label: @Composa
     description: @Composable (T) -> String, onSelect: (T) -> Unit) {
     SettingsContentCard {
         SettingsSegments(options.map { it to label(it) }, selected, onSelect)
-        Text(description(selected), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+        DsMorphingContent(
+            targetState = selected,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            direction = { from, to -> options.indexOf(to).compareTo(options.indexOf(from)) },
+            label = "agent_mode_description"
+        ) { current ->
+            Text(description(current), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -754,29 +762,47 @@ internal fun ComponentUpdateActions(
         enabled = enabled && !busy && !check.checking, busy = check.checking) {
         if (isCurrent()) check.start(scope, queryLatest) else check.targetChanged()
     }
-    check.result?.exceptionOrNull()?.let {
-        DsHintBanner(text = stringResource(R.string.agclio_component_check_failed, it.message.orEmpty()), tone = DsStatusTone.DANGER)
-    }
-    check.result?.getOrNull()?.let { latest ->
-        val comparison = installedVersion?.let {
-            if (it == latest) 0 else ai.antigem.data.local.SharedTools.compareCliVersions(latest, it)
-        }
-        val message = when {
-            comparison == 0 -> stringResource(R.string.agclio_component_up_to_date, latest)
-            comparison != null && comparison < 0 -> stringResource(R.string.agclio_component_current_newer, latest)
-            comparison != null -> stringResource(R.string.plugin_repositories_tab_update_available, installedVersion.orEmpty(), latest)
-            else -> stringResource(R.string.agclio_component_version_unknown, latest)
-        }
-        Text(message, style = AgclioDesign.typography.rowSubtitle,
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xxs),
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (comparison == null || comparison > 0) {
-            AgentSettingAction(stringResource(R.string.agclio_cli_update), DsRoundedIcons.Download,
-                enabled = enabled && !busy && !check.checking) {
-                if (isCurrent()) {
-                    check.clear()
-                    onUpdate()
-                } else check.targetChanged()
+    val updateResult = check.result
+    DsExpandableContent(expanded = updateResult != null) {
+        DsMorphingContent(
+            targetState = updateResult,
+            modifier = Modifier.fillMaxWidth(),
+            contentKey = { r ->
+                when {
+                    r == null -> 0
+                    r.isFailure -> 1
+                    else -> 2
+                }
+            },
+            label = "component_update_result"
+        ) { res ->
+            Column(Modifier.fillMaxWidth()) {
+                res?.exceptionOrNull()?.let {
+                    DsHintBanner(text = stringResource(R.string.agclio_component_check_failed, it.message.orEmpty()), tone = DsStatusTone.DANGER)
+                }
+                res?.getOrNull()?.let { latest ->
+                    val comparison = installedVersion?.let {
+                        if (it == latest) 0 else ai.antigem.data.local.SharedTools.compareCliVersions(latest, it)
+                    }
+                    val message = when {
+                        comparison == 0 -> stringResource(R.string.agclio_component_up_to_date, latest)
+                        comparison != null && comparison < 0 -> stringResource(R.string.agclio_component_current_newer, latest)
+                        comparison != null -> stringResource(R.string.plugin_repositories_tab_update_available, installedVersion.orEmpty(), latest)
+                        else -> stringResource(R.string.agclio_component_version_unknown, latest)
+                    }
+                    Text(message, style = AgclioDesign.typography.rowSubtitle,
+                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xxs),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (comparison == null || comparison > 0) {
+                        AgentSettingAction(stringResource(R.string.agclio_cli_update), DsRoundedIcons.Download,
+                            enabled = enabled && !busy && !check.checking) {
+                            if (isCurrent()) {
+                                check.clear()
+                                onUpdate()
+                            } else check.targetChanged()
+                        }
+                    }
+                }
             }
         }
     }
@@ -896,31 +922,39 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
     var expanded by remember(action) { mutableStateOf(false) }
     val title = stringResource(if (action == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
     Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm)) {
-        if (active) {
-            ComponentTransferProgress(
-                label = stringResource(R.string.agclio_cli_running, title),
-                downloaded = local?.downloadedBytes,
-                total = local?.totalBytes,
-                processingLabel = if (local?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null
-            )
-            if (local != null && agent != null) {
-                DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = DsButtonKind.TEXT,
-                    onClick = { local.runtimeId?.let { LocalCliJobs.cancel(it, agent) } })
-            }
-        } else {
-            val status = when (result) {
-                0 -> stringResource(R.string.agclio_cli_complete, title)
-                null -> stringResource(R.string.agclio_cli_finished, title)
-                130 -> if (local != null) "已取消" else stringResource(R.string.main_ui_finished_exit, result.toString())
-                else -> stringResource(R.string.main_ui_finished_exit, result.toString())
-            }
-            if (result != null && result != 0 && !(local != null && result == 130)) DsHintBanner(text = status, tone = DsStatusTone.DANGER)
-            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                if (result == 0) DsSelectionCheck()
-                Text(status, style = AgclioDesign.typography.rowSubtitle)
+        DsMorphingContent(
+            targetState = active,
+            modifier = Modifier.fillMaxWidth(),
+            label = "agent_cli_job_feedback"
+        ) { isActive ->
+            Column(Modifier.fillMaxWidth()) {
+                if (isActive) {
+                    ComponentTransferProgress(
+                        label = stringResource(R.string.agclio_cli_running, title),
+                        downloaded = local?.downloadedBytes,
+                        total = local?.totalBytes,
+                        processingLabel = if (local?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null
+                    )
+                    if (local != null && agent != null) {
+                        DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = DsButtonKind.TEXT,
+                            onClick = { local.runtimeId?.let { LocalCliJobs.cancel(it, agent) } })
+                    }
+                } else {
+                    val status = when (result) {
+                        0 -> stringResource(R.string.agclio_cli_complete, title)
+                        null -> stringResource(R.string.agclio_cli_finished, title)
+                        130 -> if (local != null) "已取消" else stringResource(R.string.main_ui_finished_exit, result.toString())
+                        else -> stringResource(R.string.main_ui_finished_exit, result.toString())
+                    }
+                    if (result != null && result != 0 && !(local != null && result == 130)) DsHintBanner(text = status, tone = DsStatusTone.DANGER)
+                    else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        if (result == 0) DsSelectionCheck()
+                        Text(status, style = AgclioDesign.typography.rowSubtitle)
+                    }
+                }
             }
         }
-        if (output.isNotBlank()) {
+        DsExpandableContent(expanded = output.isNotBlank()) {
             DsDisclosureHeader(stringResource(R.string.agclio_cli_log), expanded, { expanded = !expanded }, compact = true)
             DsExpandableContent(expanded) {
                 DsTextLogPanel(text = output)

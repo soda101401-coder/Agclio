@@ -43,6 +43,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.ide.IdeExecutionRequest
 import ai.antigem.ui.ide.IdeExecutionRunnerSheet
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 /**
  * Runs a chat bash command in a fresh interactive terminal over the chat. The user first sees (and can edit) the command;
@@ -61,24 +62,32 @@ fun ChatCommandRunDialog(command: String, onDismiss: () -> Unit) {
             usePlatformDefaultWidth = false
         )
     ) {
-        if (running != null) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ai.antigem.theme.AppColors.editorBg,
-                border = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorBorder),
-                modifier = Modifier
-                    .fillMaxWidth(0.97f)
-                    .fillMaxHeight(0.92f)
-                    .clip(RoundedCornerShape(16.dp))
-            ) {
-                IdeExecutionRunnerSheet(request = running, onClose = onDismiss)
+        DsMorphingContent(
+            targetState = running != null,
+            direction = { from, to -> if (to && !from) 1 else -1 },
+            contentAlignment = Alignment.Center,
+            label = "chat_command_run_dialog"
+        ) { isRunning ->
+            val activeRequest = running
+            if (isRunning && activeRequest != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ai.antigem.theme.AppColors.editorBg,
+                    border = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorBorder),
+                    modifier = Modifier
+                        .fillMaxWidth(0.97f)
+                        .fillMaxHeight(0.92f)
+                        .clip(RoundedCornerShape(16.dp))
+                ) {
+                    IdeExecutionRunnerSheet(request = activeRequest, onClose = onDismiss)
+                }
+            } else {
+                CommandConfirmCard(
+                    initial = command,
+                    onCancel = onDismiss,
+                    onRun = { cmd -> request = IdeExecutionRequest(profileName = "Chat command", command = cmd) }
+                )
             }
-        } else {
-            CommandConfirmCard(
-                initial = command,
-                onCancel = onDismiss,
-                onRun = { cmd -> request = IdeExecutionRequest(profileName = "Chat command", command = cmd) }
-            )
         }
     }
 }

@@ -67,6 +67,10 @@ import ai.antigem.theme.QuotaAmber
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import kotlinx.serialization.json.JsonPrimitive
+import ai.antigem.theme.AppMotion
+import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsSegmentedContent
+import androidx.compose.animation.animateContentSize
 
 private fun activeProjectPath(): String? =
     ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }
@@ -214,6 +218,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                         .background(QuotaRed.copy(alpha = 0.08f))
+                        .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
                         .clickable { expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name }
                 ) {
                     Text(err, style = AgclioDesign.typography.rowSubtitle, color = QuotaRed, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
@@ -331,45 +336,58 @@ private fun AddMcpDialog(
             ai.antigem.ui.settings.SettingsSegments(
                 listOf("user" to "所有项目", "local" to "本项目（仅我）", "project" to "本项目（.mcp.json）")
                     .filter { it.first == "user" || cwd != null }, scope, { scope = it })
-            if (transport == "stdio") {
-                DsTextField(
-                    value = command,
-                    onValueChange = { command = it },
-                    label = stringResource(R.string.claude_settings_screen_command_and_arguments),
-                    placeholder = "npx -y @modelcontextprotocol/server-filesystem /sdcard",
-                    singleLine = false,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DsTextField(
-                    value = pairs,
-                    onValueChange = { pairs = it },
-                    label = stringResource(R.string.claude_settings_screen_environment_key_value_per_line),
-                    singleLine = false,
-                    minLines = 2,
+            DsSegmentedContent(
+                selected = transport,
+                indexOf = { when (it) { "stdio" -> 0; "http" -> 1; else -> 2 } },
+                contentKey = { it == "stdio" },
+                modifier = Modifier.fillMaxWidth(),
+                label = "claude_mcp_transport"
+            ) { selectedTransport ->
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = "API_KEY=your_value",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                )
-            } else {
-                DsTextField(
-                    value = url,
-                    onValueChange = { url = it.trim() },
-                    label = "URL",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "https://example.com/mcp",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                )
-                DsTextField(
-                    value = pairs,
-                    onValueChange = { pairs = it },
-                    label = stringResource(R.string.claude_settings_screen_headers_name_value_per_line),
-                    singleLine = false,
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "Authorization: Bearer ...",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                )
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (selectedTransport == "stdio") {
+                        DsTextField(
+                            value = command,
+                            onValueChange = { command = it },
+                            label = stringResource(R.string.claude_settings_screen_command_and_arguments),
+                            placeholder = "npx -y @modelcontextprotocol/server-filesystem /sdcard",
+                            singleLine = false,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsTextField(
+                            value = pairs,
+                            onValueChange = { pairs = it },
+                            label = stringResource(R.string.claude_settings_screen_environment_key_value_per_line),
+                            singleLine = false,
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "API_KEY=your_value",
+                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                        )
+                    } else {
+                        DsTextField(
+                            value = url,
+                            onValueChange = { url = it.trim() },
+                            label = "URL",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "https://example.com/mcp",
+                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                        )
+                        DsTextField(
+                            value = pairs,
+                            onValueChange = { pairs = it },
+                            label = stringResource(R.string.claude_settings_screen_headers_name_value_per_line),
+                            singleLine = false,
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "Authorization: Bearer ...",
+                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                        )
+                    }
+                }
             }
         }
     }
@@ -460,18 +478,23 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
                             onClick = { noteToDelete = f.name }
                         )
                     }
-                    if (open) {
-                        SettingsInsetBlock(Modifier.fillMaxWidth()) {
-                            Text(f.content, style = AgclioDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(AgclioDesign.spacing.sm))
-                        }
-                        if (cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
-                            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                            DsButton(
-                                text = "复制到公共项目记忆",
-                                kind = DsButtonKind.SECONDARY,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { noteToShare = Triple(a.dir, f, storageScope) }
-                            )
+                    DsExpandableContent(expanded = open) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                        ) {
+                            SettingsInsetBlock(Modifier.fillMaxWidth()) {
+                                Text(f.content, style = AgclioDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(AgclioDesign.spacing.sm))
+                            }
+                            if (cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
+                                !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                                DsButton(
+                                    text = "复制到公共项目记忆",
+                                    kind = DsButtonKind.SECONDARY,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { noteToShare = Triple(a.dir, f, storageScope) }
+                                )
+                            }
                         }
                     }
                 }
@@ -494,33 +517,47 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
             })
         Spacer(Modifier.height(8.dp))
         val m = memory
-        if (m == null) {
-            if (memoryError != null) {
-                DsHintBanner(text = memoryError.orEmpty(), tone = DsStatusTone.DANGER)
-            } else {
-                DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+        val memoryEditorState = Triple(scope, m == null, memoryError != null)
+        DsMorphingContent(
+            targetState = memoryEditorState,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { from, to ->
+                val fromIdx = if (from.first == "user") 0 else 1
+                val toIdx = if (to.first == "user") 0 else 1
+                toIdx.compareTo(fromIdx)
+            },
+            label = "claude_memory_editor"
+        ) { (currentScope, isNull, hasError) ->
+            Column(Modifier.fillMaxWidth()) {
+                if (isNull || m == null) {
+                    if (hasError) {
+                        DsHintBanner(text = memoryError.orEmpty(), tone = DsStatusTone.DANGER)
+                    } else {
+                        DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+                    }
+                } else {
+                    Hint(
+                        (if (currentScope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +
+                            m.path + if (!m.exists) "（保存时创建）" else ""
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    DsTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        placeholder = stringResource(R.string.claude_settings_screen_instructions_claude_follows_in_every_chat_prefer),
+                        singleLine = false,
+                        minLines = 8,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    DsButton(
+                        text = stringResource(R.string.claude_providers_page_save),
+                        onClick = { deps.config.saveMemory(currentScope, if (currentScope == "project") cwd else null, text) },
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = text != m.content
+                    )
+                }
             }
-        } else {
-            Hint(
-                (if (scope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +
-                    m.path + if (!m.exists) "（保存时创建）" else ""
-            )
-            Spacer(Modifier.height(6.dp))
-            DsTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = stringResource(R.string.claude_settings_screen_instructions_claude_follows_in_every_chat_prefer),
-                singleLine = false,
-                minLines = 8,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            DsButton(
-                text = stringResource(R.string.claude_providers_page_save),
-                onClick = { deps.config.saveMemory(scope, if (scope == "project") cwd else null, text) },
-                kind = DsButtonKind.PRIMARY,
-                enabled = text != m.content
-            )
         }
     }
 

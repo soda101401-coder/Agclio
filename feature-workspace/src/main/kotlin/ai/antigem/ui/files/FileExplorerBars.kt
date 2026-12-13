@@ -631,61 +631,79 @@ internal fun FileExplorerBottomBar(
                 }
             }
         }
-        if (state.showClipboard && ExplorerClipboard.entries.isNotEmpty() && !state.selecting) {
-            // files from the other tab can be pasted here only where that tab exists (and not into a picker)
-            val clipSide = ExplorerClipboard.side
-            val pasteable = clipSide == state.side || state.phoneTab
-            ClipboardBar(
-                count = ExplorerClipboard.entries.size,
-                firstName = ExplorerClipboard.entries.first().name,
-                move = ExplorerClipboard.move,
-                enabled = state.busy == null && state.loaded && pasteable,
-                fromLabel = if (clipSide == state.side) null else if (clipSide == ExplorerSide.PHONE) stringResource(R.string.workspace_file_from_phone) else stringResource(R.string.workspace_file_from_bridge, bridgeTabName(context)),
-                onPaste = {
-                    if (!ExplorerClipboard.isCurrent()) {
-                        ExplorerClipboard.clear()
-                        state.snack("剪贴板所属连接或 HOME 已切换，请重新选择文件。")
-                    } else state.transfer(ExplorerClipboard.entries.toList(), state.path, ExplorerClipboard.move, null, from = clipSide, to = state.side)
-                },
-                onCancel = { ExplorerClipboard.clear() }
-            )
+        val clipVisible = state.showClipboard && ExplorerClipboard.entries.isNotEmpty() && !state.selecting
+        var lastClipCount by remember { mutableIntStateOf(0) }
+        var lastClipFirstName by remember { mutableStateOf("") }
+        var lastClipMove by remember { mutableStateOf(false) }
+        var lastClipSide by remember { mutableStateOf(state.side) }
+        if (ExplorerClipboard.entries.isNotEmpty()) {
+            lastClipCount = ExplorerClipboard.entries.size
+            lastClipFirstName = ExplorerClipboard.entries.first().name
+            lastClipMove = ExplorerClipboard.move
+            lastClipSide = ExplorerClipboard.side
+        }
+        DsExpandableContent(expanded = clipVisible, modifier = Modifier.fillMaxWidth()) {
+            if (lastClipCount > 0) {
+                // files from the other tab can be pasted here only where that tab exists (and not into a picker)
+                val clipSide = lastClipSide
+                val pasteable = clipSide == state.side || state.phoneTab
+                ClipboardBar(
+                    count = lastClipCount,
+                    firstName = lastClipFirstName,
+                    move = lastClipMove,
+                    enabled = state.busy == null && state.loaded && pasteable,
+                    fromLabel = if (clipSide == state.side) null else if (clipSide == ExplorerSide.PHONE) stringResource(R.string.workspace_file_from_phone) else stringResource(R.string.workspace_file_from_bridge, bridgeTabName(context)),
+                    onPaste = {
+                        if (!ExplorerClipboard.isCurrent()) {
+                            ExplorerClipboard.clear()
+                            state.snack("剪贴板所属连接或 HOME 已切换，请重新选择文件。")
+                        } else state.transfer(ExplorerClipboard.entries.toList(), state.path, ExplorerClipboard.move, null, from = clipSide, to = state.side)
+                    },
+                    onCancel = { ExplorerClipboard.clear() }
+                )
+            }
         }
         val onSave = state.onSave
         val onConfirmFolder = state.onConfirmFolder
-        if (onSave != null && !state.selecting) {
-            SaveBar(
-                name = state.saveName,
-                folderName = folderName,
-                onName = { state.saveName = it },
-                enabled = state.loaded && state.saveName.isNotBlank() && !state.saveName.contains('/'),
-                onSave = {
-                    val n = state.saveName.trim()
-                    val folder = state.path
-                    // checked now, not against the listing from when the folder was opened (a file may have
-                    // been created there since: an earlier save, the agent, another app)
-                    if (state.checkListing()) state.scope.launch {
-                        val generation = state.listingGeneration
-                        val result = if (state.side == ExplorerSide.BRIDGE)
-                            FileExplorerApi.listScoped(folder, state.listedConnection, state.listedMarker)
-                        else PhoneSource.list(folder)
-                        if (generation != state.listingGeneration || folder != state.path || !state.checkListing()) return@launch
-                        result.onSuccess { listing ->
-                            if (listing.entries.any { it.name == n }) state.confirmOverwrite = n else onSave(folder, n)
-                        }.onFailure { state.snack(it.message ?: "无法检查目标文件是否已存在。") }
+        DsExpandableContent(expanded = onSave != null && !state.selecting, modifier = Modifier.fillMaxWidth()) {
+            onSave?.let { saveAction ->
+                SaveBar(
+                    name = state.saveName,
+                    folderName = folderName,
+                    onName = { state.saveName = it },
+                    enabled = state.loaded && state.saveName.isNotBlank() && !state.saveName.contains('/'),
+                    onSave = {
+                        val n = state.saveName.trim()
+                        val folder = state.path
+                        // checked now, not against the listing from when the folder was opened (a file may have
+                        // been created there since: an earlier save, the agent, another app)
+                        if (state.checkListing()) state.scope.launch {
+                            val generation = state.listingGeneration
+                            val result = if (state.side == ExplorerSide.BRIDGE)
+                                FileExplorerApi.listScoped(folder, state.listedConnection, state.listedMarker)
+                            else PhoneSource.list(folder)
+                            if (generation != state.listingGeneration || folder != state.path || !state.checkListing()) return@launch
+                            result.onSuccess { listing ->
+                                if (listing.entries.any { it.name == n }) state.confirmOverwrite = n else saveAction(folder, n)
+                            }.onFailure { state.snack(it.message ?: "无法检查目标文件是否已存在。") }
+                        }
                     }
-                }
-            )
-        } else if (onConfirmFolder != null && !state.selecting) {
-            ConfirmFolderBar(
-                folderName = folderName,
-                path = state.path,
-                label = confirmLabel,
-                storageHint = localStorageHint(context, state.side),
-                enabled = state.loaded && state.busy == null
-            ) {
-                if (state.checkListing()) {
-                    val confirmAt = state.onConfirmFolderAt
-                    if (confirmAt != null) confirmAt(state.path, state.side) else onConfirmFolder(state.path)
+                )
+            }
+        }
+        DsExpandableContent(expanded = onSave == null && onConfirmFolder != null && !state.selecting, modifier = Modifier.fillMaxWidth()) {
+            onConfirmFolder?.let { confirmFolderAction ->
+                ConfirmFolderBar(
+                    folderName = folderName,
+                    path = state.path,
+                    label = confirmLabel,
+                    storageHint = localStorageHint(context, state.side),
+                    enabled = state.loaded && state.busy == null
+                ) {
+                    if (state.checkListing()) {
+                        val confirmAt = state.onConfirmFolderAt
+                        if (confirmAt != null) confirmAt(state.path, state.side) else confirmFolderAction(state.path)
+                    }
                 }
             }
         }
@@ -1158,101 +1176,108 @@ internal fun FileExplorerFloatingBottomDock(
             modifier = Modifier.height(dockHeight),
         ) {
             Box(Modifier.padding(4.dp)) {
-            if (state.phoneTab) {
-                val bridgeIcon = if (state.isRemote) DsRoundedIcons.Monitor else DsRoundedIcons.Terminal
-                val options = listOf(
-                    DsSegmentOption(ExplorerSide.BRIDGE, bridgeTabName(context)),
-                    DsSegmentOption(ExplorerSide.PHONE, phoneTabName(context))
-                )
-                DsSlidingSelector(
-                    options = options,
-                    selected = state.side,
-                    onSelect = { target ->
-                        if (target != state.side && state.busy == null) {
-                            if (state.showTabs) {
-                                val existing = state.tabs.indexOfFirst { it.side == target }
-                                if (existing >= 0) state.openTab(existing) else state.addTab(target)
-                            } else {
-                                state.switchSide(target)
-                            }
-                        }
-                    },
+                DsMorphingContent(
+                    targetState = state.phoneTab,
                     modifier = Modifier.fillMaxHeight(),
-                    style = DsSlidingSelectorStyle.Soft,
-                    enabled = state.busy == null,
-                    interactionEnabled = state.busy == null,
-                    dragToSelect = true,
-                    contentPadding = PaddingValues(0.dp),
-                    itemSpacing = 2.dp,
-                    itemContentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp),
-                    minItemHeight = 50.dp
-                ) { option, isHighlighted, contentColor ->
-                    FloatingDockTabContent(
-                        icon = if (option.value == ExplorerSide.BRIDGE) bridgeIcon else DsRoundedIcons.Device,
-                        label = option.label,
-                        highlighted = isHighlighted,
-                        contentColor = contentColor
-                    )
-                }
-            } else {
-                val currentPath = state.path.trimEnd('/')
-                val atHome = currentPath == "~" || (state.home.isNotBlank() && currentPath == state.home.trimEnd('/'))
-                val projectsPath = state.roots.firstOrNull { it.kind == "projects" }?.path
-                    ?: state.projects.firstOrNull()?.path?.let(::parentOf)
-                val selectedScope = when {
-                    atHome -> LocalDockScope.HOME
-                    projectsPath?.trimEnd('/') == currentPath -> LocalDockScope.PROJECTS
-                    else -> LocalDockScope.OTHER
-                }
-                val options = listOf(
-                    DsSegmentOption(LocalDockScope.HOME, stringResource(R.string.workspace_file_home)),
-                    DsSegmentOption(LocalDockScope.PROJECTS, stringResource(R.string.agy_cloud_ui_projects))
-                )
-                DsSlidingSelector(
-                    options = options,
-                    selected = selectedScope,
-                    onSelect = { target ->
-                        if (state.busy != null) return@DsSlidingSelector
-                        when (target) {
-                            LocalDockScope.HOME -> if (!atHome) state.go("~")
-                            LocalDockScope.PROJECTS -> {
-                                if (projectsPath != null && projectsPath.trimEnd('/') != currentPath) {
-                                    state.go(projectsPath)
-                                } else {
-                                    state.scope.launch {
-                                        val loadedRoots = state.src().roots().second
-                                        state.roots = loadedRoots
-                                        val resolved = loadedRoots.firstOrNull { it.kind == "projects" }?.path
-                                            ?: state.projects.firstOrNull()?.path?.let(::parentOf)
-                                        if (resolved != null && resolved.trimEnd('/') != currentPath) {
-                                            state.go(resolved)
-                                        } else {
-                                            state.placesOpen = true
-                                        }
+                    contentAlignment = Alignment.Center,
+                    label = "file_explorer_dock_mode"
+                ) { isPhoneTab ->
+                    if (isPhoneTab) {
+                        val bridgeIcon = if (state.isRemote) DsRoundedIcons.Monitor else DsRoundedIcons.Terminal
+                        val options = listOf(
+                            DsSegmentOption(ExplorerSide.BRIDGE, bridgeTabName(context)),
+                            DsSegmentOption(ExplorerSide.PHONE, phoneTabName(context))
+                        )
+                        DsSlidingSelector(
+                            options = options,
+                            selected = state.side,
+                            onSelect = { target ->
+                                if (target != state.side && state.busy == null) {
+                                    if (state.showTabs) {
+                                        val existing = state.tabs.indexOfFirst { it.side == target }
+                                        if (existing >= 0) state.openTab(existing) else state.addTab(target)
+                                    } else {
+                                        state.switchSide(target)
                                     }
                                 }
-                            }
-                            LocalDockScope.OTHER -> Unit
+                            },
+                            modifier = Modifier.fillMaxHeight(),
+                            style = DsSlidingSelectorStyle.Soft,
+                            enabled = state.busy == null,
+                            interactionEnabled = state.busy == null,
+                            dragToSelect = true,
+                            contentPadding = PaddingValues(0.dp),
+                            itemSpacing = 2.dp,
+                            itemContentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp),
+                            minItemHeight = 50.dp
+                        ) { option, isHighlighted, contentColor ->
+                            FloatingDockTabContent(
+                                icon = if (option.value == ExplorerSide.BRIDGE) bridgeIcon else DsRoundedIcons.Device,
+                                label = option.label,
+                                highlighted = isHighlighted,
+                                contentColor = contentColor
+                            )
                         }
-                    },
-                    modifier = Modifier.fillMaxHeight(),
-                    style = DsSlidingSelectorStyle.Soft,
-                    enabled = state.busy == null,
-                    interactionEnabled = state.busy == null,
-                    dragToSelect = true,
-                    contentPadding = PaddingValues(0.dp),
-                    itemSpacing = 2.dp,
-                    itemContentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp),
-                    minItemHeight = 50.dp
-                ) { option, isHighlighted, contentColor ->
-                    FloatingDockTabContent(
-                        icon = if (option.value == LocalDockScope.HOME) DsRoundedIcons.Home else DsRoundedIcons.Folder,
-                        label = option.label,
-                        highlighted = isHighlighted,
-                        contentColor = contentColor
-                    )
+                    } else {
+                        val currentPath = state.path.trimEnd('/')
+                        val atHome = currentPath == "~" || (state.home.isNotBlank() && currentPath == state.home.trimEnd('/'))
+                        val projectsPath = state.roots.firstOrNull { it.kind == "projects" }?.path
+                            ?: state.projects.firstOrNull()?.path?.let(::parentOf)
+                        val selectedScope = when {
+                            atHome -> LocalDockScope.HOME
+                            projectsPath?.trimEnd('/') == currentPath -> LocalDockScope.PROJECTS
+                            else -> LocalDockScope.OTHER
+                        }
+                        val options = listOf(
+                            DsSegmentOption(LocalDockScope.HOME, stringResource(R.string.workspace_file_home)),
+                            DsSegmentOption(LocalDockScope.PROJECTS, stringResource(R.string.agy_cloud_ui_projects))
+                        )
+                        DsSlidingSelector(
+                            options = options,
+                            selected = selectedScope,
+                            onSelect = { target ->
+                                if (state.busy != null) return@DsSlidingSelector
+                                when (target) {
+                                    LocalDockScope.HOME -> if (!atHome) state.go("~")
+                                    LocalDockScope.PROJECTS -> {
+                                        if (projectsPath != null && projectsPath.trimEnd('/') != currentPath) {
+                                            state.go(projectsPath)
+                                        } else {
+                                            state.scope.launch {
+                                                val loadedRoots = state.src().roots().second
+                                                state.roots = loadedRoots
+                                                val resolved = loadedRoots.firstOrNull { it.kind == "projects" }?.path
+                                                    ?: state.projects.firstOrNull()?.path?.let(::parentOf)
+                                                if (resolved != null && resolved.trimEnd('/') != currentPath) {
+                                                    state.go(resolved)
+                                                } else {
+                                                    state.placesOpen = true
+                                                }
+                                            }
+                                        }
+                                    }
+                                    LocalDockScope.OTHER -> Unit
+                                }
+                            },
+                            modifier = Modifier.fillMaxHeight(),
+                            style = DsSlidingSelectorStyle.Soft,
+                            enabled = state.busy == null,
+                            interactionEnabled = state.busy == null,
+                            dragToSelect = true,
+                            contentPadding = PaddingValues(0.dp),
+                            itemSpacing = 2.dp,
+                            itemContentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp),
+                            minItemHeight = 50.dp
+                        ) { option, isHighlighted, contentColor ->
+                            FloatingDockTabContent(
+                                icon = if (option.value == LocalDockScope.HOME) DsRoundedIcons.Home else DsRoundedIcons.Folder,
+                                label = option.label,
+                                highlighted = isHighlighted,
+                                contentColor = contentColor
+                            )
+                        }
+                    }
                 }
-            }
             }
         }
         val searchInteraction = remember { MutableInteractionSource() }

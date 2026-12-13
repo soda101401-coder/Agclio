@@ -16,6 +16,7 @@ import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsContentSheet
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -406,7 +407,17 @@ internal fun UnifiedHistoryBrowserDialog(
         onDismiss = onDismiss,
         title = selectedSummary?.title?.ifBlank { stringResource(R.string.thread_history_detail) } ?: stringResource(R.string.thread_history_title),
     ) {
-        val activeSummary = selectedSummary
+        DsMorphingContent(
+            targetState = selectedSummary,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { from, to ->
+                if (from == null && to != null) 1
+                else if (from != null && to == null) -1
+                else 0
+            },
+            contentKey = { it?.id },
+            label = "unified_history_browser_view",
+        ) { activeSummary ->
         if (activeSummary != null) {
             Column(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
@@ -545,6 +556,7 @@ internal fun UnifiedHistoryBrowserDialog(
                     }
                 }
             }
+        }
         }
     }
 }

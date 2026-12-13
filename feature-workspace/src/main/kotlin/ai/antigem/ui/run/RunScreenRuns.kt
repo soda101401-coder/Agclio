@@ -38,7 +38,9 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -59,18 +61,22 @@ internal fun RunsView(
 ) {
     val context = LocalContext.current
     var runToStopAndClose by remember { mutableStateOf<RunEntry?>(null) }
-    if (selected == null) {
-        Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.Center) {
-            DsEmptyState(
-                icon = DsRoundedIcons.Terminal,
-                title = stringResource(R.string.run_screen_nothing_running),
-                actionLabel = stringResource(R.string.run_screen_show_commands),
-                onAction = onBackToCommands
-            )
-        }
-        return
-    }
-    Column(Modifier.fillMaxSize()) {
+    DsMorphingContent(
+        targetState = selected == null,
+        modifier = Modifier.fillMaxSize(),
+        label = "runs_view_state"
+    ) { isEmpty ->
+        if (isEmpty || selected == null) {
+            Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Terminal,
+                    title = stringResource(R.string.run_screen_nothing_running),
+                    actionLabel = stringResource(R.string.run_screen_show_commands),
+                    onAction = onBackToCommands
+                )
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
         // one tab per run (Metro and a build side by side)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -128,30 +134,36 @@ internal fun RunsView(
                     dotColor = statusColor(selected.status)
                 )
             }
-            if (selected.status == RunStatus.RUNNING) {
-                val stopShape = RoundedCornerShape(AgclioDesign.radii.pill)
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .clip(stopShape)
-                        .background(AppColors.danger.copy(alpha = 0.14f))
-                        .border(AgclioDesign.borders.hairline, AppColors.danger.copy(alpha = 0.35f), stopShape)
-                        .clickable { RunManager.stop(selected.id) }
-                ) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(DsRoundedIcons.Stop, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.chat_input_bar_stop), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.danger)
+            DsMorphingContent(
+                targetState = selected.status == RunStatus.RUNNING,
+                contentAlignment = Alignment.Center,
+                label = "run_primary_action"
+            ) { isRunning ->
+                if (isRunning) {
+                    val stopShape = RoundedCornerShape(AgclioDesign.radii.pill)
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .clip(stopShape)
+                            .background(AppColors.danger.copy(alpha = 0.14f))
+                            .border(AgclioDesign.borders.hairline, AppColors.danger.copy(alpha = 0.35f), stopShape)
+                            .clickable { RunManager.stop(selected.id) }
+                    ) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(DsRoundedIcons.Stop, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.chat_input_bar_stop), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.danger)
+                        }
                     }
+                } else {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Send,
+                        label = stringResource(R.string.run_screen_send_output_to_chat),
+                        onClick = { onSendToChat(selected) },
+                        tint = if (selected.status == RunStatus.FAILED) AppColors.danger else MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconSize = 24.dp
+                    )
                 }
-            } else {
-                DsIconButton(
-                    icon = DsRoundedIcons.Send,
-                    label = stringResource(R.string.run_screen_send_output_to_chat),
-                    onClick = { onSendToChat(selected) },
-                    tint = if (selected.status == RunStatus.FAILED) AppColors.danger else MaterialTheme.colorScheme.onSurfaceVariant,
-                    iconSize = 24.dp
-                )
             }
             DsIconButton(
                 icon = DsRoundedIcons.Refresh,
@@ -161,7 +173,7 @@ internal fun RunsView(
                 iconSize = 24.dp
             )
         }
-        if (selected.status == RunStatus.FAILED) {
+        DsExpandableContent(expanded = selected.status == RunStatus.FAILED) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -187,6 +199,8 @@ internal fun RunsView(
                     focusScreenMode = null,
                     showKeyboardOnOpen = false
                 )
+            }
+        }
             }
         }
     }

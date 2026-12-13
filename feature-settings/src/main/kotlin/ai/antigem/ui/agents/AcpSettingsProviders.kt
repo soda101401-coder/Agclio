@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 @Composable
 internal fun AcpBuiltInModesCard(
@@ -175,9 +176,10 @@ internal fun AcpBuiltInModesCard(
                         )
                     }
 
-                    if (selected == "acp" && builtInInstalled == false &&
-                        !(agent == AgentKind.AGY && managedAgy)) {
-                        val guide = builtInAcpDownloadInfo(agent)
+                    val guide = builtInAcpDownloadInfo(agent)
+                    val showMissingNotice = selected == "acp" && builtInInstalled == false &&
+                        !(agent == AgentKind.AGY && managedAgy) && guide != null
+                    DsExpandableContent(expanded = showMissingNotice) {
                         if (guide != null) {
                             Spacer(Modifier.height(8.dp))
                             ai.antigem.ui.designsystem.DsConnectionNotice(

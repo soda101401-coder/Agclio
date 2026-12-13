@@ -13,6 +13,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsSearchField
@@ -169,18 +170,18 @@ fun GitCloneDialog(
         onDismissRequest = { if (!isRunning) onDismiss() },
         modifier = Modifier
             .widthIn(max = 480.dp)
-            .fillMaxWidth(0.92f)
-            .then(if (started) Modifier.fillMaxHeight(0.80f) else Modifier),
+            .fillMaxWidth(0.92f),
         properties = DialogProperties(
             dismissOnBackPress = !isRunning,
             dismissOnClickOutside = !isRunning,
             usePlatformDefaultWidth = false
         ),
-        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        animateContentSize = false
     ) {
         Column(
                 modifier = Modifier
-                    .then(if (started) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                    .fillMaxWidth()
                     .padding(AgclioDesign.spacing.lg)
             ) {
                 // Header
@@ -239,7 +240,14 @@ fun GitCloneDialog(
 
                 Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
-                if (!started) {
+                DsMorphingContent(
+                    targetState = started,
+                    direction = { from, to -> if (to && !from) 1 else if (!to && from) -1 else 0 },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "git_clone_body"
+                ) { isStarted ->
+                if (!isStarted) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                     DsTextField(
                         value = repoUrl,
                         onValueChange = { repoUrl = it },
@@ -304,7 +312,9 @@ fun GitCloneDialog(
                         leadingIcon = DsRoundedIcons.Download,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    }
                 } else {
+                    Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.70f)) {
                     // Terminal output container
                     Box(
                         modifier = Modifier
@@ -365,6 +375,8 @@ fun GitCloneDialog(
                             onPrimary = onDismiss
                         )
                     }
+                    }
+                }
                 }
             }
     }

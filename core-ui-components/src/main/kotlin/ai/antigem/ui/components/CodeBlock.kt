@@ -11,7 +11,9 @@ import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
+import androidx.compose.animation.animateContentSize
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
@@ -363,7 +365,14 @@ fun CodeBlock(
         DsHairlineDivider(color = AppColors.codeText.copy(alpha = 0.08f))
 
         // Body Content
-        if (selectedTab == 1 && isPreviewable) {
+        val activeTab = if (isPreviewable) selectedTab else 0
+        DsSegmentedContent(
+            selected = activeTab,
+            indexOf = { it },
+            modifier = Modifier.fillMaxWidth(),
+            label = "code_block_inline_tab"
+        ) { tab ->
+        if (tab == 1 && isPreviewable) {
             // Live Interactive Preview Runner
             Box(
                 modifier = Modifier
@@ -409,6 +418,11 @@ fun CodeBlock(
             val displayText = if ((!readOnly && isExpanded) || !isLongCode) cachedCode.fullText else cachedCode.previewText
             val horizontalScroll = rememberScrollState()
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
+            ) {
             Row(modifier = Modifier.fillMaxWidth()) {
                 // Line numbers are presentation only, outside the code selection and clipboard.
                 if ((!plainText && readOnly) || chatStyle?.technicalGrid == true) {
@@ -478,6 +492,8 @@ fun CodeBlock(
                     }
                 }
             }
+            }
+        }
         }
     }
 
@@ -549,7 +565,14 @@ fun CodeBlock(
                 }
             ) {
                 val headerHeight = LocalPageHeaderHeight.current
-                if (selectedTab == 1 && isPreviewable) {
+                val fullscreenTab = if (isPreviewable) selectedTab else 0
+                DsSegmentedContent(
+                    selected = fullscreenTab,
+                    indexOf = { it },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "code_block_fullscreen_tab"
+                ) { tab ->
+                if (tab == 1 && isPreviewable) {
                     // Fullscreen WebView preview
                     Box(
                         modifier = Modifier
@@ -651,6 +674,7 @@ fun CodeBlock(
                             }
                         }
                     }
+                }
                 }
             }
         }

@@ -18,6 +18,7 @@ import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
@@ -289,13 +290,20 @@ internal fun ChatComposerWorkspaceControl(
                                     size = ai.antigem.ui.designsystem.DsSlidingSelectorSize.Compact
                                 )
                                 Box(Modifier.weight(1f, fill = false)) {
-                                    if (workspaceRuntimeTab) {
-                                        WorkspaceRuntimePanel(workspaceRuntimeId) {
-                                            onExpandedChange(false)
-                                            onOpenTerminal()
+                                    DsSegmentedContent(
+                                        selected = workspaceRuntimeTab,
+                                        indexOf = { if (it) 1 else 0 },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = "workspace_panel_tab"
+                                    ) { isRuntimeTab ->
+                                        if (isRuntimeTab) {
+                                            WorkspaceRuntimePanel(workspaceRuntimeId) {
+                                                onExpandedChange(false)
+                                                onOpenTerminal()
+                                            }
+                                        } else {
+                                            workspacePicker { onExpandedChange(false) }
                                         }
-                                    } else {
-                                        workspacePicker { onExpandedChange(false) }
                                     }
                                 }
                             }

@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 @Composable
 private fun presetLabel(preset: ChatPalettePreset): String = stringResource(when (preset) {
@@ -66,43 +67,48 @@ internal fun ChatPaletteControls() {
         ThemeManager.schemeOf(ThemeManager.themeFor(dark))
     }
     val previewBg = previewScheme.background
-    if (manager.custom) {
-        Text(stringResource(R.string.chat_palette_base), style = AgclioDesign.typography.rowTitle)
-        SettingsSegments(presets, manager.preset, manager::setBase)
-        DsAnchoredChoiceRow(
-            stringResource(R.string.chat_palette_role),
-            ChatColorRole.entries.map { DsSegmentOption(it, roleLabel(it)) },
-            role, { role = it }
-        )
-        val current = palette[role]
-        var hex by remember(dark, role, manager.preset, current) { mutableStateOf(ChatContentColors.hex(current)) }
-        val parsed = ChatContentColors.parseHex(hex)
-        val lowContrast = parsed != null && ChatContentColors.contrast(
-            Color(parsed), previewScheme.surfaceVariant
-        ) < 4.5f
-        DsTextField(
-            value = hex, onValueChange = { hex = it },
+    DsExpandableContent(expanded = manager.custom) {
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.chat_palette_hex),
-            isError = parsed == null,
-            supportingText = when {
-                parsed == null -> stringResource(R.string.chat_palette_invalid)
-                lowContrast -> stringResource(R.string.chat_palette_contrast)
-                else -> null
-            },
-            leadingIcon = {
-                Box(Modifier.size(20.dp).clip(CircleShape).background(parsed?.let { Color(it) } ?: current))
-            },
-            placeholder = "#RRGGBB"
-        )
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.chat_palette_reset),
-            primaryLabel = stringResource(R.string.chat_palette_apply),
-            onSecondary = manager::reset,
-            onPrimary = { parsed?.let { manager.setColor(dark, role, it) } },
-            primaryEnabled = parsed != null,
-            modifier = Modifier.fillMaxWidth()
-        )
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
+            Text(stringResource(R.string.chat_palette_base), style = AgclioDesign.typography.rowTitle)
+            SettingsSegments(presets, manager.preset, manager::setBase)
+            DsAnchoredChoiceRow(
+                stringResource(R.string.chat_palette_role),
+                ChatColorRole.entries.map { DsSegmentOption(it, roleLabel(it)) },
+                role, { role = it }
+            )
+            val current = palette[role]
+            var hex by remember(dark, role, manager.preset, current) { mutableStateOf(ChatContentColors.hex(current)) }
+            val parsed = ChatContentColors.parseHex(hex)
+            val lowContrast = parsed != null && ChatContentColors.contrast(
+                Color(parsed), previewScheme.surfaceVariant
+            ) < 4.5f
+            DsTextField(
+                value = hex, onValueChange = { hex = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.chat_palette_hex),
+                isError = parsed == null,
+                supportingText = when {
+                    parsed == null -> stringResource(R.string.chat_palette_invalid)
+                    lowContrast -> stringResource(R.string.chat_palette_contrast)
+                    else -> null
+                },
+                leadingIcon = {
+                    Box(Modifier.size(20.dp).clip(CircleShape).background(parsed?.let { Color(it) } ?: current))
+                },
+                placeholder = "#RRGGBB"
+            )
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.chat_palette_reset),
+                primaryLabel = stringResource(R.string.chat_palette_apply),
+                onSecondary = manager::reset,
+                onPrimary = { parsed?.let { manager.setColor(dark, role, it) } },
+                primaryEnabled = parsed != null,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
     Text(stringResource(R.string.chat_palette_preview), style = AgclioDesign.typography.rowSubtitle)
     Surface(shape = RoundedCornerShape(AgclioDesign.radii.lg), color = previewBg, modifier = Modifier.fillMaxWidth()) {

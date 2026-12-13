@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -145,17 +146,31 @@ internal fun MemoryEditor(
                 listOf(true to stringResource(R.string.agclio_memory_always), false to stringResource(R.string.agclio_memory_passive)),
                 always, { always = it }
             )
-            Text(stringResource(if (always) R.string.agclio_memory_always_desc else R.string.agclio_memory_passive_desc),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DsMorphingContent(
+                targetState = always,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to -> (if (to) 0 else 1).compareTo(if (from) 0 else 1) },
+                label = "agent_memory_mode_desc"
+            ) { isAlways ->
+                Text(stringResource(if (isAlways) R.string.agclio_memory_always_desc else R.string.agclio_memory_passive_desc),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Spacer(Modifier.height(10.dp))
             Text(stringResource(R.string.agent_memory_screen_scope), style = MaterialTheme.typography.titleSmall)
             SettingsSegments(
                 listOf(false to stringResource(R.string.agclio_memory_all), true to stringResource(R.string.agclio_memory_project)),
                 oneProject, { oneProject = it }
             )
-            Text(stringResource(if (oneProject) R.string.agclio_memory_project_desc else R.string.agclio_memory_all_desc),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (oneProject) {
+            DsMorphingContent(
+                targetState = oneProject,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to -> (if (to) 1 else 0).compareTo(if (from) 1 else 0) },
+                label = "agent_memory_scope_desc"
+            ) { isOneProject ->
+                Text(stringResource(if (isOneProject) R.string.agclio_memory_project_desc else R.string.agclio_memory_all_desc),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DsExpandableContent(expanded = oneProject) {
                 Spacer(Modifier.height(6.dp))
                 DsTextField(
                     value = project,

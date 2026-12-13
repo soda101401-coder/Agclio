@@ -80,6 +80,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.DialogProperties
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 private enum class PaseoSettingsPage(val labelRes: Int) {
     CONNECTION(R.string.agclio_paseo_connection), MODELS(R.string.agclio_paseo_defaults)
@@ -640,7 +641,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         ) {
             DsSectionHeader(stringResource(R.string.agclio_paseo_connection_mode))
             SettingsSegments(listOf(PaseoConnectionMode.AUTO to stringResource(R.string.agclio_paseo_auto), PaseoConnectionMode.MANUAL to stringResource(R.string.agclio_paseo_manual)), mode, { mode = it })
-            if (mode == PaseoConnectionMode.MANUAL) {
+            DsExpandableContent(expanded = mode == PaseoConnectionMode.MANUAL) {
                 DsTextField(
                     value = endpoint,
                     onValueChange = { endpoint = it; localSaveError = null },
@@ -655,12 +656,31 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 PaseoAuthMode.PASSWORD to stringResource(R.string.agclio_paseo_password),
                 PaseoAuthMode.NONE to stringResource(R.string.agclio_paseo_no_auth)
             ), auth, { auth = it })
-            if (auth == PaseoAuthMode.PASSWORD) {
-                DsPasswordField(value = password, onValueChange = { password = it }, label = stringResource(R.string.agclio_paseo_daemon_password),
-                    showDescription = stringResource(R.string.agclio_paseo_show_password), hideDescription = stringResource(R.string.agclio_paseo_hide_password))
-            }
-            if (auth == PaseoAuthMode.LOCAL_CREDENTIAL) {
-                DsTextField(value = dataDirectory, onValueChange = { dataDirectory = it }, label = stringResource(R.string.agclio_paseo_data_directory), singleLine = true, placeholder = stringResource(R.string.agclio_paseo_ui_data_dir_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            val authOrder = listOf(PaseoAuthMode.LOCAL_CREDENTIAL, PaseoAuthMode.PASSWORD, PaseoAuthMode.NONE)
+            DsMorphingContent(
+                targetState = auth,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to -> authOrder.indexOf(to).compareTo(authOrder.indexOf(from)) },
+                label = "paseo_auth_mode_fields"
+            ) { selectedAuth ->
+                when (selectedAuth) {
+                    PaseoAuthMode.PASSWORD -> DsPasswordField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = stringResource(R.string.agclio_paseo_daemon_password),
+                        showDescription = stringResource(R.string.agclio_paseo_show_password),
+                        hideDescription = stringResource(R.string.agclio_paseo_hide_password)
+                    )
+                    PaseoAuthMode.LOCAL_CREDENTIAL -> DsTextField(
+                        value = dataDirectory,
+                        onValueChange = { dataDirectory = it },
+                        label = stringResource(R.string.agclio_paseo_data_directory),
+                        singleLine = true,
+                        placeholder = stringResource(R.string.agclio_paseo_ui_data_dir_example),
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                    )
+                    PaseoAuthMode.NONE -> {}
+                }
             }
             localSaveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }

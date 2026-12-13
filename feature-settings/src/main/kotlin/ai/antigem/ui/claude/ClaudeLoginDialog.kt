@@ -39,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.agent.claude.ClaudeAccountManager
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 /**
  * Claude sign-in: the bridge starts the CLI's OAuth flow. The browser link redirects to the CLI's local callback
@@ -94,52 +96,72 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
         },
         onDismiss = dismiss
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (l == null) {
-                Text(
-                    stringResource(R.string.claude_login_dialog_choose_how_you_pay_for_claude_you),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                DsButton(
-                    text = stringResource(R.string.claude_login_dialog_anthropic_console_api_billing),
-                    onClick = { account.startLogin("console") },
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !busy,
-                    leadingIcon = DsRoundedIcons.Key,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (busy) DsLoadingRow(stringResource(R.string.claude_login_dialog_starting))
-            } else {
-                DsLoadingRow(stringResource(R.string.claude_login_dialog_waiting_for_you_to_approve_in_the))
-                if (!enteringCode) {
-                    DsButton(
-                        text = stringResource(R.string.claude_login_dialog_browser_can_t_return_to_the_app),
-                        onClick = {
-                            useCode = true
-                            open(l.manual_url)
-                        },
-                        kind = DsButtonKind.TEXT
-                    )
-                } else {
-                    Text(
-                        stringResource(R.string.claude_login_dialog_after_approving_claude_shows_a_code_paste),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    DsTextField(
-                        value = code,
-                        onValueChange = { code = it },
-                        placeholder = stringResource(R.string.claude_login_dialog_code_state),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    DsButton(
-                        text = stringResource(R.string.claude_login_dialog_open_code_page),
-                        onClick = { open(l.manual_url) },
-                        kind = DsButtonKind.SECONDARY,
-                        leadingIcon = DsRoundedIcons.External,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+        val loginStep = when {
+            l == null -> 0
+            !enteringCode -> 1
+            else -> 2
+        }
+        DsMorphingContent(
+            targetState = loginStep,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { from, to -> to.compareTo(from) },
+            label = "claude_login_step"
+        ) { step ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when (step) {
+                    0 -> {
+                        Text(
+                            stringResource(R.string.claude_login_dialog_choose_how_you_pay_for_claude_you),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        DsButton(
+                            text = stringResource(R.string.claude_login_dialog_anthropic_console_api_billing),
+                            onClick = { account.startLogin("console") },
+                            kind = DsButtonKind.SECONDARY,
+                            enabled = !busy,
+                            leadingIcon = DsRoundedIcons.Key,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsExpandableContent(expanded = busy) {
+                            DsLoadingRow(stringResource(R.string.claude_login_dialog_starting))
+                        }
+                    }
+                    1 -> {
+                        DsLoadingRow(stringResource(R.string.claude_login_dialog_waiting_for_you_to_approve_in_the))
+                        DsButton(
+                            text = stringResource(R.string.claude_login_dialog_browser_can_t_return_to_the_app),
+                            onClick = {
+                                useCode = true
+                                l?.let { open(it.manual_url) }
+                            },
+                            kind = DsButtonKind.TEXT
+                        )
+                    }
+                    else -> {
+                        DsLoadingRow(stringResource(R.string.claude_login_dialog_waiting_for_you_to_approve_in_the))
+                        Text(
+                            stringResource(R.string.claude_login_dialog_after_approving_claude_shows_a_code_paste),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        DsTextField(
+                            value = code,
+                            onValueChange = { code = it },
+                            placeholder = stringResource(R.string.claude_login_dialog_code_state),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsButton(
+                            text = stringResource(R.string.claude_login_dialog_open_code_page),
+                            onClick = { l?.let { open(it.manual_url) } },
+                            kind = DsButtonKind.SECONDARY,
+                            leadingIcon = DsRoundedIcons.External,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }

@@ -53,6 +53,7 @@ import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.theme.*
+import ai.antigem.ui.designsystem.DsMorphingContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.components.RawPayloadDialog
@@ -726,52 +727,63 @@ private fun WorkingDirectoryEditor(
         error = null
     }
 
-    if (!editing) {
-        ai.antigem.ui.designsystem.DsActionItem(
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
-                    Text(stringResource(R.string.agent_working_directory))
-                    Text(
-                        displayedPath,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+    DsMorphingContent(
+        targetState = editing,
+        modifier = Modifier.fillMaxWidth(),
+        direction = { from, to ->
+            if (!from && to) 1
+            else if (from && !to) -1
+            else 0
+        },
+        label = "working_directory_editor"
+    ) { isEditing ->
+        if (!isEditing) {
+            ai.antigem.ui.designsystem.DsActionItem(
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+                        Text(stringResource(R.string.agent_working_directory))
+                        Text(
+                            displayedPath,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                },
+                leadingIcon = { Icon(ai.antigem.ui.designsystem.DsRoundedIcons.Folder, null) },
+                trailingIcon = { Icon(ai.antigem.ui.designsystem.DsRoundedIcons.Edit, null) },
+                onClick = {
+                    path = displayedPath
+                    error = null
+                    editing = true
                 }
-            },
-            leadingIcon = { Icon(ai.antigem.ui.designsystem.DsRoundedIcons.Folder, null) },
-            trailingIcon = { Icon(ai.antigem.ui.designsystem.DsRoundedIcons.Edit, null) },
-            onClick = {
-                path = displayedPath
-                error = null
-                editing = true
+            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                Text(stringResource(R.string.agent_working_directory), style = MaterialTheme.typography.titleSmall)
+                DsTextField(
+                    value = path,
+                    onValueChange = { path = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = stringResource(R.string.agent_working_directory_path),
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = error
+                )
+                ai.antigem.ui.designsystem.DsActionPair(
+                    secondaryLabel = stringResource(android.R.string.cancel),
+                    primaryLabel = stringResource(android.R.string.ok),
+                    onSecondary = { finishEditing() },
+                    onPrimary = {
+                        error = onSave(path.trim())
+                        if (error == null) finishEditing()
+                    }
+                )
             }
-        )
-    } else {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            Text(stringResource(R.string.agent_working_directory), style = MaterialTheme.typography.titleSmall)
-            DsTextField(
-                value = path,
-                onValueChange = { path = it; error = null },
-                modifier = Modifier.fillMaxWidth(),
-                label = stringResource(R.string.agent_working_directory_path),
-                singleLine = true,
-                isError = error != null,
-                supportingText = error
-            )
-            ai.antigem.ui.designsystem.DsActionPair(
-                secondaryLabel = stringResource(android.R.string.cancel),
-                primaryLabel = stringResource(android.R.string.ok),
-                onSecondary = { finishEditing() },
-                onPrimary = {
-                    error = onSave(path.trim())
-                    if (error == null) finishEditing()
-                }
-            )
         }
     }
 }

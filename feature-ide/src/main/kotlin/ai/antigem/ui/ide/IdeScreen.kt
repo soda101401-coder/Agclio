@@ -11,6 +11,7 @@ import ai.antigem.data.ide.RunConfiguration
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsExpandableContent
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
@@ -376,7 +377,7 @@ fun IdeScreen(
                         .background(ai.antigem.theme.AppColors.editorBg)
                 ) {
                     // Open File Tabs Bar
-                    if (openTabs.isNotEmpty()) {
+                    DsExpandableContent(expanded = openTabs.isNotEmpty()) {
                         IdeOpenTabsBar(
                             openTabs = openTabs,
                             activeTabPath = activeTabPath,
@@ -386,7 +387,7 @@ fun IdeScreen(
                     }
 
                     // Interactive Find in File Bar
-                    if (showFindBar && activeTab != null && !isImageFile && !(isSvgFile && !showSvgSource)) {
+                    DsExpandableContent(expanded = showFindBar && activeTab != null && !isImageFile && !(isSvgFile && !showSvgSource)) {
                         IdeFindInFileBar(
                             findQuery = findQuery,
                             onFindQueryChange = { findQuery = it },

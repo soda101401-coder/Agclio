@@ -15,6 +15,8 @@ import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -368,7 +370,7 @@ internal fun ChatHistoryDrawerStickyHeader(
                 )
             }
         }
-        if (!teamsOnly) {
+        DsExpandableContent(expanded = !teamsOnly) {
             val allAgentsLabel = stringResource(R.string.settings_all_agents)
             val filterAgents = remember(visibleAgents) { listOf(null) + visibleAgents }
             val filterOptions = remember(filterAgents, allAgentsLabel) {
@@ -407,7 +409,7 @@ internal fun ChatHistoryDrawerStickyHeader(
                 }
             }
         }
-        if (!teamsOnly && groupByWorkspace && (grouped.isNotEmpty() || workspaceHistory != null)) {
+        DsExpandableContent(expanded = !teamsOnly && groupByWorkspace && (grouped.isNotEmpty() || workspaceHistory != null)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -524,17 +526,19 @@ internal fun LazyListScope.chatHistoryTeamsSection(
 ) {
     if (!paseoConnected || !paseoDirectoryReady) {
         item("team-connection") {
-            val failed = !paseoError.isNullOrBlank()
-            if (!failed && !paseoDirectoryReady && paseoConnected) {
-                SidebarChatListSkeleton()
-            } else {
-                DsEmptyState(
-                    icon = DsRoundedIcons.Branch,
-                    title = stringResource(if (failed) R.string.agclio_team_sync_failed else R.string.agclio_team_connect),
-                    subtitle = paseoError ?: stringResource(R.string.agclio_team_connect_hint),
-                    actionLabel = stringResource(R.string.agclio_team_open_settings),
-                    onAction = onOpenPaseoSettings
-                )
+            Box(dsObjectItemMotion().fillMaxWidth()) {
+                val failed = !paseoError.isNullOrBlank()
+                if (!failed && !paseoDirectoryReady && paseoConnected) {
+                    SidebarChatListSkeleton()
+                } else {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Branch,
+                        title = stringResource(if (failed) R.string.agclio_team_sync_failed else R.string.agclio_team_connect),
+                        subtitle = paseoError ?: stringResource(R.string.agclio_team_connect_hint),
+                        actionLabel = stringResource(R.string.agclio_team_open_settings),
+                        onAction = onOpenPaseoSettings
+                    )
+                }
             }
         }
     } else if (selectedTeam != null) {
@@ -543,28 +547,30 @@ internal fun LazyListScope.chatHistoryTeamsSection(
                 stringResource(R.string.agclio_team_member_count, selectedTeam.members.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                modifier = dsObjectItemMotion().padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
         items(selectedTeam.members, key = { "team-member:${it.conversation.id}" }) { member ->
             val agent = member.conversation
-            DsActionItem(
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(agent.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val status = stringResource(if (agent.isRunning) R.string.agclio_team_running else R.string.agclio_team_idle)
-                        Text(listOfNotNull(
-                            stringResource(if (member.depth == 0) R.string.agclio_team_root else R.string.agclio_team_member),
-                            agent.paseoProvider?.takeIf { it.isNotBlank() },
-                            agent.modelId.takeIf { it.isNotBlank() },
-                            status
-                        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                },
-                leadingIcon = { Icon(DsRoundedIcons.Branch, null, Modifier.size(20.dp)) },
-                trailingIcon = { Icon(DsRoundedIcons.Right, null) },
-                onClick = { onSelectConversation(agent.id) }
-            )
+            Box(dsObjectItemMotion().fillMaxWidth()) {
+                DsActionItem(
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(agent.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val status = stringResource(if (agent.isRunning) R.string.agclio_team_running else R.string.agclio_team_idle)
+                            Text(listOfNotNull(
+                                stringResource(if (member.depth == 0) R.string.agclio_team_root else R.string.agclio_team_member),
+                                agent.paseoProvider?.takeIf { it.isNotBlank() },
+                                agent.modelId.takeIf { it.isNotBlank() },
+                                status
+                            ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    },
+                    leadingIcon = { Icon(DsRoundedIcons.Branch, null, Modifier.size(20.dp)) },
+                    trailingIcon = { Icon(DsRoundedIcons.Right, null) },
+                    onClick = { onSelectConversation(agent.id) }
+                )
+            }
         }
     } else {
         val visibleTeams = teams.filter { team ->
@@ -572,29 +578,33 @@ internal fun LazyListScope.chatHistoryTeamsSection(
         }
         if (visibleTeams.isEmpty()) {
             item("team-empty") {
-                DsEmptyState(
-                    icon = DsRoundedIcons.Branch,
-                    title = stringResource(if (teams.isEmpty()) R.string.agclio_team_empty else R.string.agclio_team_no_match),
-                    subtitle = if (teams.isEmpty()) stringResource(R.string.agclio_team_empty_hint) else null,
-                    actionLabel = if (teams.isEmpty()) stringResource(R.string.agclio_team_new_chat) else null,
-                    onAction = if (teams.isEmpty()) onNewTeamChat else null
-                )
+                Box(dsObjectItemMotion().fillMaxWidth()) {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Branch,
+                        title = stringResource(if (teams.isEmpty()) R.string.agclio_team_empty else R.string.agclio_team_no_match),
+                        subtitle = if (teams.isEmpty()) stringResource(R.string.agclio_team_empty_hint) else null,
+                        actionLabel = if (teams.isEmpty()) stringResource(R.string.agclio_team_new_chat) else null,
+                        onAction = if (teams.isEmpty()) onNewTeamChat else null
+                    )
+                }
             }
         }
         items(visibleTeams, key = { "team-root:${it.root.id}" }) { team ->
-            DsActionItem(
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(team.root.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val count = stringResource(R.string.agclio_team_member_count, team.members.size)
-                        val status = stringResource(if (team.members.any { it.conversation.isRunning }) R.string.agclio_team_running else R.string.agclio_team_idle)
-                        Text("$count · $status", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                },
-                leadingIcon = { Icon(DsRoundedIcons.Branch, null, Modifier.size(22.dp)) },
-                trailingIcon = { Icon(DsRoundedIcons.Right, null) },
-                onClick = { onSelectTeam(team.root.id) }
-            )
+            Box(dsObjectItemMotion().fillMaxWidth()) {
+                DsActionItem(
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(team.root.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val count = stringResource(R.string.agclio_team_member_count, team.members.size)
+                            val status = stringResource(if (team.members.any { it.conversation.isRunning }) R.string.agclio_team_running else R.string.agclio_team_idle)
+                            Text("$count · $status", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    },
+                    leadingIcon = { Icon(DsRoundedIcons.Branch, null, Modifier.size(22.dp)) },
+                    trailingIcon = { Icon(DsRoundedIcons.Right, null) },
+                    onClick = { onSelectTeam(team.root.id) }
+                )
+            }
         }
     }
 }
@@ -607,10 +617,9 @@ internal fun ChatHistoryDrawerStatusView(
     errorMessage: String? = null,
     onRetry: (() -> Unit)? = null
 ) {
-    val reducedMotion = AgclioDesign.reducedMotion
-    AnimatedContent(
+    DsMorphingContent(
         targetState = Triple(state, showArchived, searchQuery.isNotBlank()),
-        transitionSpec = { AppMotion.Transitions.selectionSwap(reducedMotion) },
+        modifier = Modifier.fillMaxWidth(),
         label = "drawer_status_view"
     ) { (targetState, targetArchived, hasQuery) ->
         when (targetState) {

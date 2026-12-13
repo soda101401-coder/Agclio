@@ -101,6 +101,7 @@ import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.data.agent.agy.AgyCloud
 import exa.language_server_pb.RemoteResource
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 private val subtleAlpha = 0.6f
 
@@ -301,30 +302,39 @@ fun CloudProjectsDialog(
                         actionLabel = "关闭", onAction = { actionError = null })
                 }
                 Spacer(Modifier.height(10.dp))
-                if (tab == 0) {
-                    DsButton(
-                        text = stringResource(R.string.agy_cloud_ui_new_cloud_project),
-                        onClick = { editor = EditorTarget.New },
-                        kind = DsButtonKind.PRIMARY,
-                        leadingIcon = DsRoundedIcons.Add
-                    )
-                    if (error != null) DsHintBanner(text = error!!, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = 6.dp))
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
-                        if (projects.isEmpty() && !loading && error == null) item {
-                            DsEmptyState(icon = DsRoundedIcons.Cloud, title = "暂无云项目")
-                        }
-                        items(projects, key = { it.id }) { p ->
-                            ProjectCard(
-                                p,
-                                onNewChat = onStartChatIn?.let { start -> { start(p.id) } },
-                                onRepos = { editor = EditorTarget.Repos(p) },
-                                onRename = { renaming = p },
-                                onDelete = { deleting = p }
+                DsSegmentedContent(
+                    selected = tab,
+                    indexOf = { it },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    label = "agy_cloud_projects_tab"
+                ) { selectedTab ->
+                    if (selectedTab == 0) {
+                        Column(Modifier.fillMaxSize()) {
+                            DsButton(
+                                text = stringResource(R.string.agy_cloud_ui_new_cloud_project),
+                                onClick = { editor = EditorTarget.New },
+                                kind = DsButtonKind.PRIMARY,
+                                leadingIcon = DsRoundedIcons.Add
                             )
+                            if (error != null) DsHintBanner(text = error!!, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = 6.dp))
+                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+                                if (projects.isEmpty() && !loading && error == null) item {
+                                    DsEmptyState(icon = DsRoundedIcons.Cloud, title = "暂无云项目")
+                                }
+                                items(projects, key = { it.id }) { p ->
+                                    ProjectCard(
+                                        p,
+                                        onNewChat = onStartChatIn?.let { start -> { start(p.id) } },
+                                        onRepos = { editor = EditorTarget.Repos(p) },
+                                        onRename = { renaming = p },
+                                        onDelete = { deleting = p }
+                                    )
+                                }
+                            }
                         }
+                    } else {
+                        ConnectionsTab(Modifier.fillMaxSize())
                     }
-                } else {
-                    ConnectionsTab(Modifier.weight(1f))
                 }
             }
         }

@@ -98,6 +98,9 @@ import kotlinx.serialization.json.put
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.theme.AppMotion
+import ai.antigem.ui.designsystem.DsSegmentedContent
+import androidx.compose.ui.graphics.graphicsLayer
 
 private fun toast(msg: String, ok: Boolean = true) =
     AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
@@ -441,15 +444,22 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             if (tab == 2 && i >= 0) listState.animateScrollToItem((if (error != null) 1 else 0) + d.loadErrors.size + 1 + i)
             scrollToMarket = null
         }
+        DsSegmentedContent(
+            selected = tab,
+            indexOf = { it },
+            modifier = Modifier.fillMaxSize(),
+            label = "codex_plugins_tab"
+        ) { activeTab ->
+        val tabListState = if (activeTab == 2) listState else androidx.compose.foundation.lazy.rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize(), state = listState,
+            Modifier.fillMaxSize(), state = tabListState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (error != null) item(key = "error") {
                 DsHintBanner(text = error, tone = DsStatusTone.DANGER)
             }
             d.loadErrors.forEachIndexed { i, e -> item(key = "le$i") { DsHintBanner(text = e, tone = DsStatusTone.DANGER) } }
-            when (tab) {
+            when (activeTab) {
                 0 -> {
                     if (installed.isEmpty()) item(key = "none") {
                         DsEmptyState(
@@ -603,7 +613,12 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                             Text(AgentCatalogText.name(m.title), style = AgclioDesign.typography.rowTitle)
                                             Hint("${m.plugins.size} 个插件" + (if (builtIn) " · Codex 内置" else "") + (if (m.title != m.name) " · ${m.name}" else ""))
                                         }
-                                        Icon(if (open) DsRoundedIcons.Up else DsRoundedIcons.Down, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
+                                        val chevronRotation by AppMotion.disclosureRotation(open)
+                                        Icon(
+                                            DsRoundedIcons.Right,
+                                            if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins),
+                                            modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                                        )
                                     }
                                     if (op != null) Progress(op)
                                     else {
@@ -679,6 +694,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                 }
             }
             item(key = "foot") { SettingsSectionFooter(stringResource(R.string.codex_plugins_page_plugins_are_loaded_when_a_chat_starts)) }
+        }
         }
     }
     detail?.let { (p, body) ->

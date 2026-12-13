@@ -10,9 +10,11 @@ import ai.antigem.data.daemon.IdeDaemonManager.SourceLocation
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.DsCompactSearchField
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -20,6 +22,11 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,7 +54,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -320,9 +331,11 @@ internal fun ColumnScope.IdeEditorContentArea(
     openTabs: List<OpenTab> = emptyList()
 ) {
     // Auto-Reload Info Banner
-    if (autoUpdateNotification != null) {
+    var lastAutoUpdateText by remember { mutableStateOf("") }
+    if (autoUpdateNotification != null) lastAutoUpdateText = autoUpdateNotification
+    DsExpandableContent(expanded = autoUpdateNotification != null) {
         DsHintBanner(
-            text = autoUpdateNotification,
+            text = autoUpdateNotification ?: lastAutoUpdateText,
             icon = DsRoundedIcons.Refresh,
             tone = DsStatusTone.NEUTRAL,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -330,7 +343,7 @@ internal fun ColumnScope.IdeEditorContentArea(
     }
 
     // Read-Only Warning Banner
-    if (activeTab != null && activeTab.isReadOnly && !activeTab.isDiff) {
+    DsExpandableContent(expanded = activeTab != null && activeTab.isReadOnly && !activeTab.isDiff) {
         DsHintBanner(
             text = stringResource(R.string.ide_screen_historical_revision_read_only),
             icon = DsRoundedIcons.Lock,
@@ -340,15 +353,17 @@ internal fun ColumnScope.IdeEditorContentArea(
     }
 
     // Disk Conflict Warning Banner
-    if (activeTab != null && activeTab.diskConflict) {
-        DsHintBanner(
-            text = stringResource(R.string.ide_screen_file_modified_on_disk_externally),
-            icon = DsRoundedIcons.Warning,
-            tone = DsStatusTone.WARNING,
-            actionLabel = stringResource(R.string.ide_screen_resolve),
-            onAction = { onOpenConflictDialog(activeTab) },
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
+    DsExpandableContent(expanded = activeTab != null && activeTab.diskConflict) {
+        activeTab?.let { tab ->
+            DsHintBanner(
+                text = stringResource(R.string.ide_screen_file_modified_on_disk_externally),
+                icon = DsRoundedIcons.Warning,
+                tone = DsStatusTone.WARNING,
+                actionLabel = stringResource(R.string.ide_screen_resolve),
+                onAction = { onOpenConflictDialog(tab) },
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
     }
 
     // Editor / Asset Viewer / Diff Content Area
@@ -549,15 +564,27 @@ internal fun IdeRunnerTerminalOverlay(
         contentAlignment = Alignment.BottomCenter
     ) {
         val density = LocalDensity.current
+        val reducedMotion = AgclioDesign.reducedMotion
         val maxHeightPx = constraints.maxHeight.toFloat()
+        var isDragging by remember { mutableStateOf(false) }
         val targetHeightFraction = if (isRunnerMaximized) 1.0f else runnerHeightFraction.coerceIn(0.2f, 1.0f)
-        val panelHeightDp = with(density) { (maxHeightPx * targetHeightFraction).toDp() }
+        val animatedHeightFraction by animateFloatAsState(
+            targetValue = targetHeightFraction,
+            animationSpec = if (isDragging) snap() else AppMotion.Springs.disclosureFloat(reducedMotion),
+            label = "runner_height_fraction"
+        )
+        val topCornerRadius by animateDpAsState(
+            targetValue = if (isRunnerMaximized) 0.dp else 14.dp,
+            animationSpec = if (reducedMotion || isDragging) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f),
+            label = "runner_corner_radius"
+        )
+        val panelHeightDp = with(density) { (maxHeightPx * animatedHeightFraction).toDp() }
 
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(panelHeightDp),
-            shape = if (isRunnerMaximized) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
+            shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius),
             color = ai.antigem.theme.AppColors.editorBg,
             border = if (isRunnerMaximized) null else BorderStroke(1.dp, ai.antigem.theme.AppColors.editorText.copy(alpha = 0.2f)),
             shadowElevation = 0.dp,
@@ -570,6 +597,7 @@ internal fun IdeRunnerTerminalOverlay(
                 isMaximized = isRunnerMaximized,
                 applyImePadding = false,
                 onToggleMaximize = {
+                    isDragging = false
                     if (isRunnerMaximized) {
                         onRunnerMaximizedChange(false)
                         if (runnerHeightFraction >= 0.95f || runnerHeightFraction <= 0.2f) {
@@ -580,6 +608,7 @@ internal fun IdeRunnerTerminalOverlay(
                     }
                 },
                 onDragDelta = { dragAmount ->
+                    isDragging = true
                     val currentPx = if (isRunnerMaximized) maxHeightPx else maxHeightPx * runnerHeightFraction
                     val newPx = (currentPx - dragAmount).coerceIn(maxHeightPx * 0.2f, maxHeightPx)
                     val fraction = (newPx / maxHeightPx).coerceIn(0.2f, 1.0f)

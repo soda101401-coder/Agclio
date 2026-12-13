@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -41,6 +42,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private enum class InteractiveUiBodyState {
+    MISSING,
+    LOADING,
+    CANVAS,
+    CODE
+}
 
 data class InteractiveUiMenuAction(
     val label: String,
@@ -213,42 +221,66 @@ fun InteractiveUiView(
                     shape = canvasShape
                 )
         ) {
-            if (fileMissing && watchedFile != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(scheme.surfaceContainerLow)
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.interactive_ui_view_waiting_local_file, watchedFile.name),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-            } else if (selectedTab == 0) {
-                if (inlineHtml.isBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(scheme.surfaceContainerLow)
-                            .padding(AgclioDesign.spacing.md)
-                    ) {
-                        DsLoadingRow(label = stringResource(R.string.a2ui_loading))
+            val bodyState = when {
+                fileMissing && watchedFile != null -> InteractiveUiBodyState.MISSING
+                selectedTab == 0 && inlineHtml.isBlank() -> InteractiveUiBodyState.LOADING
+                selectedTab == 0 -> InteractiveUiBodyState.CANVAS
+                else -> InteractiveUiBodyState.CODE
+            }
+            DsMorphingContent(
+                targetState = bodyState,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to ->
+                    when {
+                        from == InteractiveUiBodyState.CANVAS && to == InteractiveUiBodyState.CODE -> 1
+                        from == InteractiveUiBodyState.CODE && to == InteractiveUiBodyState.CANVAS -> -1
+                        else -> 0
                     }
-                } else {
-                    InteractiveWebCanvas(
-                        html = inlineHtml,
-                        baseUrl = baseUrl,
-                        allowFileAccess = allowLocalFileAccess,
-                        reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
-                        isDark = isDark,
-                        fill = false,
-                        onError = { runtimeError = it }
-                    )
+                },
+                label = "interactive_ui_body"
+            ) { state ->
+                when (state) {
+                    InteractiveUiBodyState.MISSING -> {
+                        if (watchedFile != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(scheme.surfaceContainerLow)
+                                    .padding(16.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.interactive_ui_view_waiting_local_file, watchedFile.name),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    InteractiveUiBodyState.LOADING -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(scheme.surfaceContainerLow)
+                                .padding(AgclioDesign.spacing.md)
+                        ) {
+                            DsLoadingRow(label = stringResource(R.string.a2ui_loading))
+                        }
+                    }
+                    InteractiveUiBodyState.CANVAS -> {
+                        InteractiveWebCanvas(
+                            html = inlineHtml,
+                            baseUrl = baseUrl,
+                            allowFileAccess = allowLocalFileAccess,
+                            reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
+                            isDark = isDark,
+                            fill = false,
+                            onError = { runtimeError = it }
+                        )
+                    }
+                    InteractiveUiBodyState.CODE -> {
+                        CodeBlock(code = effectiveRawHtml, language = "html")
+                    }
                 }
-            } else {
-                CodeBlock(code = effectiveRawHtml, language = "html")
             }
         }
 

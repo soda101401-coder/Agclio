@@ -32,11 +32,13 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIcon
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -219,65 +221,77 @@ fun WorkspaceFolderBrowserDialog(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                when {
-                    isLoading -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
+                val browserState = when {
+                    isLoading -> 0
+                    errorMessage != null -> 1
+                    directories.isEmpty() -> 2
+                    else -> 3
+                }
+                DsMorphingContent(
+                    targetState = browserState,
+                    modifier = Modifier.fillMaxSize(),
+                    label = "workspace_folder_browser_body"
+                ) { state ->
+                    when (state) {
+                        0 -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
+                            }
                         }
-                    }
-                    errorMessage != null -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(AgclioDesign.spacing.lg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = errorMessage.orEmpty(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = AgclioDesign.typography.rowSubtitle
-                                )
-                                Spacer(Modifier.height(AgclioDesign.spacing.sm))
-                                DsButton(
-                                    text = stringResource(R.string.chat_screen_retry),
-                                    onClick = ::retryListing
+                        1 -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(AgclioDesign.spacing.lg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = errorMessage.orEmpty(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = AgclioDesign.typography.rowSubtitle
+                                    )
+                                    Spacer(Modifier.height(AgclioDesign.spacing.sm))
+                                    DsButton(
+                                        text = stringResource(R.string.chat_screen_retry),
+                                        onClick = ::retryListing
+                                    )
+                                }
+                            }
+                        }
+                        2 -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DsEmptyState(
+                                    icon = DsRoundedIcons.FolderOpen,
+                                    title = stringResource(R.string.workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this)
                                 )
                             }
                         }
-                    }
-                    directories.isEmpty() -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            DsEmptyState(
-                                icon = DsRoundedIcons.FolderOpen,
-                                title = stringResource(R.string.workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this)
-                            )
-                        }
-                    }
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
-                        ) {
-                            items(directories, key = { it.path }) { dir ->
-                                DsCompactRow(
-                                    title = dir.name,
-                                    onClick = { loadDir(dir.path) },
-                                    leading = {
-                                        DsIcon(
-                                            kind = DsIconKind.Folder,
-                                            tint = DsRoundedIcons.foreground(),
-                                            size = AgclioDesign.iconSizes.lg
-                                        )
-                                    },
-                                    modifier = Modifier.clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                                )
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
+                            ) {
+                                items(directories, key = { it.path }) { dir ->
+                                    DsCompactRow(
+                                        title = dir.name,
+                                        onClick = { loadDir(dir.path) },
+                                        leading = {
+                                            DsIcon(
+                                                kind = DsIconKind.Folder,
+                                                tint = DsRoundedIcons.foreground(),
+                                                size = AgclioDesign.iconSizes.lg
+                                            )
+                                        },
+                                        modifier = Modifier.clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                                    )
+                                }
                             }
                         }
                     }
@@ -376,7 +390,7 @@ fun WorkspaceFolderBrowserDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                if (createAgentsMd) {
+                DsExpandableContent(expanded = createAgentsMd) {
                     DsTextField(
                         value = initialInstructions,
                         onValueChange = { initialInstructions = it },

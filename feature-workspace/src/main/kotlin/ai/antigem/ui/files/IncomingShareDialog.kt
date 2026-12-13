@@ -32,6 +32,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -157,10 +158,17 @@ fun IncomingShareDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 val p = s.progress
-                if (p != null) {
-                    DsProgress(progress = p, label = s.name)
-                } else {
-                    DsLoadingRow(label = s.name)
+                DsMorphingContent(
+                    targetState = p != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "incoming_share_saving_progress"
+                ) { hasProgress ->
+                    val progress = s.progress
+                    if (hasProgress && progress != null) {
+                        DsProgress(progress = progress, label = s.name)
+                    } else {
+                        DsLoadingRow(label = s.name)
+                    }
                 }
             }
         }

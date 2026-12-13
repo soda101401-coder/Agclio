@@ -50,7 +50,9 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -94,25 +96,37 @@ internal fun PlacesSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
     ) {
-        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item { Text(stringResource(R.string.explorer_components_places), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp)) }
-            if (roots.isEmpty()) {
-                item { DsLoadingRow(label = stringResource(R.string.explorer_dialogs_loading_places), modifier = Modifier.padding(horizontal = 14.dp)) }
-            }
-            items(roots, key = { "r" + it.path }) { r ->
-                PlaceRow(rootIcon(r.kind), r.name, r.path, currentPath == r.path, r.total, r.free) { onPick(r.path) }
-            }
-            if (projects.isNotEmpty()) {
-                item { SectionLabel("项目") }
-                items(projects.take(10), key = { "p" + it.path }) { p ->
-                    PlaceRow(DsRoundedIcons.Folder, p.name, p.path, currentPath == p.path) { onPick(p.path) }
-                }
-            }
-            val rec = recent.filter { r -> roots.none { it.path == r } && projects.none { it.path == r } }
-            if (rec.isNotEmpty()) {
-                item { SectionLabel("最近") }
-                items(rec, key = { "h$it" }) { p ->
-                    PlaceRow(DsRoundedIcons.History, p.trimEnd('/').substringAfterLast('/').ifBlank { p }, p, currentPath == p) { onPick(p) }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            Text(stringResource(R.string.explorer_components_places), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
+            DsMorphingContent(
+                targetState = roots.isEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+                label = "places_sheet_content"
+            ) { loadingPlaces ->
+                if (loadingPlaces) {
+                    DsLoadingRow(
+                        label = stringResource(R.string.explorer_dialogs_loading_places),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                        items(roots, key = { "r" + it.path }) { r ->
+                            PlaceRow(rootIcon(r.kind), r.name, r.path, currentPath == r.path, r.total, r.free) { onPick(r.path) }
+                        }
+                        if (projects.isNotEmpty()) {
+                            item { SectionLabel("项目") }
+                            items(projects.take(10), key = { "p" + it.path }) { p ->
+                                PlaceRow(DsRoundedIcons.Folder, p.name, p.path, currentPath == p.path) { onPick(p.path) }
+                            }
+                        }
+                        val rec = recent.filter { r -> roots.none { it.path == r } && projects.none { it.path == r } }
+                        if (rec.isNotEmpty()) {
+                            item { SectionLabel("最近") }
+                            items(rec, key = { "h$it" }) { p ->
+                                PlaceRow(DsRoundedIcons.History, p.trimEnd('/').substringAfterLast('/').ifBlank { p }, p, currentPath == p) { onPick(p) }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -541,34 +555,54 @@ internal fun DetailsSheet(entry: ExplorerEntry, onCopyPath: (String) -> Unit, on
             Spacer(Modifier.height(16.dp))
             val s = stat
             DetailRow(stringResource(R.string.file_details_dialog_location), entry.path.substringBeforeLast('/').ifBlank { "/" }, mono = true) { onCopyPath(entry.path) }
-            when {
-                s == null && error == null -> DetailRow(stringResource(R.string.file_details_dialog_size), stringResource(R.string.explorer_dialogs_calculating))
-                s == null -> DetailRow(stringResource(R.string.file_details_dialog_size), error ?: "")
-                s.isDir -> {
-                    DetailRow(stringResource(R.string.file_details_dialog_size), FileKinds.formatSize(s.size) + if (s.partial) "（部分统计，文件夹很大）" else "")
-                    DetailRow(stringResource(R.string.explorer_dialogs_contains), stringResource(R.string.explorer_dialogs_files_folders, s.files.toString(), s.dirs.toString()))
+            val sizeState = when {
+                s == null && error == null -> 0
+                s == null -> 1
+                s.isDir -> 2
+                else -> 3
+            }
+            DsMorphingContent(
+                targetState = sizeState,
+                modifier = Modifier.fillMaxWidth(),
+                label = "details_sheet_size"
+            ) { state ->
+                when (state) {
+                    0 -> DetailRow(stringResource(R.string.file_details_dialog_size), stringResource(R.string.explorer_dialogs_calculating))
+                    1 -> DetailRow(stringResource(R.string.file_details_dialog_size), error ?: "")
+                    2 -> {
+                        val dirStat = s ?: return@DsMorphingContent
+                        Column(Modifier.fillMaxWidth()) {
+                            DetailRow(stringResource(R.string.file_details_dialog_size), FileKinds.formatSize(dirStat.size) + if (dirStat.partial) "（部分统计，文件夹很大）" else "")
+                            DetailRow(stringResource(R.string.explorer_dialogs_contains), stringResource(R.string.explorer_dialogs_files_folders, dirStat.files.toString(), dirStat.dirs.toString()))
+                        }
+                    }
+                    else -> {
+                        val fileStat = s ?: return@DsMorphingContent
+                        DetailRow(stringResource(R.string.file_details_dialog_size), stringResource(R.string.explorer_dialogs_bytes, (FileKinds.formatSize(fileStat.size)).toString(), ("%,d".format(fileStat.size)).toString()))
+                    }
                 }
-                else -> DetailRow(stringResource(R.string.file_details_dialog_size), stringResource(R.string.explorer_dialogs_bytes, (FileKinds.formatSize(s.size)).toString(), ("%,d".format(s.size)).toString()))
             }
             DetailRow(stringResource(R.string.file_link_handler_modified), formatModified(entry.modTime))
-            if (s != null) {
-                if (s.mime.isNotBlank()) DetailRow(stringResource(R.string.file_details_dialog_type), s.mime)
-                DetailRow(stringResource(R.string.app_permissions_dialog_permissions), "${s.mode}  (${s.modeOctal})", mono = true)
-                DetailRow(stringResource(R.string.explorer_dialogs_access), listOfNotNull(if (s.readable) "可读" else null, if (s.writable) "可写" else null).joinToString("、").ifBlank { "无" })
-                if (s.symlinkTarget.isNotBlank()) DetailRow(stringResource(R.string.explorer_dialogs_links_to), s.symlinkTarget, mono = true)
-                // the bridge's machine only (Android storage has no Unix permissions to change)
-                if (!s.isDir && side == ExplorerSide.BRIDGE) {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.explorer_dialogs_executable), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text(stringResource(R.string.explorer_dialogs_lets_scripts_and_programs_run_chmod_x), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        DsSwitch(checked = s.executable, onCheckedChange = { on ->
-                            scope.launch {
-                                FileExplorerApi.chmod(entry.path, if (on) "755" else "644")
-                                reload++
+            DsExpandableContent(expanded = s != null) {
+                s?.let { statInfo ->
+                    if (statInfo.mime.isNotBlank()) DetailRow(stringResource(R.string.file_details_dialog_type), statInfo.mime)
+                    DetailRow(stringResource(R.string.app_permissions_dialog_permissions), "${statInfo.mode}  (${statInfo.modeOctal})", mono = true)
+                    DetailRow(stringResource(R.string.explorer_dialogs_access), listOfNotNull(if (statInfo.readable) "可读" else null, if (statInfo.writable) "可写" else null).joinToString("、").ifBlank { "无" })
+                    if (statInfo.symlinkTarget.isNotBlank()) DetailRow(stringResource(R.string.explorer_dialogs_links_to), statInfo.symlinkTarget, mono = true)
+                    // the bridge's machine only (Android storage has no Unix permissions to change)
+                    if (!statInfo.isDir && side == ExplorerSide.BRIDGE) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.explorer_dialogs_executable), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.explorer_dialogs_lets_scripts_and_programs_run_chmod_x), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        })
+                            DsSwitch(checked = statInfo.executable, onCheckedChange = { on ->
+                                scope.launch {
+                                    FileExplorerApi.chmod(entry.path, if (on) "755" else "644")
+                                    reload++
+                                }
+                            })
+                        }
                     }
                 }
             }
@@ -677,20 +711,39 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
                 )
             }
             Spacer(Modifier.height(8.dp))
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(entries.orEmpty()) { a ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val depth = a.name.trimEnd('/').count { it == '/' }
-                        Spacer(Modifier.width((depth * 12).coerceAtMost(72).dp))
-                        Icon(
-                            if (a.isDir) DsRoundedIcons.Folder else fileKindIcon(FileKinds.of(a.name), a.name),
-                            null,
-                            tint = if (a.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(a.name.trimEnd('/').substringAfterLast('/'), fontSize = 13.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (!a.isDir) Text(FileKinds.formatSize(a.size), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val archiveState = when {
+                error != null -> 1
+                entries == null -> 0
+                else -> 2
+            }
+            DsMorphingContent(
+                targetState = archiveState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "archive_sheet_content"
+            ) { state ->
+                when (state) {
+                    0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
+                    }
+                    1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(error.orEmpty(), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                    }
+                    else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                        items(entries.orEmpty()) { a ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val depth = a.name.trimEnd('/').count { it == '/' }
+                                Spacer(Modifier.width((depth * 12).coerceAtMost(72).dp))
+                                Icon(
+                                    if (a.isDir) DsRoundedIcons.Folder else fileKindIcon(FileKinds.of(a.name), a.name),
+                                    null,
+                                    tint = if (a.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(a.name.trimEnd('/').substringAfterLast('/'), fontSize = 13.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (!a.isDir) Text(FileKinds.formatSize(a.size), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
@@ -778,7 +831,7 @@ internal fun ViewOptionsContent(
             trailingIcon = { DsCheckbox(checked = settings.thumbnails, onCheckedChange = null) },
             onClick = { onChange { it.copy(thumbnails = !it.thumbnails) } }
         )
-        if (rememberedCount > 0) {
+        DsExpandableContent(expanded = rememberedCount > 0) {
             DsHairlineDivider()
             DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, rememberedCount.toString())) },
                 onClick = onForgetChoices)

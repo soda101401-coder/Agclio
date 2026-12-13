@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 private val instructionTitles = mapOf(
     "developer_instructions" to "开发者指令",
@@ -240,7 +241,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                         expanded = open,
                         onClick = { expandedSection = if (open) -1 else index }
                     )
-                    if (open) {
+                    DsExpandableContent(expanded = open) {
                         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                             SelectionContainer {
                                 Text(section.text, style = AgclioDesign.typography.rowSubtitle)

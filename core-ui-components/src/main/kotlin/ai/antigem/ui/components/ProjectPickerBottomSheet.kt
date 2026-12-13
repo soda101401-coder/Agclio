@@ -3,19 +3,18 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -104,7 +103,6 @@ private fun ProjectPickerSheetBody(
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val reducedMotion = AgclioDesign.reducedMotion
     val openFolderLabel = stringResource(R.string.workspace_picker_open_folder)
     val gitRepoLabel = stringResource(R.string.workspace_picker_git_repo)
     val createCloudLabel = stringResource(R.string.workspace_picker_create_cloud)
@@ -117,9 +115,9 @@ private fun ProjectPickerSheetBody(
     var showAddSubmenu by remember { mutableStateOf(false) }
     BackHandler(enabled = showAddSubmenu) { showAddSubmenu = false }
 
-    AnimatedContent(
+    DsMorphingContent(
         targetState = showAddSubmenu,
-        transitionSpec = { AppMotion.Transitions.horizontalPush(forward = targetState, reducedMotion = reducedMotion) },
+        direction = { from, to -> if (to && !from) 1 else if (!to && from) -1 else 0 },
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = AgclioDesign.spacing.lg)
@@ -347,49 +345,55 @@ fun ProjectPickerContent(
     }
     var showAddSubmenu by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-        if (showAddSubmenu) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                DsIconButton(
-                    icon = DsRoundedIcons.Back,
-                    label = stringResource(android.R.string.cancel),
-                    onClick = { showAddSubmenu = false },
-                    tint = colors.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.workspace_picker_add),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
+    DsMorphingContent(
+        targetState = showAddSubmenu,
+        direction = { from, to -> if (to && !from) 1 else if (!to && from) -1 else 0 },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        label = "workspacePickerContentSubmenu"
+    ) { inAddMenu ->
+        if (inAddMenu) {
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Back,
+                        label = stringResource(android.R.string.cancel),
+                        onClick = { showAddSubmenu = false },
+                        tint = colors.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.workspace_picker_add),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                DsHairlineDivider(Modifier.padding(vertical = 4.dp))
+                addActions.forEach { (icon, label, action) ->
+                    DsActionItem(
+                        text = {
+                            Text(
+                                text = label,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = { Icon(icon, null, tint = colors.onSurfaceVariant) },
+                        onClick = {
+                            showAddSubmenu = false
+                            onDismiss()
+                            action()
+                        }
+                    )
+                }
             }
-            DsHairlineDivider(Modifier.padding(vertical = 4.dp))
-            addActions.forEach { (icon, label, action) ->
-                DsActionItem(
-                    text = {
-                        Text(
-                            text = label,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = { Icon(icon, null, tint = colors.onSurfaceVariant) },
-                    onClick = {
-                        showAddSubmenu = false
-                        onDismiss()
-                        action()
-                    }
-                )
-            }
-            return@Column
-        }
-
+        } else {
+            Column(Modifier.fillMaxWidth()) {
         if (!inline) {
             Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -526,6 +530,8 @@ fun ProjectPickerContent(
                     },
                     onClick = { onDismiss(); manage() }
                 )
+            }
+        }
             }
         }
     }

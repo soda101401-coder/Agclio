@@ -5,6 +5,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
@@ -18,10 +19,7 @@ import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,19 +66,13 @@ fun TextReaderHeader(
     SideEffect { previousMatchIndex = searchMatchIndex }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = AppMotion.Springs.snappy(reducedMotion))
+        modifier = Modifier.fillMaxWidth()
     ) {
         if (onSearchQueryChange != null) {
-            AnimatedContent(
+            DsMorphingContent(
                 targetState = searching,
-                transitionSpec = {
-                    AppMotion.Transitions.searchBarSwitch(
-                        toSearch = targetState,
-                        reducedMotion = reducedMotion,
-                    ) using SizeTransform(clip = false)
-                },
+                direction = { from, to -> if (to && !from) 1 else if (!to && from) -1 else 0 },
+                modifier = Modifier.fillMaxWidth(),
                 label = "text_reader_search_bar",
             ) { isSearching ->
                 if (isSearching) {

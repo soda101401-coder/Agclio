@@ -35,6 +35,8 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 @Composable
 internal fun ScriptExecutionDialog(
@@ -170,14 +172,20 @@ private fun ExecutionStatusDialog(
                 ) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center)
-                if (isRunning) {
-                    DsLoadingRow(status, modifier = Modifier.fillMaxWidth())
-                } else {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        DsStatusPill(
-                            label = status,
-                            tone = if (exitCode == 0) DsStatusTone.SUCCESS else DsStatusTone.DANGER
-                        )
+                DsMorphingContent(
+                    targetState = isRunning,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "backup_execution_status"
+                ) { running ->
+                    if (running) {
+                        DsLoadingRow(status, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            DsStatusPill(
+                                label = status,
+                                tone = if (exitCode == 0) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                            )
+                        }
                     }
                 }
                 DsSettingsRow(
@@ -191,7 +199,7 @@ private fun ExecutionStatusDialog(
                     },
                     onClick = { logsExpanded = !logsExpanded }
                 )
-                if (logsExpanded) {
+                DsExpandableContent(expanded = logsExpanded) {
                     DsLogPanel(lines = logs) { line ->
                                 val cleanLine = line.replace(Regex("\u001B\\[[;?0-9]*[a-zA-Z]"), "")
                                 val lineColor = when {

@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 internal data class McpDraft(
     val name: String = "",
@@ -70,43 +71,55 @@ internal fun AgentMcpServerEditor(initial: McpDraft, serverHint: String, onDismi
                         enabled = !saving, onCheckedChange = { d = d.copy(disabled = !it) }) }
                 )
             }
-            if (d.remote) {
-                DsTextField(
-                    value = d.url,
-                    onValueChange = { d = d.copy(url = it) },
-                    label = "URL",
-                    placeholder = "https://example.com/mcp",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DsTextField(
-                    value = d.headers,
-                    onValueChange = { d = d.copy(headers = it) },
-                    label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
-                    singleLine = false,
-                    minLines = 2,
+            DsSegmentedContent(
+                selected = d.remote,
+                indexOf = { if (it) 0 else 1 },
+                modifier = Modifier.fillMaxWidth(),
+                label = "agent_mcp_transport"
+            ) { isRemote ->
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = "Authorization: Bearer ...",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                )
-            } else {
-                DsTextField(
-                    value = d.command,
-                    onValueChange = { d = d.copy(command = it) },
-                    label = stringResource(R.string.agy_cloud_ui_command),
-                    placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DsTextField(
-                    value = d.env,
-                    onValueChange = { d = d.copy(env = it) },
-                    label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
-                    singleLine = false,
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "API_KEY=your_value",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                )
-                Hint(serverHint)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (isRemote) {
+                        DsTextField(
+                            value = d.url,
+                            onValueChange = { d = d.copy(url = it) },
+                            label = "URL",
+                            placeholder = "https://example.com/mcp",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsTextField(
+                            value = d.headers,
+                            onValueChange = { d = d.copy(headers = it) },
+                            label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
+                            singleLine = false,
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "Authorization: Bearer ...",
+                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                        )
+                    } else {
+                        DsTextField(
+                            value = d.command,
+                            onValueChange = { d = d.copy(command = it) },
+                            label = stringResource(R.string.agy_cloud_ui_command),
+                            placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsTextField(
+                            value = d.env,
+                            onValueChange = { d = d.copy(env = it) },
+                            label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
+                            singleLine = false,
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "API_KEY=your_value",
+                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                        )
+                        Hint(serverHint)
+                    }
+                }
             }
         }
     }

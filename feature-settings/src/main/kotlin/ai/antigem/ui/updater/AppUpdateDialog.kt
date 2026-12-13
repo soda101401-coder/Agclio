@@ -49,6 +49,8 @@ import ai.antigem.theme.AppColors
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 internal const val AGCLIO_PROJECT_URL = "https://github.com/soda101401-coder/Agclio"
 
@@ -286,60 +288,69 @@ fun AppUpdateDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Download Progress & States
-                when (val state = downloadState) {
-                    is DownloadState.Downloading -> {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                        ) {
-                            if (state.totalBytes > 0L) {
-                                val progress = state.progress.coerceIn(0f, 1f)
-                                DsProgress(
-                                    progress = progress,
-                                    label = stringResource(R.string.app_update_dialog_downloading),
-                                    showPercent = true
-                                )
-                                Text(
-                                    text = "${formatSize(state.downloadedBytes)} / ${formatSize(state.totalBytes)}",
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = onSurfaceVariantColor,
-                                    modifier = Modifier.align(Alignment.End)
-                                )
-                            } else {
-                                DsLoadingRow(label = stringResource(R.string.app_update_dialog_downloading))
-                                if (state.downloadedBytes > 0L) Text(
-                                    text = formatSize(state.downloadedBytes),
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = onSurfaceVariantColor
-                                )
+                DsMorphingContent(
+                    targetState = downloadState,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentKey = { it::class },
+                    label = "app_update_download_state"
+                ) { state ->
+                    Column(Modifier.fillMaxWidth()) {
+                        when (state) {
+                            is DownloadState.Downloading -> {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                                ) {
+                                    if (state.totalBytes > 0L) {
+                                        val progress = state.progress.coerceIn(0f, 1f)
+                                        DsProgress(
+                                            progress = progress,
+                                            label = stringResource(R.string.app_update_dialog_downloading),
+                                            showPercent = true
+                                        )
+                                        Text(
+                                            text = "${formatSize(state.downloadedBytes)} / ${formatSize(state.totalBytes)}",
+                                            style = AgclioDesign.typography.rowSubtitle,
+                                            color = onSurfaceVariantColor,
+                                            modifier = Modifier.align(Alignment.End)
+                                        )
+                                    } else {
+                                        DsLoadingRow(label = stringResource(R.string.app_update_dialog_downloading))
+                                        if (state.downloadedBytes > 0L) Text(
+                                            text = formatSize(state.downloadedBytes),
+                                            style = AgclioDesign.typography.rowSubtitle,
+                                            color = onSurfaceVariantColor
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(AgclioDesign.spacing.md))
                             }
+                            is DownloadState.Completed -> {
+                                DsHintBanner(
+                                    text = stringResource(when (installRequest) {
+                                        AppUpdateManager.ApkInstallRequest.LAUNCHED -> R.string.app_update_dialog_installer_opened
+                                        AppUpdateManager.ApkInstallRequest.PERMISSION_REQUIRED -> R.string.app_update_dialog_install_permission
+                                        AppUpdateManager.ApkInstallRequest.FAILED -> R.string.app_update_dialog_installer_failed
+                                        null -> R.string.app_update_dialog_ready_to_install
+                                    }),
+                                    tone = when (installRequest) {
+                                        AppUpdateManager.ApkInstallRequest.PERMISSION_REQUIRED -> DsStatusTone.WARNING
+                                        AppUpdateManager.ApkInstallRequest.FAILED -> DsStatusTone.DANGER
+                                        else -> DsStatusTone.SUCCESS
+                                    }
+                                )
+                                Spacer(Modifier.height(AgclioDesign.spacing.md))
+                            }
+                            is DownloadState.Error -> {
+                                DsHintBanner(
+                                    text = stringResource(R.string.app_update_dialog_download_failed, state.message.toString()),
+                                    tone = DsStatusTone.DANGER
+                                )
+                                Spacer(Modifier.height(AgclioDesign.spacing.md))
+                            }
+                            else -> {}
                         }
-                        Spacer(Modifier.height(AgclioDesign.spacing.md))
                     }
-                    is DownloadState.Completed -> {
-                        DsHintBanner(
-                            text = stringResource(when (installRequest) {
-                                AppUpdateManager.ApkInstallRequest.LAUNCHED -> R.string.app_update_dialog_installer_opened
-                                AppUpdateManager.ApkInstallRequest.PERMISSION_REQUIRED -> R.string.app_update_dialog_install_permission
-                                AppUpdateManager.ApkInstallRequest.FAILED -> R.string.app_update_dialog_installer_failed
-                                null -> R.string.app_update_dialog_ready_to_install
-                            }),
-                            tone = when (installRequest) {
-                                AppUpdateManager.ApkInstallRequest.PERMISSION_REQUIRED -> DsStatusTone.WARNING
-                                AppUpdateManager.ApkInstallRequest.FAILED -> DsStatusTone.DANGER
-                                else -> DsStatusTone.SUCCESS
-                            }
-                        )
-                        Spacer(Modifier.height(AgclioDesign.spacing.md))
-                    }
-                    is DownloadState.Error -> {
-                        DsHintBanner(
-                            text = stringResource(R.string.app_update_dialog_download_failed, state.message.toString()),
-                            tone = DsStatusTone.DANGER
-                        )
-                        Spacer(Modifier.height(AgclioDesign.spacing.md))
-                    }
-                    else -> {}
                 }
 
                 DsButton(
@@ -353,7 +364,7 @@ fun AppUpdateDialog(
                     leadingIcon = DsRoundedIcons.External
                 )
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
-                if (githubOpenFailed) {
+                DsExpandableContent(expanded = githubOpenFailed) {
                     DsHintBanner(
                         text = stringResource(R.string.app_update_dialog_open_github_failed),
                         tone = DsStatusTone.WARNING

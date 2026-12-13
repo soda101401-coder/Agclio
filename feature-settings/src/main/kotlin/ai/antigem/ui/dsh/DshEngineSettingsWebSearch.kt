@@ -27,6 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
+import androidx.compose.foundation.layout.fillMaxWidth
 
 private const val PROVIDER_API_SEARCH = "deepseek-search-api"
 private const val PROVIDER_LOCAL_FETCH = "http"
@@ -126,36 +129,48 @@ internal fun WebSearchSettingsCard(
             equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast
         )
-        Text(
-            text = when (searchProvider) {
-                "" -> "跟随当前会话的模型：DeepSeek 模型使用 DeepSeek 服务端搜索（不按次收费）；其他模型使用 DeepSeek Search API。"
-                PROVIDER_API_SEARCH -> "使用 DeepSeek Search API 执行独立网页搜索。"
-                else -> "当前使用第三方插件提供方：$searchProvider。"
+        DsMorphingContent(
+            targetState = searchProvider,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { from, to ->
+                searchOptions.indexOfFirst { it.value == to }
+                    .compareTo(searchOptions.indexOfFirst { it.value == from })
             },
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+            label = "dsh_web_search_provider_desc"
+        ) { currentProvider ->
+            Text(
+                text = when (currentProvider) {
+                    "" -> "跟随当前会话的模型：DeepSeek 模型使用 DeepSeek 服务端搜索（不按次收费）；其他模型使用 DeepSeek Search API。"
+                    PROVIDER_API_SEARCH -> "使用 DeepSeek Search API 执行独立网页搜索。"
+                    else -> "当前使用第三方插件提供方：$currentProvider。"
+                },
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         // DeepSeek Search API sub-panel
-        if (searchProvider == PROVIDER_API_SEARCH && apiNs != null) {
-            DsTextField(
-                value = countText,
-                onValueChange = { countText = it },
-                label = "每次搜索结果数（count）",
-                placeholder = "留空使用默认（10）",
-                supportingText = if (countInvalid) "请填 1–50 的整数；留空表示使用默认值。" else "每次搜索返回的结果条数，范围 1–50，默认 10。",
-                isError = countInvalid,
-                enabled = !disabled,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
+        DsExpandableContent(expanded = searchProvider == PROVIDER_API_SEARCH && apiNs != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DsTextField(
+                    value = countText,
+                    onValueChange = { countText = it },
+                    label = "每次搜索结果数（count）",
+                    placeholder = "留空使用默认（10）",
+                    supportingText = if (countInvalid) "请填 1–50 的整数；留空表示使用默认值。" else "每次搜索返回的结果条数，范围 1–50，默认 10。",
+                    isError = countInvalid,
+                    enabled = !disabled,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
 
-            BillingSelector(
-                label = "搜索计费方式（searchBilling）",
-                selected = searchBilling,
-                advancedOverrides = searchAdvancedOverrides,
-                enabled = !disabled && searchAdvancedOverrides.isEmpty(),
-                onSelect = { searchBilling = it }
-            )
+                BillingSelector(
+                    label = "搜索计费方式（searchBilling）",
+                    selected = searchBilling,
+                    advancedOverrides = searchAdvancedOverrides,
+                    enabled = !disabled && searchAdvancedOverrides.isEmpty(),
+                    onSelect = { searchBilling = it }
+                )
+            }
         }
 
         DsHairlineDivider()
@@ -182,18 +197,28 @@ internal fun WebSearchSettingsCard(
             equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast
         )
-        Text(
-            text = when (fetchProvider) {
-                "" -> "由引擎自动选择网页抓取提供方。"
-                PROVIDER_LOCAL_FETCH -> "由本机直接发起 HTTP 请求抓取网页内容。"
-                PROVIDER_API_FETCH -> "通过 DeepSeek Fetch API 抓取并提取网页内容。"
-                else -> "当前使用第三方插件提供方：$fetchProvider。"
+        DsMorphingContent(
+            targetState = fetchProvider,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { from, to ->
+                fetchOptions.indexOfFirst { it.value == to }
+                    .compareTo(fetchOptions.indexOfFirst { it.value == from })
             },
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+            label = "dsh_web_fetch_provider_desc"
+        ) { currentProvider ->
+            Text(
+                text = when (currentProvider) {
+                    "" -> "由引擎自动选择网页抓取提供方。"
+                    PROVIDER_LOCAL_FETCH -> "由本机直接发起 HTTP 请求抓取网页内容。"
+                    PROVIDER_API_FETCH -> "通过 DeepSeek Fetch API 抓取并提取网页内容。"
+                    else -> "当前使用第三方插件提供方：$currentProvider。"
+                },
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
-        if (fetchProvider == PROVIDER_API_FETCH && apiNs != null) {
+        DsExpandableContent(expanded = fetchProvider == PROVIDER_API_FETCH && apiNs != null) {
             BillingSelector(
                 label = "获取计费方式（fetchBilling）",
                 selected = fetchBilling,

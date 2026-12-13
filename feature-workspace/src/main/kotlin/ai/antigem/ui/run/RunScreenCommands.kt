@@ -35,6 +35,7 @@ import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -42,10 +43,12 @@ import ai.antigem.ui.designsystem.DsIcon
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -101,22 +104,31 @@ internal fun CommandsView(
             }
         }
 
-        if (cannotRun) {
+        DsExpandableContent(expanded = cannotRun) {
             Box(Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal)) {
                 Banner("这台电脑不允许手机执行命令。请在电脑上开启（shell 访问），或切换到手机。", AppColors.warning)
             }
         }
 
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.listItemGap)
-        ) {
-            if (loading) {
-                item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { DsLoadingRow(label = "正在加载命令…") } }
+        DsExpandableContent(expanded = loading) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                DsLoadingRow(label = "正在加载命令…")
             }
-            when (filter) {
-                CommandFilter.PROJECT -> {
+        }
+
+        DsSegmentedContent(
+            selected = filter,
+            indexOf = { it.ordinal },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "run_commands_filter"
+        ) { activeFilter ->
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.listItemGap)
+            ) {
+                when (activeFilter) {
+                    CommandFilter.PROJECT -> {
                     if (folder.isBlank()) {
                         item { EmptyHint("先在上面选一个文件夹：它的命令保存在该文件夹的 .agclio/run.json 里。") }
                     } else {
@@ -164,6 +176,7 @@ internal fun CommandsView(
                             TemplateRow(t, onRun = { onRunTemplate(t) }, onAdd = if (folder.isNotBlank()) ({ onAddTemplate(t) }) else null)
                         }
                     }
+                }
                 }
             }
         }
@@ -456,11 +469,17 @@ internal fun CommandEditorDialog(
             DsPresetChip("本项目", selected = !global, onClick = { if (canSaveToProject) global = false })
             DsPresetChip("全局（任何文件夹）", selected = global, onClick = { global = true })
         }
-        Text(
-            if (global) stringResource(R.string.run_screen_kept_in_the_app_s_home_agclio)
-            else stringResource(R.string.run_screen_saved_in_the_project_s_agclio_run),
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        DsMorphingContent(
+            targetState = global,
+            modifier = Modifier.fillMaxWidth(),
+            label = "command_editor_scope_hint"
+        ) { isGlobal ->
+            Text(
+                if (isGlobal) stringResource(R.string.run_screen_kept_in_the_app_s_home_agclio)
+                else stringResource(R.string.run_screen_saved_in_the_project_s_agclio_run),
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

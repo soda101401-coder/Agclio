@@ -32,6 +32,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.WorkspaceFolderBrowserDialog
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -221,7 +222,13 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     ) {
         val headerHeight = LocalPageHeaderHeight.current
         Box(Modifier.fillMaxSize().padding(top = headerHeight)) {
-            if (showRuns) {
+            DsSegmentedContent(
+                selected = showRuns,
+                indexOf = { if (it) 1 else 0 },
+                modifier = Modifier.fillMaxSize(),
+                label = "run_screen_tab"
+            ) { showingRuns ->
+                if (showingRuns) {
                 RunsView(
                     runs = runs,
                     isVisible = isVisible,
@@ -265,6 +272,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                     onDuplicate = { cfg, global -> editing = CommandEdit(cfg.copy(name = cfg.name + " copy"), null, global, global) },
                     onDelete = ::deleteCommand
                 )
+                }
             }
         }
     }

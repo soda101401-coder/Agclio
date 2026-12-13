@@ -4,6 +4,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -100,7 +101,30 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (isAgy) "原生子 Agent 与后台任务" else "ACP 子会话", style = MaterialTheme.typography.titleLarge)
-            if (isAgy && liveChildId == null && childId == null) {
+            DsMorphingContent(
+                targetState = liveChildId to childId,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to ->
+                    val fromDepth = if (from.first == null && from.second == null) 0 else 1
+                    val toDepth = if (to.first == null && to.second == null) 0 else 1
+                    when {
+                        toDepth > fromDepth -> 1
+                        toDepth < fromDepth -> -1
+                        from != to -> 1
+                        else -> 0
+                    }
+                },
+                contentKey = { (live, local) ->
+                    when {
+                        live != null -> "live:$live"
+                        local != null -> "local:$local"
+                        else -> "list"
+                    }
+                },
+                label = "agy_native_child_sheet_view",
+            ) { (targetLiveChildId, targetChildId) ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (isAgy && targetLiveChildId == null && targetChildId == null) {
                 DsSectionHeader("原生后台任务")
                 Text("原生记录与 Hook 观测，不是完整实时任务目录；官方 /tasks 可核实状态并控制任务，独立终端不接管当前 ACP。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (onOpenTasksTerminal != null) {
@@ -158,17 +182,17 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                     }
                 }
             }
-            if (liveChildId != null) {
+            if (targetLiveChildId != null) {
                 DsButton(text = "返回列表", kind = DsButtonKind.TEXT,
                     modifier = Modifier.fillMaxWidth(), onClick = { liveChildId = null })
-                val child = liveChildren.firstOrNull { it.sessionId == liveChildId }
+                val child = liveChildren.firstOrNull { it.sessionId == targetLiveChildId }
                 if (child == null) DsEmptyState(icon = DsRoundedIcons.History, title = "当前连接未提供该子会话记录", kind = DsEmptyStateKind.INLINE)
                 else AcpLiveChildDetails(child, liveChildren, onOpenChild = { liveChildId = it }) {
                     backend.cancelNativeChild(conversationId, child.sessionId)
                 }
                 return@Column
             }
-            if (childId == null && (liveChildren.isNotEmpty() || session?.nativeSessionMessages?.isNotEmpty() == true)) {
+            if (targetChildId == null && (liveChildren.isNotEmpty() || session?.nativeSessionMessages?.isNotEmpty() == true)) {
                 Text("ACP 原生会话", style = AgclioDesign.typography.rowTitle)
                 for (child in liveChildren) {
                     SubagentActivityCard(child.toActivity(), onOpenChild = { liveChildId = it })
@@ -185,7 +209,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 return@Column
             }
             Text("只读本地记录 · 不启动或修改会话", style = AgclioDesign.typography.rowSubtitle)
-            if (childId != null) {
+            if (targetChildId != null) {
                 DsJoinedActionPair(
                     first = DsAction(
                         label = "返回列表",
@@ -222,7 +246,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                         "SUBAGENT_STATE_ALIVE" -> "存活 · 实时活动未知"
                         else -> child.nativeState ?: "未知"
                     }
-                    var expanded by remember(child.sessionId, childId) { mutableStateOf(childId != null) }
+                    var expanded by remember(child.sessionId, targetChildId) { mutableStateOf(targetChildId != null) }
                     ai.antigem.ui.components.AgentExecutionGroup(
                         title = title, summary = status, expanded = expanded,
                         onToggle = { expanded = !expanded }, compact = true,
@@ -231,11 +255,11 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                         SelectionContainer { Text(child.sessionId, style = AgclioDesign.typography.rowSubtitle) }
                         if (child.prompt.isNotBlank()) SelectionContainer { Text(child.prompt, style = MaterialTheme.typography.bodyMedium) }
                         Text("${child.launchTool} · ${child.launchToolId}", style = AgclioDesign.typography.rowSubtitle)
-                        if (childId == null) DsButton(text = "查看独立执行历史", kind = DsButtonKind.SECONDARY,
+                        if (targetChildId == null) DsButton(text = "查看独立执行历史", kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.fillMaxWidth(), onClick = { childId = child.sessionId })
                     }
                 }
-                if (childId != null) {
+                if (targetChildId != null) {
                     val history = data.history
                     if (history == null) DsEmptyState(icon = DsRoundedIcons.History, title = "原生执行历史未生成或不可读取", kind = DsEmptyStateKind.INLINE)
                     else if (!loading && history.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "当前没有可读取的执行步骤。", kind = DsEmptyStateKind.INLINE)
@@ -262,6 +286,8 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                         }
                     }
                 }
+            }
+            }
             }
         }
     }
@@ -383,7 +409,21 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                 modifier = Modifier.fillMaxWidth(), onClick = { selectedHistory = null })
         }
     }
-    val archived = selectedHistory?.let { child.priorTranscripts.getOrNull(it) }
+    DsMorphingContent(
+        targetState = selectedHistory,
+        modifier = Modifier.fillMaxWidth(),
+        direction = { from, to ->
+            when {
+                from == null && to != null -> 1
+                from != null && to == null -> -1
+                from != null && to != null -> to.compareTo(from)
+                else -> 0
+            }
+        },
+        label = "acp_live_child_transcript",
+    ) { targetHistory ->
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val archived = targetHistory?.let { child.priorTranscripts.getOrNull(it) }
     val entries = archived ?: child.entries
     val historical = archived != null || !child.connected
     val state = (child.metadata["state"] as? JsonObject)?.field("state")
@@ -408,7 +448,7 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                     }
                     for (tool in message.toolCalls) {
                         key(tool.id) {
-                            var expanded by remember(child.sessionId, selectedHistory, message.id, tool.id) { mutableStateOf(false) }
+                            var expanded by remember(child.sessionId, targetHistory, message.id, tool.id) { mutableStateOf(false) }
                             DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     val summary = "最后报告：${tool.status} · ${tool.id}"
@@ -448,6 +488,8 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                 }
             }
         }
+    }
+    }
     }
 }
 

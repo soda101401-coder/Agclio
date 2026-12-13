@@ -64,6 +64,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 /**
  * Settings → Agents → Global context: the app's editable built-in context and the user's own
@@ -219,13 +220,25 @@ private fun BuiltInContextEditor(onDismiss: () -> Unit) {
         onSave = { GlobalContext.setBuiltInTemplate(draft); onDismiss() }
     ) {
         SettingsSegments(listOf(true to "预览", false to "编辑"), previewMode) { previewMode = it }
-        if (previewMode) {
-            ContextMarkdownPreview(GlobalContext.renderBuiltInTemplate(draft))
-        } else {
-            Text("保留 {{runtime_notes}} 可动态填入接收会话的运行环境说明；保存后新消息生效。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DsTextField(value = draft, onValueChange = { draft = it },
-                placeholder = "输入全局上下文指令…", singleLine = false,
-                minLines = 10, maxLines = 24, modifier = Modifier.fillMaxWidth())
+        DsSegmentedContent(
+            selected = previewMode,
+            indexOf = { if (it) 0 else 1 },
+            modifier = Modifier.fillMaxWidth(),
+            label = "global_context_builtin_preview"
+        ) { isPreview ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                if (isPreview) {
+                    ContextMarkdownPreview(GlobalContext.renderBuiltInTemplate(draft))
+                } else {
+                    Text("保留 {{runtime_notes}} 可动态填入接收会话的运行环境说明；保存后新消息生效。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DsTextField(value = draft, onValueChange = { draft = it },
+                        placeholder = "输入全局上下文指令…", singleLine = false,
+                        minLines = 10, maxLines = 24, modifier = Modifier.fillMaxWidth())
+                }
+            }
         }
         DsSettingsGroup(1) {
             DsSettingsRow(title = "恢复默认", icon = DsRoundedIcons.Refresh,
@@ -328,12 +341,19 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
                     }
                 }
             }
-            if (previewMode) {
-                if (state.kind.markdown) ContextMarkdownPreview(draft)
-            } else DsTextField(value = draft, onValueChange = { draft = it },
-                placeholder = if (state.kind.markdown) "输入原生指令文件内容…" else "编辑原生 JSON / JSONC 配置…",
-                enabled = !busy && sameRuntime, singleLine = false, minLines = 10, maxLines = 24,
-                modifier = Modifier.fillMaxWidth())
+            DsSegmentedContent(
+                selected = previewMode,
+                indexOf = { if (it) 0 else 1 },
+                modifier = Modifier.fillMaxWidth(),
+                label = "global_context_native_preview"
+            ) { isPreview ->
+                if (isPreview) {
+                    if (state.kind.markdown) ContextMarkdownPreview(draft)
+                } else DsTextField(value = draft, onValueChange = { draft = it },
+                    placeholder = if (state.kind.markdown) "输入原生指令文件内容…" else "编辑原生 JSON / JSONC 配置…",
+                    enabled = !busy && sameRuntime, singleLine = false, minLines = 10, maxLines = 24,
+                    modifier = Modifier.fillMaxWidth())
+            }
         }
         if (busy) DsLoadingRow("正在处理原生文件…")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

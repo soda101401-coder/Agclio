@@ -32,6 +32,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsObjectCard
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @Composable
 internal fun AgyNativePluginsScreen() {
@@ -153,7 +154,17 @@ internal fun AgyNativePluginsScreen() {
             )
         }
 
-        if (selectedTab == 0) {
+        DsSegmentedContent(
+            selected = selectedTab,
+            indexOf = { it },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "agy_native_plugins_tab"
+        ) { activeTab ->
+        if (activeTab == 0) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+            ) {
             DsSlidingSelector(
                 options = marketplaceOptions,
                 selected = browseMarketplace,
@@ -315,11 +326,11 @@ internal fun AgyNativePluginsScreen() {
                     }
                 }
             }
+            }
         } else {
             Column(
                 Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
@@ -398,6 +409,7 @@ internal fun AgyNativePluginsScreen() {
             }
             SettingsSectionFooter("本页管理 CLI 已安装插件。独立 Skills、Rules、Hooks 在扩展管理另一页编辑；实际加载和任务面板仍由 AGY CLI 确认。")
             }
+        }
         }
     }
 

@@ -213,42 +213,45 @@ internal fun ExecutionRecordDetails(
             )
         }
         Box(if (bounded) Modifier.weight(1f, fill = false) else Modifier) {
-            if (tab == ExecutionDetailTab.PLAN) {
-                Column(
-                    modifier = if (bounded) Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                        else Modifier.fillMaxWidth()
-                ) {
-                    planContent?.invoke()
-                }
-            } else {
-                val visible = remember(records, tab) {
-                    val rawVisible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
-                        else records.filter { tab in it.executionDetailTabs() }
-                    if (tab == ExecutionDetailTab.DIFF) mergeTurnFileDiffs(rawVisible) else rawVisible
-                }
-                if (visible.isEmpty()) {
-                    Text(stringResource(R.string.agclio_execution_no_records),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else if (bounded && visible.size > 8) {
-                    key(tab) {
+            DsSegmentedContent(
+                selected = tab,
+                indexOf = { it.ordinal },
+                modifier = Modifier.fillMaxWidth(),
+                label = "execution_detail_tab"
+            ) { currentTab ->
+                if (currentTab == ExecutionDetailTab.PLAN) {
+                    Column(
+                        modifier = if (bounded) Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                            else Modifier.fillMaxWidth()
+                    ) {
+                        planContent?.invoke()
+                    }
+                } else {
+                    val visible = remember(records, currentTab) {
+                        val rawVisible = if (currentTab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
+                            else records.filter { currentTab in it.executionDetailTabs() }
+                        if (currentTab == ExecutionDetailTab.DIFF) mergeTurnFileDiffs(rawVisible) else rawVisible
+                    }
+                    if (visible.isEmpty()) {
+                        Text(stringResource(R.string.agclio_execution_no_records),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (bounded && visible.size > 8) {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                             items(visible, key = { it.key }, contentType = { it.contentType }) { record ->
-                                renderRecord(record, tab)
+                                renderRecord(record, currentTab)
                             }
                         }
-                    }
-                } else if (bounded) {
-                    key(tab) {
+                    } else if (bounded) {
                         Column(
                             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                         ) {
-                            visible.forEach { record -> key(record.key) { renderRecord(record, tab) } }
+                            visible.forEach { record -> key(record.key) { renderRecord(record, currentTab) } }
                         }
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-                        visible.forEach { record -> key(tab, record.key) { renderRecord(record, tab) } }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                            visible.forEach { record -> key(currentTab, record.key) { renderRecord(record, currentTab) } }
+                        }
                     }
                 }
             }

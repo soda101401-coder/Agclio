@@ -59,62 +59,74 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val selected = childId
-            Text(inventory?.children?.firstOrNull { it.id == selected }?.title
-                ?: if (selected == null) "原生子 Agent" else "子 Agent 会话", style = MaterialTheme.typography.titleLarge)
-            selected?.let {
-                SelectionContainer { Text(it, style = AgclioDesign.typography.rowSubtitle) }
-                history?.let { observed ->
-                    Text(nativeChildStatusLabel(observed.status), style = AgclioDesign.typography.rowSubtitle)
-                }
-            }
-            Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AgclioDesign.typography.rowSubtitle)
-            val topActions = buildList {
-                if (childId != null) add(DsAction("返回列表", { childId = null }, DsButtonKind.SECONDARY,
-                    leadingIcon = DsRoundedIcons.Back))
-                if (failure != null) add(DsAction("重试", { revision++ }, DsButtonKind.SECONDARY, enabled = !loading,
-                    loading = loading, leadingIcon = DsRoundedIcons.Refresh))
-            }
-            if (topActions.size == 2) {
-                DsJoinedActionPair(topActions[0], topActions[1], modifier = Modifier.fillMaxWidth())
-            } else if (topActions.size == 1) {
-                val action = topActions[0]
-                DsButton(
-                    text = action.label,
-                    kind = DsButtonKind.SECONDARY,
-                    leadingIcon = action.leadingIcon,
-                    enabled = action.enabled,
-                    loading = action.loading,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = action.onClick
-                )
-            }
-            failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            if (childId == null) inventory?.let { data ->
-                if (data.truncated) DsHintBanner(text = "已达到查询上限，可能还有其他子会话。", tone = DsStatusTone.WARNING)
-                if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "未发现可确认的子 Agent。", kind = DsEmptyStateKind.INLINE)
-                data.children.forEach { entry ->
-                    DsCompactRow(
-                        title = entry.title,
-                        subtitle = listOfNotNull(entry.role, entry.model, nativeChildStatusLabel(entry.status), if (entry.archived) "已归档" else null).joinToString(" · "),
-                        leading = { androidx.compose.material3.Icon(DsRoundedIcons.Hub, null) },
-                        trailing = { androidx.compose.material3.Icon(DsRoundedIcons.Right, null) },
-                        onClick = { childId = entry.id }
-                    )
-                }
-            } else history?.let { data ->
-                if (data.truncated) DsHintBanner(text = "仅展示最近 120 轮历史。", tone = DsStatusTone.WARNING)
-                if (!loading && data.messages.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "当前没有可读取的历史。", kind = DsEmptyStateKind.INLINE)
-                data.messages.forEach { message ->
-                    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(if (message.role == MessageRole.USER) "任务" else "Codex",
-                                style = AgclioDesign.typography.rowTitle)
-                            SelectionContainer {
-                                Text(message.content, style = MaterialTheme.typography.bodyMedium)
-                            }
-                            message.toolCalls.forEach { call ->
-                                Text(call.name + " · " + call.status, style = AgclioDesign.typography.rowSubtitle)
+            DsMorphingContent(
+                targetState = childId,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to ->
+                    if (from == null && to != null) 1
+                    else if (from != null && to == null) -1
+                    else 0
+                },
+                label = "codex_native_children_view",
+            ) { selected ->
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(inventory?.children?.firstOrNull { it.id == selected }?.title
+                        ?: if (selected == null) "原生子 Agent" else "子 Agent 会话", style = MaterialTheme.typography.titleLarge)
+                    selected?.let {
+                        SelectionContainer { Text(it, style = AgclioDesign.typography.rowSubtitle) }
+                        history?.let { observed ->
+                            Text(nativeChildStatusLabel(observed.status), style = AgclioDesign.typography.rowSubtitle)
+                        }
+                    }
+                    Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AgclioDesign.typography.rowSubtitle)
+                    val topActions = buildList {
+                        if (selected != null) add(DsAction("返回列表", { childId = null }, DsButtonKind.SECONDARY,
+                            leadingIcon = DsRoundedIcons.Back))
+                        if (failure != null) add(DsAction("重试", { revision++ }, DsButtonKind.SECONDARY, enabled = !loading,
+                            loading = loading, leadingIcon = DsRoundedIcons.Refresh))
+                    }
+                    if (topActions.size == 2) {
+                        DsJoinedActionPair(topActions[0], topActions[1], modifier = Modifier.fillMaxWidth())
+                    } else if (topActions.size == 1) {
+                        val action = topActions[0]
+                        DsButton(
+                            text = action.label,
+                            kind = DsButtonKind.SECONDARY,
+                            leadingIcon = action.leadingIcon,
+                            enabled = action.enabled,
+                            loading = action.loading,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = action.onClick
+                        )
+                    }
+                    failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    if (selected == null) inventory?.let { data ->
+                        if (data.truncated) DsHintBanner(text = "已达到查询上限，可能还有其他子会话。", tone = DsStatusTone.WARNING)
+                        if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "未发现可确认的子 Agent。", kind = DsEmptyStateKind.INLINE)
+                        data.children.forEach { entry ->
+                            DsCompactRow(
+                                title = entry.title,
+                                subtitle = listOfNotNull(entry.role, entry.model, nativeChildStatusLabel(entry.status), if (entry.archived) "已归档" else null).joinToString(" · "),
+                                leading = { androidx.compose.material3.Icon(DsRoundedIcons.Hub, null) },
+                                trailing = { androidx.compose.material3.Icon(DsRoundedIcons.Right, null) },
+                                onClick = { childId = entry.id }
+                            )
+                        }
+                    } else history?.let { data ->
+                        if (data.truncated) DsHintBanner(text = "仅展示最近 120 轮历史。", tone = DsStatusTone.WARNING)
+                        if (!loading && data.messages.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "当前没有可读取的历史。", kind = DsEmptyStateKind.INLINE)
+                        data.messages.forEach { message ->
+                            DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(if (message.role == MessageRole.USER) "任务" else "Codex",
+                                        style = AgclioDesign.typography.rowTitle)
+                                    SelectionContainer {
+                                        Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    message.toolCalls.forEach { call ->
+                                        Text(call.name + " · " + call.status, style = AgclioDesign.typography.rowSubtitle)
+                                    }
+                                }
                             }
                         }
                     }

@@ -67,6 +67,9 @@ import kotlinx.serialization.json.buildJsonObject
 import java.util.TimeZone
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @Composable
 internal fun DshSchedulePage(backend: DshChatBackend) {
@@ -291,34 +294,41 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                         }
                     }
 
-                    if (isHistoryExpanded) {
+                    DsExpandableContent(expanded = isHistoryExpanded) {
                         Spacer(Modifier.height(8.dp))
                         DsHairlineDivider()
                         Spacer(Modifier.height(8.dp))
-                        when {
-                            historyLoadingId == entry.id -> DsLoadingRow("正在读取投递记录…")
-                            else -> {
-                                val rows = historyMap[entry.id].orEmpty()
-                                if (rows.isEmpty()) {
-                                    Text(
-                                        text = "暂无投递记录",
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        rows.forEach { d ->
-                                            Text(
-                                                text = listOfNotNull(
-                                                    d.deliveredAt.takeIf { it.isNotBlank() } ?: d.scheduledAt.takeIf { it.isNotBlank() },
-                                                    d.targetSessionId.takeIf { it.isNotBlank() }?.let { "会话 ${it.take(8)}" }
-                                                ).joinToString(" · "),
-                                                style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                        val isHistoryLoading = historyLoadingId == entry.id
+                        val rows = historyMap[entry.id].orEmpty()
+                        val historyPhase = when {
+                            isHistoryLoading -> 0
+                            rows.isEmpty() -> 1
+                            else -> 2
+                        }
+                        DsMorphingContent(
+                            targetState = historyPhase,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "dsh_schedule_history"
+                        ) { phase ->
+                            when (phase) {
+                                0 -> DsLoadingRow("正在读取投递记录…")
+                                1 -> Text(
+                                    text = "暂无投递记录",
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    rows.forEach { d ->
+                                        Text(
+                                            text = listOfNotNull(
+                                                d.deliveredAt.takeIf { it.isNotBlank() } ?: d.scheduledAt.takeIf { it.isNotBlank() },
+                                                d.targetSessionId.takeIf { it.isNotBlank() }?.let { "会话 ${it.take(8)}" }
+                                            ).joinToString(" · "),
+                                            style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -512,35 +522,42 @@ private fun CreateDshScheduleDialog(
                     style = DsSlidingSelectorStyle.Surface,
                     modifier = Modifier.fillMaxWidth()
                 )
-                when (kind) {
-                    "daily" -> DsTextField(
-                        value = dailyTime,
-                        onValueChange = { dailyTime = it },
-                        label = "每天执行时间 (HH:mm)",
-                        placeholder = "09:00",
-                        singleLine = true
-                    )
-                    "every" -> DsTextField(
-                        value = intervalMinutes,
-                        onValueChange = { intervalMinutes = it.filter(Char::isDigit) },
-                        label = "间隔分钟数",
-                        placeholder = "60",
-                        singleLine = true
-                    )
-                    "after" -> DsTextField(
-                        value = afterMinutes,
-                        onValueChange = { afterMinutes = it.filter(Char::isDigit) },
-                        label = "多少分钟后执行（单次）",
-                        placeholder = "10",
-                        singleLine = true
-                    )
-                    "cron" -> DsTextField(
-                        value = cronExpr,
-                        onValueChange = { cronExpr = it },
-                        label = "Cron 表达式（5 段）",
-                        placeholder = "0 9 * * 1-5",
-                        singleLine = true
-                    )
+                DsSegmentedContent(
+                    selected = kind,
+                    indexOf = { k -> kinds.indexOfFirst { it.value == k } },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "dsh_schedule_kind"
+                ) { selectedKind ->
+                    when (selectedKind) {
+                        "daily" -> DsTextField(
+                            value = dailyTime,
+                            onValueChange = { dailyTime = it },
+                            label = "每天执行时间 (HH:mm)",
+                            placeholder = "09:00",
+                            singleLine = true
+                        )
+                        "every" -> DsTextField(
+                            value = intervalMinutes,
+                            onValueChange = { intervalMinutes = it.filter(Char::isDigit) },
+                            label = "间隔分钟数",
+                            placeholder = "60",
+                            singleLine = true
+                        )
+                        "after" -> DsTextField(
+                            value = afterMinutes,
+                            onValueChange = { afterMinutes = it.filter(Char::isDigit) },
+                            label = "多少分钟后执行（单次）",
+                            placeholder = "10",
+                            singleLine = true
+                        )
+                        "cron" -> DsTextField(
+                            value = cronExpr,
+                            onValueChange = { cronExpr = it },
+                            label = "Cron 表达式（5 段）",
+                            placeholder = "0 9 * * 1-5",
+                            singleLine = true
+                        )
+                    }
                 }
                 if (!currentSessionId.isNullOrBlank()) {
                     Row(

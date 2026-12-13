@@ -86,6 +86,7 @@ import org.json.JSONObject
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 
 /**
@@ -514,17 +515,27 @@ private fun CommandsSubScreen(
                             }
                         }
                     )
-                    Text(
-                        text = activePresetDesc,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(
+                    DsMorphingContent(
+                        targetState = activePresetKey to activePresetDesc,
+                        modifier = Modifier.fillMaxWidth().padding(
                             start = AgclioDesign.spacing.lg,
                             end = AgclioDesign.spacing.lg,
                             bottom = AgclioDesign.spacing.md
+                        ),
+                        direction = { from, to ->
+                            presetOptions.indexOfFirst { it.value == to.first }
+                                .compareTo(presetOptions.indexOfFirst { it.value == from.first })
+                        },
+                        contentKey = { it.first },
+                        label = "security_preset_desc"
+                    ) { (_, desc) ->
+                        Text(
+                            text = desc,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    )
-                    if (showCustomPolicies) {
+                    }
+                    DsExpandableContent(expanded = showCustomPolicies) {
                         DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
                         ai.antigem.ui.designsystem.DsAnchoredChoiceRow(
                             title = stringResource(R.string.settings_dialog_terminal_command_execution),

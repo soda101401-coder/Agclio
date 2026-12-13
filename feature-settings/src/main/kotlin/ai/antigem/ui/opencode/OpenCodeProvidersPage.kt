@@ -109,6 +109,8 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 /** Subscriptions people sign in with most, shown as quick tiles (id → tile title and hint). */
 private val QUICK = listOf(
@@ -644,10 +646,22 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
     ) {
         Column(Modifier.fillMaxWidth()) {
 
-            val m = method
+            val signInPhase = when {
+                method == null -> 0
+                attempt != null -> 2
+                else -> 1
+            }
+            DsMorphingContent(
+                targetState = Triple(signInPhase, method, attempt),
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to -> to.first.compareTo(from.first) },
+                contentKey = { it.first },
+                label = "opencode_provider_signin_step"
+            ) { (phase, m, currentAttempt) ->
+                Column(Modifier.fillMaxWidth()) {
             when {
                 // ---- pick a method
-                m == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                phase == 0 || m == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (methods.isEmpty()) Text(stringResource(R.string.open_code_providers_page_this_provider_has_no_way_to_sign), style = AgclioDesign.typography.rowSubtitle)
                     methods.forEach { opt ->
                         DsGroupedCard {
@@ -659,8 +673,8 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                 }
 
                 // ---- an attempt is running
-                attempt != null -> {
-                    val a = attempt!!
+                phase == 2 && currentAttempt != null -> {
+                    val a = currentAttempt
                     val code = a.userCode
                     Text(OpenCodeAuth.methodTitle(m), style = AgclioDesign.typography.rowTitle)
                     Spacer(Modifier.height(10.dp))
@@ -757,7 +771,9 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                             }
                         }
                     }
-                    failed?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    DsExpandableContent(expanded = failed != null) {
+                        failed?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    }
                     DsButton(
                         text = stringResource(R.string.accounts_ui_cancel),
                         kind = DsButtonKind.TEXT,
@@ -794,7 +810,9 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                             style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    failed?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    DsExpandableContent(expanded = failed != null) {
+                        failed?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    }
                     Spacer(Modifier.height(12.dp))
                     val missing = OpenCodeAuth.missing(m.form, answers)
                     DsButton(
@@ -827,6 +845,8 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                         }
                     )
                     if (missing != null) Text(stringResource(R.string.open_code_providers_page_fill_in, missing.toString()), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
                 }
             }
         }

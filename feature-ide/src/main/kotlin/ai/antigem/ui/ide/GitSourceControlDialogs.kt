@@ -10,7 +10,9 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -248,41 +250,53 @@ internal fun GitExecutionOutputDialog(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (running) {
-                    DsActivityIndicator(modifier = Modifier.size(20.dp))
-                } else {
-                    Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
+            DsMorphingContent(
+                targetState = running,
+                modifier = Modifier.fillMaxWidth(),
+                label = "git_execution_output"
+            ) { isRunning ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (isRunning) {
+                            DsActivityIndicator(modifier = Modifier.size(20.dp))
+                        } else {
+                            Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
+                        }
+                        Text(
+                            if (isRunning) remoteTitle else executionError?.first.orEmpty(),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    DsInsetBlock(
+                        radius = AgclioDesign.radii.sm,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                    ) {
+                        Text(
+                            text = if (isRunning) remoteLog.ifBlank { "等待 Git 输出…" } else executionError?.second.orEmpty(),
+                            fontSize = 11.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .verticalScroll(outputScroll)
+                        )
+                    }
                 }
-                Text(
-                    if (running) remoteTitle else executionError?.first.orEmpty(),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
             }
-            DsInsetBlock(
-                radius = AgclioDesign.radii.sm,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 260.dp)
-            ) {
-                Text(
-                    text = if (running) remoteLog.ifBlank { "等待 Git 输出…" } else executionError?.second.orEmpty(),
-                    fontSize = 11.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .padding(10.dp)
-                        .verticalScroll(outputScroll)
-                )
-            }
-            if (running) {
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_cancel),
-                    onClick = onCancelRemote,
-                    kind = DsButtonKind.SECONDARY,
-                    modifier = Modifier.align(Alignment.End)
-                )
+            DsExpandableContent(expanded = running, modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_cancel),
+                        onClick = onCancelRemote,
+                        kind = DsButtonKind.SECONDARY
+                    )
+                }
             }
         }
     }

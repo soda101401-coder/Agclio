@@ -16,7 +16,9 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMetricTile
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
@@ -139,20 +141,32 @@ internal fun DshTrajectoryDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                 ) {
-                    if (activeTab == "trajectory") {
-                        TrajectoryTabContent(
-                            snapshot = snapshot,
-                            searchQuery = searchQuery,
-                            onSearchChange = { searchQuery = it },
-                            kindFilter = kindFilter,
-                            onKindFilterChange = { kindFilter = it },
-                            expandedSeq = expandedSeq,
-                            onToggleExpand = { seq ->
-                                expandedSeq = if (expandedSeq == seq) null else seq
+                    DsSegmentedContent(
+                        selected = activeTab,
+                        indexOf = { if (it == "trajectory") 0 else 1 },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "dsh_trajectory_tab"
+                    ) { tab ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                        ) {
+                            if (tab == "trajectory") {
+                                TrajectoryTabContent(
+                                    snapshot = snapshot,
+                                    searchQuery = searchQuery,
+                                    onSearchChange = { searchQuery = it },
+                                    kindFilter = kindFilter,
+                                    onKindFilterChange = { kindFilter = it },
+                                    expandedSeq = expandedSeq,
+                                    onToggleExpand = { seq ->
+                                        expandedSeq = if (expandedSeq == seq) null else seq
+                                    }
+                                )
+                            } else {
+                                TimingLedgerTabContent(snapshot = snapshot)
                             }
-                        )
-                    } else {
-                        TimingLedgerTabContent(snapshot = snapshot)
+                        }
                     }
                 }
             }
@@ -413,37 +427,42 @@ private fun TrajectoryRecordRow(
             )
         }
 
-        if (expanded) {
-            record.thinking?.takeIf { it.isNotBlank() }?.let { thinking ->
-                Surface(
-                    shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                    color = dsGroupedCanvasColor(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "思考过程：\n${thinking.take(1200)}",
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(10.dp)
-                    )
+        DsExpandableContent(expanded = expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                record.thinking?.takeIf { it.isNotBlank() }?.let { thinking ->
+                    Surface(
+                        shape = RoundedCornerShape(AgclioDesign.radii.sm),
+                        color = dsGroupedCanvasColor(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "思考过程：\n${thinking.take(1200)}",
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                 }
-            }
-            if (record.detail.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                    color = dsGroupedCanvasColor(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = record.detail.take(2500),
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(10.dp)
-                    )
+                if (record.detail.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(AgclioDesign.radii.sm),
+                        color = dsGroupedCanvasColor(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = record.detail.take(2500),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                 }
             }
         }

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 private val ROUTE_ID_REGEX = Regex("^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 
@@ -206,7 +207,17 @@ internal fun AddProviderSubPage(
             )
         }
 
-        if (isCatalogMode && selectedCatalog != null) {
+        DsSegmentedContent(
+            selected = isCatalogMode && selectedCatalog != null,
+            indexOf = { if (it) 0 else 1 },
+            modifier = Modifier.fillMaxWidth(),
+            label = "dsh_add_provider_mode"
+        ) { catalogActive ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+        if (catalogActive && selectedCatalog != null) {
             SettingsSection(title = "选择内置厂商") {
                 DsGroupedCard {
                     DsSettingsRow(
@@ -369,6 +380,8 @@ internal fun AddProviderSubPage(
                     }
                 }
             )
+        }
+            }
         }
     }
 

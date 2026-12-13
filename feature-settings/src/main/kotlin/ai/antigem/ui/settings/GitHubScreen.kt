@@ -62,6 +62,7 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 /**
  * Settings → GitHub: installs the GitHub CLI, signs in with it, makes git use that login, and lists the account's
@@ -147,12 +148,24 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
                         equalWidth = true,
                         style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast
                     )
-                    if (selectedTab == 0) {
-                        AccountCard(state, cardBg)
-                        GitHubAdvanced(state, cardBg)
-                        GitHubSignOut(state, cardBg)
-                    } else {
-                        ReposCard(state, cardBg, onClone = { cloneUrl = it })
+                    DsSegmentedContent(
+                        selected = selectedTab,
+                        indexOf = { it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "github_screen_tab"
+                    ) { activeTab ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+                        ) {
+                            if (activeTab == 0) {
+                                AccountCard(state, cardBg)
+                                GitHubAdvanced(state, cardBg)
+                                GitHubSignOut(state, cardBg)
+                            } else {
+                                ReposCard(state, cardBg, onClone = { cloneUrl = it })
+                            }
+                        }
                     }
                 }
             }

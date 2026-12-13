@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @Composable
 internal fun DshPluginsPageContent(backend: DshChatBackend) {
@@ -329,7 +330,17 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
             )
         }
 
-        if (selectedTab == 0) {
+        DsSegmentedContent(
+            selected = selectedTab,
+            indexOf = { it },
+            modifier = Modifier.fillMaxWidth(),
+            label = "dsh_extensions_plugins_tab"
+        ) { activeTab ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+        if (activeTab == 0) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -613,6 +624,8 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                     }
                 }
             )
+        }
+            }
         }
     }
 

@@ -10,6 +10,7 @@ import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -17,11 +18,13 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -508,10 +512,13 @@ private fun CommitLogRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
+                val chevronRotation by AppMotion.disclosureRotation(isExpanded)
                 Icon(
-                    imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                    imageVector = DsRoundedIcons.Right,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier
+                        .size(14.dp)
+                        .graphicsLayer { rotationZ = chevronRotation },
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
             }
@@ -521,7 +528,8 @@ private fun CommitLogRow(
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = if (isExpanded) 4 else 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
             )
 
             // Expanded Commit Details
@@ -531,30 +539,44 @@ private fun CommitLogRow(
                     DsHairlineDivider()
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    if (isLoadingDetails) {
-                        Box(modifier = Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                            DsActivityIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        }
-                    } else if (details != null) {
-                        if (details.body.isNotBlank()) {
-                            Text(
-                                text = details.body,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        }
+                    val detailState = when {
+                        isLoadingDetails -> 0
+                        details != null -> 1
+                        else -> 2
+                    }
+                    DsMorphingContent(
+                        targetState = detailState,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "commit_log_details"
+                    ) { state ->
+                        when (state) {
+                            0 -> {
+                                Box(modifier = Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                                    DsActivityIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                }
+                            }
+                            1 -> {
+                                val loadedDetails = details ?: return@DsMorphingContent
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (loadedDetails.body.isNotBlank()) {
+                                        Text(
+                                            text = loadedDetails.body,
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(vertical = 4.dp)
+                                        )
+                                    }
 
-                        if (details.changedFiles.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.git_source_control_view_changed_files, details.changedFiles.size.toString()),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                            )
+                                    if (loadedDetails.changedFiles.isNotEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.git_source_control_view_changed_files, loadedDetails.changedFiles.size.toString()),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                                        )
 
-                            details.changedFiles.forEach { fileChange ->
+                                        loadedDetails.changedFiles.forEach { fileChange ->
                                 val (badgeBg, badgeFg) = when (fileChange.status) {
                                     "M" -> Pair(ai.antigem.theme.AppColors.warningContainer, ai.antigem.theme.AppColors.warning)
                                     "A" -> Pair(ai.antigem.theme.AppColors.successContainer, ai.antigem.theme.AppColors.success)
@@ -590,11 +612,15 @@ private fun CommitLogRow(
                                 }
                             }
                         } else {
-                            Text(
-                                text = stringResource(R.string.git_source_control_view_no_changed_files_in_this_commit),
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                            )
+                                        Text(
+                                            text = stringResource(R.string.git_source_control_view_no_changed_files_in_this_commit),
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                }
+                            }
+                            else -> Spacer(modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }

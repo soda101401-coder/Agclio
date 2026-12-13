@@ -69,6 +69,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 internal data class AcpRowAction(
     val title: String,
@@ -174,9 +175,10 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
                 equalWidth = false,
             )
         }
-        if (selected == "acp" && builtInInstalled == false &&
-            !(agent == AgentKind.AGY && managedAgy)) {
-            val guide = builtInAcpDownloadInfo(agent)
+        val guide = builtInAcpDownloadInfo(agent)
+        val showMissingNotice = selected == "acp" && builtInInstalled == false &&
+            !(agent == AgentKind.AGY && managedAgy) && guide != null
+        DsExpandableContent(expanded = showMissingNotice) {
             if (guide != null) {
                 Spacer(Modifier.height(8.dp))
                 ai.antigem.ui.designsystem.DsConnectionNotice(

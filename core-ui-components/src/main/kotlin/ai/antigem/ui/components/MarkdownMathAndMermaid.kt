@@ -9,6 +9,7 @@ import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import androidx.compose.ui.res.stringResource
@@ -319,7 +320,13 @@ fun MermaidDiagramView(
             DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
             // Body: Visual Diagram vs Raw Code
-            if (selectedTab == 0) {
+            DsSegmentedContent(
+                selected = selectedTab,
+                indexOf = { it },
+                modifier = Modifier.fillMaxWidth(),
+                label = "mermaid_inline_tab"
+            ) { tab ->
+            if (tab == 0) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -362,6 +369,7 @@ fun MermaidDiagramView(
                 }
             } else {
                 CodeBlock(code = code, language = "mermaid")
+            }
             }
         }
     }
@@ -450,7 +458,13 @@ fun MermaidFullscreenDialog(
             }
         ) {
             // Fullscreen Content
-            if (selectedTab == 0) {
+            DsSegmentedContent(
+                selected = selectedTab,
+                indexOf = { it },
+                modifier = Modifier.fillMaxSize(),
+                label = "mermaid_fullscreen_tab"
+            ) { tab ->
+            if (tab == 0) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -511,6 +525,7 @@ fun MermaidFullscreenDialog(
                         )
                     }
                 }
+            }
             }
         }
     }

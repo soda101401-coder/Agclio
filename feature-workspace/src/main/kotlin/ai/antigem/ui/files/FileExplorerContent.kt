@@ -11,6 +11,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsProgressRing
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -67,8 +68,23 @@ internal fun FileExplorerContent(
         val stateContentModifier = Modifier
             .fillMaxSize()
             .padding(top = topOverlayPadding, bottom = bottomOverlayPadding)
-        when {
-            !storageOk -> Box(stateContentModifier) {
+        val contentState = when {
+            !storageOk -> 0
+            !state.loaded && state.loadError == null -> 1
+            !state.loaded -> 2
+            state.searching && state.deep && state.deepLoading -> 3
+            state.searching && state.deep && state.deepSearchError != null -> 4
+            state.searching && visible.isEmpty() && state.query.isNotBlank() -> 5
+            visible.isEmpty() && !state.searching -> 6
+            else -> 7
+        }
+        DsMorphingContent(
+            targetState = contentState,
+            modifier = Modifier.fillMaxSize(),
+            label = "file_explorer_content_state"
+        ) { viewState ->
+            when (viewState) {
+                0 -> Box(stateContentModifier) {
                 EmptyState(
                     DsRoundedIcons.Device, "允许访问这台手机的文件",
                     "Agclio 需要「所有文件访问权限」才能显示和复制这台手机的存储内容。"
@@ -79,10 +95,10 @@ internal fun FileExplorerContent(
                     )
                 }
             }
-            !state.loaded && state.loadError == null -> Box(stateContentModifier, contentAlignment = Alignment.Center) {
+                1 -> Box(stateContentModifier, contentAlignment = Alignment.Center) {
                 DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
             }
-            !state.loaded -> Box(stateContentModifier) {
+                2 -> Box(stateContentModifier) {
                 EmptyState(DsRoundedIcons.FolderOpen, "无法打开当前目录", state.loadError ?: "") {
                     DsButton(
                         text = stringResource(R.string.file_explorer_go_home),
@@ -91,10 +107,10 @@ internal fun FileExplorerContent(
                     )
                 }
             }
-            state.searching && state.deep && state.deepLoading -> Box(stateContentModifier, contentAlignment = Alignment.Center) {
+                3 -> Box(stateContentModifier, contentAlignment = Alignment.Center) {
                 DsLoadingRow(label = stringResource(R.string.file_explorer_searching_all_subfolders_of, folderName.toString()))
             }
-            state.searching && state.deep && state.deepSearchError != null -> Box(
+                4 -> Box(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = topOverlayPadding)
@@ -102,21 +118,21 @@ internal fun FileExplorerContent(
             ) {
                 DsHintBanner(text = state.deepSearchError.orEmpty(), tone = DsStatusTone.DANGER)
             }
-            state.searching && visible.isEmpty() && state.query.isNotBlank() -> Box(stateContentModifier) {
+                5 -> Box(stateContentModifier) {
                 EmptyState(
                     DsRoundedIcons.SearchOff, "没有匹配项",
                     if (state.deep) "在 $folderName 下面没有名为「${state.query}」的内容。" else "这个文件夹里没有内容。按键盘上的搜索键可以在所有子文件夹里查找。",
                     kind = DsEmptyStateKind.SEARCH
                 )
             }
-            visible.isEmpty() && !state.searching -> Box(stateContentModifier) {
+                6 -> Box(stateContentModifier) {
                 EmptyState(
                     DsRoundedIcons.FolderOpen,
                     if (state.entries.isEmpty()) "这个文件夹是空的" else "这里只有隐藏文件",
                     if (state.entries.isEmpty()) "点 + 新建文件或文件夹。" else "在菜单里打开「显示隐藏文件」就能看到它们。"
                 )
             }
-            else -> Box(Modifier.fillMaxSize()) {
+                else -> Box(Modifier.fillMaxSize()) {
                 // iOS bounce at both ends, also when the folder fits on screen. Pull-to-refresh rides on it:
                 // pulling down past the top only bounces, until the pull passes refreshPullPx; letting go then refreshes.
                 val listBounce = ai.antigem.ui.components.rememberBouncyOverscrollEffect()
@@ -141,8 +157,13 @@ internal fun FileExplorerContent(
                 val rowLong: (ExplorerEntry) -> Unit = { e -> state.toggle(e) }
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val listBottomPadding = maxOf(bottomOverlayPadding, navBottom) + 16.dp
-                if (settings.grid) {
-                    val gridState = rememberLazyGridState()
+                DsMorphingContent(
+                    targetState = settings.grid,
+                    modifier = Modifier.fillMaxSize(),
+                    label = "file_explorer_layout_mode"
+                ) { isGrid ->
+                    if (isGrid) {
+                        val gridState = rememberLazyGridState()
                     val gridCanScroll by remember(gridState) { derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward } }
                     LaunchedEffect(gridState.canScrollBackward) { state.contentScrolled = gridState.canScrollBackward }
                     LazyVerticalGrid(
@@ -185,6 +206,7 @@ internal fun FileExplorerContent(
                         }
                         item(key = "summary") { SummaryFooter(summary) }
                     }
+                    }
                 }
 
                 // Refresh indicator isolated in its own child composable so pull-frame offsetY reads never recompose the list.
@@ -196,6 +218,7 @@ internal fun FileExplorerContent(
                         .align(Alignment.TopCenter)
                         .padding(top = topOverlayPadding)
                 )
+            }
             }
         }
     }

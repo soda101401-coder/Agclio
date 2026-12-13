@@ -7,6 +7,7 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.theme.AgclioDesign
@@ -155,17 +156,23 @@ fun FileDetailsDialog(
                 }
             }
 
-            if (loaded == null) {
-                DsLoadingRow(stringResource(R.string.file_link_handler_loading_details))
-            } else {
-                val sizeText = details.sizeBytes?.let { android.text.format.Formatter.formatFileSize(context, it) }
-                val missing = stringResource(R.string.file_link_handler_metadata_unavailable)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FileLinkMetadataRow(stringResource(R.string.file_details_dialog_size), sizeText ?: missing)
-                    details.lineCount?.let {
-                        FileLinkMetadataRow(stringResource(R.string.file_link_handler_lines), it.toString())
+            DsMorphingContent(
+                targetState = loaded == null,
+                modifier = Modifier.fillMaxWidth(),
+                label = "file_details_metadata"
+            ) { isLoading ->
+                if (isLoading) {
+                    DsLoadingRow(stringResource(R.string.file_link_handler_loading_details))
+                } else {
+                    val sizeText = details.sizeBytes?.let { android.text.format.Formatter.formatFileSize(context, it) }
+                    val missing = stringResource(R.string.file_link_handler_metadata_unavailable)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FileLinkMetadataRow(stringResource(R.string.file_details_dialog_size), sizeText ?: missing)
+                        details.lineCount?.let {
+                            FileLinkMetadataRow(stringResource(R.string.file_link_handler_lines), it.toString())
+                        }
+                        FileLinkMetadataRow(stringResource(R.string.file_link_handler_modified), date ?: missing)
                     }
-                    FileLinkMetadataRow(stringResource(R.string.file_link_handler_modified), date ?: missing)
                 }
             }
 

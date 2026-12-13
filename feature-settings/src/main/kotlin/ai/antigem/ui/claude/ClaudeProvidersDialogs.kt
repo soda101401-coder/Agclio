@@ -62,6 +62,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,20 +120,28 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
                     DsPresetChip(selected = thinkMode == mode, onClick = { thinkMode = mode }, label = label)
                 }
             }
-            if (thinkMode == "") Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), style = AgclioDesign.typography.rowSubtitle, color = muted)
-            if (thinkMode == "off") Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), style = AgclioDesign.typography.rowSubtitle, color = muted)
-            if (thinkMode == "budget") {
-                DsTextField(
-                    value = budgetText,
-                    onValueChange = { budgetText = it.filter(Char::isDigit) },
-                    label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
-                    isError = !budgetOk,
-                    supportingText = stringResource(R.string.claude_providers_page_at_least_1024_sent_when_thinking_is),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "例如 16000",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                )
+            val thinkOrder = listOf("", "off", "budget")
+            DsMorphingContent(
+                targetState = thinkMode,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to -> thinkOrder.indexOf(to).compareTo(thinkOrder.indexOf(from)) },
+                label = "claude_model_think_mode"
+            ) { mode ->
+                when (mode) {
+                    "" -> Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), style = AgclioDesign.typography.rowSubtitle, color = muted)
+                    "off" -> Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), style = AgclioDesign.typography.rowSubtitle, color = muted)
+                    else -> DsTextField(
+                        value = budgetText,
+                        onValueChange = { budgetText = it.filter(Char::isDigit) },
+                        label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
+                        isError = !budgetOk,
+                        supportingText = stringResource(R.string.claude_providers_page_at_least_1024_sent_when_thinking_is),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "例如 16000",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                    )
+                }
             }
         }
     }
@@ -355,53 +365,66 @@ internal fun ModelsMappingDialog(
                     DsPresetChip(selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = label)
                 }
             }
-            Text(
-                when (m.pagination) {
-                    "" -> "从第一次响应里自动判断：has_more + last_id（Anthropic）、nextPageToken / next_page_token（Google），或者一个下一页 URL。" +
-                        (raw?.takeIf { it.pages > 0 }?.let { " 上次抓取：${it.pages} 页，${it.pagination.ifBlank { "无" }}。" } ?: "")
-                    "none" -> stringResource(R.string.claude_providers_page_only_the_first_page_is_read)
-                    "cursor" -> stringResource(R.string.claude_providers_page_while_the_flag_is_true_the_next)
-                    "token" -> stringResource(R.string.claude_providers_page_the_next_request_sends_the_token_from)
-                    else -> stringResource(R.string.claude_providers_page_the_next_request_goes_to_the_url)
-                },
-                style = AgclioDesign.typography.rowSubtitle, color = muted
-            )
-            if (m.pagination == "cursor") {
-                SuggestField(m.more_field, { m = m.copy(more_field = it) }, "表示还有下一页的字段", topKeys, "has_more")
-            }
-            if (m.pagination == "cursor" || m.pagination == "token" || m.pagination == "next_url") {
-                SuggestField(
-                    m.next_field, { m = m.copy(next_field = it) },
-                    when (m.pagination) { "cursor" -> "包含最后一个 ID 的字段"; "token" -> "包含下一页令牌的字段"; else -> "包含下一页 URL 的字段" },
-                    topKeys, "默认"
-                )
-            }
-            if (m.pagination == "cursor" || m.pagination == "token") {
-                DsTextField(
-                    value = m.page_param,
-                    onValueChange = { m = m.copy(page_param = it) },
-                    label = stringResource(R.string.claude_providers_page_query_parameter_to_send_it_in),
-                    placeholder = if (m.pagination == "cursor") "after_id" else "page_token",
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            if (m.pagination != "none") {
-                DsTextField(
-                    value = sizeText,
-                    onValueChange = { sizeText = it.filter(Char::isDigit); m = m.copy(page_size = sizeText.toIntOrNull() ?: 0) },
-                    label = stringResource(R.string.claude_providers_page_page_size_optional),
-                    placeholder = stringResource(R.string.claude_providers_page_provider_s_default),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (m.page_size > 0) {
-                    DsTextField(
-                        value = m.limit_param,
-                        onValueChange = { m = m.copy(limit_param = it) },
-                        label = stringResource(R.string.claude_providers_page_parameter_name_for_the_page_size),
-                        placeholder = "limit",
-                        modifier = Modifier.fillMaxWidth()
+            val paginationOrder = listOf("", "none", "cursor", "token", "next_url")
+            DsMorphingContent(
+                targetState = m.pagination,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to -> paginationOrder.indexOf(to).compareTo(paginationOrder.indexOf(from)) },
+                label = "claude_models_pagination"
+            ) { pagination ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        when (pagination) {
+                            "" -> "从第一次响应里自动判断：has_more + last_id（Anthropic）、nextPageToken / next_page_token（Google），或者一个下一页 URL。" +
+                                (raw?.takeIf { it.pages > 0 }?.let { " 上次抓取：${it.pages} 页，${it.pagination.ifBlank { "无" }}。" } ?: "")
+                            "none" -> stringResource(R.string.claude_providers_page_only_the_first_page_is_read)
+                            "cursor" -> stringResource(R.string.claude_providers_page_while_the_flag_is_true_the_next)
+                            "token" -> stringResource(R.string.claude_providers_page_the_next_request_sends_the_token_from)
+                            else -> stringResource(R.string.claude_providers_page_the_next_request_goes_to_the_url)
+                        },
+                        style = AgclioDesign.typography.rowSubtitle, color = muted
                     )
+                    if (pagination == "cursor") {
+                        SuggestField(m.more_field, { m = m.copy(more_field = it) }, "表示还有下一页的字段", topKeys, "has_more")
+                    }
+                    if (pagination == "cursor" || pagination == "token" || pagination == "next_url") {
+                        SuggestField(
+                            m.next_field, { m = m.copy(next_field = it) },
+                            when (pagination) { "cursor" -> "包含最后一个 ID 的字段"; "token" -> "包含下一页令牌的字段"; else -> "包含下一页 URL 的字段" },
+                            topKeys, "默认"
+                        )
+                    }
+                    if (pagination == "cursor" || pagination == "token") {
+                        DsTextField(
+                            value = m.page_param,
+                            onValueChange = { m = m.copy(page_param = it) },
+                            label = stringResource(R.string.claude_providers_page_query_parameter_to_send_it_in),
+                            placeholder = if (pagination == "cursor") "after_id" else "page_token",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (pagination != "none") {
+                        DsTextField(
+                            value = sizeText,
+                            onValueChange = { sizeText = it.filter(Char::isDigit); m = m.copy(page_size = sizeText.toIntOrNull() ?: 0) },
+                            label = stringResource(R.string.claude_providers_page_page_size_optional),
+                            placeholder = stringResource(R.string.claude_providers_page_provider_s_default),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsExpandableContent(expanded = m.page_size > 0) {
+                            DsTextField(
+                                value = m.limit_param,
+                                onValueChange = { m = m.copy(limit_param = it) },
+                                label = stringResource(R.string.claude_providers_page_parameter_name_for_the_page_size),
+                                placeholder = "limit",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
             Text(stringResource(R.string.claude_providers_page_at_most_100_pages_20_000_models), style = AgclioDesign.typography.rowSubtitle, color = muted)

@@ -12,6 +12,7 @@ import ai.antigem.data.ide.RunConfiguration
 import ai.antigem.data.run.RunTemplate
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsActionItem
@@ -21,6 +22,7 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
@@ -60,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -115,37 +118,29 @@ internal fun IdeNavigationDrawerSheet(
                     onClick = { onOpenFileManager(); coroutineScope.launch { drawerState.close() } },
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (!showGit) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        allProjects.filter { it.path != activeProject?.path }.take(8).forEach { project ->
-                            DsActionItem(
-                                text = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { Icon(DsRoundedIcons.Folder, null) },
-                                onClick = {
-                                    IdeDaemonManager.setActiveProject(project)
-                                    onProjectChanged(project.path)
-                                    onOpenFileManager()
-                                    coroutineScope.launch { drawerState.close() }
-                                }
-                            )
-                        }
-                    }
-                }
                 if (activeProject != null) {
+                    val gitChevronRotation by AppMotion.disclosureRotation(showGit)
                     DsHairlineDivider()
                     DsActionItem(
                         text = { Text("Git") },
                         leadingIcon = { Icon(DsRoundedIcons.Branch, null) },
-                        trailingIcon = { Icon(if (showGit) DsRoundedIcons.Up else DsRoundedIcons.Down, null) },
+                        trailingIcon = {
+                            Icon(
+                                DsRoundedIcons.Right,
+                                null,
+                                modifier = Modifier.graphicsLayer { rotationZ = gitChevronRotation }
+                            )
+                        },
                         onClick = { showGit = !showGit }
                     )
-                    if (showGit) {
+                }
+                DsMorphingContent(
+                    targetState = showGit && activeProject != null,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    direction = { from, to -> if (to && !from) 1 else -1 },
+                    label = "ide_drawer_git_morph"
+                ) { showingGit ->
+                    if (showingGit && activeProject != null) {
                         GitSourceControlView(
                             activeProject = activeProject,
                             isVisible = isVisible,
@@ -157,8 +152,28 @@ internal fun IdeNavigationDrawerSheet(
                                     drawerState.close()
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().weight(1f)
+                            modifier = Modifier.fillMaxSize()
                         )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            allProjects.filter { it.path != activeProject?.path }.take(8).forEach { project ->
+                                DsActionItem(
+                                    text = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Folder, null) },
+                                    onClick = {
+                                        IdeDaemonManager.setActiveProject(project)
+                                        onProjectChanged(project.path)
+                                        onOpenFileManager()
+                                        coroutineScope.launch { drawerState.close() }
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }

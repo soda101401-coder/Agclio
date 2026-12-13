@@ -8,6 +8,7 @@ import ai.antigem.data.daemon.GitStatusResponse
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsMorphingContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -262,8 +263,13 @@ private fun GitSourceControlContent(
         Spacer(modifier = Modifier.height(8.dp))
 
         // --- NON-GIT REPOSITORY VIEW ---
-        if (status != null && !status!!.isGitRepo) {
-            GitNonRepoEmptyState(
+        DsMorphingContent(
+            targetState = status != null && !status!!.isGitRepo,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            label = "git_source_control_repo_state"
+        ) { isNonRepo ->
+            if (isNonRepo) {
+                GitNonRepoEmptyState(
                 onInitRepo = {
                     if (isOperating) return@GitNonRepoEmptyState
                     val projPath = activeProject?.path ?: return@GitNonRepoEmptyState
@@ -280,8 +286,9 @@ private fun GitSourceControlContent(
                     }
                 }
             )
-        } else {
-            GitSourceControlChangesPanel(
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    GitSourceControlChangesPanel(
                 activeProject = activeProject,
                 status = status,
                 commitLogs = commitLogs,
@@ -319,7 +326,9 @@ private fun GitSourceControlContent(
                 onRequestDiscardAll = { showDiscardAllDialog = true },
                 onRequestDiscardAllUntracked = { showDiscardAllUntrackedDialog = true },
                 onRequestDiscardFile = { pendingDiscardFile = it }
-            )
+                    )
+                }
+            }
         }
     }
 

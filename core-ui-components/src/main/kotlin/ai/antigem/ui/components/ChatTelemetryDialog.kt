@@ -35,6 +35,8 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsMetricTile
+import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
@@ -217,43 +219,50 @@ fun ChatTelemetryContent(
             else -> selectedTab
         }
 
-        if (activeTab == TelemetryScopeTab.TURN) {
-            TurnUsageDetailsBody(
-                usage = turnUsageForBody,
-                onViewPayload = turnViewPayload,
-                onDismiss = onDismiss,
-                stepCount = turnUsageForBody?.stepCount ?: 0,
-                nativeCounters = turnNativeCounters,
-                responseDurationMs = turnDurationMs
-            )
-        } else {
-            SessionCumulativeBody(
-                conversation = conversation,
-                reportedUsage = reportedUsage,
-                useSummary = useSummary,
-                hasTurns = turnsWithUsage.isNotEmpty(),
-                totalPromptTokens = totalPromptTokens,
-                totalOutputTokens = totalOutputTokens,
-                totalReasoningTokens = totalReasoningTokens,
-                totalCachedTokens = totalCachedTokens,
-                totalCreationTokens = totalCreationTokens,
-                totalCombinedTokens = totalCombinedTokens,
-                totalRequests = totalRequests,
-                totalDurationMs = totalDurationMs,
-                totalCostUsd = totalCostUsd,
-                totalCostCurrency = totalCostCurrency,
-                sessionQuotaDelta = sessionQuotaDelta,
-                cacheEfficiencyFraction = cacheEfficiencyFraction,
-                cacheEfficiencyPct = cacheEfficiencyPct,
-                modelRecords = sessionUsage.modelRecords,
-                compactionRecords = sessionUsage.compactionRecords,
-                userMessagesCount = userMessagesCount,
-                assistantMessagesCount = assistantMessagesCount,
-                toolsExecutedCount = toolsExecutedCount,
-                numberFormat = numberFormat,
-                onOpenSystemPrompt = onOpenSystemPrompt,
-                onDismiss = onDismiss
-            )
+        DsSegmentedContent(
+            selected = activeTab,
+            indexOf = { it.ordinal },
+            modifier = Modifier.fillMaxWidth(),
+            label = "chat_telemetry_scope_tab"
+        ) { tab ->
+            if (tab == TelemetryScopeTab.TURN) {
+                TurnUsageDetailsBody(
+                    usage = turnUsageForBody,
+                    onViewPayload = turnViewPayload,
+                    onDismiss = onDismiss,
+                    stepCount = turnUsageForBody?.stepCount ?: 0,
+                    nativeCounters = turnNativeCounters,
+                    responseDurationMs = turnDurationMs
+                )
+            } else {
+                SessionCumulativeBody(
+                    conversation = conversation,
+                    reportedUsage = reportedUsage,
+                    useSummary = useSummary,
+                    hasTurns = turnsWithUsage.isNotEmpty(),
+                    totalPromptTokens = totalPromptTokens,
+                    totalOutputTokens = totalOutputTokens,
+                    totalReasoningTokens = totalReasoningTokens,
+                    totalCachedTokens = totalCachedTokens,
+                    totalCreationTokens = totalCreationTokens,
+                    totalCombinedTokens = totalCombinedTokens,
+                    totalRequests = totalRequests,
+                    totalDurationMs = totalDurationMs,
+                    totalCostUsd = totalCostUsd,
+                    totalCostCurrency = totalCostCurrency,
+                    sessionQuotaDelta = sessionQuotaDelta,
+                    cacheEfficiencyFraction = cacheEfficiencyFraction,
+                    cacheEfficiencyPct = cacheEfficiencyPct,
+                    modelRecords = sessionUsage.modelRecords,
+                    compactionRecords = sessionUsage.compactionRecords,
+                    userMessagesCount = userMessagesCount,
+                    assistantMessagesCount = assistantMessagesCount,
+                    toolsExecutedCount = toolsExecutedCount,
+                    numberFormat = numberFormat,
+                    onOpenSystemPrompt = onOpenSystemPrompt,
+                    onDismiss = onDismiss
+                )
+            }
         }
     }
 }
@@ -277,23 +286,36 @@ private fun ContextWindowSummaryCard(
                 .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
-            if (fraction != null && usedVal != null && maxVal != null) {
-                val barTone = when {
-                    contextState.isCompacting -> DsStatusTone.WARNING
-                    fraction >= 0.90f -> DsStatusTone.DANGER
-                    fraction >= 0.75f -> DsStatusTone.WARNING
-                    else -> DsStatusTone.NEUTRAL
+            val summaryHeaderState = when {
+                fraction != null && usedVal != null && maxVal != null -> 2
+                contextState.isCompacting -> 1
+                else -> 0
+            }
+            DsMorphingContent(
+                targetState = summaryHeaderState,
+                modifier = Modifier.fillMaxWidth(),
+                label = "context_window_summary_header"
+            ) { state ->
+                when (state) {
+                    2 -> if (fraction != null && usedVal != null && maxVal != null) {
+                        val barTone = when {
+                            contextState.isCompacting -> DsStatusTone.WARNING
+                            fraction >= 0.90f -> DsStatusTone.DANGER
+                            fraction >= 0.75f -> DsStatusTone.WARNING
+                            else -> DsStatusTone.NEUTRAL
+                        }
+                        val compactBarValue = "${formatTelemetryTokens(usedVal)} / ${formatTelemetryTokens(maxVal)} (${(fraction * 100f).toInt()}%)"
+                        DsMetricBar(
+                            label = "当前上下文",
+                            value = compactBarValue,
+                            fraction = fraction,
+                            tone = barTone,
+                            modifier = Modifier.padding(top = AgclioDesign.spacing.xs, bottom = AgclioDesign.spacing.xs)
+                        )
+                    }
+                    1 -> DsLoadingRow(label = "正在压缩上下文…")
+                    else -> Unit
                 }
-                val compactBarValue = "${formatTelemetryTokens(usedVal)} / ${formatTelemetryTokens(maxVal)} (${(fraction * 100f).toInt()}%)"
-                DsMetricBar(
-                    label = "当前上下文",
-                    value = compactBarValue,
-                    fraction = fraction,
-                    tone = barTone,
-                    modifier = Modifier.padding(top = AgclioDesign.spacing.xs, bottom = AgclioDesign.spacing.xs)
-                )
-            } else if (contextState.isCompacting) {
-                DsLoadingRow(label = "正在压缩上下文…")
             }
 
             CleanStatRow("当前占用", usedText)

@@ -84,6 +84,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 /** Settings → 聊天：消息显示、工作区分组、通知反馈与内容渲染。 */
 @Composable
@@ -259,10 +260,22 @@ internal fun ExtensionsMenuScreen(
             style = DsSlidingSelectorStyle.HighContrast
         )
         SettingsSectionFooter(stringResource(R.string.agclio_extensions_scope))
-        if (selectedTab == 0) {
-            SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh)
-        } else {
-            AgentSkillsContent(null, c.primary, showAdd = true, showInstalled = true)
+        DsSegmentedContent(
+            selected = selectedTab,
+            indexOf = { it },
+            modifier = Modifier.fillMaxWidth(),
+            label = "extensions_menu_tab"
+        ) { activeTab ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+            ) {
+                if (activeTab == 0) {
+                    SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh)
+                } else {
+                    AgentSkillsContent(null, c.primary, showAdd = true, showInstalled = true)
+                }
+            }
         }
     }
 }

@@ -46,6 +46,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @Composable
 internal fun DshMcpPageContent(backend: DshChatBackend) {
@@ -452,41 +453,53 @@ private fun DshAddMcpDialog(
                     label = "名称（字母/数字/-/_）",
                     placeholder = "例如 github 或 vercel"
                 )
-                if (transportTab == 0) {
-                    DsTextField(
-                        value = url,
-                        onValueChange = { url = it; validationError = null },
-                        label = "服务器 URL",
-                        placeholder = "https://example.com/mcp"
-                    )
-                    DsTextField(
-                        value = headersText,
-                        onValueChange = { headersText = it },
-                        label = "请求头（可选，每行 Key: Value）",
-                        placeholder = "Authorization: Bearer \${credential:TOKEN}",
-                        singleLine = false
-                    )
-                } else {
-                    DsTextField(
-                        value = command,
-                        onValueChange = { command = it; validationError = null },
-                        label = "启动命令",
-                        placeholder = "npx 或 node"
-                    )
-                    DsTextField(
-                        value = argsText,
-                        onValueChange = { argsText = it },
-                        label = "参数（每行一个）",
-                        placeholder = "-y\n@modelcontextprotocol/server-github",
-                        singleLine = false
-                    )
-                    DsTextField(
-                        value = envText,
-                        onValueChange = { envText = it },
-                        label = "环境变量（可选，每行 KEY=VALUE）",
-                        placeholder = "GITHUB_TOKEN=\${credential:GITHUB_TOKEN}",
-                        singleLine = false
-                    )
+                DsSegmentedContent(
+                    selected = transportTab,
+                    indexOf = { it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "dsh_mcp_transport"
+                ) { tab ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (tab == 0) {
+                            DsTextField(
+                                value = url,
+                                onValueChange = { url = it; validationError = null },
+                                label = "服务器 URL",
+                                placeholder = "https://example.com/mcp"
+                            )
+                            DsTextField(
+                                value = headersText,
+                                onValueChange = { headersText = it },
+                                label = "请求头（可选，每行 Key: Value）",
+                                placeholder = "Authorization: Bearer \${credential:TOKEN}",
+                                singleLine = false
+                            )
+                        } else {
+                            DsTextField(
+                                value = command,
+                                onValueChange = { command = it; validationError = null },
+                                label = "启动命令",
+                                placeholder = "npx 或 node"
+                            )
+                            DsTextField(
+                                value = argsText,
+                                onValueChange = { argsText = it },
+                                label = "参数（每行一个）",
+                                placeholder = "-y\n@modelcontextprotocol/server-github",
+                                singleLine = false
+                            )
+                            DsTextField(
+                                value = envText,
+                                onValueChange = { envText = it },
+                                label = "环境变量（可选，每行 KEY=VALUE）",
+                                placeholder = "GITHUB_TOKEN=\${credential:GITHUB_TOKEN}",
+                                singleLine = false
+                            )
+                        }
+                    }
                 }
                 validationError?.let {
                     Text(it, style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)
