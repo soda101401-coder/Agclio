@@ -151,20 +151,25 @@ class DsGlassInteraction(
     suspend fun detectPress(
         pointer: PointerInputScope,
         ignoreConsumed: Boolean = false,
-    ) =
-        with(pointer) {
-            dsInspectDragGestures(
-                ignoreConsumed = ignoreConsumed,
-                onDragStart = { down ->
-                    touchPosition = down.position
-                    animationScope.launch { pressAnimation.animateTo(1f, pressSpec) }
-                },
-                onDragEnd = { animationScope.launch { pressAnimation.animateTo(0f, pressSpec) } },
-                onDragCancel = { animationScope.launch { pressAnimation.animateTo(0f, pressSpec) } },
-            ) { change, _ ->
-                touchPosition = change.position
+    ) {
+        try {
+            with(pointer) {
+                dsInspectDragGestures(
+                    ignoreConsumed = ignoreConsumed,
+                    onDragStart = { down ->
+                        touchPosition = down.position
+                        animationScope.launch { pressAnimation.animateTo(1f, pressSpec) }
+                    },
+                    onDragEnd = { animationScope.launch { pressAnimation.animateTo(0f, pressSpec) } },
+                    onDragCancel = { animationScope.launch { pressAnimation.animateTo(0f, pressSpec) } },
+                ) { change, _ ->
+                    touchPosition = change.position
+                }
             }
+        } finally {
+            animationScope.launch { pressAnimation.animateTo(0f, pressSpec) }
         }
+    }
 }
 
 @Composable

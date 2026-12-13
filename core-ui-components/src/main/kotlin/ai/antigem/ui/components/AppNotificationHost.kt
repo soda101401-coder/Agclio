@@ -46,17 +46,10 @@ fun AppNotificationHost(content: @Composable () -> Unit) {
         }
     }
 
-    val hasActiveToast = state.currentSnackbarData != null
     CompositionLocalProvider(LocalSnackbarHostState provides state) {
-        DsMaterialHost(enabled = hasActiveToast) {
-            Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().dsMaterialSource(visible = hasActiveToast)) {
-                    DsClearMaterialBackdrop {
-                        content()
-                    }
-                }
-                DsWindowNotificationOverlay(state = state, backdrop = hasActiveToast)
-            }
+        Box(Modifier.fillMaxSize()) {
+            content()
+            DsWindowNotificationOverlay(state = state, backdrop = false)
         }
     }
 }

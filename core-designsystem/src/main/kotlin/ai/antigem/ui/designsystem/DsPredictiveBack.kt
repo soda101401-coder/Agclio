@@ -88,6 +88,16 @@ fun DsPredictiveBackOverlay(
         }
     }
 
+    // Safety net: if onDismiss() was ignored (e.g. page is busy/saving) and the overlay stays
+    // mounted, recover from heldOffscreen so the transparent dialog cannot lock touch/back input.
+    LaunchedEffect(heldOffscreen) {
+        if (!heldOffscreen) return@LaunchedEffect
+        kotlinx.coroutines.delay(300L)
+        heldOffscreen = false
+        visualProgress.snapTo(0f)
+        commitProgress.snapTo(0f)
+    }
+
     DisposableEffect(view, enabled) {
         if (!enabled) {
             onDispose { }

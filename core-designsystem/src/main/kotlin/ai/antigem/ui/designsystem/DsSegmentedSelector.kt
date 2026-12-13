@@ -235,6 +235,9 @@ fun <T> DsSlidingSelector(
             hasInitializedIndicator = false
             indicatorLeft.snapTo(0f)
             indicatorRight.snapTo(0f)
+            pillScaleX.snapTo(1f)
+            pillScaleY.snapTo(1f)
+            dragVelocityAnim.snapTo(0f)
             return@LaunchedEffect
         }
         if (!dragX.isNaN()) {
@@ -415,7 +418,8 @@ fun <T> DsSlidingSelector(
                                 val target = if (dragging) {
                                     change.consume()
                                     velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                    releaseVelocityX = (velocityTracker.calculateVelocity().x * 0.65f)
+                                    val rawVelX = velocityTracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
+                                    releaseVelocityX = (rawVelX * 0.65f)
                                         .coerceIn(-1800f, 1800f)
                                     dragX = change.position.x - startInsetPx
                                     nearestEnabledSegment(dragX, currentOptions, bounds) ?: previewValue
@@ -486,10 +490,11 @@ fun <T> DsSlidingSelector(
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
                             if (!reducedMotion && this@pointerInput.size.width > 0) {
-                                val normVelocity = (velocityTracker.calculateVelocity().x / this@pointerInput.size.width.toFloat())
+                                val rawVelX = velocityTracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
+                                val normVelocity = (rawVelX / this@pointerInput.size.width.toFloat())
                                     .coerceIn(-4f, 4f)
-                                jellyScope.launch {
-                                    dragVelocityAnim.animateTo(normVelocity, velocitySpring)
+                                jellyScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                    dragVelocityAnim.snapTo(normVelocity)
                                 }
                             }
                             dragX = change.position.x - startInsetPx

@@ -112,7 +112,7 @@ private class DsPressIndicationNode(
                 else -> minOf(minDim / 2f, 16.dp.toPx())
             }
             drawRoundRect(
-                color = color.copy(alpha = pressedAlpha * progress),
+                color = color.copy(alpha = (pressedAlpha * progress).coerceIn(0f, 1f)),
                 cornerRadius = CornerRadius(cornerPx),
             )
         }

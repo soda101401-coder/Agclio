@@ -228,6 +228,15 @@ fun DsOverscrollActionContainer(
 
     val connection = remember(edge, thresholdPx, maxPullPx, reducedMotion) {
         object : NestedScrollConnection {
+            private var snapJob: kotlinx.coroutines.Job? = null
+
+            private fun snapPull(damped: Float) {
+                snapJob?.cancel()
+                snapJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    pullOffset.snapTo(damped)
+                }
+            }
+
             private fun signedPullDelta(deltaY: Float): Float = when (edge) {
                 DsOverscrollActionEdge.Top -> deltaY
                 DsOverscrollActionEdge.Bottom -> -deltaY
@@ -245,7 +254,7 @@ fun DsOverscrollActionContainer(
                     val damped = dampedPull(rawPullPx)
                     val nowArmed = damped >= thresholdPx
                     if (nowArmed != armed) armed = nowArmed
-                    scope.launch { pullOffset.snapTo(damped) }
+                    snapPull(damped)
                     val yConsumed = when (edge) {
                         DsOverscrollActionEdge.Top -> -consumed
                         DsOverscrollActionEdge.Bottom -> consumed
@@ -270,13 +279,15 @@ fun DsOverscrollActionContainer(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                     armed = nowArmed
-                    scope.launch { pullOffset.snapTo(damped) }
+                    snapPull(damped)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                snapJob?.cancel()
+                snapJob = null
                 if (rawPullPx > 0f || pullOffset.value > 0f) {
                     val shouldTrigger = currentEnabled && armed
                     rawPullPx = 0f

@@ -10,6 +10,7 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -125,6 +126,9 @@ fun rememberBouncyLazyScroll(state: LazyListState): BouncyLazyScroll {
     // derived: recomposes only when the answer changes, not each time an edge flag flips (a streaming chat at its
     // bottom flips canScrollForward with every new chunk of text)
     val canScroll by remember(state) { derivedStateOf { state.canScrollForward || state.canScrollBackward } }
+    LaunchedEffect(canScroll, bounce) {
+        if (!canScroll) bounce.settle()
+    }
     return BouncyLazyScroll(Modifier.bounceWhenNotScrollable(!canScroll, bounce), canScroll, bounce)
 }
 

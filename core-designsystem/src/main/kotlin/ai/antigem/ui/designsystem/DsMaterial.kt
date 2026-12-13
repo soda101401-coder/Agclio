@@ -83,14 +83,14 @@ fun DsMaterialHost(
     // Keep each engine's capture state alive for the lifetime of this host once allocated so
     // toggling LIQUID_GLASS <-> FROSTED or dragging overlays never disposes a GraphicsLayer
     // mid-frame while RenderThread is still draining backdrop shader commands.
-    var hazeAllocated by remember { mutableStateOf(false) }
-    if (useHazeBackdrop) hazeAllocated = true
-    val cachedHazeState = if (hazeAllocated) rememberHazeState() else null
+    val hazeAllocated = remember { booleanArrayOf(false) }
+    if (useHazeBackdrop) hazeAllocated[0] = true
+    val cachedHazeState = if (hazeAllocated[0]) rememberHazeState() else null
 
-    var liquidAllocated by remember { mutableStateOf(false) }
-    if (useLiquidBackdrop) liquidAllocated = true
+    val liquidAllocated = remember { booleanArrayOf(false) }
+    if (useLiquidBackdrop) liquidAllocated[0] = true
     val currentBackdropFill by rememberUpdatedState(MaterialTheme.colorScheme.background)
-    val cachedLiquidBackdrop = if (liquidAllocated) {
+    val cachedLiquidBackdrop = if (liquidAllocated[0]) {
         rememberLayerBackdrop {
             drawRect(currentBackdropFill)
             drawContent()

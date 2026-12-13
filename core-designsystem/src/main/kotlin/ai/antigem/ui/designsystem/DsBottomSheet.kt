@@ -28,6 +28,7 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,6 +64,11 @@ fun DsBottomSheet(
         skipPartiallyExpanded = skipPartiallyExpanded,
         confirmValueChange = { value -> currentDismissible || value != SheetValue.Hidden }
     )
+    LaunchedEffect(dismissible, resolvedSheetState.currentValue) {
+        if (!dismissible && resolvedSheetState.currentValue == SheetValue.Hidden) {
+            runCatching { resolvedSheetState.show() }
+        }
+    }
     val resolvedInsets: @Composable () -> WindowInsets = remember(contentWindowInsets, imePadding) {
         contentWindowInsets ?: {
             if (imePadding) BottomSheetDefaults.windowInsets.union(WindowInsets.ime)
@@ -91,6 +97,7 @@ fun DsBottomSheet(
         modifier = modifier,
         sheetState = resolvedSheetState,
         sheetMaxWidth = sheetMaxWidth,
+        sheetGesturesEnabled = dismissible,
         shape = shape,
         containerColor = containerColor,
         contentColor = contentColor,
@@ -100,22 +107,25 @@ fun DsBottomSheet(
         tonalElevation = AgclioDesign.elevation.flat,
         properties = sheetProperties,
         content = {
-            // Material owns the edge-to-edge sheet window, cutout insets, and drag/IME behaviour.
-            ai.antigem.theme.ApplyDialogSystemBarContrast(containerColor)
-            val sheetSnackbarState = remember { SnackbarHostState() }
-            val hostToken = remember { Any() }
-            DsToastCollector(state = sheetSnackbarState, hostToken = hostToken)
-            // Disable BouncyOverscroll inside bottom sheets so inner verticalScroll/LazyColumn
-            // never swallow downward drags before ModalBottomSheet's NestedScrollConnection.
-            CompositionLocalProvider(LocalOverscrollFactory provides null) {
-                content()
+            // Block cross-window backdrop inheritance from the parent Activity window.
+            DsClearMaterialBackdrop {
+                // Material owns the edge-to-edge sheet window, cutout insets, and drag/IME behaviour.
+                ai.antigem.theme.ApplyDialogSystemBarContrast(containerColor)
+                val sheetSnackbarState = remember { SnackbarHostState() }
+                val hostToken = remember { Any() }
+                DsToastCollector(state = sheetSnackbarState, hostToken = hostToken)
+                // Disable BouncyOverscroll inside bottom sheets so inner verticalScroll/LazyColumn
+                // never swallow downward drags before ModalBottomSheet's NestedScrollConnection.
+                CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                    content()
+                }
+                DsWindowNotificationOverlay(
+                    state = sheetSnackbarState,
+                    topOffsetDp = 64.dp,
+                    useStatusBarsInset = true,
+                    backdrop = true
+                )
             }
-            DsWindowNotificationOverlay(
-                state = sheetSnackbarState,
-                topOffsetDp = 64.dp,
-                useStatusBarsInset = true,
-                backdrop = true
-            )
         }
     )
 }

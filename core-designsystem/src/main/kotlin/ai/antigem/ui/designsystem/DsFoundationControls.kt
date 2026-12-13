@@ -79,18 +79,20 @@ fun DsModalDialog(
     content: @Composable () -> Unit
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismissRequest, properties = properties) {
-        if (useModalWindowMotion) ApplyModalWindowMotion()
-        val modalSnackbarState = remember { SnackbarHostState() }
-        val hostToken = remember { Any() }
-        DsToastCollector(state = modalSnackbarState, hostToken = hostToken)
-        Box {
-            content()
-            DsWindowNotificationOverlay(
-                state = modalSnackbarState,
-                topOffsetDp = if (properties.usePlatformDefaultWidth) 12.dp else 64.dp,
-                useStatusBarsInset = !properties.usePlatformDefaultWidth,
-                backdrop = true
-            )
+        DsClearMaterialBackdrop {
+            if (useModalWindowMotion) ApplyModalWindowMotion()
+            val modalSnackbarState = remember { SnackbarHostState() }
+            val hostToken = remember { Any() }
+            DsToastCollector(state = modalSnackbarState, hostToken = hostToken)
+            Box {
+                content()
+                DsWindowNotificationOverlay(
+                    state = modalSnackbarState,
+                    topOffsetDp = if (properties.usePlatformDefaultWidth) 12.dp else 64.dp,
+                    useStatusBarsInset = !properties.usePlatformDefaultWidth,
+                    backdrop = true
+                )
+            }
         }
     }
 }
@@ -258,12 +260,14 @@ fun DsConfirmDialog(
         },
         text = if (message != null || content != null) {
             {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-                ) {
-                    if (message != null) Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    content?.invoke(this)
+                DsClearMaterialBackdrop {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                    ) {
+                        if (message != null) Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        content?.invoke(this)
+                    }
                 }
             }
         } else null,

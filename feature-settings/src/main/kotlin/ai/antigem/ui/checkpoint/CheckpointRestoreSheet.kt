@@ -111,13 +111,11 @@ fun CheckpointRestoreSheet(
             onFailure = { SheetState.Failed(it.message ?: "无法比较文件") }
         )
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val accent = MaterialTheme.colorScheme.primary
     DsBottomSheet(
         onDismiss = { if (state !is SheetState.Working) onDismiss() },
         skipPartiallyExpanded = true,
-        dismissible = state !is SheetState.Working,
-        sheetState = sheetState
+        dismissible = state !is SheetState.Working
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp)
