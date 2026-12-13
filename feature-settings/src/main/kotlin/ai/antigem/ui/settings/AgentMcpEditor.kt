@@ -38,32 +38,64 @@ internal fun splitMcpCommand(text: String): List<String> {
     return out
 }
 
+private enum class McpInput { REMOTE, LOCAL, JSON }
+
 @Composable
-internal fun AgentMcpServerEditor(initial: McpDraft, serverHint: String, onDismiss: () -> Unit, onSave: (McpDraft, () -> Unit) -> Unit) {
+internal fun AgentMcpServerEditor(
+    initial: McpDraft,
+    serverHint: String,
+    onDismiss: () -> Unit,
+    sharedNames: List<String>? = null,
+    onSave: (McpDraft, () -> Unit) -> Unit
+) {
     var d by remember { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(if (initial.remote) McpInput.REMOTE else McpInput.LOCAL) }
+    var raw by remember { mutableStateOf("") }
+    val importing = mode == McpInput.JSON
+    val parsed = remember(raw) { parseSharedMcpDraft(raw) }
+    val duplicate = parsed != null && sharedNames?.any { it.equals(parsed.name, ignoreCase = true) } == true
     val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
-    val ok = nameOk && if (d.remote) d.url.trim().let { it.startsWith("http://") || it.startsWith("https://") } else splitMcpCommand(d.command).isNotEmpty()
+    val candidate = when (mode) {
+        McpInput.JSON -> parsed?.takeIf { sharedNames != null && !duplicate }
+            ?.let { McpDraft(name = it.name, url = it.url) }
+        McpInput.REMOTE -> d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
+        McpInput.LOCAL -> d.takeIf { nameOk && splitMcpCommand(it.command).isNotEmpty() }
+    }
     SettingsEditor(
         title = if (initial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server) else stringResource(R.string.claude_providers_page_edit, initial.name.toString()),
-        canSave = ok && !saving,
-        onSave = { saving = true; onSave(d) { saving = false } },
+        canSave = candidate != null && !saving,
+        onSave = {
+            if (candidate != null && !saving) {
+                saving = true
+                onSave(candidate) { saving = false }
+            }
+        },
         onBack = { if (!saving) onDismiss() }
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DsTextField(
-                value = d.name,
-                onValueChange = { d = d.copy(name = it) },
+                value = if (importing) parsed?.name.orEmpty() else d.name,
+                onValueChange = { if (!importing) d = d.copy(name = it) },
                 label = stringResource(R.string.browser_screen_name),
-                enabled = initial.isNew,
-                isError = d.name.isNotBlank() && !nameOk,
+                enabled = initial.isNew && !importing,
+                isError = if (importing) duplicate else d.name.isNotBlank() && !nameOk,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "例如 filesystem 或 github",
+                placeholder = if (importing) null else "例如 filesystem 或 github",
                 colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
-            SettingsSegments(listOf(
-                true to stringResource(R.string.codex_mcp_page_remote_http),
-                false to stringResource(R.string.codex_mcp_page_local_command)), d.remote, { d = d.copy(remote = it) })
+            val channels = listOf(
+                McpInput.REMOTE to stringResource(R.string.codex_mcp_page_remote_http),
+                McpInput.LOCAL to stringResource(R.string.codex_mcp_page_local_command)
+            )
+            SettingsSegments(
+                if (sharedNames != null) channels + (McpInput.JSON to "JSON") else channels, mode
+            ) { next ->
+                if (!saving) {
+                    mode = next
+                    if (next != McpInput.JSON) d = d.copy(remote = next == McpInput.REMOTE)
+                }
+            }
             d.disabled?.let { disabled ->
                 ai.antigem.ui.designsystem.DsSettingsRow(
                     title = "配置中启用", subtitle = "与当前连接状态独立，重启后仍生效",
@@ -72,16 +104,37 @@ internal fun AgentMcpServerEditor(initial: McpDraft, serverHint: String, onDismi
                 )
             }
             DsSegmentedContent(
-                selected = d.remote,
-                indexOf = { if (it) 0 else 1 },
+                selected = mode,
+                indexOf = { it.ordinal },
                 modifier = Modifier.fillMaxWidth(),
                 label = "agent_mcp_transport"
-            ) { isRemote ->
+            ) { channel ->
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (isRemote) {
+                    if (channel == McpInput.JSON) {
+                        val error = when {
+                            duplicate -> stringResource(R.string.shared_mcp_draft_duplicate)
+                            raw.isNotEmpty() && parsed == null -> stringResource(R.string.shared_mcp_draft_invalid)
+                            else -> null
+                        }
+                        DsTextField(
+                            value = raw,
+                            onValueChange = { raw = it.take(MCP_DRAFT_LIMIT + 1) },
+                            enabled = !saving,
+                            singleLine = false,
+                            minLines = 3,
+                            maxLines = 6,
+                            label = stringResource(R.string.shared_mcp_draft_paste),
+                            placeholder = MCP_DRAFT_EXAMPLE,
+                            isError = error != null,
+                            supportingText = error,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (parsed != null) Hint(stringResource(R.string.shared_mcp_draft_review, parsed.name, parsed.url))
+                        Hint(stringResource(R.string.shared_mcp_draft_scope))
+                    } else if (channel == McpInput.REMOTE) {
                         DsTextField(
                             value = d.url,
                             onValueChange = { d = d.copy(url = it) },

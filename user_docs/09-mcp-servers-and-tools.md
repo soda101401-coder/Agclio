@@ -11,7 +11,13 @@ Large Language Models on their own can only generate text based on training data
 - The agent calls these functions with arguments when reasoning through your prompt.
 - Agclio routes the requests to the local bridge or process, enforces user permissions, and sends the structured response back to the agent.
 
-Agclio manages MCP configurations through the global `mcp_config.json` file and provides a clean graphical interface in **Settings → MCP Servers**. At the top of the screen, you will see the overview: *"Configure local process (Stdio) or remote (SSE) MCP servers"*.
+For a shared definition, open **Settings → Shared extensions → Shared MCP → Add server → JSON**. Ask any Agent for one existing HTTPS MCP endpoint in this format (example only):
+
+```json
+{"mcpServers":{"docs":{"url":"https://example.org/mcp"}}}
+```
+
+Paste only the JSON. Check the server name and full address before saving. This import accepts one URL only, without credentials, query strings, commands or assignments. Saving adds an unassigned entry; it does not install a plugin, contact the endpoint or authorize an Agent. Select only the intended Agent in the shared list. Check its own MCP settings for connection and tool availability (DSH: Probe). Some Agents need a new session. Deselect the Agent to detach before deleting.
 
 ---
 

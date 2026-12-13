@@ -12,4 +12,10 @@
     <string name="shared_mcp_terminal">终端</string>
     <string name="shared_mcp_android">Android 自动化</string>
     <string name="shared_mcp_theme">主题</string>
+    <string name="shared_mcp_draft_paste">粘贴 JSON 草稿</string>
+    <string name="shared_mcp_draft_invalid">mcpServers 只保留一个服务，仅填 HTTPS 域名地址。请勿附带密钥、命令或其他字段。</string>
+    <string name="shared_mcp_draft_duplicate">名称已存在，请修改草稿中的名称。</string>
+    <string name="shared_mcp_draft_review">粘贴的服务：%1$s\n%2$s</string>
+    <string name="shared_mcp_draft_scope">保存只加入共享 MCP，不连接、不授权。手动分配后，到对应 Agent 的 MCP 设置验证。部分需新建会话。</string>
+    <string name="shared_mcp_unassigned">尚未分配 · 点选下方 Agent 分配</string>
 </resources>

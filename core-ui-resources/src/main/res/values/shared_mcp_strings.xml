@@ -12,4 +12,10 @@
     <string name="shared_mcp_terminal">Terminal</string>
     <string name="shared_mcp_android">Android automation</string>
     <string name="shared_mcp_theme">Theme</string>
+    <string name="shared_mcp_draft_paste">Paste a JSON draft</string>
+    <string name="shared_mcp_draft_invalid">Use one mcpServers entry with only an HTTPS domain URL. No keys, commands or extra fields.</string>
+    <string name="shared_mcp_draft_duplicate">Name already used. Change it in the draft.</string>
+    <string name="shared_mcp_draft_review">Pasted server: %1$s\n%2$s</string>
+    <string name="shared_mcp_draft_scope">Save to Shared MCP without connecting or granting access. Select an Agent separately and verify in its MCP settings. A new session may be required.</string>
+    <string name="shared_mcp_unassigned">Unassigned · Select an Agent below to assign</string>
 </resources>

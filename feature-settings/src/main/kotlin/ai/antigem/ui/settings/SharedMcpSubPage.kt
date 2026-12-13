@@ -185,7 +185,7 @@ internal fun SharedMcpContent(
                         )
                         if (def.nativeName.isNotBlank() && def.nativeName != def.name) {
                             Text(
-                                text = def.nativeName,
+                                text = if (def.assignments.isEmpty()) stringResource(R.string.shared_mcp_unassigned) else def.nativeName,
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -290,7 +290,10 @@ internal fun SharedMcpContent(
 
 
     draft?.let { value ->
-        AgentMcpServerEditor(value, serverHint = stringResource(R.string.shared_mcp_scope), onDismiss = { draft = null }) { saved, done ->
+        AgentMcpServerEditor(
+            value, serverHint = stringResource(R.string.shared_mcp_scope), onDismiss = { draft = null },
+            sharedNames = if (editing == null && value == McpDraft()) snapshot?.definitions?.map { it.name } else null
+        ) { saved, done ->
             val old = editing
             val def = SharedMcpDefinition(name = saved.name.trim(),
                 url = if (saved.remote) saved.url.trim() else "",
