@@ -11,7 +11,6 @@ import ai.antigem.ui.components.rememberBouncyLazyScroll
 import ai.antigem.ui.components.rememberBouncyOverscrollEffect
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -30,10 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,9 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -58,8 +56,8 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Coordinates the main chat area's bottom overscroll pull-up gesture (works on both populated
- * LazyColumn chats and the empty welcome screen) to drive the Telegram-style stretching-pill
- * -> snapping-circle "pull up to start a new chat" animation.
+ * LazyColumn chats and the empty welcome screen) to drive a continuous stretching-pill
+ * -> retracting-circle "pull up to start a new chat" animation.
  */
 internal class ChatPullUpNewChatState(
     val thresholdPx: Float,
@@ -127,12 +125,12 @@ internal fun rememberChatPullUpNewChatState(
 }
 
 /**
- * Telegram-style bottom pull-up indicator anchored above the chat composer:
- * - Unarmed (0%..99%): vertical translucent capsule stretches upward with an up-arrow above a
- *   circular "+" badge and "上滑新建对话" hint.
- * - Armed (>= 100%): haptic tick fires, the stretching capsule snaps with spring overshoot into
- *   a 52dp circular accent badge, a "新建对话" pill tag pops in below it, and the hint rolls to
- *   "松开新建对话".
+ * Continuous bottom pull-up indicator anchored above the chat composer:
+ * - Tracks overscroll 1:1 (including spring-back on release) with zero abrupt size/position jumps.
+ * - Unarmed (0%..99%): vertical capsule stretches smoothly with the finger while the "+" badge
+ *   gradually grows and gains accent emphasis.
+ * - Armed (>= 100%): haptic tick fires, the outer capsule smoothly retracts down around the
+ *   accent circle on a single unified progress curve, and the hint rolls to "松开新建对话".
  */
 @Composable
 internal fun BoxScope.ChatPullUpNewChatOverlay(
@@ -142,10 +140,11 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
     val reducedMotion = AgclioDesign.reducedMotion
     val haptic = LocalHapticFeedback.current
     val isDark = isAppInDarkTheme()
-    val pullUpPx = (-(state.activeBounce?.takeIf { it.isUserPulling }?.offsetY ?: 0f)).coerceAtLeast(0f)
-    val rawProgress = (pullUpPx / state.thresholdPx).coerceIn(0f, 1.35f)
-    val clampedProgress = rawProgress.coerceIn(0f, 1f)
-    val armed = pullUpPx >= state.thresholdPx
+    val bounce = state.activeBounce
+    val pullUpPx = (-(bounce?.offsetY ?: 0f)).coerceAtLeast(0f)
+    val clampedProgress = (pullUpPx / state.thresholdPx).coerceIn(0f, 1f)
+    val isPulling = bounce?.isUserPulling == true
+    val armed = isPulling && pullUpPx >= state.thresholdPx
 
     LaunchedEffect(armed) {
         if (armed) {
@@ -153,49 +152,38 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
         }
     }
 
-    if (pullUpPx <= 2f) return
+    if (pullUpPx <= 1.5f) return
 
-    val targetPillWidth = if (armed) 52.dp else 46.dp
-    val targetPillHeight = if (armed) 52.dp else lerp(46.dp, 88.dp, clampedProgress)
-    val pillWidth by animateDpAsState(
-        targetValue = targetPillWidth,
-        animationSpec = AppMotion.Springs.chatPullWidth(reducedMotion),
-        label = "pull_new_chat_pill_w",
-    )
-    val pillHeight by animateDpAsState(
-        targetValue = targetPillHeight,
-        animationSpec = AppMotion.Springs.chatPullHeight(armed, reducedMotion),
-        label = "pull_new_chat_pill_h",
-    )
-    val badgeScale by animateFloatAsState(
-        targetValue = if (armed) 1.08f else 0.88f + 0.12f * clampedProgress,
-        animationSpec = AppMotion.Springs.chatPullBadge(reducedMotion),
-        label = "pull_new_chat_badge_scale",
-    )
-    val arrowAlpha by animateFloatAsState(
-        targetValue = if (armed) 0f else ((clampedProgress - 0.12f) / 0.45f).coerceIn(0f, 1f),
-        animationSpec = AppMotion.Springs.snappy(reducedMotion),
-        label = "pull_new_chat_arrow_alpha",
-    )
-    val armedTagAlpha by animateFloatAsState(
+    // Single unified morph curve (0f = stretching pill, 1f = retracted armed circle).
+    val armedProgress by animateFloatAsState(
         targetValue = if (armed) 1f else 0f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
-        label = "pull_new_chat_tag_alpha",
+        label = "pull_new_chat_armed_morph",
     )
-    val containerAlpha = (clampedProgress * 1.65f).coerceIn(0f, 1f)
-    val capsuleFill = when {
-        armed -> Color.Transparent
-        isDark -> Color.Black.copy(alpha = 0.58f)
-        else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f)
-    }
-    val capsuleBorder = when {
-        armed -> Color.Transparent
-        isDark -> Color.White.copy(alpha = 0.14f)
-        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    }
-    val circleSize = if (armed) 52.dp else 40.dp
+
+    val containerAlpha = (clampedProgress * 1.8f).coerceIn(0f, 1f)
+    val circleSize = lerp(34.dp, 42.dp, clampedProgress) + (4.dp * armedProgress)
+    val pillWidth = lerp(40.dp, 46.dp, clampedProgress)
+    val stretchedHeight = lerp(40.dp, 80.dp, clampedProgress)
+    val pillHeight = lerp(stretchedHeight, 46.dp, armedProgress)
+    val circleBottomPadding = lerp(3.dp, 0.dp, armedProgress)
+    val iconSize = lerp(18.dp, 22.dp, (clampedProgress * 0.6f + armedProgress * 0.4f).coerceIn(0f, 1f))
+    val capsuleShellAlpha = (1f - armedProgress).coerceIn(0f, 1f)
+    val arrowAlpha = (((clampedProgress - 0.16f) / 0.44f).coerceIn(0f, 1f)) * capsuleShellAlpha
+
+    val capsuleFill = (if (isDark) Color.Black.copy(alpha = 0.56f) else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
+        .copy(alpha = (if (isDark) 0.56f else 0.92f) * capsuleShellAlpha)
+    val capsuleBorder = (if (isDark) Color.White else MaterialTheme.colorScheme.onSurface)
+        .copy(alpha = (if (isDark) 0.14f else 0.08f) * capsuleShellAlpha)
+
+    val idleBadgeFill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.24f else 0.55f)
     val accentColor = MaterialTheme.colorScheme.primary
-    val onAccentColor = MaterialTheme.colorScheme.onPrimary
+    val badgeColor = lerpColor(idleBadgeFill, accentColor, (clampedProgress * 0.35f + armedProgress * 0.65f).coerceIn(0f, 1f))
+    val badgeContentColor = lerpColor(
+        if (isDark) Color.White.copy(alpha = 0.90f) else Color.White,
+        MaterialTheme.colorScheme.onPrimary,
+        armedProgress,
+    )
 
     Column(
         modifier = Modifier
@@ -205,74 +193,54 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Stretching vertical pill (unarmed) <-> bouncy circular badge (armed)
+        // Fixed-height bottom-aligned stage keeps vertical baseline rock-solid (zero layout jump).
         Box(
-            modifier = Modifier
-                .width(pillWidth)
-                .height(pillHeight)
-                .graphicsLayer {
-                    scaleX = badgeScale
-                    scaleY = badgeScale
-                }
-                .clip(RoundedCornerShape(999.dp))
-                .background(capsuleFill)
-                .border(AgclioDesign.borders.hairline, capsuleBorder, RoundedCornerShape(999.dp)),
+            modifier = Modifier.height(82.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            if (arrowAlpha > 0.01f) {
-                Icon(
-                    imageVector = DsRoundedIcons.ArrowUp,
-                    contentDescription = null,
-                    tint = if (isDark) Color.White.copy(alpha = 0.90f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 11.dp)
-                        .size(18.dp)
-                        .graphicsLayer { alpha = arrowAlpha },
-                )
-            }
             Box(
                 modifier = Modifier
-                    .padding(bottom = if (armed) 0.dp else 3.dp)
-                    .size(circleSize)
-                    .shadow(elevation = if (armed) 8.dp else 3.dp, shape = CircleShape, clip = false)
-                    .clip(CircleShape)
-                    .background(accentColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Add,
-                    contentDescription = null,
-                    tint = onAccentColor,
-                    modifier = Modifier.size(if (armed) 24.dp else 20.dp),
-                )
-            }
-        }
-
-        // Armed pill label ("新建对话") matching Telegram's armed channel pill
-        if (armedTagAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .graphicsLayer {
-                        alpha = armedTagAlpha
-                        val s = 0.84f + 0.16f * armedTagAlpha
-                        scaleX = s
-                        scaleY = s
-                    }
+                    .width(pillWidth)
+                    .height(pillHeight)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(accentColor.copy(alpha = if (isDark) 0.28f else 0.14f))
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .background(capsuleFill)
+                    .border(AgclioDesign.borders.hairline, capsuleBorder, RoundedCornerShape(999.dp)),
+                contentAlignment = Alignment.BottomCenter,
             ) {
-                Text(
-                    text = stringResource(R.string.chat_screen_new_chat),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accentColor,
-                )
+                if (arrowAlpha > 0.01f) {
+                    Icon(
+                        imageVector = DsRoundedIcons.ArrowUp,
+                        contentDescription = null,
+                        tint = if (isDark) Color.White.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp)
+                            .size(16.dp)
+                            .graphicsLayer {
+                                alpha = arrowAlpha
+                                translationY = 4f * armedProgress
+                            },
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = circleBottomPadding)
+                        .size(circleSize)
+                        .clip(CircleShape)
+                        .background(badgeColor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Add,
+                        contentDescription = null,
+                        tint = badgeContentColor,
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
             }
         }
 
-        // Bottom hint text rolling smoothly between idle and armed states
+        // Single clean bottom hint rolling smoothly between idle and armed states
         DsRollingText(
             text = stringResource(if (armed) R.string.chat_screen_pull_new_chat_release else R.string.chat_screen_pull_new_chat),
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
