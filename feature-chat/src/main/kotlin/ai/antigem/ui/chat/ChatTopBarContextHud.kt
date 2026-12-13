@@ -100,6 +100,8 @@ internal class TopBarContextHudState(
     var agentStatus by mutableStateOf<AgentStatusEntry?>(null)
     var canCompact by mutableStateOf(false)
     var collapsedWidthDp by mutableStateOf(128.dp)
+    var isDragging by mutableStateOf(false)
+    var settleJob: kotlinx.coroutines.Job? = null
     var onCompact: () -> Unit = {}
     var onOpenModelPicker: () -> Unit = {}
     var onOpenTelemetry: () -> Unit = {}
@@ -130,61 +132,76 @@ internal fun Modifier.topBarPullDownContextHud(
         var accumulatedY = 0f
         var lastDeltaY = 0f
         var armed = false
-        detectVerticalDragGestures(
-            onDragStart = {
-                startP = hudState.progress.value
-                accumulatedY = 0f
-                lastDeltaY = 0f
-                armed = startP > 0.36f
-                scope.launch(start = CoroutineStart.UNDISPATCHED) { hudState.progress.stop() }
-                latestOnStart()
-            },
-            onDragCancel = {
-                val p = hudState.progress.value
-                val target = if (p > 0.36f) 1f else 0f
-                val spec = if (target == 0f) {
-                    AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
-                } else {
-                    AppMotion.Springs.snappy<Float>(reducedMotion)
-                }
-                scope.launch {
-                    hudState.progress.animateTo(target, spec)
-                }
-            },
-            onDragEnd = {
-                val p = hudState.progress.value
-                val target = when {
-                    lastDeltaY > 10f && p > 0.14f -> 1f
-                    lastDeltaY < -10f && p < 0.86f -> 0f
-                    p > 0.36f -> 1f
-                    else -> 0f
-                }
-                val spec = if (target == 0f) {
-                    AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
-                } else {
-                    AppMotion.Springs.snappy<Float>(reducedMotion)
-                }
-                scope.launch {
-                    hudState.progress.animateTo(target, spec)
-                }
-            },
-            onVerticalDrag = { change, dragAmount ->
-                if (dragAmount > 0f || hudState.progress.value > 0f) {
-                    change.consume()
-                    accumulatedY += dragAmount
-                    lastDeltaY = dragAmount
-                    val nextP = (startP + accumulatedY / dragRangePx).coerceIn(0f, 1.12f)
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        hudState.progress.snapTo(nextP)
+        var activeDrag = false
+        fun settleTo(target: Float) {
+            hudState.settleJob?.cancel()
+            val spec = if (target == 0f) {
+                AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
+            } else {
+                AppMotion.Springs.snappy<Float>(reducedMotion)
+            }
+            hudState.settleJob = scope.launch {
+                hudState.progress.animateTo(target, spec)
+                if (target == 0f) hudState.progress.snapTo(0f)
+            }
+        }
+        try {
+            detectVerticalDragGestures(
+                onDragStart = {
+                    activeDrag = true
+                    hudState.isDragging = true
+                    startP = hudState.progress.value
+                    accumulatedY = 0f
+                    lastDeltaY = 0f
+                    armed = startP > 0.36f
+                    hudState.settleJob?.cancel()
+                    hudState.settleJob = null
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) { hudState.progress.stop() }
+                    latestOnStart()
+                },
+                onDragCancel = {
+                    activeDrag = false
+                    hudState.isDragging = false
+                    val p = hudState.progress.value
+                    settleTo(if (p > 0.36f) 1f else 0f)
+                },
+                onDragEnd = {
+                    activeDrag = false
+                    hudState.isDragging = false
+                    val p = hudState.progress.value
+                    val target = when {
+                        lastDeltaY > 10f && p > 0.14f -> 1f
+                        lastDeltaY < -10f && p < 0.86f -> 0f
+                        p > 0.36f -> 1f
+                        else -> 0f
                     }
-                    val nowArmed = nextP >= 0.36f
-                    if (nowArmed && !armed) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    settleTo(target)
+                },
+                onVerticalDrag = { change, dragAmount ->
+                    if (dragAmount > 0f || hudState.progress.value > 0f) {
+                        change.consume()
+                        accumulatedY += dragAmount
+                        lastDeltaY = dragAmount
+                        val nextP = (startP + accumulatedY / dragRangePx).coerceIn(0f, 1.12f)
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            hudState.progress.snapTo(nextP)
+                        }
+                        val nowArmed = nextP >= 0.36f
+                        if (nowArmed && !armed) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        armed = nowArmed
                     }
-                    armed = nowArmed
-                }
-            },
-        )
+                },
+            )
+        } finally {
+            if (activeDrag) {
+                activeDrag = false
+                hudState.isDragging = false
+                val p = hudState.progress.value
+                settleTo(if (p > 0.36f) 1f else 0f)
+            }
+        }
     }
 }
 
@@ -199,22 +216,23 @@ internal fun TopBarMorphingContextHudOverlay(
     state: TopBarContextHudState,
     modifier: Modifier = Modifier,
 ) {
-    val p = state.progress.value
-    if (p <= 0.004f) return
-    val t = p.coerceIn(0f, 1f)
-    val over = (p - 1f).coerceAtLeast(0f)
     val scope = rememberCoroutineScope()
     val reducedMotion = AgclioDesign.reducedMotion
+    var measuredExpandedHeightPx by remember { mutableIntStateOf(0) }
+    val p = state.progress.value
+    if (p <= 0.004f && !state.isDragging) return
+    val t = p.coerceIn(0f, 1f)
+    val over = (p - 1f).coerceAtLeast(0f)
     val density = LocalDensity.current
     val isDark = isAppInDarkTheme()
     val dismissHud: () -> Unit = {
-        scope.launch {
+        state.settleJob?.cancel()
+        state.settleJob = scope.launch {
             state.progress.animateTo(0f, AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion))
+            state.progress.snapTo(0f)
         }
     }
-    BackHandler(enabled = t > 0.35f) { dismissHud() }
-
-    var measuredExpandedHeightPx by remember { mutableIntStateOf(0) }
+    BackHandler(enabled = t > 0.05f && !state.isDragging) { dismissHud() }
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -249,7 +267,7 @@ internal fun TopBarMorphingContextHudOverlay(
                     }
                 }
                 .then(
-                    if (t > 0.35f) {
+                    if (t > 0.05f && !state.isDragging) {
                         Modifier.clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -281,51 +299,65 @@ internal fun TopBarMorphingContextHudOverlay(
                     var startP = 1f
                     var accumulatedY = 0f
                     var lastDeltaY = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            startP = state.progress.value
-                            accumulatedY = 0f
-                            lastDeltaY = 0f
-                            scope.launch(start = CoroutineStart.UNDISPATCHED) { state.progress.stop() }
-                        },
-                        onDragCancel = {
-                            val target = if (state.progress.value > 0.45f) 1f else 0f
-                            val spec = if (target == 0f) {
-                                AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
-                            } else {
-                                AppMotion.Springs.snappy<Float>(reducedMotion)
-                            }
-                            scope.launch {
-                                state.progress.animateTo(target, spec)
-                            }
-                        },
-                        onDragEnd = {
-                            val curP = state.progress.value
-                            val target = when {
-                                lastDeltaY < -10f && curP < 0.88f -> 0f
-                                lastDeltaY > 10f && curP > 0.25f -> 1f
-                                curP > 0.45f -> 1f
-                                else -> 0f
-                            }
-                            val spec = if (target == 0f) {
-                                AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
-                            } else {
-                                AppMotion.Springs.snappy<Float>(reducedMotion)
-                            }
-                            scope.launch {
-                                state.progress.animateTo(target, spec)
-                            }
-                        },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            accumulatedY += dragAmount
-                            lastDeltaY = dragAmount
-                            val nextP = (startP + accumulatedY / dragRangePx).coerceIn(0f, 1.12f)
-                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                state.progress.snapTo(nextP)
-                            }
-                        },
-                    )
+                    var activeDrag = false
+                    fun settleTo(target: Float) {
+                        state.settleJob?.cancel()
+                        val spec = if (target == 0f) {
+                            AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
+                        } else {
+                            AppMotion.Springs.snappy<Float>(reducedMotion)
+                        }
+                        state.settleJob = scope.launch {
+                            state.progress.animateTo(target, spec)
+                            if (target == 0f) state.progress.snapTo(0f)
+                        }
+                    }
+                    try {
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                activeDrag = true
+                                state.isDragging = true
+                                startP = state.progress.value
+                                accumulatedY = 0f
+                                lastDeltaY = 0f
+                                state.settleJob?.cancel()
+                                state.settleJob = null
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) { state.progress.stop() }
+                            },
+                            onDragCancel = {
+                                activeDrag = false
+                                state.isDragging = false
+                                settleTo(if (state.progress.value > 0.45f) 1f else 0f)
+                            },
+                            onDragEnd = {
+                                activeDrag = false
+                                state.isDragging = false
+                                val curP = state.progress.value
+                                val target = when {
+                                    lastDeltaY < -10f && curP < 0.88f -> 0f
+                                    lastDeltaY > 10f && curP > 0.25f -> 1f
+                                    curP > 0.45f -> 1f
+                                    else -> 0f
+                                }
+                                settleTo(target)
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                accumulatedY += dragAmount
+                                lastDeltaY = dragAmount
+                                val nextP = (startP + accumulatedY / dragRangePx).coerceIn(0f, 1.12f)
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    state.progress.snapTo(nextP)
+                                }
+                            },
+                        )
+                    } finally {
+                        if (activeDrag) {
+                            activeDrag = false
+                            state.isDragging = false
+                            settleTo(if (state.progress.value > 0.45f) 1f else 0f)
+                        }
+                    }
                 },
         ) {
             // Unbounded vertical measurement guarantees exact content-hugging height with zero blank void

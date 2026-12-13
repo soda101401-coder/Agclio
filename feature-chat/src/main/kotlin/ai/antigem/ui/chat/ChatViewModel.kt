@@ -610,7 +610,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             addAll(paseo)
             addAll(acp)
             sortByDescending { it.updatedAt }
-        }
+        }.distinctBy { it.id }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val conversations: StateFlow<List<Conversation>> = allConversations

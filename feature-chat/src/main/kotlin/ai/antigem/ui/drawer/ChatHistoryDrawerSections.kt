@@ -753,21 +753,32 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     val reducedMotion = AgclioDesign.reducedMotion
     val commitThresholdPx = with(density) { 78.dp.toPx() }
     val maxExtraDragPx = with(density) { 52.dp.toPx() }
-    var headerWidthPx by remember(groupName) { mutableIntStateOf(0) }
-    var rawDragPx by remember(groupName) { mutableFloatStateOf(0f) }
-    var isDragging by remember(groupName) { mutableStateOf(false) }
-    var armed by remember(groupName) { mutableStateOf(false) }
-    var committed by remember(groupName) { mutableStateOf(false) }
+    var headerWidthPx by remember(showArchived, groupName) { mutableIntStateOf(0) }
+    var rawDragPx by remember(showArchived, groupName) { mutableFloatStateOf(0f) }
+    var isDragging by remember(showArchived, groupName) { mutableStateOf(false) }
+    var armed by remember(showArchived, groupName) { mutableStateOf(false) }
+    var committed by remember(showArchived, groupName) { mutableStateOf(false) }
     val latestArchivableIds by rememberUpdatedState(archivableIds)
     val latestShowArchived by rememberUpdatedState(showArchived)
     val latestName by rememberUpdatedState(name)
     val latestOnArchiveWorkspace by rememberUpdatedState(onArchiveWorkspace)
 
-    LaunchedEffect(committed) {
+    LaunchedEffect(canSwipeArchive) {
+        if (!canSwipeArchive && !committed) {
+            isDragging = false
+            rawDragPx = 0f
+            armed = false
+        }
+    }
+
+    LaunchedEffect(showArchived, groupName, committed) {
         if (!committed) return@LaunchedEffect
+        val targetIds = latestArchivableIds
+        val targetArchived = !latestShowArchived
+        val targetName = latestName
         val exitDelayMs = AppMotion.Durations.resolve(AppMotion.Durations.FAST, reducedMotion).toLong()
         if (exitDelayMs > 0L) delay(exitDelayMs)
-        latestOnArchiveWorkspace?.invoke(latestArchivableIds, !latestShowArchived, latestName)
+        latestOnArchiveWorkspace?.invoke(targetIds, targetArchived, targetName)
         // Safety reset in case the workspace stays composed after archiving.
         delay(450L)
         committed = false
@@ -785,7 +796,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         animationSpec = AppMotion.Springs.snappy(isDragging || reducedMotion),
         label = "ws_swipe_offset"
     )
-    val showSwipeBackdrop by remember { derivedStateOf { animatedOffsetPxState.value < -2f || committed } }
+    val showSwipeBackdrop by remember(showArchived, groupName) { derivedStateOf { animatedOffsetPxState.value < -2f || committed } }
     val commitAlpha by animateFloatAsState(
         targetValue = if (committed) 0f else 1f,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
@@ -927,48 +938,56 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                 .background(card)
                 .then(
                     if (canSwipeArchive) {
-                        Modifier.pointerInput(groupName, commitThresholdPx) {
-                            detectHorizontalDragGestures(
-                                onDragStart = {
-                                    if (!committed) {
-                                        isDragging = true
-                                        rawDragPx = 0f
-                                        armed = false
-                                    }
-                                },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    if (committed) return@detectHorizontalDragGestures
-                                    if (dragAmount < 0f || rawDragPx < 0f) {
-                                        change.consume()
-                                        rawDragPx = (rawDragPx + dragAmount).coerceAtMost(0f)
-                                        val nowArmed = -rawDragPx >= commitThresholdPx
-                                        if (nowArmed != armed) {
-                                            armed = nowArmed
-                                            haptic.performHapticFeedback(
-                                                if (nowArmed) HapticFeedbackType.LongPress
-                                                else HapticFeedbackType.TextHandleMove
-                                            )
+                        Modifier.pointerInput(showArchived, groupName, commitThresholdPx) {
+                            try {
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        if (!committed) {
+                                            isDragging = true
+                                            rawDragPx = 0f
+                                            armed = false
+                                        }
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        if (committed) return@detectHorizontalDragGestures
+                                        if (dragAmount < 0f || rawDragPx < 0f) {
+                                            change.consume()
+                                            rawDragPx = (rawDragPx + dragAmount).coerceAtMost(0f)
+                                            val nowArmed = -rawDragPx >= commitThresholdPx
+                                            if (nowArmed != armed) {
+                                                armed = nowArmed
+                                                haptic.performHapticFeedback(
+                                                    if (nowArmed) HapticFeedbackType.LongPress
+                                                    else HapticFeedbackType.TextHandleMove
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (committed) return@detectHorizontalDragGestures
+                                        isDragging = false
+                                        if (armed) {
+                                            committed = true
+                                        } else {
+                                            rawDragPx = 0f
+                                            armed = false
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        if (!committed) {
+                                            isDragging = false
+                                            rawDragPx = 0f
+                                            armed = false
                                         }
                                     }
-                                },
-                                onDragEnd = {
-                                    if (committed) return@detectHorizontalDragGestures
+                                )
+                            } finally {
+                                if (!committed) {
                                     isDragging = false
-                                    if (armed) {
-                                        committed = true
-                                    } else {
-                                        rawDragPx = 0f
-                                        armed = false
-                                    }
-                                },
-                                onDragCancel = {
-                                    if (!committed) {
-                                        isDragging = false
-                                        rawDragPx = 0f
-                                        armed = false
-                                    }
+                                    rawDragPx = 0f
+                                    armed = false
                                 }
-                            )
+                            }
                         }
                     } else Modifier
                 )

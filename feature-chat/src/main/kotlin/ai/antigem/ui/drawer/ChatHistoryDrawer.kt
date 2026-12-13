@@ -170,8 +170,11 @@ internal fun buildVisibleChatTree(
     depth: Int = 0
 ): List<VisibleChatTreeItem> {
     val result = mutableListOf<VisibleChatTreeItem>()
+    val visited = HashSet<String>()
     fun append(chats: List<Conversation>, level: Int) {
+        if (level > 32) return
         for (conv in chats) {
+            if (!visited.add(conv.id)) continue
             val children = subagentsByParent[conv.id].orEmpty()
             val isExpanded = conv.id in expandedParentIds
             result.add(VisibleChatTreeItem(conv, level, children, isExpanded))
@@ -515,21 +518,23 @@ fun ChatHistoryDrawer(
                     val density = LocalDensity.current
                     val topBarHideOffsetPx = remember(density) { with(density) { 54.dp.toPx() } }
                     val topBarShowOffsetPx = remember(density) { with(density) { 68.dp.toPx() } }
-                    val showTopBar by remember(listState, topBarHideOffsetPx, topBarShowOffsetPx) {
-                        var visible = true
-                        derivedStateOf {
+                    var showTopBar by remember { mutableStateOf(true) }
+                    LaunchedEffect(listState, topBarHideOffsetPx, topBarShowOffsetPx) {
+                        androidx.compose.runtime.snapshotFlow {
                             if (listState.firstVisibleItemIndex >= 1) {
-                                visible = false
+                                Int.MIN_VALUE
                             } else {
-                                val filtersItem = listState.layoutInfo.visibleItemsInfo
+                                listState.layoutInfo.visibleItemsInfo
                                     .firstOrNull { it.key == "history-filters" }
-                                visible = when {
-                                    filtersItem == null -> true
-                                    visible -> filtersItem.offset > topBarHideOffsetPx
-                                    else -> filtersItem.offset > topBarShowOffsetPx
-                                }
+                                    ?.offset ?: Int.MAX_VALUE
                             }
-                            visible
+                        }.collect { offset ->
+                            showTopBar = when {
+                                offset == Int.MIN_VALUE -> false
+                                offset == Int.MAX_VALUE -> true
+                                showTopBar -> offset > topBarHideOffsetPx
+                                else -> offset > topBarShowOffsetPx
+                            }
                         }
                     }
                     val topBarVisible = (searchActive && isOpen) || showTopBar

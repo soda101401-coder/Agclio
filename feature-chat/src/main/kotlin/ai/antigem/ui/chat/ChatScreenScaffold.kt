@@ -216,7 +216,7 @@ internal fun ChatScreenScaffold(
                     }
                     val scrollButtonBottom by animateDpAsState(
                         targetValue = scrollButtonBottomTarget,
-                        animationSpec = AppMotion.Springs.snappy(reduced),
+                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
                         label = "scroll_to_bottom_offset"
                     )
                     val capsuleDragFraction = (abs(smoothTopCapsuleDragPx) / with(density) { 84.dp.toPx() }).coerceIn(0f, 1f)
@@ -225,33 +225,40 @@ internal fun ChatScreenScaffold(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        ChatTimeline(
+                        Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .graphicsLayer {
-                                    if (smoothTopCapsuleDragPx != 0f) {
-                                        translationX = smoothTopCapsuleDragPx * 0.42f
-                                        alpha = 1f - capsuleDragFraction * 0.22f
-                                        val s = 1f - capsuleDragFraction * 0.015f
-                                        scaleX = s
-                                        scaleY = s
+                                .dsMaterialSource(materialVisible)
+                        ) {
+                            ai.antigem.ui.designsystem.DsClearMaterialBackdrop {
+                                ChatTimeline(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            if (smoothTopCapsuleDragPx != 0f) {
+                                                translationX = smoothTopCapsuleDragPx * 0.42f
+                                                alpha = 1f - capsuleDragFraction * 0.22f
+                                                val s = 1f - capsuleDragFraction * 0.015f
+                                                scaleX = s
+                                                scaleY = s
+                                            }
+                                        },
+                                    viewModel = viewModel,
+                                    listState = scrollState.listState,
+                                    emptyScrollState = scrollState.emptyScrollState,
+                                    inputState = draftState.inputState,
+                                    state = timelineUiState,
+                                    callbacks = timelineCallbacks,
+                                    bottomOverlayPadding = overlayPadding,
+                                    topOverlayPadding = if (hasPaseoError) 0.dp else paddingValues.calculateTopPadding(),
+                                    onPullUpNewChat = {
+                                        saveCurrentScroll()
+                                        conversationBackStack.clear()
+                                        viewModel.startNewChat()
                                     }
-                                }
-                                .dsMaterialSource(materialVisible),
-                            viewModel = viewModel,
-                            listState = scrollState.listState,
-                            emptyScrollState = scrollState.emptyScrollState,
-                            inputState = draftState.inputState,
-                            state = timelineUiState,
-                            callbacks = timelineCallbacks,
-                            bottomOverlayPadding = overlayPadding,
-                            topOverlayPadding = if (hasPaseoError) 0.dp else paddingValues.calculateTopPadding(),
-                            onPullUpNewChat = {
-                                saveCurrentScroll()
-                                conversationBackStack.clear()
-                                viewModel.startNewChat()
+                                )
                             }
-                        )
+                        }
                         val showScrollToBottom = scrollState.showScrollButton &&
                             !scrollState.isAtBottom &&
                             messages.isNotEmpty() &&
@@ -279,7 +286,7 @@ internal fun ChatScreenScaffold(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .zIndex(2f)
-                                .padding(bottom = scrollButtonBottom)
+                                .padding(bottom = scrollButtonBottom.coerceAtLeast(0.dp))
                         ) {
                             DsCircleIconButton(
                                 icon = DsRoundedIcons.ArrowDown,

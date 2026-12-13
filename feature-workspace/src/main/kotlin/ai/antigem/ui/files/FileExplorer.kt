@@ -258,17 +258,23 @@ private fun FileExplorerBody(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            CompositionLocalProvider(LocalExplorerSide provides state.side) {
-                FileExplorerContent(
-                    state = state,
-                    topOverlayPadding = topOverlayHeight,
-                    bottomOverlayPadding = bottomOverlayHeight,
-                    visible = visible,
-                    folderName = folderName,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .dsMaterialSource(materialVisible)
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .dsMaterialSource(materialVisible)
+            ) {
+                ai.antigem.ui.designsystem.DsClearMaterialBackdrop {
+                    CompositionLocalProvider(LocalExplorerSide provides state.side) {
+                        FileExplorerContent(
+                            state = state,
+                            topOverlayPadding = topOverlayHeight,
+                            bottomOverlayPadding = bottomOverlayHeight,
+                            visible = visible,
+                            folderName = folderName,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
 
             Box(
@@ -306,7 +312,7 @@ private fun FileExplorerBody(
                             .dsEdgeMaterial(
                                 base = MaterialTheme.colorScheme.background,
                                 edge = DsEdge.Bottom,
-                                backdrop = isVisible,
+                                backdrop = materialVisible,
                                 solidFraction = 0f
                             )
                     )
