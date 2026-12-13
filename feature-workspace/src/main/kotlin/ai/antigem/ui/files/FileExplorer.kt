@@ -297,7 +297,8 @@ private fun FileExplorerBody(
                     .onSizeChanged { bottomOverlayHeightPx = it.height }
             ) {
                 val hasFloatingBottomSurface = state.showFloatingBottomDock ||
-                    (state.selecting && state.onPickFiles == null)
+                    (state.selecting && state.onPickFiles == null) ||
+                    (state.onConfirmFolder != null && !state.selecting)
                 if (hasFloatingBottomSurface) {
                     Box(
                         modifier = Modifier
