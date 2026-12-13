@@ -12,4 +12,12 @@
     <string name="agclio_context_compacting">Compacting context…</string>
     <string name="agclio_context_compact_action">Compact context (/compact)</string>
     <string name="agclio_capsule_session_tokens">Session tokens</string>
+    <string name="agclio_capsule_hud_estimated_cost">Estimated cost</string>
+    <string name="agclio_capsule_hud_quota_change">Quota change</string>
+    <string name="agclio_capsule_hud_total_duration">Total duration</string>
+    <string name="agclio_capsule_hud_requests">Requests</string>
+    <string name="agclio_capsule_hud_runtime_ready">%1$s runtime is ready</string>
+    <string name="agclio_capsule_hud_diff">View diff</string>
+    <string name="agclio_capsule_hud_terminal">Local terminal</string>
+    <string name="agclio_capsule_hud_telemetry">Usage details</string>
 </resources>

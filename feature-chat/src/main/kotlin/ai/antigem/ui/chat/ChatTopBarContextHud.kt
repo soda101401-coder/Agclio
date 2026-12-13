@@ -550,9 +550,9 @@ internal fun TopBarMorphingContextHudOverlay(
 
                         if (hasUsage) {
                             val thirdLabel = when {
-                                usage.totalCostUsd != null -> "估算费用"
-                                !usage.quotaDeltaLabel.isNullOrBlank() -> "额度变动"
-                                else -> "累计耗时"
+                                usage.totalCostUsd != null -> stringResource(R.string.agclio_capsule_hud_estimated_cost)
+                                !usage.quotaDeltaLabel.isNullOrBlank() -> stringResource(R.string.agclio_capsule_hud_quota_change)
+                                else -> stringResource(R.string.agclio_capsule_hud_total_duration)
                             }
                             val thirdValue = when {
                                 usage.totalCostUsd != null -> String.format("$%.2f", usage.totalCostUsd)
@@ -567,8 +567,8 @@ internal fun TopBarMorphingContextHudOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 HudTelemetryCell(
-                                    label = "请求轮次",
-                                    value = if (usage.totalRequests > 0) "${usage.totalRequests} 轮" else "--",
+                                    label = stringResource(R.string.agclio_capsule_hud_requests),
+                                    value = if (usage.totalRequests > 0) usage.totalRequests.toString() else "--",
                                     modifier = Modifier.weight(1f),
                                 )
                                 HudTelemetryCell(
@@ -585,7 +585,7 @@ internal fun TopBarMorphingContextHudOverlay(
                         } else {
                             val detailText = statusEntry?.detail?.takeIf { it.isNotBlank() }
                                 ?: if (statusEntry?.isReady == true) {
-                                    "${state.agentLabel} 运行时已就绪"
+                                    stringResource(R.string.agclio_capsule_hud_runtime_ready, state.agentLabel)
                                 } else {
                                     statusEntry?.label ?: state.agentLabel
                                 }
@@ -647,7 +647,7 @@ internal fun TopBarMorphingContextHudOverlay(
                     ) {
                         if (reviewAction != null) {
                             HudWorkbenchTile(
-                                label = "变更 Diff",
+                                label = stringResource(R.string.agclio_capsule_hud_diff),
                                 icon = DsRoundedIcons.Diff,
                                 enabled = bodyInteractive,
                                 modifier = Modifier.weight(1f),
@@ -659,7 +659,7 @@ internal fun TopBarMorphingContextHudOverlay(
                         }
                         if (terminalAction != null) {
                             HudWorkbenchTile(
-                                label = "本地终端",
+                                label = stringResource(R.string.agclio_capsule_hud_terminal),
                                 icon = DsRoundedIcons.Terminal,
                                 enabled = bodyInteractive,
                                 modifier = Modifier.weight(1f),
@@ -671,7 +671,7 @@ internal fun TopBarMorphingContextHudOverlay(
                         }
                         if (!hasNativeWorkbench) {
                             HudWorkbenchTile(
-                                label = "遥测详情",
+                                label = stringResource(R.string.agclio_capsule_hud_telemetry),
                                 icon = DsRoundedIcons.Context,
                                 enabled = bodyInteractive,
                                 modifier = Modifier.weight(1f),
@@ -682,7 +682,7 @@ internal fun TopBarMorphingContextHudOverlay(
                             )
                         }
                         HudWorkbenchTile(
-                            label = "服务日志",
+                            label = stringResource(R.string.agent_status_ui_server_logs),
                             icon = DsRoundedIcons.Server,
                             enabled = bodyInteractive,
                             modifier = Modifier.weight(1f),

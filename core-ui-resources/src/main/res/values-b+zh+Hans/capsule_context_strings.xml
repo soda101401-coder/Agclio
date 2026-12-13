@@ -12,4 +12,12 @@
     <string name="agclio_context_compacting">正在压缩上下文…</string>
     <string name="agclio_context_compact_action">压缩上下文 (/compact)</string>
     <string name="agclio_capsule_session_tokens">会话 Token</string>
+    <string name="agclio_capsule_hud_estimated_cost">估算费用</string>
+    <string name="agclio_capsule_hud_quota_change">额度变动</string>
+    <string name="agclio_capsule_hud_total_duration">累计耗时</string>
+    <string name="agclio_capsule_hud_requests">请求次数</string>
+    <string name="agclio_capsule_hud_runtime_ready">%1$s 运行时已就绪</string>
+    <string name="agclio_capsule_hud_diff">查看变更</string>
+    <string name="agclio_capsule_hud_terminal">本地终端</string>
+    <string name="agclio_capsule_hud_telemetry">用量详情</string>
 </resources>
