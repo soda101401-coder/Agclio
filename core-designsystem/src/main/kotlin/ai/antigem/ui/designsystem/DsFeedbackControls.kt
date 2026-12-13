@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
+import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.pressScaleFeedback
@@ -15,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -254,7 +256,7 @@ fun DsNotificationCard(
                     ) {
                         Icon(
                             imageVector = DsRoundedIcons.Right,
-                            contentDescription = if (isExpanded) "收起日志" else "展开日志",
+                            contentDescription = stringResource(if (isExpanded) R.string.notice_collapse_log else R.string.notice_expand_log),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .size(DsRoundedIcons.popoverSize)
@@ -310,7 +312,7 @@ fun DsNotificationCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         DsButton(
-                            text = if (copied) "已复制" else "复制日志",
+                            text = stringResource(if (copied) R.string.notice_log_copied else R.string.notice_copy_log),
                             onClick = {
                                 clipboard.setText(AnnotatedString(expandableDetail))
                                 copied = true
@@ -405,7 +407,7 @@ fun DsConnectionNotice(
                         ) {
                             Icon(
                                 imageVector = DsRoundedIcons.Right,
-                                contentDescription = if (detailExpanded) "收起详情" else "展开详情",
+                                contentDescription = stringResource(if (detailExpanded) R.string.notice_collapse_details else R.string.notice_expand_details),
                                 tint = muted,
                                 modifier = Modifier
                                     .size(DsRoundedIcons.popoverSize)

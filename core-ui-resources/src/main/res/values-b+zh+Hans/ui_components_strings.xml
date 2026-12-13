@@ -275,4 +275,10 @@
     <string name="agclio_reader_source">源码</string>
     <string name="reply_usage_native_total">原生总量</string>
     <string name="reply_usage_native_counting">原生协议口径：缓存与思考计数可能已包含在输入或输出内，不重复相加。</string>
+    <string name="notice_expand_log">展开日志</string>
+    <string name="notice_collapse_log">收起日志</string>
+    <string name="notice_copy_log">复制日志</string>
+    <string name="notice_log_copied">已复制</string>
+    <string name="notice_expand_details">展开详情</string>
+    <string name="notice_collapse_details">收起详情</string>
 </resources>

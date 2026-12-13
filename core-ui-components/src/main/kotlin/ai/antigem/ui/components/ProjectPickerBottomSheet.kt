@@ -130,7 +130,7 @@ private fun ProjectPickerSheetBody(
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 DsSheetHeader(
-                    title = "添加工作区",
+                    title = stringResource(R.string.workspace_picker_add),
                     leading = {
                         DsIconButton(
                             icon = DsRoundedIcons.Back,
@@ -244,7 +244,7 @@ private fun ProjectPickerSheetBody(
                                         DsActionItem(
                                             text = {
                                                 Text(
-                                                    text = "添加工作区",
+                                                    text = stringResource(R.string.workspace_picker_add),
                                                     fontWeight = FontWeight.Medium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -359,7 +359,7 @@ fun ProjectPickerContent(
                     tint = colors.onSurface
                 )
                 Text(
-                    text = "添加工作区",
+                    text = stringResource(R.string.workspace_picker_add),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
@@ -468,7 +468,7 @@ fun ProjectPickerContent(
                     DsActionItem(
                         text = {
                             Text(
-                                text = "添加工作区",
+                                text = stringResource(R.string.workspace_picker_add),
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

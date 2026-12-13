@@ -680,4 +680,5 @@
     <string name="project_context_path_copied">Copied</string>
     <string name="workspace_folder_create_agents_md">Also create AGENTS.md (project instructions)</string>
     <string name="workspace_folder_agents_md_placeholder">Optional initial rules for this project…</string>
+    <string name="workspace_picker_add">Add workspace</string>
 </resources>

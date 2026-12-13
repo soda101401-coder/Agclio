@@ -275,4 +275,10 @@
     <string name="agclio_reader_source">Source</string>
     <string name="reply_usage_native_total">Provider-reported total</string>
     <string name="reply_usage_native_counting">Cache and reasoning counts may already be included in input or output totals. Do not add them again.</string>
+    <string name="notice_expand_log">Expand log</string>
+    <string name="notice_collapse_log">Collapse log</string>
+    <string name="notice_copy_log">Copy log</string>
+    <string name="notice_log_copied">Copied</string>
+    <string name="notice_expand_details">Expand details</string>
+    <string name="notice_collapse_details">Collapse details</string>
 </resources>
