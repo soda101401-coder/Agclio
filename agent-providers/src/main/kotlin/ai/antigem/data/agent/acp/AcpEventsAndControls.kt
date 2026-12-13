@@ -820,30 +820,8 @@ internal fun AcpChatBackend.reduceMessage(message: ChatMessage, event: JsonObjec
                 else -> "UNKNOWN"
             }
             val input = event["rawInput"]?.takeUnless { it == JsonNull }
-            val rawOutput = event["rawOutput"]
-            val raw = rawOutput as? JsonObject
-            val blocks = event["content"] as? JsonArray
-            val textOutput = blocks?.mapNotNull { block ->
-                val item = block as? JsonObject ?: return@mapNotNull null
-                when (item.str("type")) {
-                    "diff", "session" -> null
-                    "terminal" -> item.str("terminalId")?.takeIf { it.isNotBlank() }?.let { "terminal: $it" }
-                    else -> item.obj("content")?.str("text") ?: item.str("text")
-                }
-            }?.takeIf { it.isNotEmpty() }?.joinToString("\n")
-            val nonStructuredBlocks = blocks?.filterNot { block ->
-                (block as? JsonObject)?.str("type") in setOf("diff", "session")
-            }?.takeIf { it.isNotEmpty() }
-            val output = when {
-                rawOutput is JsonPrimitive && rawOutput.isString -> rawOutput.content
-                raw?.str("output") != null -> raw.str("output")
-                raw?.str("stdout") != null || raw?.str("stderr") != null ->
-                    listOfNotNull(raw?.str("stdout"), raw?.str("stderr")).joinToString("\n")
-                textOutput != null -> textOutput
-                rawOutput != null && rawOutput != JsonNull -> rawOutput.toString()
-                nonStructuredBlocks != null -> JsonArray(nonStructuredBlocks).toString()
-                else -> old?.output.orEmpty()
-            }.orEmpty()
+            val raw = event.obj("rawOutput")
+            val output = acpToolDisplayOutput(event, old?.output)
             val type = when (event.str("kind")) {
                 "execute" -> ToolType.BASH
                 "read" -> ToolType.VIEW_FILE

@@ -13,6 +13,7 @@ When you are on the Chat screen, you will see:
    - **Choose project**: Tap the folder icon (**Choose project**) to open the workspace folder browser (**Choose the project folder**). This tells the AI which folder on your phone or server contains your code.
      In a new local Codex or OpenCode chat, select an existing shared project or enter its working directory before sending your first message. The IDE and local Git view use the selected project. If you renamed a directory, select its new name.
    - **Execution records** appear below each prompt. Tap the row with a chevron to inspect its steps. Model, effort, progress and duration appear only when available. Assistant updates stay in the conversation. Approvals and questions stay interactive. Detailed view shows individual steps in order.
+   - **ACP replies** show images, audio, embedded resources and resource links as non-clickable placeholders, including in replayed replies. Tool details label these attachments without displaying encoded data.
    - **File and commit references** appear as tappable capsules. Long labels keep their full target. In a chat at the Linux home directory, a filename listed after a shared project path on the same line can open a direct child of that project. Ordinary emphasis remains text.
    - **Agent Selector**: A pill at the top allowing you to switch between **Antigravity**, **Claude Code**, or **OpenCode**.
    - **Model Selector**: Displays the currently selected model. Tapping it opens the Model Selector bottom sheet with live quotas and thinking effort levels.

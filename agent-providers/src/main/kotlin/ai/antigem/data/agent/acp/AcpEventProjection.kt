@@ -142,12 +142,56 @@ internal fun stageAcpSetupUpdate(pending: List<JsonObject>, envelope: JsonObject
     } + envelope).takeLast(32)
 }
 
+/** Never turn a provider's URI, data or blob into executable Markdown or a local file grant. */
+private fun JsonObject.acpAttachmentLabel(): String? = when (string("type")) {
+    "image" -> "图片"
+    "audio" -> "音频"
+    "resource" -> "嵌入资源"
+    "resource_link" -> "资源链接"
+    else -> null
+}
+
+internal fun acpToolDisplayOutput(event: JsonObject, previous: String?): String {
+    val rawOutput = event["rawOutput"]
+    val raw = rawOutput as? JsonObject
+    val rawText = when {
+        rawOutput is JsonPrimitive && rawOutput.isString -> rawOutput.content
+        raw?.text("output") != null -> raw.text("output")
+        raw?.text("stdout") != null || raw?.text("stderr") != null ->
+            listOfNotNull(raw?.text("stdout"), raw?.text("stderr")).joinToString("\n")
+        else -> null
+    }
+    val parts = (event["content"] as? JsonArray).orEmpty().filterNot {
+        (it as? JsonObject)?.text("type") in setOf("diff", "session")
+    }
+    val output = parts.mapNotNull { part ->
+        val item = part as? JsonObject ?: return@mapNotNull null
+        val content = item.obj("content") ?: item
+        val label = content.acpAttachmentLabel()
+        when {
+            label != null -> "[$label]"
+            rawText != null -> null // Keep the original stdout/stderr precedence without losing media.
+            item.text("type") == "terminal" -> item.text("terminalId")?.takeIf { it.isNotBlank() }?.let { "terminal: $it" }
+            else -> content.text("text") ?: item.text("text")
+        }
+    }
+    return when {
+        rawText != null && output.isEmpty() -> rawText
+        output.isNotEmpty() -> (listOfNotNull(rawText?.takeIf { it.isNotEmpty() }) + output).joinToString("\n")
+        rawOutput != null && rawOutput != JsonNull -> rawOutput.toString()
+        parts.isNotEmpty() -> JsonArray(parts).toString()
+        else -> previous.orEmpty()
+    }
+}
+
 internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: JsonObject,
     knownChild: (String) -> Boolean = { false }, providerId: String? = null): ChatMessage {
     val type = event.text("sessionUpdate")
-    val delta = event.obj("content")?.text("text").orEmpty()
+    val content = event.obj("content")
+    val attachment = if (type == "agent_message_chunk") content?.acpAttachmentLabel() else null
+    val delta = content?.text("text").orEmpty()
     when (type) {
-        "agent_message_chunk", "agent_thought_chunk" -> if (delta.isEmpty()) return after
+        "agent_message_chunk", "agent_thought_chunk" -> if (attachment == null && delta.isEmpty()) return after
         "tool_call", "tool_call_update", "plan", "plan_update" -> Unit
         else -> return after
     }
@@ -191,7 +235,11 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
     when (type) {
         "agent_message_chunk" -> {
             val last = blocks.lastOrNull()
-            if (last is StructuredBlock.Text && last.isStreaming) {
+            if (attachment != null) {
+                closeNarration(false)
+                blocks += StructuredBlock.ArtifactDelivery(key(), sequence = blocks.size,
+                    name = attachment, summary = "暂不支持预览")
+            } else if (last is StructuredBlock.Text && last.isStreaming) {
                 blocks[blocks.lastIndex] = last.copy(markdown = last.markdown + delta)
             } else {
                 closeNarration(false)
