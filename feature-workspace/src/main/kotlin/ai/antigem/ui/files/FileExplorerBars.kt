@@ -748,7 +748,7 @@ internal fun PickSelectionBar(
     SelectionTopBarChrome(count = count, onClear = onClear) {
         DsIconButton(
             icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
-            label = stringResource(R.string.file_explorer_select_all_files),
+            label = stringResource(if (allSelected) R.string.file_explorer_clear_selection else R.string.file_explorer_select_all_files),
             onClick = onSelectAll,
             tint = MaterialTheme.colorScheme.onSurface
         )
@@ -772,7 +772,7 @@ internal fun SelectionBar(
     SelectionTopBarChrome(count = count, onClear = onClear) {
         DsIconButton(
             icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
-            label = stringResource(R.string.claude_providers_page_select_all),
+            label = stringResource(if (allSelected) R.string.file_explorer_clear_selection else R.string.claude_providers_page_select_all),
             onClick = onSelectAll,
             tint = MaterialTheme.colorScheme.onSurface
         )
