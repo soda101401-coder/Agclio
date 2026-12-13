@@ -56,16 +56,6 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val failureCount: Int = 0,
         val records: List<ChatFeedItem> = emptyList()
     ) : ChatFeedItem("completed_tools_$firstBlockKey", "COMPLETED_TOOLS")
-    /** A presentation-only slot. Its group is the original disclosure, not a second event list. */
-    @Immutable
-    data class TurnHeader(
-        val promptId: String,
-        val conversationId: String,
-        val modelId: String?,
-        val modelName: String?,
-        val durationMs: Long?,
-        val group: CompletedTools?
-    ) : ChatFeedItem("turn_header_$promptId", "TURN_HEADER")
     @Immutable
     data class AssistantTyping(val messageId: String, val modelId: String) : ChatFeedItem("active_assistant_typing", "TYPING")
     @Immutable

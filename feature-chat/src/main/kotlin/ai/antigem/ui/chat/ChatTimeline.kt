@@ -203,9 +203,7 @@ internal fun ChatTimeline(
     val paseoSubmissions = state.paseoSubmissions
     val isAtBottom = state.isAtBottom
     val showScrollButton = state.showScrollButton
-    val latestPrompt = messages.lastOrNull { it.role == ai.antigem.domain.model.MessageRole.USER && !it.isSupplement }
-    // A provider may attach a live stream without supplying any user prompt.
-    val showWorkingRow = state.showWorkingRow && latestPrompt == null
+    val showWorkingRow = state.showWorkingRow
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
 
     fun rejectTool(toolCall: ToolCall, messageId: String) {
@@ -407,13 +405,35 @@ internal fun ChatTimeline(
                                                 )
                                             }
                                         }
-                                        is ChatFeedItem.TurnHeader -> ChatTurnExecutionRow(
-                                            feedItem, feedItem.group, latestPrompt, viewModel, state,
-                                            callbacks, renderExecutionRecord
-                                        )
-                                        is ChatFeedItem.CompletedTools -> ChatTurnExecutionRow(
-                                            null, feedItem, null, viewModel, state, callbacks, renderExecutionRecord
-                                        )
+                                        is ChatFeedItem.CompletedTools -> {
+                                            val isExpanded = feedItem.expanded || feedItem.firstBlockKey in expandedToolRuns
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                            ) {
+                                                ai.antigem.ui.components.TurnExecutionSummaryCard(
+                                                    summaryText = "",
+                                                    stepCount = feedItem.count,
+                                                    categoryCounts = feedItem.categoryCounts,
+                                                    thinkingCount = feedItem.thinkingCount,
+                                                    noticeCount = feedItem.noticeCount,
+                                                    failureCount = feedItem.failureCount,
+                                                    expanded = isExpanded,
+                                                    isRunning = false,
+                                                    activePhase = null,
+                                                    onToggle = {
+                                                        callbacks.onSetExpandedToolRuns(
+                                                            if (isExpanded) expandedToolRuns - feedItem.firstBlockKey
+                                                            else expandedToolRuns + feedItem.firstBlockKey
+                                                        )
+                                                    }
+                                                ) {
+                                                    ExecutionRecordDetails(feedItem.records, renderExecutionRecord,
+                                                        modifier = Modifier.heightIn(max = 420.dp), bounded = true)
+                                                }
+                                            }
+                                        }
                                         is ChatFeedItem.Structured -> {
                                             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
                                                 CompositionLocalProvider(
@@ -580,6 +600,7 @@ internal fun ChatTimeline(
                                             } else {
                                                 AssistantMessageFooter(
                                                     message = feedItem.message,
+                                                    // fades in where the working row fades out (no pop-in at the end of a turn)
                                                     modifier = dsObjectItemMotion(appearanceOnly = true),
                                                     canRetry = canRetry,
                                                     diagnosticText = diagnosticText,

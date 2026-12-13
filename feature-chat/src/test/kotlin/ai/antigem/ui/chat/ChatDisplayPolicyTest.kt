@@ -83,6 +83,25 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun capsuleStaysAtFirstStepAfterAnUpdateAndSupplement() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Inspect"))
+        val update = tool(0).copy(block = MarkdownBlock.Paragraph("Checking"), isIntermediate = true)
+        val extra = ChatFeedItem.User(prompt.message.copy(id = "extra", isSupplement = true))
+        val steps = listOf(tool(1), tool(2, status = "RUNNING"))
+        val before = listOf(prompt, update, extra)
+        val parser = ChatFeedCache.SessionParser()
+        val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD)
+        assertEquals(before, parser.applyDisplayPolicy(before, policy, emptySet(), 1))
+        val visible = withoutCurrentTurnPlans(parser.applyDisplayPolicy(before + steps, policy, emptySet(), 1))
+        val capsule = visible.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(before + capsule, visible)
+        assertEquals(prompt.key, capsule.firstBlockKey)
+        assertEquals(steps, capsule.records)
+        assertTrue(capsule.isRunning)
+    }
+
+    @Test
     fun liveAndCompletedProcessKeepSameDisclosureKey() {
         val thought = ChatFeedItem.AssistantThinking("reply", "thinking", 100L, false)
         val running = tool(0, status = "RUNNING")
