@@ -2,6 +2,7 @@ package ai.antigem.ui.dsh
 
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.settings.NativeInstructionsSection
+import ai.antigem.ui.settings.SettingsPageBody
 import androidx.compose.runtime.Composable
 
 /**
@@ -10,5 +11,7 @@ import androidx.compose.runtime.Composable
  */
 @Composable
 fun DshInstructionsPage(workspace: String?) {
-    NativeInstructionsSection(agent = AgentKind.DSH, workspace = workspace)
+    SettingsPageBody {
+        NativeInstructionsSection(agent = AgentKind.DSH, workspace = workspace)
+    }
 }
