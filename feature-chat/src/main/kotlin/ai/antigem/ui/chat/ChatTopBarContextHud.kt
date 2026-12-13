@@ -438,7 +438,7 @@ internal fun TopBarMorphingContextHudOverlay(
                         used != null && max != null && fraction != null ->
                             "${formatHudTokens(used.toLong())} / ${formatHudTokens(max.toLong())} · ${(fraction * 100f).toInt()}%"
                         used != null -> formatHudTokens(used.toLong())
-                        else -> "0%"
+                        else -> "—"
                     }
                     val contextRowInteraction = remember { MutableInteractionSource() }
 
@@ -531,18 +531,20 @@ internal fun TopBarMorphingContextHudOverlay(
                                     )
                                 }
                             }
-                            DsProgress(
-                                progress = (fraction ?: 0f).coerceIn(0f, 1f),
-                                tone = progressTone,
-                                trackHeight = 4.dp,
-                            )
+                            if (fraction != null) {
+                                DsProgress(
+                                    progress = fraction,
+                                    tone = progressTone,
+                                    trackHeight = 4.dp,
+                                )
+                            }
                         }
 
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = 13.dp))
 
                         // Live session telemetry summary OR engine health detail & quick action
                         val usage = state.sessionUsage
-                        val totalSessionTokens = usage.totalInputTokens + usage.totalOutputTokens
+                        val totalSessionTokens = usage.totalTokens
                         val hasUsage = usage.totalRequests > 0 || totalSessionTokens > 0L
                         val statusEntry = state.agentStatus
 
@@ -570,7 +572,7 @@ internal fun TopBarMorphingContextHudOverlay(
                                     modifier = Modifier.weight(1f),
                                 )
                                 HudTelemetryCell(
-                                    label = "会话消耗",
+                                    label = stringResource(R.string.agclio_capsule_session_tokens),
                                     value = if (totalSessionTokens > 0L) formatHudTokens(totalSessionTokens) else "--",
                                     modifier = Modifier.weight(1f),
                                 )

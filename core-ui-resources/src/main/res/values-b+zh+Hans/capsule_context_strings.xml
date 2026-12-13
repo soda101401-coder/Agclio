@@ -11,4 +11,5 @@
     <string name="agclio_capsule_double_tap_hint">双击顶部胶囊可查看上下文详情。</string>
     <string name="agclio_context_compacting">正在压缩上下文…</string>
     <string name="agclio_context_compact_action">压缩上下文 (/compact)</string>
+    <string name="agclio_capsule_session_tokens">会话 Token</string>
 </resources>

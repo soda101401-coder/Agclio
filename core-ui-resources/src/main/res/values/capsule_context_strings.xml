@@ -11,4 +11,5 @@
     <string name="agclio_capsule_double_tap_hint">Double tap the capsule to view context.</string>
     <string name="agclio_context_compacting">Compacting context…</string>
     <string name="agclio_context_compact_action">Compact context (/compact)</string>
+    <string name="agclio_capsule_session_tokens">Session tokens</string>
 </resources>
