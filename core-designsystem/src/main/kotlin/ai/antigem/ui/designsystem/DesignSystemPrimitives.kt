@@ -99,12 +99,19 @@ fun dsGroupedRowShape(
 
 /** Single source of truth for static card borders across DsGroupedCard, DsCard, DsSettingsGroup, and DsGroupedListRow. */
 @Composable
-internal fun dsStaticCardBorder(isDark: Boolean = isAppInDarkTheme()): BorderStroke? =
-    if (isDark) BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null
+internal fun dsStaticCardBorder(isDark: Boolean = isAppInDarkTheme()): BorderStroke =
+    BorderStroke(
+        AgclioDesign.borders.hairline,
+        if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)
+    )
 
 /** Single source of truth for static card elevation across grouped cards and rows. */
-internal fun dsStaticCardShadow(isDark: Boolean, containerColor: Color, flat: Boolean = false): Dp =
-    if (flat || isDark || containerColor.alpha < 1f) 0.dp else 0.5.dp
+internal fun dsStaticCardShadow(
+    @Suppress("UNUSED_PARAMETER") isDark: Boolean,
+    @Suppress("UNUSED_PARAMETER") containerColor: Color,
+    @Suppress("UNUSED_PARAMETER") flat: Boolean = false
+): Dp = 0.dp
 
 @Composable
 fun DsCard(

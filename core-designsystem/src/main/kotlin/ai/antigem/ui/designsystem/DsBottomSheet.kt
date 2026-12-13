@@ -80,7 +80,7 @@ fun DsBottomSheet(
     @Suppress("UNUSED_PARAMETER") skipPartiallyExpanded: Boolean = true,
     @Suppress("UNUSED_PARAMETER") sheetState: SheetState? = null,
     sheetMaxWidth: Dp = 640.dp,
-    containerColor: Color = MaterialTheme.colorScheme.background,
+    containerColor: Color = dsGroupedCanvasColor(),
     contentColor: Color = contentColorFor(containerColor),
     shape: Shape = RoundedCornerShape(topStart = AgclioDesign.radii.sheet, topEnd = AgclioDesign.radii.sheet),
     contentWindowInsets: (@Composable () -> WindowInsets)? = null,

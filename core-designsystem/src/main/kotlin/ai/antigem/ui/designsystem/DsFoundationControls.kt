@@ -168,7 +168,7 @@ fun DsContentSheet(
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true,
-        containerColor = dsGroupedCardColor()
+        containerColor = dsGroupedCanvasColor()
     ) {
         DsContentPanel(title, closeLabel, onDismiss, modifier = Modifier.fillMaxHeight(0.82f), content = content)
     }
