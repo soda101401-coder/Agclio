@@ -188,6 +188,7 @@ internal fun ChatSettingsScreen(
 @Composable
 internal fun NotificationsSettingsGroup(cardBg: Color) {
     val context = LocalContext.current
+    val island by ChatCompletionMonitor.island.collectAsStateWithLifecycle()
     val vibrateOnDone by ChatCompletionMonitor.vibrate.collectAsStateWithLifecycle()
     var notificationsEnabled by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
@@ -203,8 +204,15 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    DsSettingsGroup(2, containerColor = cardBg) { index ->
+    DsSettingsGroup(3, containerColor = cardBg) { index ->
         if (index == 0) {
+            DsSettingsRow(
+                title = stringResource(R.string.task_island_title),
+                subtitle = stringResource(if (notificationsEnabled) R.string.task_island_summary else R.string.task_island_blocked),
+                icon = DsRoundedIcons.Notifications,
+                trailing = { DsSwitch(island, ChatCompletionMonitor::setIsland) }
+            )
+        } else if (index == 1) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_notify_vibrate),
                 icon = DsRoundedIcons.Vibrate,

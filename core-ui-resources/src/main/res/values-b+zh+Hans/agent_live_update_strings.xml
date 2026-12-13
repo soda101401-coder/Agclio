@@ -28,4 +28,7 @@
     <string name="agent_live_update_action_review">去处理</string>
     <string name="agent_live_update_action_details">排查</string>
     <string name="agent_live_update_action_results">查看结果</string>
+    <string name="task_island_title">灵动岛与实时通知</string>
+    <string name="task_island_summary">在支持的设备上显示任务状态，关闭后仅保留普通通知。</string>
+    <string name="task_island_blocked">请先在系统设置中允许 Agclio 发送通知。</string>
 </resources>

@@ -170,11 +170,12 @@ internal object AgentLiveUpdateNotification {
                 return
             }
             // Check OEM capability on existing state events, not on an added polling timer.
-            val focus = if (fixedCard) layout.focusPresentation() else null
-            val promotedAllowed = if (Build.VERSION.SDK_INT >= 36) {
+            val island = ChatCompletionMonitor.island.value
+            val focus = if (island && fixedCard) layout.focusPresentation() else null
+            val promotedAllowed = if (island && Build.VERSION.SDK_INT >= 36) {
                 runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
             } else false
-            val summaryKey = "$contentKey|$startedAt|$focus|$promotedAllowed"
+            val summaryKey = "$contentKey|$startedAt|$island|$focus|$promotedAllowed"
             if (previousCount == count && summaryKey == lastSummaryKey) return
             val token = generation ?: return
             val dismissIntent = Intent(app, AgentLiveUpdateDismissReceiver::class.java).apply {
@@ -205,7 +206,7 @@ internal object AgentLiveUpdateNotification {
                 .setContentTitle(styledTitle)
                 .setContentText(contentText)
                 .apply {
-                    if (Build.VERSION.SDK_INT >= 36) {
+                    if (island && Build.VERSION.SDK_INT >= 36) {
                         setShortCriticalText(chipText)
                         setRequestPromotedOngoing(true)
                     }
@@ -218,7 +219,7 @@ internal object AgentLiveUpdateNotification {
                 .setUsesChronometer(true)
                 .setDeleteIntent(deleteIntent)
                 .apply {
-                    applyLiveUpdateStyle(this, active, contentText)
+                    applyLiveUpdateStyle(this, active, contentText, island)
                     openPendingIntent?.let { pi ->
                         setContentIntent(pi)
                         if (singlePhase?.needsAttention == true) {
@@ -289,6 +290,7 @@ internal object AgentLiveUpdateNotification {
                 else -> app.getString(R.string.agent_live_update_finished_stopped)
             }
             val finColor = badgeColorOf(resolveIslandPalette(app), phase)
+            val island = ChatCompletionMonitor.island.value
             val finLayout = AgentLiveUpdateLayout(app)
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(actionIconOf(phase))
@@ -297,7 +299,7 @@ internal object AgentLiveUpdateNotification {
                 .setSubText(listOfNotNull(displayName.ifBlank { agentShortLabel(agent) }, elapsed).joinToString(" · "))
                 .setContentTitle(buildSemanticContent(phase, phaseLabel))
                 .setContentText(finishedText)
-                .apply { if (Build.VERSION.SDK_INT >= 36) setShortCriticalText(phaseLabel) }
+                .apply { if (island && Build.VERSION.SDK_INT >= 36) setShortCriticalText(phaseLabel) }
                 .setOngoing(false)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
@@ -314,8 +316,8 @@ internal object AgentLiveUpdateNotification {
                     }
                 }
             val notification = builder.build()
-            val focus = finLayout.focusPresentation()
-            if (focus.allowed) {
+            val focus = if (island) finLayout.focusPresentation() else null
+            if (focus?.allowed == true) {
                 runCatching {
                     finLayout.addFocusExtras(
                         notification, focus, phaseLabel, finishedText, phaseLabel,
@@ -379,7 +381,8 @@ internal object AgentLiveUpdateNotification {
     private fun applyLiveUpdateStyle(
         builder: Notification.Builder,
         active: List<AgentRunSnapshot>,
-        contentText: String
+        contentText: String,
+        island: Boolean
     ) {
         val snap = active.singleOrNull()
         if (snap == null) {
@@ -391,7 +394,7 @@ internal object AgentLiveUpdateNotification {
         val total = snap.totalSteps?.takeIf { it > 0 }
         if (total != null && !snap.phase.needsAttention) {
             val done = snap.completedSteps.coerceIn(0, total)
-            if (!isXiaomi && Build.VERSION.SDK_INT >= 36) {
+            if (island && !isXiaomi && Build.VERSION.SDK_INT >= 36) {
                 applyPromotedProgressStyle(builder, snap.phase, done, total)
             } else {
                 builder.setProgress(total, done, false)

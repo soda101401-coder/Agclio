@@ -5,7 +5,7 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 | Find it in Settings | Use it for |
 | --- | --- |
 | **Appearance** | Theme, colors, chat font size and preview. |
-| **Chat** | Message display, execution records, history grouping, notifications, charts and diagrams. |
+| **Chat** | Message display, execution records, history grouping, charts and diagrams. Under **Notifications & Feedback**, switch **Live updates and Dynamic Island** on or off. Regular notifications remain available. Android and Xiaomi control eligibility. |
 | **Where agents run** | Choose independent Linux on this phone or [connect to a server](12-server-mode-and-remote-access.md). |
 | **Agents & ACP** | Enable Agents and configure the protocol or a custom ACP Provider. Sign in and manage models on the relevant Agent page. |
 | **Components & tools** | Install or update shared tools for compatible independent Linux environments. |

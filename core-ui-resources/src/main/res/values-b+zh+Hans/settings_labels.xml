@@ -6,7 +6,7 @@
     <string name="settings_section_appearance_title">"主题与外观"</string>
     <string name="settings_section_appearance_subtitle">应用主题、配色方案与聊天字号</string>
     <string name="settings_section_chat_title">"聊天"</string>
-    <string name="settings_section_chat_subtitle">聊天消息显示、工作区分组、完成通知与内容渲染</string>
+    <string name="settings_section_chat_subtitle">聊天显示、工作区分组、灵动岛、通知与内容渲染</string>
     <string name="settings_section_notifications_title">"通知与反馈"</string>
     <string name="settings_section_extensions_title">"共享扩展"</string>
     <string name="settings_section_extensions_subtitle">跨 Agent 复用的共享 MCP 与技能（各 Agent 专属配置独立管理）</string>

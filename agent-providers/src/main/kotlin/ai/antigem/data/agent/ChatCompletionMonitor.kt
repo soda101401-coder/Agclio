@@ -49,6 +49,14 @@ object ChatCompletionMonitor {
     /** A light buzz once when a chat finishes. */
     val vibrate: StateFlow<Boolean> = _vibrate.asStateFlow()
 
+    private val _island = MutableStateFlow(true)
+    val island: StateFlow<Boolean> = _island.asStateFlow()
+
+    fun setIsland(enabled: Boolean) {
+        prefs?.edit()?.putBoolean("task_island", enabled)?.apply()
+        _island.value = enabled
+    }
+
     private val _events = MutableSharedFlow<Conversation>(extraBufferCapacity = 8)
     /** A chat that has just finished working. */
     val events: SharedFlow<Conversation> = _events.asSharedFlow()
@@ -69,6 +77,7 @@ object ChatCompletionMonitor {
         app = application
         prefs = application.getSharedPreferences("chat_alerts", Context.MODE_PRIVATE)
         _vibrate.value = prefs?.getBoolean("vibrate_on_complete", true) ?: true
+        _island.value = prefs?.getBoolean("task_island", true) ?: true
         AgentLiveUpdateNotification.initialize(application)
         scope.launch { loop(source) }
     }
@@ -119,8 +128,9 @@ object ChatCompletionMonitor {
             source.allConversations,
             source.systemConnectionState.map { it.isHubOnline }.distinctUntilChanged(),
             source.activeRunStates,
-            frontendFlow
-        ) { convs, hubOnline, runStates, frontend ->
+            frontendFlow,
+            island
+        ) { convs, hubOnline, runStates, frontend, _ ->
             Quad(convs, hubOnline, runStates, frontend)
         }.collect { (convs, hubOnline, runStates, frontend) ->
             val seen = HashSet<String>()

@@ -29,4 +29,7 @@
     <string name="agent_live_update_action_review">Review</string>
     <string name="agent_live_update_action_details">View details</string>
     <string name="agent_live_update_action_results">View results</string>
+    <string name="task_island_title">Live updates and Dynamic Island</string>
+    <string name="task_island_summary">Show task status on supported devices. Turn off to keep regular notifications only.</string>
+    <string name="task_island_blocked">Allow notifications for Agclio in system settings first.</string>
 </resources>
