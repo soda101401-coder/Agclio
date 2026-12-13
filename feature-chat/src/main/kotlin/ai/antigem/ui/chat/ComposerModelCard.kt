@@ -361,6 +361,8 @@ private fun unifiedCardTitle(group: ComposerOptionGroup): String {
 }
 
 private fun ComposerOptionGroup.isPairableShortSelect(): Boolean {
+    // Keep mode and permission on their own dedicated rows so ACP/agent mode and permission controls never merge side-by-side.
+    if (category == AgentControlCategory.MODE || category == AgentControlCategory.PERMISSION) return false
     val selectedId = options.firstOrNull { it.selected }?.id
     val optionIds = options.map { it.id }
     if (type.canRenderSwitch(selectedId, optionIds)) return false
