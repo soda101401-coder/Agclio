@@ -5,6 +5,8 @@ plugins {
 
 android {
     namespace = "ai.antigem.protocol.agy.proto"
+    // No module resources or resource-dependent host tests.
+    androidResources.enable = false
     testOptions {
         unitTests.isReturnDefaultValues = true
     }

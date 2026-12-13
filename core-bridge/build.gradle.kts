@@ -5,6 +5,8 @@ plugins {
 
 android {
     namespace = "ai.antigem.core.bridge"
+    // No module resources or resource-dependent host tests.
+    androidResources.enable = false
     testOptions {
         unitTests.isReturnDefaultValues = true
     }

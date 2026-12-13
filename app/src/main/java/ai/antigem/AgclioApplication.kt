@@ -6,13 +6,16 @@ import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.updater.UpdateCheckWorker
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-class AgclioApplication : Application(), coil.ImageLoaderFactory {
+class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.Configuration.Provider {
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() = androidx.work.Configuration.Builder().build()
+
     /**
      * Images that live on the bridge (a server's files, attachments) need the security header, which Coil's
      * default client does not send. Only requests to the bridge address get it.
      */
     override fun newImageLoader(): coil.ImageLoader {
-        val client = okhttp3.OkHttpClient.Builder()
+        val client = ai.antigem.data.local.SharedHttpClient.root.newBuilder()
             .dns(ai.antigem.data.local.GitHubNetworkHelper.ipv4PreferredDns)
             .addInterceptor { chain ->
                 val req = chain.request()
@@ -143,7 +146,6 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory {
             ai.antigem.theme.ThemeTerminal.apply(colors)
         }
         ai.antigem.theme.ThemeManager.init(this)
-        runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(this) }
         // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
         runStartupStep("AdbConnectManager") { AdbConnectManager.init(this) }
         // Initialize local independent Linux runtime selection and network observers
@@ -154,6 +156,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory {
         // Pre-warm the shared Rust host and enabled local Agent services (AGY/Codex/OpenCode)
         // in parallel with MainActivity creation and first-frame rendering.
         applicationScope.launch {
+            runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(applicationContext) }
             runStartupStep("LocalServerManagerPrewarm") {
                 ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
             }

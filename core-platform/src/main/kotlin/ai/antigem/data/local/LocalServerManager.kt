@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.util.Log
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -155,7 +156,7 @@ object LocalServerManager {
     val rustHostStatus: StateFlow<LocalServerStatus> = _rustHostStatus.asStateFlow()
 
     // Track whether auto-start has already run during the lifetime of this app process
-    @Volatile internal var hasInitialAutoStarted = false
+    internal val hasInitialAutoStarted = AtomicBoolean(false)
 
     internal val networkObserverLock = Any()
     internal var networkObserverManager: ConnectivityManager? = null

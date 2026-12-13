@@ -261,15 +261,16 @@ internal fun LocalServerManager.forceKillAllImpl() {
 internal fun LocalServerManager.autoStartOnAppLaunchImpl(context: Context) {
     if (AuthPreferences.currentRemoteMode) {
         // The server is another machine managed over SSH: no local bootstrap needed
-        if (hasInitialAutoStarted) return
+        if (hasInitialAutoStarted.get()) return
         if (!ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) return
-        hasInitialAutoStarted = true
+        if (!hasInitialAutoStarted.compareAndSet(false, true)) return
         RuntimeBridgeHooks.remoteAutoStart(context)
         return
     }
     // Recover a failed/exited host on the next visible activity entry,
     // without restarting a deliberately stopped host or duplicating startup.
-    if (hasInitialAutoStarted) {
+    val alreadyAutoStarted = hasInitialAutoStarted.get()
+    if (alreadyAutoStarted) {
         if (rustHostPaused || activeJob?.isActive == true) return
         if (activeRustHost() != null) {
             reconcileDeadLocalDaemons(context.applicationContext)
@@ -289,7 +290,7 @@ internal fun LocalServerManager.autoStartOnAppLaunchImpl(context: Context) {
         Log.d(TAG, "[ServerManager] Agents not chosen yet, deferring auto-start until the choice is made")
         return
     }
-    hasInitialAutoStarted = true
+    if (!alreadyAutoStarted && !hasInitialAutoStarted.compareAndSet(false, true)) return
     startServer(context, forceRestart = false)
 }
 
@@ -302,7 +303,7 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
     val app = context.applicationContext
     if (AuthPreferences.currentRemoteMode) {
         if (ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) {
-            hasInitialAutoStarted = true
+            hasInitialAutoStarted.set(true)
             RuntimeBridgeHooks.onAppForegroundedRemote(app)
         }
         return
@@ -318,7 +319,7 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
         if (activeJob?.isActive == true) return@launch
         val host = activeRustHost()
         if (host == null) {
-            hasInitialAutoStarted = true
+            hasInitialAutoStarted.set(true)
             startServer(app, forceRestart = false)
             return@launch
         }
@@ -358,12 +359,12 @@ internal fun LocalServerManager.onLocalEnvironmentReadyImpl(context: Context) {
 
 internal fun LocalServerManager.startServerImpl(context: Context, forceRestart: Boolean = false) {
     if (AuthPreferences.currentRemoteMode) {
-        hasInitialAutoStarted = true
+        hasInitialAutoStarted.set(true)
         RuntimeBridgeHooks.remoteStart(context, forceRestart)
         return
     }
     if (rustHostAvailable(context)) {
-        hasInitialAutoStarted = true
+        hasInitialAutoStarted.set(true)
     }
     scheduleLocalOperation {
         startLocalServices(context, forceRestart)
@@ -704,7 +705,7 @@ internal suspend fun LocalServerManager.leaveLocalRuntimeImpl(context: Context, 
     val previousRuntime = RuntimeEnvironments.current(app).identity
     operationLock.withLock {
         check(!AuthPreferences.currentRemoteMode)
-        hasInitialAutoStarted = true
+        hasInitialAutoStarted.set(true)
         apply()
     }
     // Remote mode releases the former local Agent bindings asynchronously.
@@ -739,11 +740,11 @@ internal suspend fun LocalServerManager.releaseEnvironmentImpl(runtimeId: String
 
 internal suspend fun LocalServerManager.stopServerCompletelyImpl() {
     if (AuthPreferences.currentRemoteMode) {
-        hasInitialAutoStarted = true
+        hasInitialAutoStarted.set(true)
         RuntimeBridgeHooks.remoteStopCompletely()
         return
     }
-    hasInitialAutoStarted = true
+    hasInitialAutoStarted.set(true)
     stopNetworkObserver()
     activeJob?.cancelAndJoin()
     operationLock.withLock {
@@ -753,11 +754,11 @@ internal suspend fun LocalServerManager.stopServerCompletelyImpl() {
 
 internal fun LocalServerManager.restartServerImpl(context: Context) {
     if (AuthPreferences.currentRemoteMode) {
-        hasInitialAutoStarted = true
+        hasInitialAutoStarted.set(true)
         RuntimeBridgeHooks.remoteRestart(context)
         return
     }
-    hasInitialAutoStarted = true
+    hasInitialAutoStarted.set(true)
     scheduleLocalOperation {
         startLocalServices(context, forceRestart = true)
     }

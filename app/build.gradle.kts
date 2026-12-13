@@ -271,8 +271,6 @@ dependencies {
   implementation(project(":feature-settings"))
   implementation(project(":feature-chat"))
   implementation(project(":feature-ide"))
-  implementation("dev.rikka.shizuku:api:13.1.5")
-  implementation("dev.rikka.shizuku:provider:13.1.5")
 
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
@@ -284,10 +282,6 @@ dependencies {
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.profileinstaller)
   implementation("androidx.work:work-runtime-ktx:2.10.0")
-
-  // Arch Components
-  implementation(libs.androidx.lifecycle.runtime.compose)
-  implementation(libs.androidx.lifecycle.viewmodel.compose)
 
   // Compose
   implementation(libs.androidx.compose.ui)
@@ -302,24 +296,11 @@ dependencies {
   // Networking and Serialization
   implementation(libs.okhttp)
   implementation(libs.kotlinx.serialization.json)
-  implementation(libs.androidx.datastore.preferences)
 
   // Image Loading (Coil for Markdown Images and IDE Asset Viewer)
   implementation("io.coil-kt:coil-compose:2.7.0")
   implementation("io.coil-kt:coil-svg:2.7.0")
 
-  // Native Android JLaTeXMath / LaTeX Renderer (Pure Android Canvas, Zero WebViews)
-  implementation("ru.noties:jlatexmath-android:0.2.0")
-
-  // Pure Java/Kotlin SSH Client (Persistent Termux SSH connection pool)
-  implementation("com.github.mwiede:jsch:0.2.20")
-
-  // Archive and Compression Utilities (Supports tar, xz, ar, deb extraction)
-  implementation("org.apache.commons:commons-compress:1.26.1")
-  implementation("org.tukaani:xz:1.9")
-
-  // Termux Terminal Emulator with Native PTY Support (Terminal View is compiled from source)
-  implementation("com.github.termux.termux-app:terminal-emulator:v0.118.3")
   implementation("com.google.guava:listenablefuture:1.0")
 
   // Local tests: jUnit, coroutines, Android runner
@@ -330,14 +311,6 @@ dependencies {
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
-
-  // Wire Protobuf & gRPC runtime
-  implementation(libs.wire.runtime)
-  implementation(libs.wire.grpc.client)
-
-  // Navigation
-  implementation(libs.androidx.navigation3.ui)
-  implementation(libs.androidx.navigation3.runtime)
 }
 
 // Wire Protobuf & gRPC generation now lives in :protocol-agy-proto

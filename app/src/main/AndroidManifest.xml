@@ -40,6 +40,18 @@
         android:roundIcon="@mipmap/ic_agclio_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Gemini">
+        <!-- Disable WorkManager auto-init at cold start; AgclioApplication provides on-demand Configuration.Provider -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
         <provider
             android:name="ai.antigem.data.adb.WirelessShizukuProvider"
             android:authorities="${applicationId}.shizuku"
