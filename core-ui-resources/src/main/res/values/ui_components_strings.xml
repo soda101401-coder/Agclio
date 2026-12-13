@@ -149,7 +149,7 @@
     <string name="local_terminal_dialog_are_you_sure_you_want_to_close">"Are you sure you want to close \"%1$s\"?\nAny process running in this session will be terminated."</string>
     <string name="markdown_content_completed">"Completed"</string>
     <string name="markdown_content_incomplete">"Incomplete"</string>
-    <string name="markdown_content_mermaid_diagram">"MERMAID DIAGRAM"</string>
+    <string name="markdown_content_mermaid_diagram">"Mermaid"</string>
     <string name="markdown_content_diagram">"Diagram"</string>
     <string name="markdown_content_mermaid_diagram_2">"Mermaid Diagram"</string>
     <string name="markdown_content_zoom_out">"Zoom Out"</string>

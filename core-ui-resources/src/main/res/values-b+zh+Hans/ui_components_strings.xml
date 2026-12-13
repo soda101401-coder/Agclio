@@ -149,7 +149,7 @@
     <string name="local_terminal_dialog_are_you_sure_you_want_to_close">"你确定要关闭“%1$s”吗？\n在此会话中运行的任何进程都将被终止。"</string>
     <string name="markdown_content_completed">"已完成"</string>
     <string name="markdown_content_incomplete">"不完整"</string>
-    <string name="markdown_content_mermaid_diagram">"Mermaid 图表"</string>
+    <string name="markdown_content_mermaid_diagram">"Mermaid"</string>
     <string name="markdown_content_diagram">"图解"</string>
     <string name="markdown_content_mermaid_diagram_2">"美人鱼图"</string>
     <string name="markdown_content_zoom_out">"缩小"</string>

@@ -1,13 +1,13 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsTopBar
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -20,7 +20,6 @@ import android.content.Context
 import android.widget.ImageView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -35,10 +34,8 @@ import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.style.TextOverflow
-import org.json.JSONObject
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -177,111 +174,45 @@ fun MermaidDiagramView(
         }
     }
 
-    val escapedHtmlCode = remember(code) {
-        code.trim()
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-    }
-    val jsFallbackCode = remember(code) {
-        JSONObject.quote(code.trim())
-            .replace("</", "<\\/")
-            .replace("\u2028", "\\u2028")
-            .replace("\u2029", "\\u2029")
-    }
-
-    val mermaidTheme = if (isDark) "dark" else "default"
     // the bundled copy when installed and switched on (Settings → STEM & diagrams), else the CDN
     remember { ai.antigem.data.render.RenderBundle.init(context) }
     val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsState()
     val mermaidSrc = if (ai.antigem.data.render.RenderComponent.MERMAID in renderActive)
         "${ai.antigem.data.render.RenderBundle.BASE_URL}mermaid/mermaid.min.js"
     else ai.antigem.data.render.RenderBundle.MERMAID_CDN
-    val htmlContent = remember(escapedHtmlCode, jsFallbackCode, mermaidTheme, mermaidSrc) {
-        """
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.1, maximum-scale=5.0, user-scalable=yes">
-            <script src="$mermaidSrc"></script>
-            <style>
-                * { box-sizing: border-box; }
-                html, body {
-                    margin: 0;
-                    padding: 10px;
-                    background-color: transparent;
-                    width: 100%;
-                    min-height: 100%;
-                    display: flex;
-                    justify-content: center;
-                    align-items: center;
-                    overflow: auto;
-                    font-family: system-ui, -apple-system, sans-serif;
-                }
-                .mermaid {
-                    width: 100%;
-                    display: flex;
-                    justify-content: center;
-                }
-                svg {
-                    max-width: 100% !important;
-                    height: auto !important;
-                }
-            </style>
-        </head>
-        <body>
-            <div class="mermaid">
-                $escapedHtmlCode
-            </div>
-            <script>
-                try {
-                    mermaid.initialize({
-                        startOnLoad: true,
-                        theme: '$mermaidTheme',
-                        securityLevel: 'loose'
-                    });
-                } catch (e) {
-                    document.body.innerText = $jsFallbackCode;
-                }
-            </script>
-        </body>
-        </html>
-        """.trimIndent()
+    val htmlContent = remember(code, isDark, mermaidSrc) {
+        mermaidDocument(code, isDark, mermaidSrc)
     }
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+        modifier = modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Header Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = DsRoundedIcons.Agent,
+                    imageVector = DsRoundedIcons.Branch,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(DsRoundedIcons.messageSize)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = stringResource(R.string.markdown_content_mermaid_diagram),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    letterSpacing = 0.5.sp
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-
-                Spacer(modifier = Modifier.weight(1f))
 
                 MermaidViewSelector(
                     selected = selectedTab,
@@ -291,7 +222,7 @@ fun MermaidDiagramView(
                 Spacer(modifier = Modifier.width(6.dp))
 
                 DsIconButton(
-                    icon = if (isCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
+                    icon = if (isCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
                     label = stringResource(if (isCopied) R.string.code_block_copied else R.string.copy_text),
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -301,23 +232,21 @@ fun MermaidDiagramView(
                         AppToastHelper.showToast(context.getString(R.string.markdown_content_diagram_copied), ChatToastType.SUCCESS)
                     },
                     modifier = Modifier.size(28.dp),
-                    tint = if (isCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    iconSize = 15.dp
+                    tint = if (isCopied) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconSize = DsRoundedIcons.messageSize
                 )
 
                 Spacer(modifier = Modifier.width(2.dp))
 
                 DsIconButton(
                     icon = DsRoundedIcons.Fullscreen,
-                    label = stringResource(R.string.agent_tool_call_card_expand),
+                    label = stringResource(R.string.code_block_fullscreen),
                     onClick = { isFullscreen = true },
                     modifier = Modifier.size(28.dp),
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    iconSize = 15.dp
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconSize = DsRoundedIcons.messageSize
                 )
             }
-
-            DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
             // Body: Visual Diagram vs Raw Code
             DsSegmentedContent(
@@ -326,50 +255,11 @@ fun MermaidDiagramView(
                 modifier = Modifier.fillMaxWidth(),
                 label = "mermaid_inline_tab"
             ) { tab ->
-            if (tab == 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 420.dp)
-                        .padding(6.dp)
-                ) {
-                    // kept alive while the chat is open (ChatWebViewCache), so scrolling back doesn't draw it again
-                    KeptWebView(
-                        part = "mermaid",
-                        factory = { ctx ->
-                            android.webkit.WebView(ctx).apply {
-                                layoutParams = android.view.ViewGroup.LayoutParams(
-                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                                isNestedScrollingEnabled = false
-                                isVerticalScrollBarEnabled = false
-                                isHorizontalScrollBarEnabled = false
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
-                                settings.builtInZoomControls = true
-                                settings.displayZoomControls = false
-                                webViewClient = ai.antigem.data.render.RenderBundle.webViewClient(allowNetwork = true)
-                                tag = htmlContent
-                                loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
-                            }
-                        },
-                        update = { webView ->
-                            if (webView.tag != htmlContent) {
-                                webView.tag = htmlContent
-                                webView.loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                if (tab == 0) {
+                    MermaidCanvas(htmlContent)
+                } else {
+                    MermaidSource(code, Modifier.fillMaxWidth())
                 }
-            } else {
-                CodeBlock(code = code, language = "mermaid")
-            }
             }
         }
     }
@@ -442,7 +332,7 @@ fun MermaidFullscreenDialog(
                             )
                         }
                         DsCircleIconButton(
-                            icon = if (isCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
+                            icon = if (isCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
                             contentDescription = stringResource(if (isCopied) R.string.code_block_copied else R.string.copy_text),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -506,31 +396,33 @@ fun MermaidFullscreenDialog(
                     )
                 }
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(ai.antigem.theme.AppColors.codeBg)
-                        .verticalScroll(rememberScrollState())
-                        .horizontalScroll(rememberScrollState())
-                        .padding(14.dp)
-                ) {
-                    SelectionContainer {
-                        Text(
-                            text = code,
-                            color = ai.antigem.theme.AppColors.codeText,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.5.sp,
-                            lineHeight = 20.sp,
-                            softWrap = false
-                        )
-                    }
-                }
+                MermaidSource(code, Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
             }
             }
         }
     }
 }
 
+
+@Composable
+private fun MermaidSource(code: String, modifier: Modifier) {
+    Box(
+        modifier.background(ai.antigem.theme.AppColors.codeBg)
+            .horizontalScroll(rememberScrollState())
+            .padding(14.dp)
+    ) {
+        SelectionContainer {
+            Text(
+                text = code,
+                color = ai.antigem.theme.AppColors.codeText,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.5.sp,
+                lineHeight = 20.sp,
+                softWrap = false
+            )
+        }
+    }
+}
 
 /**
  * Fast Native LaTeX Math formatter:
@@ -669,6 +561,8 @@ private fun MermaidViewSelector(selected: Int, onSelect: (Int) -> Unit) {
         ),
         selected = selected,
         onSelect = onSelect,
+        border = null,
+        indicatorBorderColor = Color.Transparent,
         contentPadding = PaddingValues(2.dp),
         itemSpacing = 2.dp,
         itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
