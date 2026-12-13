@@ -166,7 +166,8 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
     val pillWidth = lerp(40.dp, 46.dp, clampedProgress)
     val stretchedHeight = lerp(40.dp, 80.dp, clampedProgress)
     val pillHeight = lerp(stretchedHeight, 46.dp, armedProgress)
-    val circleBottomPadding = lerp(3.dp, 0.dp, armedProgress)
+    // Keep the spring overshoot for the morph, but padding cannot go below zero.
+    val circleBottomPadding = lerp(3.dp, 0.dp, armedProgress.coerceIn(0f, 1f))
     val iconSize = lerp(18.dp, 22.dp, (clampedProgress * 0.6f + armedProgress * 0.4f).coerceIn(0f, 1f))
     val capsuleShellAlpha = (1f - armedProgress).coerceIn(0f, 1f)
     val arrowAlpha = (((clampedProgress - 0.16f) / 0.44f).coerceIn(0f, 1f)) * capsuleShellAlpha
