@@ -28,6 +28,7 @@ import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.activity.compose.BackHandler
 import ai.antigem.ui.designsystem.DsOverlayVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -77,12 +79,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
@@ -569,7 +573,32 @@ fun ChatHistoryDrawer(
                     ) {
                         item("history-intro") {
                             Column(Modifier.fillMaxWidth()) {
-                                Spacer(Modifier.height(58.dp))
+                                val titleAlpha by animateFloatAsState(
+                                    targetValue = if (searchActive && isOpen) 0f else 1f,
+                                    animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+                                    label = "drawer_brand_title_alpha"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp)
+                                        .defaultMinSize(minHeight = 46.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.app_name),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .padding(
+                                                start = AgclioDesign.sizes.topBarCircleButton + 8.dp,
+                                                end = AgclioDesign.sizes.topBarCircleButton * 2 + 16.dp
+                                            )
+                                            .graphicsLayer { alpha = titleAlpha }
+                                    )
+                                }
                                 ChatHistoryDrawerShortcuts(
                                 paseoEnabled = paseoEnabled,
                                 teamsOnly = teamsOnly,

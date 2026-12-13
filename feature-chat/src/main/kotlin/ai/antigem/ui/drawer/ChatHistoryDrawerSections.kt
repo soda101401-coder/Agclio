@@ -184,9 +184,7 @@ internal fun ChatHistoryDrawerTopBar(
                     contentColor = colors.onSurface,
                     onClick = onAccounts
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.app_name), Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
                 DsTopBarActionCapsule(
                     actions = listOf(
                         DsTopBarCapsuleAction(
