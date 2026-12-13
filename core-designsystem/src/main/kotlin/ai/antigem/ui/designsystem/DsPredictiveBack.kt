@@ -54,7 +54,7 @@ enum class DsPredictiveBackPreset {
 fun DsPredictiveBackOverlay(
     enabled: Boolean = true,
     preset: DsPredictiveBackPreset = DsPredictiveBackPreset.BOTTOM_TUCK,
-    scrimMaxAlpha: Float = 0.28f,
+    scrimMaxAlpha: Float = 0f,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -258,13 +258,7 @@ fun DsPredictiveBackOverlay(
                         }
                     }
 
-                    if (active) {
-                        val cornerRadius = lerp(baseRadius, 28.dp, ((p + c) * 2.5f).coerceIn(0f, 1f))
-                        shape = RoundedCornerShape(cornerRadius)
-                        clip = true
-                    } else {
-                        clip = false
-                    }
+                    clip = false
                 }
         ) {
             content()

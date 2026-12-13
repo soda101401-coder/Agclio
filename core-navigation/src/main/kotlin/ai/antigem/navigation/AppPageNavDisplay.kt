@@ -3,7 +3,6 @@ package ai.antigem.navigation
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.BackTransitionStylePrefs
 import ai.antigem.theme.LocalReducedMotion
-import ai.antigem.theme.rememberDevicePageShape
 import androidx.activity.BackEventCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +12,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
@@ -35,7 +33,6 @@ fun <T : Any> AppPageNavDisplay(
     val backStyle by BackTransitionStylePrefs.style.collectAsState()
     val reducedMotion = LocalReducedMotion.current
     val latestContent by rememberUpdatedState(content)
-    val pageShape = rememberDevicePageShape()
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
@@ -51,8 +48,8 @@ fun <T : Any> AppPageNavDisplay(
         },
         entryProvider = { route ->
             NavEntry(route) {
-                // Clip each destination to device/sheet corners before NavDisplay applies its scale transition.
-                Box(Modifier.fillMaxSize().clip(pageShape), propagateMinConstraints = true) { latestContent(route) }
+                // Plan C: avoid per-frame rounded-corner offscreen clipping during horizontal slide transitions.
+                Box(Modifier.fillMaxSize(), propagateMinConstraints = true) { latestContent(route) }
             }
         }
     )

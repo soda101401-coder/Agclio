@@ -72,7 +72,7 @@ object BackTransitionStylePrefs {
     @Volatile
     private var prefs: android.content.SharedPreferences? = null
 
-    private val _style = kotlinx.coroutines.flow.MutableStateFlow(BackTransitionStyle.IOS_PARALLAX)
+    private val _style = kotlinx.coroutines.flow.MutableStateFlow(BackTransitionStyle.RECEDE_CARD)
     val style: kotlinx.coroutines.flow.StateFlow<BackTransitionStyle> = _style
 
     @Synchronized
@@ -80,14 +80,14 @@ object BackTransitionStylePrefs {
         if (prefs != null) return
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
         prefs = sp
-        val saved = sp.getString(KEY_STYLE, null)
-        _style.value = BackTransitionStyle.entries.firstOrNull { it.name == saved } ?: BackTransitionStyle.IOS_PARALLAX
+        // Lock to RECEDE_CARD (微缩退让) as the single unified back transition style.
+        _style.value = BackTransitionStyle.RECEDE_CARD
     }
 
     fun setStyle(context: android.content.Context, style: BackTransitionStyle) {
         ensureInit(context)
-        prefs?.edit()?.putString(KEY_STYLE, style.name)?.apply()
-        _style.value = style
+        prefs?.edit()?.putString(KEY_STYLE, BackTransitionStyle.RECEDE_CARD.name)?.apply()
+        _style.value = BackTransitionStyle.RECEDE_CARD
     }
 }
 
@@ -481,31 +481,16 @@ object AppMotion {
             direction: Int = 1
         ): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            val backCurve = Easings.PredictiveBackScale
-            val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.EMPHASIZED, easing = backCurve)
-            val floatSpec = tween<Float>(Durations.EMPHASIZED, easing = backCurve)
-            return when (style) {
-                BackTransitionStyle.IOS_PARALLAX -> ContentTransform(
-                    targetContentEnter = slideInHorizontally(offsetSpec) { -(it * 0.28f).roundToInt() * direction },
-                    initialContentExit = slideOutHorizontally(offsetSpec) { it * direction },
-                    targetContentZIndex = -1f
-                )
-                BackTransitionStyle.RECEDE_CARD -> ContentTransform(
-                    targetContentEnter = scaleIn(floatSpec, initialScale = 0.965f),
-                    initialContentExit = scaleOut(floatSpec, targetScale = PredictiveBackTargetScale) +
-                        slideOutHorizontally(offsetSpec) { (it * 0.18f).roundToInt() * direction },
-                    targetContentZIndex = -1f
-                )
-                BackTransitionStyle.VERTICAL_SHEET -> ContentTransform(
-                    targetContentEnter = scaleIn(floatSpec, initialScale = 0.965f),
-                    initialContentExit = scaleOut(
-                        floatSpec,
-                        targetScale = 0.89f,
-                        transformOrigin = TransformOrigin(0.5f, 0.85f)
-                    ) + slideOutVertically(offsetSpec) { (it * 0.14f).roundToInt() },
-                    targetContentZIndex = -1f
-                )
-            }
+            // Plan C GPU-lightweight pop: fast 160ms pure horizontal exit without 0.90x card shrink,
+            // paired with RECEDE_CARD's subtle background scale-in (0.965f -> 1f).
+            val backCurve = Easings.PagePush
+            val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.FAST, easing = backCurve)
+            val floatSpec = tween<Float>(Durations.FAST, easing = backCurve)
+            return ContentTransform(
+                targetContentEnter = scaleIn(floatSpec, initialScale = 0.965f),
+                initialContentExit = slideOutHorizontally(offsetSpec) { it * direction },
+                targetContentZIndex = -1f
+            )
         }
 
         fun expand(reducedMotion: Boolean): EnterTransition =
