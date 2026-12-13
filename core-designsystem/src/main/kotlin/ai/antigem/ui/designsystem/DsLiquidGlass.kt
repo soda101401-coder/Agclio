@@ -279,6 +279,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
         .drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
+            shadow = null,
             innerShadow = innerShadow?.let { edge -> { edge } },
             highlight = { highlight },
             effects = {
