@@ -5,6 +5,9 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoSizes
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
@@ -576,29 +579,37 @@ internal fun SwipeQuoteContent(text: String, onQuote: (String) -> Unit, content:
                 val threshold = 64.dp.toPx()
                 val cap = 84.dp.toPx()
                 val leftEdgeExclusion = 32.dp.toPx()
-                var ignoreEdgeDrag = false
-                detectHorizontalDragGestures(
-                    onDragStart = { startOffset ->
-                        ignoreEdgeDrag = startOffset.x < leftEdgeExclusion
-                        held = !ignoreEdgeDrag
-                        drag = 0f
-                    },
-                    onHorizontalDrag = { change, amount ->
-                        if (ignoreEdgeDrag) return@detectHorizontalDragGestures
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.position.x < leftEdgeExclusion) return@awaitEachGesture
+                    var overSlop = 0f
+                    val dragChange = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                        if (over > 0f) {
+                            change.consume()
+                            overSlop = over
+                        }
+                    } ?: return@awaitEachGesture
+                    if (overSlop <= 0f) return@awaitEachGesture
+                    held = true
+                    drag = overSlop.coerceIn(0f, cap)
+                    if (drag >= threshold) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    val completed = horizontalDrag(dragChange.id) { change ->
+                        val amount = change.positionChange().x
                         if (amount > 0f || drag > 0f) {
                             change.consume()
                             val before = drag
                             drag = (drag + amount).coerceIn(0f, cap)
-                            if (before < threshold && drag >= threshold)
+                            if (before < threshold && drag >= threshold) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
                         }
-                    },
-                    onDragEnd = {
-                        if (!ignoreEdgeDrag && drag >= threshold) latestQuote(latestText)
-                        held = false; drag = 0f; ignoreEdgeDrag = false
-                    },
-                    onDragCancel = { held = false; drag = 0f; ignoreEdgeDrag = false }
-                )
+                    }
+                    if (completed && drag >= threshold) latestQuote(latestText)
+                    held = false
+                    drag = 0f
+                }
             }) { content() }
     }
 }

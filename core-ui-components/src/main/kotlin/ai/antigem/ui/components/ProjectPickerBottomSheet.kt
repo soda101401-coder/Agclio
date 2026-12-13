@@ -14,6 +14,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -114,6 +115,7 @@ private fun ProjectPickerSheetBody(
         onCreateCloud?.let { add(Triple(DsRoundedIcons.Cloud, "$createCloudLabel…", it)) }
     }
     var showAddSubmenu by remember { mutableStateOf(false) }
+    BackHandler(enabled = showAddSubmenu) { showAddSubmenu = false }
 
     AnimatedContent(
         targetState = showAddSubmenu,

@@ -332,7 +332,7 @@ fun DsAnchoredPopup(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val reduced = AgclioDesign.reducedMotion
-    var origin by remember { mutableStateOf(TransformOrigin.Center) }
+    val originRef = remember { arrayOf(TransformOrigin.Center) }
     var positionReady by remember { mutableStateOf(false) }
     var mounted by remember { mutableStateOf(false) }
     val scaleAnim = remember { Animatable(0.82f) }
@@ -366,7 +366,7 @@ fun DsAnchoredPopup(
                 }
             }
         } else if (mounted) {
-            if (reduced) {
+            if (!positionReady || reduced) {
                 scaleAnim.snapTo(0.82f)
                 alphaAnim.snapTo(0f)
             } else {
@@ -416,11 +416,11 @@ fun DsAnchoredPopup(
                     .coerceIn(minY, maxY)
                 // Compute exact anchor pivot before starting enter animation so left/right/top/bottom
                 // triggers always expand directly from the pressed control.
-                origin = TransformOrigin(
+                originRef[0] = TransformOrigin(
                     ((anchorBounds.center.x - x).toFloat() / width.coerceAtLeast(1)).coerceIn(0f, 1f),
                     ((anchorBounds.center.y - y).toFloat() / height.coerceAtLeast(1)).coerceIn(0f, 1f)
                 )
-                positionReady = true
+                if (!positionReady) positionReady = true
                 return IntOffset(x, y)
             }
         }
@@ -436,7 +436,7 @@ fun DsAnchoredPopup(
                         scaleX = s
                         scaleY = s
                         alpha = alphaAnim.value
-                        transformOrigin = origin
+                        transformOrigin = originRef[0]
                     }
                     .padding(padding)
             ) {

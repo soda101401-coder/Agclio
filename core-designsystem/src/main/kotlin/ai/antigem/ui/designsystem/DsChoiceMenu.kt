@@ -8,7 +8,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,14 +52,12 @@ fun DsAnchoredChoiceMenu(
     emptyText: String? = null,
 ) {
     var activeSubmenuId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(expanded) {
-        if (!expanded) activeSubmenuId = null
-    }
     val hasNested = remember(options) { options.any { it.children.isNotEmpty() } }
 
     DsAnchoredPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
+        onClosed = { activeSubmenuId = null },
         maxMenuWidth = maxMenuWidth,
         fitContent = errorText == null && !hasNested,
     ) {

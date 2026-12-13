@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.fillMaxSize
@@ -466,10 +467,9 @@ private fun DsTopBarLayout(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .size(AgclioDesign.sizes.touchTarget)
-                    .clip(CircleShape)
                     .clickable(
                         interactionSource = navInteraction,
-                        indication = LocalIndication.current,
+                        indication = null,
                         role = Role.Button,
                         onClick = onNavigateBack
                     ),
@@ -481,7 +481,13 @@ private fun DsTopBarLayout(
                     backdropBase = dsGroupedCardColor(),
                     modifier = Modifier.size(40.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .indication(navInteraction, LocalIndication.current),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             navigationIcon,
                             contentDescription = navigationDescription,
@@ -508,8 +514,8 @@ private fun DsTopBarLayout(
  */
 /**
  * 悬浮圆形/胶囊控件的柔和羽化外阴影（类似 iOS / Telegram 悬浮按钮的光晕质感）。
- * 使用硬件加速 BlurMaskFilter.Blur.OUTER 并以 ClipOp.Difference 抠空按钮内部，
- * 保证液态玻璃半透明内部零发灰、外部无方形裁切框。
+ * 使用零 BlurMaskFilter、零 ClipOp.Difference 的多层外描边（Stroke）实现，
+ * 既避免尺寸/按压动画期间每帧触发 Skia 离屏高斯模糊，也保证液态玻璃半透明内部零发灰。
  */
 fun Modifier.dsFloatingControlHalo(
     cornerRadius: Dp = 999.dp,
@@ -520,62 +526,46 @@ fun Modifier.dsFloatingControlHalo(
         onDrawBehind {}
     } else {
         val radiusPx = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
-        val buttonPath = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    left = 0f,
-                    top = 0f,
-                    right = size.width,
-                    bottom = size.height,
-                    cornerRadius = CornerRadius(radiusPx, radiusPx)
-                )
-            )
-        }
-        val ambientBlurPx = 10.dp.toPx().coerceAtLeast(1f)
-        val ambientOffsetY = 2.dp.toPx()
-        val contactBlurPx = 3.dp.toPx().coerceAtLeast(1f)
-        val contactOffsetY = 0.75.dp.toPx()
+        val contactWidth = 1.5.dp.toPx()
+        val contactHalf = contactWidth * 0.5f
+        val contactOffsetY = 0.5.dp.toPx()
+        val contactColor = Color.Black.copy(alpha = if (isDark) 0.16f else 0.055f)
+        val contactStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = contactWidth)
 
-        val ambientPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.FILL
-            color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.085f).toArgb()
-            maskFilter = android.graphics.BlurMaskFilter(
-                ambientBlurPx,
-                android.graphics.BlurMaskFilter.Blur.OUTER
-            )
-        }
-        val contactPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.FILL
-            color = Color.Black.copy(alpha = if (isDark) 0.16f else 0.045f).toArgb()
-            maskFilter = android.graphics.BlurMaskFilter(
-                contactBlurPx,
-                android.graphics.BlurMaskFilter.Blur.OUTER
-            )
-        }
+        val midWidth = 3.5.dp.toPx()
+        val midHalf = midWidth * 0.5f
+        val midOffsetY = 1.25.dp.toPx()
+        val midColor = Color.Black.copy(alpha = if (isDark) 0.10f else 0.032f)
+        val midStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = midWidth)
+
+        val ambientWidth = 6.5.dp.toPx()
+        val ambientHalf = ambientWidth * 0.5f
+        val ambientOffsetY = 2.dp.toPx()
+        val ambientColor = Color.Black.copy(alpha = if (isDark) 0.05f else 0.016f)
+        val ambientStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = ambientWidth)
+
         onDrawBehind {
-            clipPath(path = buttonPath, clipOp = ClipOp.Difference) {
-                drawIntoCanvas { canvas ->
-                    val native = canvas.nativeCanvas
-                    native.drawRoundRect(
-                        0f,
-                        ambientOffsetY,
-                        size.width,
-                        size.height + ambientOffsetY,
-                        radiusPx,
-                        radiusPx,
-                        ambientPaint
-                    )
-                    native.drawRoundRect(
-                        0f,
-                        contactOffsetY,
-                        size.width,
-                        size.height + contactOffsetY,
-                        radiusPx,
-                        radiusPx,
-                        contactPaint
-                    )
-                }
-            }
+            drawRoundRect(
+                color = ambientColor,
+                topLeft = Offset(-ambientHalf, ambientOffsetY - ambientHalf),
+                size = Size(size.width + ambientWidth, size.height + ambientWidth),
+                cornerRadius = CornerRadius(radiusPx + ambientHalf, radiusPx + ambientHalf),
+                style = ambientStroke
+            )
+            drawRoundRect(
+                color = midColor,
+                topLeft = Offset(-midHalf, midOffsetY - midHalf),
+                size = Size(size.width + midWidth, size.height + midWidth),
+                cornerRadius = CornerRadius(radiusPx + midHalf, radiusPx + midHalf),
+                style = midStroke
+            )
+            drawRoundRect(
+                color = contactColor,
+                topLeft = Offset(-contactHalf, contactOffsetY - contactHalf),
+                size = Size(size.width + contactWidth, size.height + contactWidth),
+                cornerRadius = CornerRadius(radiusPx + contactHalf, radiusPx + contactHalf),
+                style = contactStroke
+            )
         }
     }
 }
