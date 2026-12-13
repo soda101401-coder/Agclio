@@ -4,6 +4,7 @@ import ai.antigem.data.agent.AgentCliJobResponse
 import ai.antigem.data.agent.pollRemoteAgentCliJob
 import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.SharedHttpClient
 import android.content.Context
 
 import ai.antigem.data.agent.opencode.bool
@@ -101,7 +102,7 @@ class CodexBridgeClient(
     private val client by clientDelegate
 
     private val directClientDelegate = lazy {
-        OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
+        SharedHttpClient.root.newBuilder().proxy(java.net.Proxy.NO_PROXY)
             .retryOnConnectionFailure(false).readTimeout(150, TimeUnit.SECONDS)
             .pingInterval(15, TimeUnit.SECONDS).build()
     }

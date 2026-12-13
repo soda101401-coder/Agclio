@@ -7,6 +7,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.staticCompositionLocalOf
+import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.remote.HubMediaResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,7 @@ import java.util.Locale
 val LocalSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
 
 object ImageDownloadHelper {
-    private val externalClient by lazy { OkHttpClient() }
+    private val externalClient by lazy { SharedHttpClient.root.newBuilder().build() }
 
     fun downloadImage(
         context: Context,

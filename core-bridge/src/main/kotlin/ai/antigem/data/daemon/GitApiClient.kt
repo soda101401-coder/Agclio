@@ -1,6 +1,7 @@
 package ai.antigem.data.daemon
 
 import android.util.Log
+import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -114,7 +115,7 @@ object GitApiClient {
     }
 
     private val liveClient: OkHttpClient by lazy {
-        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+        SharedHttpClient.root.newBuilder().connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(620, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
             .addInterceptor { chain ->

@@ -5,6 +5,7 @@ import exa.language_server_pb.GetAuthStatusRequest
 import exa.language_server_pb.GetUserStatusRequest
 import exa.language_server_pb.Metadata
 import ai.antigem.data.local.RuntimeBridgeHooks
+import ai.antigem.data.local.SharedHttpClient
 import java.security.MessageDigest
 import java.util.Locale
 import exa.language_server_pb.GrpcLanguageServerServiceClient
@@ -21,7 +22,7 @@ import java.util.concurrent.TimeUnit
  */
 object AgyHubPreviewVerification {
     private val baseClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        SharedHttpClient.root.newBuilder()
             .proxy(Proxy.NO_PROXY)
             .protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE))
             .followRedirects(false)

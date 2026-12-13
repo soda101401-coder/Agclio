@@ -255,7 +255,7 @@ object RustLocalBridge {
     }
 
     private val hostClientDelegate = lazy {
-        OkHttpClient.Builder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
+        SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
             .followRedirects(false).followSslRedirects(false)
             .callTimeout(65, TimeUnit.SECONDS).build()
     }

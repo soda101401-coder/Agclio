@@ -1,6 +1,7 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.preferences.AuthPreferences
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -10,7 +11,7 @@ import java.util.concurrent.TimeUnit
  * Short RPC clients share transport resources; long transfers and streams keep their own budgets. */
 internal object BridgeHttpClient {
     private val transportDelegate = lazy {
-        OkHttpClient.Builder()
+        SharedHttpClient.root.newBuilder()
             .retryOnConnectionFailure(true)
             .build()
     }

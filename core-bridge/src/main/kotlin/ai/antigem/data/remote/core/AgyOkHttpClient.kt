@@ -1,5 +1,6 @@
 package ai.antigem.data.remote.core
 
+import ai.antigem.data.local.SharedHttpClient
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -12,7 +13,7 @@ internal object AgyOkHttpClient {
             maxRequests = 256
             maxRequestsPerHost = 256
         }
-        OkHttpClient.Builder()
+        SharedHttpClient.root.newBuilder()
             .dispatcher(dispatcher)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)

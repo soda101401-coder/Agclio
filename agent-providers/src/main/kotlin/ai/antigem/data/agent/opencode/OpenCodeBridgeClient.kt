@@ -5,6 +5,7 @@ import ai.antigem.data.agent.pollRemoteAgentCliJob
 import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustOpenCodeRuntime
+import ai.antigem.data.local.SharedHttpClient
 import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -120,7 +121,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }
 
     private val directClient by lazy {
-        OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
+        SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).readTimeout(75, TimeUnit.SECONDS).build()
     }
     private val statusClient by lazy {

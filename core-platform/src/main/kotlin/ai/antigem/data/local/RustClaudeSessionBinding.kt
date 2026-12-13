@@ -69,7 +69,7 @@ class RustClaudeSessionBinding internal constructor(
 
     companion object {
         private val socketClient by lazy {
-            OkHttpClient.Builder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
+            SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
                 .followRedirects(false).followSslRedirects(false)
                 .readTimeout(0, TimeUnit.SECONDS).pingInterval(20, TimeUnit.SECONDS).build()
         }

@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.paseo
 
+import ai.antigem.data.local.SharedHttpClient
 import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,9 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
     private val clientId = if (connectionProbe) UUID.randomUUID().toString() else prefs.getString("client_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("client_id", it).apply()
     }
-    private val http = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val http: OkHttpClient by lazy {
+        SharedHttpClient.root.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    }
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
     private val usageReports = ConcurrentHashMap<String, MutableList<JSONObject>>()
     private val expectedResponses = ConcurrentHashMap<String, String>()

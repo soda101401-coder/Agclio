@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.dsh
 
+import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.protocol.dsh.DshCookie
 import ai.antigem.protocol.dsh.DshProtocol
 import ai.antigem.protocol.dsh.DshProtocolException
@@ -248,7 +249,7 @@ class DshConnection(
         }
 
         private val sharedHttpClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
+            SharedHttpClient.root.newBuilder()
                 .proxy(Proxy.NO_PROXY)
                 // Keep idle timeout below Node.js http.Server's 5s keepAliveTimeout to avoid
                 // stale keep-alive sockets raising "unexpected end of stream" on loopback.

@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.SharedHttpClient
 import android.util.LruCache
 
 /**
@@ -50,7 +51,7 @@ object HubMediaResolver {
     private fun cacheKey(path: String, scope: String = cacheScope()): String =
         scope + "\n" + normalizeKey(path)
     private val externalDownloadClient by lazy {
-        OkHttpClient.Builder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        SharedHttpClient.root.newBuilder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build()
     }
 

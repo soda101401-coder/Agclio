@@ -39,13 +39,15 @@ object LinuxEnvironmentManager {
     internal val _executorChanges = MutableStateFlow(0L)
     internal val executorChanges = _executorChanges.asStateFlow()
 
-    internal val http = OkHttpClient.Builder()
-        .connectionPool(GitHubNetworkHelper.sharedConnectionPool)
-        .dns(GitHubNetworkHelper.ipv4PreferredDns)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followSslRedirects(false)
-        .build()
+    internal val http: OkHttpClient by lazy {
+        SharedHttpClient.root.newBuilder()
+            .connectionPool(GitHubNetworkHelper.sharedConnectionPool)
+            .dns(GitHubNetworkHelper.ipv4PreferredDns)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .followSslRedirects(false)
+            .build()
+    }
     internal const val MAX_COMPRESSED = 200L * 1024 * 1024
     internal const val MAX_EXPANDED = 2L * 1024 * 1024 * 1024
     internal const val MAX_ENTRIES = 250_000

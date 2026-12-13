@@ -45,37 +45,43 @@ object GitHubNetworkHelper {
     val sharedConnectionPool: ConnectionPool = ConnectionPool(5, 3, TimeUnit.MINUTES)
 
     /** Short timeouts without hidden retries for JSON manifests and HEAD probes. */
-    val metadataClient: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(sharedConnectionPool)
-        .dns(ipv4PreferredDns)
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(false)
-        .build()
+    val metadataClient: OkHttpClient by lazy {
+        SharedHttpClient.root.newBuilder()
+            .connectionPool(sharedConnectionPool)
+            .dns(ipv4PreferredDns)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
 
     /** Fast-failover client for large release downloads; callers handle route failover and Range resume. */
-    val downloadClient: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(sharedConnectionPool)
-        .dns(ipv4PreferredDns)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(false)
-        .build()
+    val downloadClient: OkHttpClient by lazy {
+        SharedHttpClient.root.newBuilder()
+            .connectionPool(sharedConnectionPool)
+            .dns(ipv4PreferredDns)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
 
     /** Standard API client with IPv4 preference and shared pool (e.g. api.github.com). */
-    val apiClient: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(sharedConnectionPool)
-        .dns(ipv4PreferredDns)
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(true)
-        .build()
+    val apiClient: OkHttpClient by lazy {
+        SharedHttpClient.root.newBuilder()
+            .connectionPool(sharedConnectionPool)
+            .dns(ipv4PreferredDns)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
 
     private val observerRegistered = AtomicBoolean(false)
 

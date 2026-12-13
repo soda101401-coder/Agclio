@@ -1,6 +1,7 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.core.AgyCsrfManager
 import ai.antigem.domain.model.ChatMessage
@@ -73,18 +74,21 @@ class AgyBridgeService(
     // Fast-failing client for health/status checks: 500ms on this phone, a network-grade budget for a remote server
     // (a TLS handshake over mobile data cannot finish in 500ms and would make a healthy server look offline).
     // Local and remote variants share one connection pool and switch dynamically with the active endpoint.
-    private val localFastClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(500, TimeUnit.MILLISECONDS)
-        .readTimeout(1000, TimeUnit.MILLISECONDS)
-        .writeTimeout(1000, TimeUnit.MILLISECONDS)
-        .retryOnConnectionFailure(false)
-        .addInterceptor { chain ->
-            val b = chain.request().newBuilder()
-                .header(AuthPreferences.currentFramedHeader, "true")
-            AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
-            chain.proceed(b.build())
-        }
-        .build()
+    private val localFastClientDelegate = lazy {
+        SharedHttpClient.root.newBuilder()
+            .connectTimeout(500, TimeUnit.MILLISECONDS)
+            .readTimeout(1000, TimeUnit.MILLISECONDS)
+            .writeTimeout(1000, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(false)
+            .addInterceptor { chain ->
+                val b = chain.request().newBuilder()
+                    .header(AuthPreferences.currentFramedHeader, "true")
+                AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
+                chain.proceed(b.build())
+            }
+            .build()
+    }
+    private val localFastClient: OkHttpClient by localFastClientDelegate
 
     private val remoteFastClient: OkHttpClient by lazy {
         localFastClient.newBuilder()
@@ -99,19 +103,22 @@ class AgyBridgeService(
 
     // Dedicated WebSocket client for live bridge monitoring with 1s local / 10s remote connect timeout
     // and a 15s heartbeat ping (loopback process exits deliver immediate TCP FIN/RST without 1s wakeups).
-    private val localWsClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(1000, TimeUnit.MILLISECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .writeTimeout(3, TimeUnit.SECONDS)
-        .pingInterval(15, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
-        .addInterceptor { chain ->
-            val b = chain.request().newBuilder()
-                .header(AuthPreferences.currentFramedHeader, "true")
-            AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
-            chain.proceed(b.build())
-        }
-        .build()
+    private val localWsClientDelegate = lazy {
+        SharedHttpClient.root.newBuilder()
+            .connectTimeout(1000, TimeUnit.MILLISECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .writeTimeout(3, TimeUnit.SECONDS)
+            .pingInterval(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .addInterceptor { chain ->
+                val b = chain.request().newBuilder()
+                    .header(AuthPreferences.currentFramedHeader, "true")
+                AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
+                chain.proceed(b.build())
+            }
+            .build()
+    }
+    private val localWsClient: OkHttpClient by localWsClientDelegate
 
     private val remoteWsClient: OkHttpClient by lazy {
         localWsClient.newBuilder()
@@ -138,8 +145,12 @@ class AgyBridgeService(
     fun evictIdleConnections() {
         BridgeHttpClient.evictIdleConnections()
         client.connectionPool.evictAll()
-        localFastClient.connectionPool.evictAll()
-        localWsClient.connectionPool.evictAll()
+        if (localFastClientDelegate.isInitialized()) {
+            localFastClientDelegate.value.connectionPool.evictAll()
+        }
+        if (localWsClientDelegate.isInitialized()) {
+            localWsClientDelegate.value.connectionPool.evictAll()
+        }
     }
 
     internal val _systemConnectionState = MutableStateFlow<SystemConnectionState>(SystemConnectionState.Offline)

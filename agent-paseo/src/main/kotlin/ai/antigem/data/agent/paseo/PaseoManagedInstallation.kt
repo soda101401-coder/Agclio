@@ -4,6 +4,7 @@ import android.content.Context
 import android.system.Os
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.local.SharedTools
 import java.security.MessageDigest
 import java.util.UUID
@@ -38,7 +39,9 @@ internal object PaseoManagedInstallation {
     val status = MutableStateFlow<Map<String, PaseoLocalServiceStatus>>(emptyMap())
     data class Release(val version: String, val cli: File)
     private val stableVersion = Regex("[0-9]+\\.[0-9]+\\.[0-9]+")
-    private val releaseHttp = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
+    private val releaseHttp: OkHttpClient by lazy {
+        SharedHttpClient.root.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
+    }
 
     /** Called only from an explicit version picker, never during status refresh. */
     suspend fun onlineVersions(): List<String> = withContext(Dispatchers.IO) {

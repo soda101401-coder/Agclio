@@ -1,6 +1,7 @@
 package ai.antigem.data.history
 
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.PromptExpansion
 import kotlinx.coroutines.CancellationException
@@ -35,23 +36,25 @@ object UnifiedConversationStore {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .addInterceptor { chain ->
-            val req = chain.request()
-            val routed = RustPublicServices.route(req)
-            if (routed != null) {
-                chain.proceed(routed)
-            } else {
-                val b = req.newBuilder()
-                val header = AuthPreferences.currentFramedHeader
-                if (header.isNotBlank()) b.header(header, "1")
-                chain.proceed(b.build())
+    private val client: OkHttpClient by lazy {
+        SharedHttpClient.root.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val routed = RustPublicServices.route(req)
+                if (routed != null) {
+                    chain.proceed(routed)
+                } else {
+                    val b = req.newBuilder()
+                    val header = AuthPreferences.currentFramedHeader
+                    if (header.isNotBlank()) b.header(header, "1")
+                    chain.proceed(b.build())
+                }
             }
-        }
-        .build()
+            .build()
+    }
 
     @Serializable
     data class UnifiedMessage(
