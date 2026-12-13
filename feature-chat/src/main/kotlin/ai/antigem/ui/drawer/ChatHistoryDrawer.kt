@@ -26,6 +26,7 @@ import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -49,6 +50,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
@@ -65,11 +67,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -509,52 +511,24 @@ fun ChatHistoryDrawer(
             DsMaterialHost(enabled = isOpen) {
                 Box(Modifier.fillMaxSize().imePadding()) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                    val topBarClearance = statusBarTop + 58.dp
-                    val topEdgeHeight = statusBarTop + 72.dp
-                    val bottomFadeHeight = 84.dp
                     val reducedMotion = AgclioDesign.reducedMotion
                     val density = LocalDensity.current
-                    val hideBottomControlsThresholdPx = remember(density) { with(density) { 18.dp.toPx() } }
-                    val showBottomControlsThresholdPx = remember(density) { with(density) { 24.dp.toPx() } }
-                    var showBottomControls by remember { mutableStateOf(true) }
-                    LaunchedEffect(isOpen, teamsOnly, workspaceHistory, showArchived, agentFilter) {
-                        if (isOpen) showBottomControls = true
-                    }
-                    LaunchedEffect(listState, hideBottomControlsThresholdPx, showBottomControlsThresholdPx) {
-                        var prevIndex = listState.firstVisibleItemIndex
-                        var prevOffset = listState.firstVisibleItemScrollOffset
-                        var accumDownPx = 0f
-                        var accumUpPx = 0f
-                        snapshotFlow {
-                            Triple(
-                                listState.firstVisibleItemIndex,
-                                listState.firstVisibleItemScrollOffset,
-                                listState.canScrollBackward
-                            )
-                        }.collect { (index, offset, canScrollBackward) ->
-                            if (!canScrollBackward) {
-                                showBottomControls = true
-                                accumDownPx = 0f
-                                accumUpPx = 0f
-                            } else if (index > prevIndex || (index == prevIndex && offset > prevOffset)) {
-                                val delta = if (index > prevIndex) hideBottomControlsThresholdPx else (offset - prevOffset).toFloat()
-                                accumDownPx += delta
-                                accumUpPx = 0f
-                                if (accumDownPx >= hideBottomControlsThresholdPx) {
-                                    showBottomControls = false
-                                }
-                            } else if (index < prevIndex || (index == prevIndex && offset < prevOffset)) {
-                                val delta = if (index < prevIndex) showBottomControlsThresholdPx else (prevOffset - offset).toFloat()
-                                accumUpPx += delta
-                                accumDownPx = 0f
-                                if (accumUpPx >= showBottomControlsThresholdPx) {
-                                    showBottomControls = true
-                                }
-                            }
-                            prevIndex = index
-                            prevOffset = offset
+                    val topBarRetractOffsetPx = remember(density) { with(density) { 60.dp.toPx() } }
+                    val showTopBar by remember(listState, topBarRetractOffsetPx) {
+                        derivedStateOf {
+                            if (listState.firstVisibleItemIndex >= 1) return@derivedStateOf false
+                            val filtersItem = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == "history-filters" }
+                            filtersItem == null || filtersItem.offset > topBarRetractOffsetPx
                         }
                     }
+                    val topBarVisible = (searchActive && isOpen) || showTopBar
+                    val topEdgeHeight by animateDpAsState(
+                        targetValue = if (topBarVisible) statusBarTop + 72.dp else statusBarTop + 10.dp,
+                        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+                        label = "drawer_top_edge_height"
+                    )
+                    val bottomFadeHeight = 84.dp
                     val isEngineConnecting = agyEnabled && (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.STARTING ||
                             systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF ||
                             (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.OFFLINE && isInitialGracePeriod)) && conversations.isEmpty()
@@ -573,11 +547,13 @@ fun ChatHistoryDrawer(
                     }
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = topBarClearance, bottom = bottomFadeHeight),
+                        contentPadding = PaddingValues(top = statusBarTop, bottom = bottomFadeHeight),
                         modifier = Modifier.fillMaxSize().dsMaterialSource(isOpen).padding(horizontal = 16.dp)
                     ) {
                         item("history-intro") {
-                            ChatHistoryDrawerShortcuts(
+                            Column(Modifier.fillMaxWidth()) {
+                                Spacer(Modifier.height(58.dp))
+                                ChatHistoryDrawerShortcuts(
                                 paseoEnabled = paseoEnabled,
                                 teamsOnly = teamsOnly,
                                 onProjects = {
@@ -610,6 +586,7 @@ fun ChatHistoryDrawer(
                                     }
                                 }
                             )
+                            }
                         }
                         stickyHeader(key = "history-filters") {
                             ChatHistoryDrawerStickyHeader(
@@ -766,7 +743,7 @@ fun ChatHistoryDrawer(
                             }
                         }
                     }
-                    // Pinned top progressive blur & floating chrome bar (stays fixed while list scrolls beneath).
+                    // Pinned top progressive blur & floating chrome bar: stays fixed over shortcuts, retracts when chats header arrives.
                     Box(
                         Modifier.align(Alignment.TopCenter)
                             .fillMaxWidth()
@@ -775,142 +752,118 @@ fun ChatHistoryDrawer(
                                 base = canvas,
                                 edge = DsEdge.Top,
                                 backdrop = isOpen,
-                                solidFraction = 0.28f
+                                solidFraction = if (topBarVisible) 0.28f else 0f
                             )
                     )
-                    ChatHistoryDrawerTopBar(
-                        isOpen = isOpen,
-                        searchActive = searchActive,
-                        searchQuery = searchQuery,
-                        searchFocusRequester = searchFocusRequester,
-                        card = card,
-                        colors = colors,
-                        onSearchQueryChange = {
-                            searchQuery = it
-                            onSearchQueryChange(it)
-                        },
-                        onSearchFocusChange = { searchFocused = it },
-                        onSubmitSearch = {
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                            searchActive = false
-                            if (!teamsOnly) advancedQuery = searchQuery
-                        },
-                        onClearSearch = {
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                            searchQuery = ""
-                            onSearchQueryChange("")
-                            searchActive = false
-                        },
-                        onOpenSearch = { if (isOpen) searchActive = true },
-                        onAccounts = {
-                            dismissKeyboard()
-                            onAccounts()
-                        },
-                        onClose = {
-                            dismissKeyboard()
-                            onClose()
-                        },
-                        onRequestKeyboardShow = { keyboard?.show() },
+                    AnimatedVisibility(
+                        visible = topBarVisible,
+                        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+                            scaleIn(
+                                initialScale = 0.88f,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                            ) +
+                            slideInVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { -it / 2 },
+                        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+                            scaleOut(
+                                targetScale = 0.88f,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                            ) +
+                            slideOutVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { -it / 2 },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = statusBarTop + 12.dp, start = 16.dp, end = 16.dp)
-                    )
-                    AnimatedVisibility(
-                        visible = showBottomControls,
-                        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)),
-                        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)),
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     ) {
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .height(bottomFadeHeight)
-                                .dsFloatingChromeEdgeScrim(
-                                    base = canvas,
-                                    edge = DsEdge.Bottom
-                                )
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = showBottomControls,
-                        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                            scaleIn(
-                                initialScale = 0.84f,
-                                transformOrigin = TransformOrigin(0f, 1f),
-                                animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                            ) +
-                            slideInVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { it / 3 },
-                        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                            scaleOut(
-                                targetScale = 0.84f,
-                                transformOrigin = TransformOrigin(0f, 1f),
-                                animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                            ) +
-                            slideOutVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { it / 3 },
-                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 10.dp)
-                    ) {
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.Settings,
-                            contentDescription = stringResource(R.string.chat_history_drawer_settings),
-                            containerColor = card,
-                            separatedSurface = true,
-                            contentColor = colors.onSurface,
-                            onClick = {
-                                dismissKeyboard()
-                                onOpenSettings()
-                            }
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = showBottomControls,
-                        enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                            scaleIn(
-                                initialScale = 0.84f,
-                                transformOrigin = TransformOrigin(1f, 1f),
-                                animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                            ) +
-                            slideInVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { it / 3 },
-                        exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                            scaleOut(
-                                targetScale = 0.84f,
-                                transformOrigin = TransformOrigin(1f, 1f),
-                                animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                            ) +
-                            slideOutVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { it / 3 },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp)
-                    ) {
-                        val newChatInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = {
-                                dismissKeyboard()
-                                onNewChat()
+                        ChatHistoryDrawerTopBar(
+                            isOpen = isOpen,
+                            searchActive = searchActive,
+                            searchQuery = searchQuery,
+                            searchFocusRequester = searchFocusRequester,
+                            card = card,
+                            colors = colors,
+                            onSearchQueryChange = {
+                                searchQuery = it
+                                onSearchQueryChange(it)
                             },
-                            interactionSource = newChatInteraction,
-                            shape = CircleShape,
-                            color = dsHighContrastFill(),
-                            contentColor = dsOnHighContrastFill(),
-                            modifier = Modifier
-                                .pressScaleFeedback(newChatInteraction)
-                                .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
+                            onSearchFocusChange = { searchFocused = it },
+                            onSubmitSearch = {
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                                searchActive = false
+                                if (!teamsOnly) advancedQuery = searchQuery
+                            },
+                            onClearSearch = {
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                                searchQuery = ""
+                                onSearchQueryChange("")
+                                searchActive = false
+                            },
+                            onOpenSearch = { if (isOpen) searchActive = true },
+                            onAccounts = {
+                                dismissKeyboard()
+                                onAccounts()
+                            },
+                            onClose = {
+                                dismissKeyboard()
+                                onClose()
+                            },
+                            onRequestKeyboardShow = { keyboard?.show() }
+                        )
+                    }
+                    Box(
+                        Modifier.align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(bottomFadeHeight)
+                            .dsFloatingChromeEdgeScrim(
+                                base = canvas,
+                                edge = DsEdge.Bottom
+                            )
+                    )
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.Settings,
+                        contentDescription = stringResource(R.string.chat_history_drawer_settings),
+                        containerColor = card,
+                        separatedSurface = true,
+                        contentColor = colors.onSurface,
+                        onClick = {
+                            dismissKeyboard()
+                            onOpenSettings()
+                        },
+                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 10.dp)
+                    )
+                    val newChatInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = {
+                            dismissKeyboard()
+                            onNewChat()
+                        },
+                        interactionSource = newChatInteraction,
+                        shape = CircleShape,
+                        color = dsHighContrastFill(),
+                        contentColor = dsOnHighContrastFill(),
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                            .padding(end = 16.dp, bottom = 10.dp)
+                            .pressScaleFeedback(newChatInteraction)
+                            .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Edit,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.chat_history_drawer_new_chat_short),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
+                            Icon(
+                                imageVector = DsRoundedIcons.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.chat_history_drawer_new_chat_short),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
                         }
                     }
                     advancedQuery?.let { query ->
