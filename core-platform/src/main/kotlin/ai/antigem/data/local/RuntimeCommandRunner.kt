@@ -3,8 +3,20 @@ package ai.antigem.data.local
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.channels.ClosedChannelException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
+
+// Process.destroy() can close the Java pipes before the supervisor exits. Only
+// translate that specific race; callbacks and unrelated I/O errors must escape.
+private inline fun <T : Any> RuntimeStdioProcess.pipeIo(block: () -> T): T? = try {
+    block()
+} catch (failure: IOException) {
+    if ((failure is ClosedChannelException || failure.message.equals("Stream closed", ignoreCase = true)) &&
+        this is RuntimeExecutionHandle && status().stopRequested
+    ) null else throw failure
+}
 
 /** Drains a managed noninteractive command without blocking coroutine cancellation. */
 internal suspend fun collectRuntimeCommand(
@@ -24,7 +36,8 @@ internal suspend fun collectRuntimeCommand(
     val buffer = ByteArray(4096)
     var previousCr = false
     var received = 0L
-    suspend fun emit() {
+    var replyClosed = false
+    suspend fun emit(respond: Boolean = true) {
         val text = line.toString(Charsets.UTF_8.name()).removeSuffix("\r")
         line.reset()
         output.appendLine(text)
@@ -32,29 +45,45 @@ internal suspend fun collectRuntimeCommand(
             output.delete(0, output.length - outputTailChars)
         }
         onLine(text)
+        if (!respond || replyClosed) return
         replyToLine?.invoke(text)?.let { response ->
-            val stream = process.outputStream
-            stream.write(response)
-            stream.write('\n'.code)
-            stream.flush()
+            replyClosed = execution.pipeIo {
+                val stream = process.outputStream
+                stream.write(response)
+                stream.write('\n'.code)
+                stream.flush()
+            } == null
         }
+    }
+
+    suspend fun interrupted(): LocalCommandResult {
+        coroutineContext.ensureActive()
+        if (line.size() > 0) emit(respond = false)
+        val text = output.toString()
+        // A collection result, never a native exit/cleanup receipt.
+        return LocalCommandResult(143, if (trimOutput) text.trim() else text, elapsedRuntimeMillis(startNanos))
     }
 
     try {
         require(stdin == null || replyToLine == null)
         if (replyToLine == null) {
-            process.outputStream.use { stream ->
-                stdin?.let { stream.write(it); stream.flush() }
-            }
+            execution.pipeIo {
+                process.outputStream.use { stream ->
+                    if (stdin != null) { stream.write(stdin); stream.flush() }
+                }
+            } ?: return interrupted()
         }
         val input = process.inputStream
         val timeoutNanos = timeoutSeconds?.let(TimeUnit.SECONDS::toNanos)
         val readStarted = System.nanoTime()
         while (true) {
             coroutineContext.ensureActive()
-            val available = input.available()
+            val available = execution.pipeIo { input.available() } ?: return interrupted()
             val running = process.isAlive
-            if (!running && available == 0 && input.available() == 0) break
+            if (!running && available == 0) {
+                val remaining = execution.pipeIo { input.available() } ?: return interrupted()
+                if (remaining == 0) break
+            }
             if (running && timeoutNanos != null && System.nanoTime() - readStarted >= timeoutNanos) {
                 if (line.size() > 0) emit()
                 output.appendLine("[Process timed out after ${timeoutSeconds}s]")
@@ -64,7 +93,8 @@ internal suspend fun collectRuntimeCommand(
                 if (running) delay(20)
                 continue
             }
-            val count = input.read(buffer, 0, minOf(buffer.size, available))
+            val count = execution.pipeIo { input.read(buffer, 0, minOf(buffer.size, available)) }
+                ?: return interrupted()
             if (count < 0) {
                 if (running) delay(20) else break
                 continue
@@ -80,8 +110,10 @@ internal suspend fun collectRuntimeCommand(
                 }
                 previousCr = byte == '\r'.code
             }
+            if (replyClosed) return interrupted()
         }
         if (line.size() > 0) emit()
+        if (replyClosed) return interrupted()
         val text = output.toString()
         return LocalCommandResult(process.exitValue(), if (trimOutput) text.trim() else text, elapsedRuntimeMillis(startNanos))
     } finally {
