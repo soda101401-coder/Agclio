@@ -411,6 +411,7 @@ internal fun LocalPtySession.closeImpl() {
     Log.d(TAG, "[$id] Closing session...")
     mainHandler.removeCallbacks(flushTextNotifyRunnable)
     pendingTextNotify = false
+    textChangedListeners.clear()
     sessionScope.cancel()
     hostActions.close()
     if (externalEmulator) return // Detach only; explicit stop is a distinct owner operation.

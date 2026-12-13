@@ -774,6 +774,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         } catch (_: Exception) {}
         agyBackend.dispose()
         paseoBackend.close()
+        dshBackend.close()
     }
 
     internal companion object {

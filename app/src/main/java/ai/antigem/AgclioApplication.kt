@@ -153,9 +153,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory {
         runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(this) }
         // Pre-warm the shared Rust host and enabled local Agent services (AGY/Codex/OpenCode)
         // in parallel with MainActivity creation and first-frame rendering.
-        kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
-        ).launch {
+        applicationScope.launch {
             runStartupStep("LocalServerManagerPrewarm") {
                 ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
             }
@@ -168,16 +166,28 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory {
         }
     }
 
+    private val applicationScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // Android 14+ (API 34+) dispatches TRIM_MEMORY_UI_HIDDEN and TRIM_MEMORY_BACKGROUND
+        // instead of the deprecated TRIM_MEMORY_RUNNING_* levels.
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            runCatching { ai.antigem.ui.components.VideoThumbnailCache.clear() }
+            runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+        }
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
             level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         ) {
+            runCatching { ai.antigem.data.remote.HubMediaResolver.clearRamCache() }
             ai.antigem.data.local.LocalAgentLifecycleSignal.notifyTrimMemory(level)
-            kotlinx.coroutines.CoroutineScope(
-                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
-            ).launch {
+            applicationScope.launch {
                 runCatching { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext) }
             }
         }

@@ -472,7 +472,7 @@ class RuntimeHostService : Service() {
             }
             val probe = observeRunning(entry, handle, stdio = false)
             val outputComplete = try {
-                drainRuntimePtyOutput(handle.process, pty.history).also { code = handle.process.exitValue() }
+                drainRuntimePtyOutput(handle.process, pty.history, onActivity = ::noteActiveIo).also { code = handle.process.exitValue() }
             } finally { probe?.cancel() }
             val observed = runCatching { RustTerminalRuntime.inspect(this, id) }.getOrNull()
             phase = when {
@@ -679,14 +679,40 @@ class RuntimeHostService : Service() {
                 getString(ai.antigem.core.platform.R.string.runtime_host_notification_stop), stop).build()).build()
     }
 
+    @Volatile
+    private var lastWakeRefreshMs = 0L
+
+    private fun noteActiveIo() {
+        if (!foreground) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastWakeRefreshMs < WAKE_REFRESH_THROTTLE_MS) return
+        lastWakeRefreshMs = now
+        runCatching {
+            val lock = wake ?: checkNotNull(getSystemService(PowerManager::class.java))
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Agclio:runtime")
+                .apply { setReferenceCounted(false) }
+                .also { wake = it }
+            lock.acquire(ACTIVE_PTY_WAKE_TIMEOUT_MS)
+        }
+    }
+
     private fun syncWake() {
-        val needed = foreground && jobs.values.any { it.active }
+        val activeJobs = jobs.values.filter { it.active }
+        val hasNonInteractiveJob = activeJobs.any { it.pty == null }
+        val needed = foreground && activeJobs.isNotEmpty()
         runCatching {
             if (needed) {
                 if (wake == null) wake = checkNotNull(getSystemService(PowerManager::class.java))
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Agclio:runtime").apply { setReferenceCounted(false) }
-                if (wake?.isHeld != true) wake?.acquire()
-            } else if (wake?.isHeld == true) wake?.release()
+                val timeoutMs = if (hasNonInteractiveJob) ACTIVE_BUILD_WAKE_TIMEOUT_MS else ACTIVE_PTY_WAKE_TIMEOUT_MS
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (wake?.isHeld != true || (hasNonInteractiveJob && now - lastWakeRefreshMs >= WAKE_REFRESH_THROTTLE_MS)) {
+                    lastWakeRefreshMs = now
+                    wake?.acquire(timeoutMs)
+                }
+            } else if (wake?.isHeld == true) {
+                wake?.release()
+            }
         }
     }
 
@@ -747,6 +773,9 @@ class RuntimeHostService : Service() {
     companion object {
         private const val CHANNEL = "agclio-runtime"
         private const val NOTIFICATION = 8807
+        private const val ACTIVE_PTY_WAKE_TIMEOUT_MS = 2L * 60L * 1000L
+        private const val ACTIVE_BUILD_WAKE_TIMEOUT_MS = 10L * 60L * 1000L
+        private const val WAKE_REFRESH_THROTTLE_MS = 30L * 1000L
         fun isRuntimeProcess(context: Context): Boolean =
             Application.getProcessName() == context.packageName + ":runtime"
     }

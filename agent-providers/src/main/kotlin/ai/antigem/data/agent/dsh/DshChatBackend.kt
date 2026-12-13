@@ -134,6 +134,12 @@ class DshChatBackend(
     val accountNotifications: StateFlow<List<DshAccountNotification>> get() = service.accountNotifications
     val trajectory: StateFlow<DshTrajectorySnapshot> get() = service.trajectory
 
+    fun close() {
+        runCatching { service.mux?.close() }
+        service.mux = null
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+    }
+
     override val kind: AgentKind = AgentKind.DSH
     override val conversations: StateFlow<List<Conversation>> get() = service.conversations
     override val currentConversation: StateFlow<Conversation?> get() = service.currentConversation

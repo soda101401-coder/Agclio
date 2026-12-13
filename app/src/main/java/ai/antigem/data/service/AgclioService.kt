@@ -236,18 +236,25 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             .build()
     }
 
+    private val wakeLockHandler = Handler(Looper.getMainLooper())
+    private val wakeLockExpiryRunnable = Runnable {
+        Log.d(TAG, "1-hour WakeLock timeout reached; releasing WifiLock and updating notification")
+        actionReleaseWakeLock()
+    }
+
     @SuppressLint("WakelockTimeout")
     private fun actionAcquireWakeLock() {
         if (wakeLock?.isHeld == true) {
             Log.d(TAG, "Ignoring acquiring WakeLocks since they are already held")
             return
         }
+        val timeoutMs = 60L * 60L * 1000L
 
         try {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "termux:service-wakelock").apply {
                 setReferenceCounted(false)
-                acquire(60 * 60 * 1000L) // 1-hour maximum timeout
+                acquire(timeoutMs) // 1-hour maximum timeout
             }
             Log.d(TAG, "Acquired partial WakeLock (1-hour timeout)")
         } catch (e: Exception) {
@@ -256,23 +263,27 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         try {
             val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            wifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "termux").apply {
+            wifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "termux").apply {
                 setReferenceCounted(false)
                 acquire()
             }
-            Log.d(TAG, "Acquired high-perf WifiLock")
+            Log.d(TAG, "Acquired low-latency WifiLock (synced with 1-hour timeout)")
         } catch (e: Exception) {
             Log.w(TAG, "Failed to acquire WifiLock: ${e.message}")
         }
 
+        wakeLockHandler.removeCallbacks(wakeLockExpiryRunnable)
+        wakeLockHandler.postDelayed(wakeLockExpiryRunnable, timeoutMs)
+
         requestDisableBatteryOptimizations(this)
         updateNotification()
-        Handler(Looper.getMainLooper()).post {
+        wakeLockHandler.post {
             Toast.makeText(this@AgclioService, R.string.notification_wake_lock_activated, Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun actionReleaseWakeLock() {
+        wakeLockHandler.removeCallbacks(wakeLockExpiryRunnable)
         if (wakeLock == null && wifiLock == null) {
             Log.d(TAG, "Ignoring releasing WakeLocks since none are already held")
             return

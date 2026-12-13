@@ -154,12 +154,48 @@ object YouTubeMediaSessionManager {
 
     @Volatile
     private var parkHolder: FrameLayout? = null
+    @Volatile
+    private var parkedActivityRef: java.lang.ref.WeakReference<Activity>? = null
+    private val lifecycleObserverRegistered = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun ensureActivityCleanupRegistered(activity: Activity) {
+        if (!lifecycleObserverRegistered.compareAndSet(false, true)) return
+        activity.application?.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityDestroyed(destroyed: Activity) {
+                if (parkedActivityRef?.get() === destroyed) {
+                    detachParkHolder()
+                    customViewHandler = null
+                    hideCustomViewHandler = null
+                }
+            }
+            override fun onActivityCreated(a: Activity, b: android.os.Bundle?) = Unit
+            override fun onActivityStarted(a: Activity) = Unit
+            override fun onActivityResumed(a: Activity) = Unit
+            override fun onActivityPaused(a: Activity) = Unit
+            override fun onActivityStopped(a: Activity) = Unit
+            override fun onActivitySaveInstanceState(a: Activity, outState: android.os.Bundle) = Unit
+        })
+    }
+
+    private fun detachParkHolder() {
+        val holder = parkHolder ?: return
+        parkHolder = null
+        parkedActivityRef = null
+        runCatching {
+            activeWebView?.let { wv ->
+                if (wv.parent === holder) holder.removeView(wv)
+            }
+            (holder.parent as? ViewGroup)?.removeView(holder)
+        }
+    }
 
     private fun getOrCreateParkHolder(activity: Activity): FrameLayout {
+        ensureActivityCleanupRegistered(activity)
         val existing = parkHolder
-        if (existing != null && existing.parent != null) {
+        if (existing != null && existing.parent != null && parkedActivityRef?.get() === activity) {
             return existing
         }
+        detachParkHolder()
         val decorView = activity.window.decorView as? ViewGroup ?: (activity.findViewById(android.R.id.content) as? ViewGroup)
         val holder = FrameLayout(activity).apply {
             layoutParams = ViewGroup.LayoutParams(1, 1)
@@ -168,6 +204,7 @@ object YouTubeMediaSessionManager {
         }
         decorView?.addView(holder)
         parkHolder = holder
+        parkedActivityRef = java.lang.ref.WeakReference(activity)
         return holder
     }
 

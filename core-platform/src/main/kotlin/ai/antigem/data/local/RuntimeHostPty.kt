@@ -75,6 +75,7 @@ internal class RuntimeHostPtyHistory(private val capacity: Int = 256 * 1024) {
 internal class RuntimeHostPty {
     val history = RuntimeHostPtyHistory()
     private val input = ArrayBlockingQueue<ByteArray>(32)
+    private val finishSentinel = ByteArray(0)
     @Volatile var finished = false
         private set
     fun write(bytes: ByteArray) {
@@ -91,14 +92,19 @@ internal class RuntimeHostPty {
     fun drainInput(process: Process) {
         val stream = DataOutputStream(process.outputStream)
         while (!finished && process.isAlive) {
-            val frame = input.poll(100, TimeUnit.MILLISECONDS) ?: continue
-            if (finished || !process.isAlive) break
+            val frame = input.poll(500, TimeUnit.MILLISECONDS) ?: continue
+            if (frame.isEmpty() || finished || !process.isAlive) break
             stream.writeInt(frame.size)
             stream.write(frame)
             stream.flush()
         }
     }
-    @Synchronized fun finish() { finished = true; input.clear(); history.notifyClosed() }
+    @Synchronized fun finish() {
+        finished = true
+        input.clear()
+        input.offer(finishSentinel)
+        history.notifyClosed()
+    }
 }
 
 /** Bound draining after the supervisor exits, even if an unexpected inherited
@@ -123,8 +129,36 @@ internal class RuntimePostExitDrain(
 /** The supervisor's actual exit is the completion boundary. Retained pipe
  * descriptors must not make a finished terminal depend on an unrelated EOF.
  * One consumer reads available bytes; native ownership still handles reaping. */
-internal suspend fun drainRuntimePtyOutput(process: Process, history: RuntimeHostPtyHistory,
-    drain: RuntimePostExitDrain = RuntimePostExitDrain()): Boolean {
+/**
+ * Waits in the kernel via poll(2) when backed by a real FileInputStream on Android so idle PTYs
+ * consume 0% CPU while waking immediately on output. Returns true if poll(2) was used.
+ */
+private fun pollPipeReadable(input: java.io.InputStream, timeoutMs: Int): Boolean {
+    val fis = input as? java.io.FileInputStream ?: return false
+    return try {
+        val fd = fis.fd
+        if (!fd.valid()) return false
+        val pfd = android.system.StructPollfd().apply {
+            this.fd = fd
+            this.events = android.system.OsConstants.POLLIN.toShort()
+        }
+        try {
+            android.system.Os.poll(arrayOf(pfd), timeoutMs)
+        } catch (e: android.system.ErrnoException) {
+            if (e.errno != android.system.OsConstants.EINTR) return false
+        }
+        true
+    } catch (_: Throwable) {
+        false
+    }
+}
+
+internal suspend fun drainRuntimePtyOutput(
+    process: Process,
+    history: RuntimeHostPtyHistory,
+    drain: RuntimePostExitDrain = RuntimePostExitDrain(),
+    onActivity: (() -> Unit)? = null
+): Boolean {
     val input = process.inputStream
     val buffer = ByteArray(RuntimeHostProtocol.MAX_PTY_CHUNK)
     var idlePolls = 0
@@ -135,8 +169,18 @@ internal suspend fun drainRuntimePtyOutput(process: Process, history: RuntimeHos
         if (!drain.allow(alive, available)) return false
         if (available <= 0) {
             if (!alive && input.available() == 0) return true
+            if (alive && pollPipeReadable(input, 250)) {
+                idlePolls = 0
+                continue
+            }
             idlePolls++
-            delay(if (idlePolls <= 20) 1L else 5L)
+            delay(
+                when {
+                    idlePolls <= 10 -> 1L
+                    idlePolls <= 30 -> 5L
+                    else -> 25L
+                }
+            )
             continue
         }
         idlePolls = 0
@@ -144,6 +188,7 @@ internal suspend fun drainRuntimePtyOutput(process: Process, history: RuntimeHos
         if (count > 0) {
             history.append(buffer, count)
             drain.received(count)
+            onActivity?.invoke()
         } else if (!process.isAlive) return true
         else delay(20)
     }

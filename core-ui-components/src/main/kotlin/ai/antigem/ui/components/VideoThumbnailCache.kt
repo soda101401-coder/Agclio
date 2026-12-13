@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
  * length and size, so the chat card has the right shape and shows the duration before anything plays. Bridge videos
  * are read over the stream (only the header and one frame are fetched, not the whole file).
  */
-internal object VideoThumbnailCache {
+object VideoThumbnailCache {
 
     data class Info(val bitmap: Bitmap?, val durationMs: Int, val width: Int, val height: Int) {
         val aspect: Float? get() = if (width > 0 && height > 0) width.toFloat() / height else null
@@ -35,6 +35,10 @@ internal object VideoThumbnailCache {
     private val pending = mutableMapOf<String, Deferred<Info>>()
 
     fun peek(key: String): Info? = previews.get(key)
+
+    fun clear() {
+        previews.evictAll()
+    }
 
     suspend fun load(context: Context, key: String, stream: HubMediaResolver.MediaStream): Info {
         val request = synchronized(pending) {
