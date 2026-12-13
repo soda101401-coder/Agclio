@@ -125,8 +125,8 @@
     <string name="linux_catalog_current">当前运行环境</string>
     <string name="linux_catalog_unsupported">此发行版需要 ARM64 设备才能安装</string>
     <string name="linux_executor_title">Linux 执行器</string>
-    <string name="linux_executor_burrow_experimental">Burrow（实验性）</string>
-    <string name="linux_executor_burrow_limitations">实验性。无执行器归属且硬链接格式中性时，自动模式可选择 Burrow；不读取已有的 PRoot 硬链接元数据。</string>
+    <string name="linux_executor_burrow_experimental">Burrow</string>
+    <string name="linux_executor_burrow_limitations">无执行器归属且硬链接格式中性时，自动模式可选择 Burrow；不读取已有的 PRoot 硬链接元数据。</string>
     <string name="linux_executor_not_available">当前安装包不支持</string>
     <string name="linux_executor_auto_description">自动选择兼容的执行器</string>
     <string name="linux_executor_explicit_description">固定使用此执行器，不自动回退</string>
