@@ -118,7 +118,7 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
         val params = AgentLiveUpdateFocusParams.create(
             if (presentation.mode == FocusMode.CUSTOM) fitText(title) else title,
             if (presentation.mode == FocusMode.CUSTOM) fitText(detail) else detail,
-            chip, startedAt, now, firstPost
+            chip, startedAt, now, firstPost, frozenChronometer = frozenChronometer
         )
         val lightGlyph = statusGlyph(iconRes, lightAccent)
         val darkGlyph = statusGlyph(iconRes, accent)

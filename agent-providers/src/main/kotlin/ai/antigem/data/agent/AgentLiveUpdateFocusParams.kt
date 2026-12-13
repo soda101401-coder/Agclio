@@ -22,7 +22,8 @@ internal object AgentLiveUpdateFocusParams {
         chip: String,
         startedAt: Long,
         now: Long,
-        firstPost: Boolean
+        firstPost: Boolean,
+        frozenChronometer: Boolean = false
     ): Payload {
         val icon = buildJsonObject {
             put("type", 1)
@@ -44,14 +45,16 @@ internal object AgentLiveUpdateFocusParams {
                         put("showHighlightColor", false)
                     })
                 })
-                put("sameWidthDigitInfo", buildJsonObject {
-                    put("showHighlightColor", false)
-                    put("timerInfo", buildJsonObject {
-                        put("timerType", 1)
-                        put("timerWhen", startedAt)
-                        put("timerSystemCurrent", now)
+                if (!frozenChronometer) {
+                    put("sameWidthDigitInfo", buildJsonObject {
+                        put("showHighlightColor", false)
+                        put("timerInfo", buildJsonObject {
+                            put("timerType", 1)
+                            put("timerWhen", startedAt)
+                            put("timerSystemCurrent", now)
+                        })
                     })
-                })
+                }
             })
         }
         val custom = buildJsonObject {

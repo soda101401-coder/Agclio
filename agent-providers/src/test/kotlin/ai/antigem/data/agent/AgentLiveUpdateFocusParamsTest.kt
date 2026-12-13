@@ -41,6 +41,20 @@ class AgentLiveUpdateFocusParamsTest {
     }
 
     @Test
+    fun finishedIslandOmitsRunningTimerInBothEnvelopes() {
+        val payload = AgentLiveUpdateFocusParams.create(
+            "已完成", "任务已完成", "完成", 1000L, 8000L, firstPost = false, frozenChronometer = true
+        )
+        val standard = Json.parseToJsonElement(payload.standard).jsonObject.getValue("param_v2").jsonObject
+        val custom = Json.parseToJsonElement(payload.custom).jsonObject
+        for (envelope in listOf(standard, custom)) {
+            val big = envelope.getValue("param_island").jsonObject.getValue("bigIslandArea").jsonObject
+            assertTrue(big.containsKey("imageTextInfoLeft"))
+            assertFalse(big.containsKey("sameWidthDigitInfo"))
+        }
+    }
+
+    @Test
     fun stateUpdatesPreserveStartTimeWithoutRepeatedFloatingOrReopening() {
         val payload = AgentLiveUpdateFocusParams.create("执行中", "Codex · GPT-6.2", "执行",
             1000L, 8000L, false)

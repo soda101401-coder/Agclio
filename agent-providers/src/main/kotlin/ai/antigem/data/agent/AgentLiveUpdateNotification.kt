@@ -249,7 +249,7 @@ internal object AgentLiveUpdateNotification {
             Log.d(TAG, "posted focus=${focus?.mode ?: "NATIVE_PLAN_OR_MULTI"}, " +
                 "standard=${notification.extras.containsKey(AgentLiveUpdateFocusParams.STANDARD_KEY)}, " +
                 "custom=${notification.extras.containsKey(AgentLiveUpdateFocusParams.CUSTOM_KEY)}, " +
-                "promotable=${notification.hasPromotableCharacteristics()}, allowed=$promotedAllowed")
+                "allowed=$promotedAllowed")
         }.onFailure {
             lastSummaryKey = null
             Log.w(TAG, "Could not update agent notification", it)
