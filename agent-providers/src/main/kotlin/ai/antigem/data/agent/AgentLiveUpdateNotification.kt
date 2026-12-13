@@ -221,8 +221,10 @@ internal object AgentLiveUpdateNotification {
                     applyLiveUpdateStyle(this, active, contentText)
                     openPendingIntent?.let { pi ->
                         setContentIntent(pi)
-                        val actionLabel = app.getString(if (singlePhase?.needsAttention == true) R.string.agent_live_update_action_review else R.string.agent_live_update_action_open)
-                        addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                        if (singlePhase?.needsAttention == true) {
+                            val actionLabel = app.getString(R.string.agent_live_update_action_review)
+                            addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                        }
                     }
                 }
 
@@ -303,8 +305,10 @@ internal object AgentLiveUpdateNotification {
                 .apply {
                     buildOpenConversationIntent(app, conversationId)?.let { pi ->
                         setContentIntent(pi)
-                        val actionLabel = app.getString(if (phase == AgentRunPhase.FAILED) R.string.agent_live_update_action_details else R.string.agent_live_update_action_results)
-                        addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                        if (phase == AgentRunPhase.FAILED) {
+                            val actionLabel = app.getString(R.string.agent_live_update_action_details)
+                            addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                        }
                     }
                 }
             manager.notify(NOTIFICATION_ID, builder.build())
