@@ -459,8 +459,7 @@ internal suspend fun AcpChatBackend.launch(runtime: RuntimeEnvironment, provider
         throw java.io.IOException("AGY ACP 需要当前运行环境支持 Rust 执行引擎；不会回退到旧执行器。")
     }
     if (independent && !selected.supportsStdio) {
-        val backend = if (provider.id == "opencode") "PRoot" else "Crest"
-        throw java.io.IOException("所选独立 Linux 环境无法使用 $backend 启动 ACP。")
+        throw java.io.IOException("当前 Linux 执行器不支持 ACP 所需的标准输入输出，请检查运行环境。")
     }
     if (provider.id == "agy" && applyPermissionMode) {
         withContext(Dispatchers.IO) { ai.antigem.data.local.AgyLocalSandbox.apply(app, selected) }
@@ -475,14 +474,7 @@ internal suspend fun AcpChatBackend.launch(runtime: RuntimeEnvironment, provider
         val executable = if (hostBinary != null && hostBinary.isFile && hostBinary.canExecute()) {
             firstCmd
         } else {
-            try {
-                selected.resolveExecutable(firstCmd, selected.homePath, config.environment)
-            } catch (failure: java.io.IOException) {
-                if (provider.id == "opencode") {
-                    throw java.io.IOException("OpenCode ACP requires an executable installed inside the selected Linux environment for PRoot.", failure)
-                }
-                throw failure
-            }
+            selected.resolveExecutable(firstCmd, selected.homePath, config.environment)
         }
         listOf(executable) + config.command.drop(1)
     }
