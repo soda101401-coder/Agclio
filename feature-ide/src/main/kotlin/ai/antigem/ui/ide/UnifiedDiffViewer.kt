@@ -2,9 +2,17 @@ package ai.antigem.ui.ide
 
 import ai.antigem.ui.designsystem.DsOverscrollActionContainer
 import ai.antigem.ui.designsystem.DsOverscrollActionEdge
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsMaterialCardColor
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -77,132 +85,132 @@ fun UnifiedDiffViewer(
             .fillMaxSize()
             .background(ai.antigem.theme.AppColors.editorBg)
     ) {
-        // --- 1. Diff Header Toolbar ---
-        Surface(
-            color = ai.antigem.theme.AppColors.editorPanel,
-            tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
+        // --- 1. Diff Header Toolbar (Clean capsule bar + single-line path & stats strip) ---
+        val pillBorder = BorderStroke(
+            AgclioDesign.borders.hairline,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
+        val pillFill = dsMaterialCardColor(dsGroupedCardColor())
+        val statusBg = when {
+            commitHash != null -> AppColors.editorInfoText.copy(alpha = 0.20f)
+            isStaged -> ai.antigem.theme.AppColors.success.copy(alpha = 0.20f)
+            else -> ai.antigem.theme.AppColors.warning.copy(alpha = 0.20f)
+        }
+        val statusFg = when {
+            commitHash != null -> AppColors.editorInfoText
+            isStaged -> ai.antigem.theme.AppColors.success
+            else -> ai.antigem.theme.AppColors.warning
+        }
+        val statusLabel = when {
+            isAgentDiff -> "Agent"
+            commitHash != null -> stringResource(R.string.unified_diff_viewer_commit, commitHash.take(7))
+            isStaged -> stringResource(R.string.unified_diff_viewer_staged)
+            else -> stringResource(R.string.unified_diff_viewer_working_tree)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(ai.antigem.theme.AppColors.editorPanel)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Diff,
-                    contentDescription = null,
-                    tint = AppColors.editorInfoText,
-                    modifier = Modifier.size(18.dp)
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.unified_diff_viewer_close_diff),
+                    onClick = onClose,
+                    size = AgclioDesign.sizes.topBarCircleButton,
+                    containerColor = dsGroupedCardColor(),
+                    contentColor = ai.antigem.theme.AppColors.editorText,
+                    border = pillBorder,
+                    separatedSurface = true,
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                DsTopBarCapsuleSurface(
+                    color = pillFill,
+                    border = pillBorder,
+                    backdropBase = dsGroupedCardColor(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(AgclioDesign.sizes.topBarCircleButton)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = AgclioDesign.spacing.md),
+                        contentAlignment = Alignment.CenterStart
                     ) {
                         Text(
                             text = fileName,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
+                            style = AgclioDesign.typography.pageTitle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = ai.antigem.theme.AppColors.editorText,
-                            modifier = Modifier.weight(1f, fill = false)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = when {
-                                commitHash != null -> AppColors.editorInfoText.copy(alpha = 0.25f)
-                                isStaged -> ai.antigem.theme.AppColors.success.copy(alpha = 0.25f)
-                                else -> ai.antigem.theme.AppColors.warning.copy(alpha = 0.25f)
-                            }
-                        ) {
-                            Text(
-                                text = when {
-                                    isAgentDiff -> "Agent"
-                                    commitHash != null -> stringResource(R.string.unified_diff_viewer_commit, commitHash.take(7))
-                                    isStaged -> stringResource(R.string.unified_diff_viewer_staged)
-                                    else -> stringResource(R.string.unified_diff_viewer_working_tree)
-                                },
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                color = when {
-                                    commitHash != null -> AppColors.editorInfoText
-                                    isStaged -> ai.antigem.theme.AppColors.success
-                                    else -> ai.antigem.theme.AppColors.warning
-                                },
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
                     }
+                }
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Edit,
+                    contentDescription = stringResource(R.string.unified_diff_viewer_open_current_file_editable),
+                    onClick = onOpenCurrentFile,
+                    size = AgclioDesign.sizes.topBarCircleButton,
+                    containerColor = dsGroupedCardColor(),
+                    contentColor = ai.antigem.theme.AppColors.success,
+                    border = pillBorder,
+                    separatedSurface = true,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = filePath,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                    color = ai.antigem.theme.AppColors.editorMuted,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(statusBg)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
                     Text(
-                        text = filePath,
-                        fontSize = 11.sp,
+                        text = statusLabel,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = ai.antigem.theme.AppColors.editorMuted
+                        color = statusFg,
                     )
                 }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Stats Badge
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(ai.antigem.theme.AppColors.editorBg, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     DsRollingText(
                         text = "+$additionsCount",
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
                         fontWeight = FontWeight.Bold,
                         color = ai.antigem.theme.AppColors.success
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
                     DsRollingText(
                         text = "-$deletionsCount",
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
                         fontWeight = FontWeight.Bold,
                         color = ai.antigem.theme.AppColors.danger
                     )
                 }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // 1. Open Current Working File (Editable)
-                DsIconButton(
-                    icon = DsRoundedIcons.Edit,
-                    label = stringResource(R.string.unified_diff_viewer_open_current_file_editable),
-                    onClick = onOpenCurrentFile,
-                    modifier = Modifier.size(36.dp),
-                    tint = ai.antigem.theme.AppColors.success,
-                    iconSize = DsRoundedIcons.toolbarSize
-                )
-
-                // 2. Open Revision / Commit File (Read-Only)
-                if (!isAgentDiff) DsIconButton(
-                    icon = DsRoundedIcons.History,
-                    label = stringResource(R.string.unified_diff_viewer_open_revision_file_read_only),
-                    onClick = onOpenHistoricalFile,
-                    modifier = Modifier.size(36.dp),
-                    tint = AppColors.editorText,
-                    iconSize = DsRoundedIcons.toolbarSize
-                )
-
-                // Close Button
-                DsIconButton(
-                    icon = DsRoundedIcons.Close,
-                    label = stringResource(R.string.unified_diff_viewer_close_diff),
-                    onClick = onClose,
-                    modifier = Modifier.size(36.dp),
-                    tint = ai.antigem.theme.AppColors.editorMuted,
-                    iconSize = DsRoundedIcons.toolbarSize
-                )
             }
+            DsHairlineDivider()
         }
 
 

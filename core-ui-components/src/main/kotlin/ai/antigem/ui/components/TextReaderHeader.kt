@@ -14,6 +14,10 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
+import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsMaterialCardColor
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -55,6 +59,7 @@ fun TextReaderHeader(
     searchMatchCount: Int = 0,
     onPrevMatch: (() -> Unit)? = null,
     onNextMatch: (() -> Unit)? = null,
+    showSourceToggle: Boolean = true,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     var searching by remember { mutableStateOf(!searchQuery.isNullOrEmpty()) }
@@ -173,22 +178,24 @@ fun TextReaderHeader(
                 onSearch = null,
             )
         }
-        Box(
-            Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-            contentAlignment = Alignment.Center
-        ) {
-            DsSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(false, renderedLabel),
-                    DsSegmentOption(true, stringResource(R.string.agclio_reader_source))
-                ),
-                selected = source,
-                onSelect = onSourceChange,
-                modifier = Modifier.widthIn(max = 180.dp).fillMaxWidth(),
-                style = DsSlidingSelectorStyle.HighContrast,
-                equalWidth = true,
-                size = DsSlidingSelectorSize.Compact
-            )
+        if (showSourceToggle) {
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+                contentAlignment = Alignment.Center
+            ) {
+                DsSlidingSelector(
+                    options = listOf(
+                        DsSegmentOption(false, renderedLabel),
+                        DsSegmentOption(true, stringResource(R.string.agclio_reader_source))
+                    ),
+                    selected = source,
+                    onSelect = onSourceChange,
+                    modifier = Modifier.widthIn(max = 180.dp).fillMaxWidth(),
+                    style = DsSlidingSelectorStyle.HighContrast,
+                    equalWidth = true,
+                    size = DsSlidingSelectorSize.Compact
+                )
+            }
         }
     }
 }
@@ -203,26 +210,59 @@ private fun TextReaderTopRow(
     onEdit: (() -> Unit)?,
     onSearch: (() -> Unit)?,
 ) {
+    val pillFill = dsMaterialCardColor(dsGroupedCardColor())
+    val pillBorder = BorderStroke(
+        AgclioDesign.borders.hairline,
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    )
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = AgclioDesign.sizes.listRow)
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        DsCircleIconButton(DsRoundedIcons.Back, stringResource(R.string.accounts_ui_close), onBack)
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle != null) {
-                DsRollingText(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        DsCircleIconButton(
+            icon = DsRoundedIcons.Back,
+            contentDescription = stringResource(R.string.accounts_ui_close),
+            onClick = onBack,
+            size = AgclioDesign.sizes.topBarCircleButton,
+            containerColor = dsGroupedCardColor(),
+            border = pillBorder,
+            separatedSurface = true,
+        )
+        DsTopBarCapsuleSurface(
+            color = pillFill,
+            border = pillBorder,
+            backdropBase = dsGroupedCardColor(),
+            modifier = Modifier
+                .weight(1f)
+                .height(AgclioDesign.sizes.topBarCircleButton)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = AgclioDesign.spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    title,
+                    style = AgclioDesign.typography.pageTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    DsRollingText(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         val searchDesc = stringResource(R.string.browser_screen_search)

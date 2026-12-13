@@ -206,8 +206,6 @@ fun MarkdownDocViewerModal(
     val fileName = remember(filePath) { File(filePath).name }
     val blocks = remember(content) { parseMarkdownBlocks(content) }
     val listState = rememberLazyListState()
-    var source by rememberSaveable(filePath) { mutableStateOf(false) }
-    val sourceScroll = rememberScrollState()
 
     DsFullScreenDialog(onDismissRequest = onDismiss) {
         DsPageFrame(
@@ -216,9 +214,9 @@ fun MarkdownDocViewerModal(
             header = {
                 TextReaderHeader(
                     title = fileName,
-                    subtitle = "Markdown",
-                    source = source,
-                    onSourceChange = { source = it },
+                    subtitle = null,
+                    source = false,
+                    onSourceChange = {},
                     renderedLabel = stringResource(R.string.agclio_reader_read),
                     copyLabel = stringResource(R.string.file_link_handler_copy_content),
                     onBack = onDismiss,
@@ -228,43 +226,26 @@ fun MarkdownDocViewerModal(
                         AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
                     },
                     // The existing host owns dismissal and editor navigation.
-                    onEdit = { onOpenInIde(filePath) }
+                    onEdit = { onOpenInIde(filePath) },
+                    showSourceToggle = false
                 )
             }
         ) {
             val headerHeight = LocalPageHeaderHeight.current
-            if (source) {
-                SelectionContainer(Modifier.fillMaxSize()) {
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(sourceScroll)
-                            .padding(
-                                start = AgclioDesign.spacing.lg,
-                                end = AgclioDesign.spacing.lg,
-                                top = headerHeight + AgclioDesign.spacing.md,
-                                bottom = AgclioDesign.spacing.md
-                            )
-                    ) {
-                        Text(content, style = AgclioDesign.typography.codeBlock)
-                    }
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = AgclioDesign.spacing.lg,
-                        end = AgclioDesign.spacing.lg,
-                        top = headerHeight + AgclioDesign.spacing.md,
-                        bottom = AgclioDesign.spacing.md
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    itemsIndexed(blocks) { _, block ->
-                        SelectionContainer {
-                            MarkdownBlockView(block = block, modifier = Modifier.fillMaxWidth())
-                        }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = AgclioDesign.spacing.lg,
+                    end = AgclioDesign.spacing.lg,
+                    top = headerHeight + AgclioDesign.spacing.md,
+                    bottom = AgclioDesign.spacing.md
+                ),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                itemsIndexed(blocks) { _, block ->
+                    SelectionContainer {
+                        MarkdownBlockView(block = block, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }

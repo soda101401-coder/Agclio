@@ -44,7 +44,6 @@ internal fun GitSourceControlHeader(
     onOpenConfig: () -> Unit
 ) {
     var showBranchMenu by remember { mutableStateOf(false) }
-    var showStashMenu by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -193,50 +192,7 @@ internal fun GitSourceControlHeader(
                     }
                 }
 
-                // Stash Menu
-                Box {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Archive,
-                        label = stringResource(R.string.git_source_control_view_stash),
-                        onClick = { showStashMenu = true },
-                        modifier = Modifier.size(32.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        iconSize = DsRoundedIcons.fileTreeSize
-                    )
-
-                    DsAnchoredPopup(
-                        expanded = showStashMenu,
-                        onDismissRequest = { showStashMenu = false }
-                    ) {
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.git_source_control_view_stash_changes)) },
-                            onClick = {
-                                showStashMenu = false
-                                onOpenStashDialog()
-                            }
-                        )
-                        if (status?.hasStash == true) {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.git_source_control_view_pop_stash_apply_drop)) },
-                                onClick = {
-                                    showStashMenu = false
-                                    onPopStash()
-                                }
-                            )
-                        }
-                    }
-                }
             }
-
-            // Config / Settings Button
-            DsIconButton(
-                icon = DsRoundedIcons.Settings,
-                label = stringResource(R.string.git_source_control_view_git_config),
-                onClick = onOpenConfig,
-                modifier = Modifier.size(32.dp),
-                tint = MaterialTheme.colorScheme.onSurface,
-                iconSize = DsRoundedIcons.fileTreeSize
-            )
         }
     }
 }
