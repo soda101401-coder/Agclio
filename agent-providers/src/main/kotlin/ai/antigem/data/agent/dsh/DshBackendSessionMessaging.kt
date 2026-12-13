@@ -303,7 +303,7 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
 
 internal fun DshBackendService.nativeRuntimeIdImpl(): String? {
     if (preferences.remoteBaseUrl.value.isNotBlank()) return null
-    return DshLocalRuntime.currentSession()?.runtimeId ?: DshLocalRuntime.status.value.runtimeId
+    return DshLocalRuntime.selectedSession(context)?.runtimeId
 }
 
 internal suspend fun DshBackendService.loadSessionMessagesImpl(sessionId: String): List<ChatMessage> {

@@ -306,8 +306,8 @@ class DshBackendService(
                 when (status.phase) {
                     DshLocalRuntime.Phase.RUNNING -> {
                         cancelAutoRestart()
-                        val currentKey = DshLocalRuntime.currentSession()?.let { localSessionKey(it) }
-                        val sessionChanged = currentKey != null && currentKey != connectedLocalSessionKey
+                        val currentKey = DshLocalRuntime.selectedSession(context)?.let { localSessionKey(it) } ?: return@collect
+                        val sessionChanged = currentKey != connectedLocalSessionKey
                         if ((!_connected.value || sessionChanged) && !userDisconnected.get()) {
                             connectLocal(autoInstallIfMissing = false)
                         }

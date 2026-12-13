@@ -356,6 +356,10 @@ object DshLocalRuntime {
     fun currentSession(): RunningSession? =
         daemon.currentSession()?.toRunningSession()
 
+    /** Never fall back to another distribution's process for a chat request. */
+    fun selectedSession(context: Context): RunningSession? =
+        daemon.currentSession(RuntimeEnvironments.current(context).id)?.toRunningSession()
+
     /**
      * Pre-warms local `dsh web` on app launch (matching AGY/Codex/OpenCode):
      * runs only when DSH is enabled, not pointing to a remote endpoint, and `@deepseek-ai/dsh`

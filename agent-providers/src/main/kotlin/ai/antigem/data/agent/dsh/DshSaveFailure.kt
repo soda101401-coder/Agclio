@@ -11,8 +11,10 @@ private val publishError = Regex(
 private const val SAVE_TITLE = "DSH 会话保存失败"
 private const val SAVE_MESSAGE = "当前环境无法写入会话文件（EXDEV）。本轮消息可能未保存，请先复制重要内容。"
 
+internal fun dshSessionSaveFailed(message: String): Boolean = publishError.containsMatchIn(message)
+
 internal fun dshSaveFailure(id: String, message: String, code: String? = null): StructuredBlock.ErrorDetail? {
-    if (!publishError.containsMatchIn(message)) return null
+    if (!dshSessionSaveFailed(message)) return null
     return StructuredBlock.ErrorDetail(
         id = id,
         title = SAVE_TITLE,
@@ -23,4 +25,4 @@ internal fun dshSaveFailure(id: String, message: String, code: String? = null): 
 }
 
 internal fun dshDisplayError(message: String): String =
-    if (publishError.containsMatchIn(message)) "$SAVE_TITLE：$SAVE_MESSAGE\n$message" else message
+    if (dshSessionSaveFailed(message)) "$SAVE_TITLE：$SAVE_MESSAGE\n$message" else message

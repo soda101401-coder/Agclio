@@ -79,6 +79,16 @@ internal fun DshBackendService.restoreBootCache() {
 internal fun DshBackendService.localSessionKey(session: DshLocalRuntime.RunningSession): String =
     "${session.runtimeId}:${session.port}:${session.launchToken}"
 
+private class ReadyDshRpc(val client: DshRpcClient, val runtimeId: String?)
+
+private fun DshBackendService.currentLocalRpc(): ReadyDshRpc? {
+    val client = rpc ?: return null
+    if (!_connected.value) return null
+    val active = DshLocalRuntime.selectedSession(context) ?: return null
+    if (localSessionKey(active) != connectedLocalSessionKey || rpc !== client) return null
+    return ReadyDshRpc(client, active.runtimeId)
+}
+
 internal fun DshBackendService.cancelAutoRestart() {
     synchronized(autoRestartLock) {
         autoRestartJob?.cancel()
@@ -110,7 +120,7 @@ internal fun DshBackendService.scheduleLocalAutoRestart() {
         autoRestartJob = scope.launch {
             delay(delayMs)
             if (userDisconnected.get() || DshLocalRuntime.usesRemoteEndpoint(context)) return@launch
-            if (_connected.value && rpc != null && DshLocalRuntime.currentSession() != null) return@launch
+            if (currentLocalRpc() != null) return@launch
             connectLocal(autoInstallIfMissing = false)
         }
     }
@@ -123,9 +133,7 @@ internal fun DshBackendService.scheduleLocalAutoRestart() {
  */
 internal suspend fun DshBackendService.connectLocalImpl(autoInstallIfMissing: Boolean = false): Result<Unit> = connectMutex.withLock {
     userDisconnected.set(false)
-    val activeSession = DshLocalRuntime.currentSession()
-    val activeKey = activeSession?.let { localSessionKey(it) }
-    if (_connected.value && rpc != null && activeKey != null && activeKey == connectedLocalSessionKey) {
+    if (currentLocalRpc() != null) {
         return@withLock Result.success(Unit)
     }
     return@withLock try {
@@ -218,7 +226,7 @@ internal suspend fun DshBackendService.onAppForegroundedImpl() {
         }
         return
     }
-    if (_connected.value && rpc != null && DshLocalRuntime.currentSession() != null) {
+    if (currentLocalRpc() != null) {
         mux?.reconnectNow()
         coroutineScope {
             launch { accountManager.refreshState(forceProfileRefresh = true) }
@@ -385,8 +393,9 @@ internal fun DshBackendService.startWatchingMcpServers(rpcClient: DshRpcClient) 
 }
 
 internal fun DshBackendService.isRecoverableLocalTransportFailure(e: Exception): Boolean {
-    if (e is IOException) return true
     val msg = e.message.orEmpty()
+    if (dshSessionSaveFailed(msg)) return false
+    if (e is IOException) return true
     return msg.contains("Failed to connect", ignoreCase = true) ||
         msg.contains("Connection refused", ignoreCase = true) ||
         msg.contains("connection reset", ignoreCase = true) ||
@@ -395,40 +404,41 @@ internal fun DshBackendService.isRecoverableLocalTransportFailure(e: Exception):
         msg.contains("not connected", ignoreCase = true)
 }
 
-internal suspend fun DshBackendService.ensureLocalRpcReady(): DshRpcClient? {
-    rpc?.let { existing ->
-        if (DshLocalRuntime.usesRemoteEndpoint(context) || DshLocalRuntime.currentSession() != null) {
-            return existing
-        }
-    }
-    if (DshLocalRuntime.usesRemoteEndpoint(context) || userDisconnected.get()) return rpc
-    if (!DshLocalRuntime.isAgentEnabled(context)) return rpc
+private suspend fun DshBackendService.ensureRpcBinding(): ReadyDshRpc? {
+    if (DshLocalRuntime.usesRemoteEndpoint(context)) return rpc?.let { ReadyDshRpc(it, null) }
+    if (userDisconnected.get()) return null
+    currentLocalRpc()?.let { return it }
+    if (!DshLocalRuntime.isAgentEnabled(context)) return null
     val installed = DshLocalRuntime.status.value.installed || probeLocalEngine().installed
-    if (!installed) return null
-    connectLocal(autoInstallIfMissing = false)
-    return rpc
+    if (!installed || connectLocal(autoInstallIfMissing = false).isFailure) return null
+    return currentLocalRpc()
 }
 
+internal suspend fun DshBackendService.ensureLocalRpcReady(): DshRpcClient? = ensureRpcBinding()?.client
+
 internal suspend fun <T> DshBackendService.withRpc(block: suspend (DshRpcClient) -> T): Result<T> {
-    val client = ensureLocalRpcReady() ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
+    val binding = ensureRpcBinding() ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
+    val client = binding.client
+    val origin = binding.runtimeId
     return try {
         Result.success(block(client))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (e: Exception) {
-        if (!DshLocalRuntime.usesRemoteEndpoint(context) &&
-            !userDisconnected.get() &&
-            isRecoverableLocalTransportFailure(e)
+        if (origin != null && !DshLocalRuntime.usesRemoteEndpoint(context) &&
+            !userDisconnected.get() && rpc === client &&
+            isRecoverableLocalTransportFailure(e) &&
+            ai.antigem.data.local.RuntimeEnvironments.current(context).id == origin
         ) {
-            val alive = DshLocalRuntime.currentSession() != null && DshLocalRuntime.probe(context).isRunning
-            if (!alive) {
+            val alive = DshLocalRuntime.selectedSession(context) != null && DshLocalRuntime.probe(context).isRunning
+            if (!alive && rpc === client) {
                 Log.w(TAG, "Local DSH died during RPC (${e.message}); restarting and retrying once")
                 disconnect(stopLocalEngine = false)
                 val recovered = connectLocal(autoInstallIfMissing = false)
-                val retryClient = rpc
-                if (recovered.isSuccess && retryClient != null) {
+                val retry = currentLocalRpc()
+                if (recovered.isSuccess && retry != null && retry.runtimeId == origin) {
                     return try {
-                        Result.success(block(retryClient))
+                        Result.success(block(retry.client))
                     } catch (retryCancelled: CancellationException) {
                         throw retryCancelled
                     } catch (retryErr: Exception) {

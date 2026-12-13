@@ -19,6 +19,7 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import ai.antigem.core.platform.R
 import ai.antigem.data.local.LocalCommandResult
+import ai.antigem.data.local.LinuxEnvironmentBusyException
 import ai.antigem.data.local.LinuxSystemManagement
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
@@ -214,7 +215,7 @@ object AdbConnectManager {
     fun refreshAndConnect() = scope.launch {
         _state.update { it.copy(refreshing = true) }
         try {
-            refreshNow()
+            if (!refreshNow()) return@launch
         } finally {
             _state.update { it.copy(refreshing = false) }
         }
@@ -226,28 +227,45 @@ object AdbConnectManager {
         connectJob = scope.launch { connectNow(null, quiet = true) }
     }
 
-    private suspend fun refreshNow() {
-        // Run adb itself: a present binary can still fail to start ("CANNOT LINK EXECUTABLE")
-        val found = shell("command -v adb >/dev/null 2>&1 || exit 127; adb version", 15)
-        val output = found.output.trim()
-        val works = found.exitCode == 0 && output.startsWith("Android Debug Bridge")
-        val broken = if (!works && found.exitCode != 127) output.ifBlank { appContext.getString(R.string.notification_adb_exited, found.exitCode) }.take(600) else null
-        _state.update { it.copy(adbInstalled = works, adbBroken = broken, adbVersion = output.lineSequence().firstOrNull()?.takeIf { works }) }
-        if (!works) {
+    /** A switch may reject a new lease or stop an already running probe. Neither means ADB broke. */
+    private suspend fun refreshNow(requireDevices: Boolean = true): Boolean {
+        var versionVerified = false
+        fun interrupted(): Boolean {
             _state.update { it.copy(devices = emptyList()) }
-            return
+            return versionVerified && !requireDevices
         }
-        // The server forks and lives on; its own stdio goes to /dev/null so it never holds our pipe open
-        shell("adb start-server >/dev/null 2>&1; true", 20)
-        _state.update { it.copy(devices = listDevices()) }
+        try {
+            val found = shell("command -v adb >/dev/null 2>&1 || exit 127; adb version", 15)
+            if (!remote && found.exitCode == 143) return interrupted()
+            val output = found.output.trim()
+            val works = found.exitCode == 0 && output.startsWith("Android Debug Bridge")
+            if (!works) {
+                val broken = if (found.exitCode == 127) null else
+                    output.ifBlank { appContext.getString(R.string.notification_adb_exited, found.exitCode) }.take(600)
+                _state.update { it.copy(adbInstalled = false, adbBroken = broken, adbVersion = null, devices = emptyList()) }
+                return false
+            }
+            versionVerified = true
+            _state.update { it.copy(adbInstalled = true, adbBroken = null, adbVersion = output.lineSequence().first()) }
+            // Never run a shell command inside StateFlow.update: its lambda may be retried.
+            val server = shell("adb start-server >/dev/null 2>&1; true", 20)
+            if (!remote && server.exitCode == 143) return interrupted()
+            val devices = queryDevices() ?: return interrupted()
+            _state.update { it.copy(devices = devices) }
+            return true
+        } catch (_: LinuxEnvironmentBusyException) {
+            return interrupted()
+        }
     }
 
-    private suspend fun listDevices(): List<Device> =
-        adb("devices").output.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("List of devices") && !it.startsWith("*") }
-            .mapNotNull { line -> line.split(Regex("\\s+")).takeIf { it.size >= 2 }?.let { Device(it[0], it[1]) } }
-            .toList()
+    private suspend fun listDevices(): List<Device> = queryDevices().orEmpty()
+
+    private suspend fun queryDevices(): List<Device>? =
+        adb("devices").takeIf { it.exitCode == 0 }?.output?.lineSequence()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() && !it.startsWith("List of devices") && !it.startsWith("*") }
+            ?.mapNotNull { line -> line.split(Regex("\\s+")).takeIf { it.size >= 2 }?.let { Device(it[0], it[1]) } }
+            ?.toList()
 
     fun installAdb() {
         if (installJob?.isActive == true) return
@@ -288,8 +306,7 @@ object AdbConnectManager {
             }
             appendInstallLog("$ $command")
             val result = shell(command, 900) { line -> if (line.isNotBlank()) appendInstallLog(line) }
-            refreshNow()
-            val ok = _state.value.adbInstalled == true
+            val ok = refreshNow(requireDevices = false)
             _state.update {
                 it.copy(installing = false, installError = if (ok) null else appContext.getString(R.string.notification_adb_install_log, result.exitCode))
             }
@@ -387,7 +404,7 @@ object AdbConnectManager {
     /** The connected device, connecting first when it was paired and Wireless debugging is on. Null when adb isn't usable. */
     suspend fun ensureConnected(): Device? {
         if (!::appContext.isInitialized) return null
-        refreshNow()
+        if (!refreshNow()) return null
         _state.value.connectedDevice?.let { return it }
         if (_state.value.adbInstalled != true || !_state.value.pairedOnce || !isWirelessDebuggingOn(appContext)) return null
         connectNow(null, quiet = true)
@@ -408,7 +425,7 @@ object AdbConnectManager {
         if (!s.autoReconnect || !s.pairedOnce || autoConnectJob?.isActive == true || pairingJob?.isActive == true) return
         autoConnectJob = scope.launch {
             delay(1500) // let adbd come up and advertise itself
-            refreshNow()
+            if (!refreshNow()) return@launch
             if (_state.value.adbInstalled != true || _state.value.connectedDevice != null) return@launch
             Log.d(TAG, "Wireless debugging is on, reconnecting")
             connectNow(null, quiet = true)
