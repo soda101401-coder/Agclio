@@ -6,6 +6,7 @@ import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -289,27 +290,34 @@ private fun dsKeyboardFocusBorder(): Color =
     if (LocalInputModeManager.current.inputMode == InputMode.Touch) Color.Transparent
     else dsHighContrastFill()
 
-/** Soft recessed fill for form inputs; stays visibly distinct on both white cards and grouped canvas. */
+private val DsFieldCornerRadius = 12.dp
+private val DsFieldFocusBorderWidth = 1.25.dp
+private val DsFieldFocusHaloSpread = 3.dp
+
+/** Clean surface fill for bordered form inputs: pure white in light mode, crisp recessed dark in dark mode. */
 @Composable
 fun dsFieldContainerColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
-    return if (isDark) colors.surfaceContainerHigh
-    else lerp(dsGroupedCardColor(), colors.onSurface, 0.055f)
+    return if (isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
 }
 
-/** Shared soft-filled input palette: borderless at rest in light mode, crisp focus ring when active. */
+/** Shared crisp-outlined input palette: clean surface + 1dp hairline at rest, high-contrast border and soft halo on focus. */
 @Composable
 fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFieldColors {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val card = dsGroupedCardColor()
     val resolvedBase = if (containerColor == card) dsFieldContainerColor() else containerColor
-    val focusedFill = if (isDark) colors.surfaceContainerHighest else card
-    val errorFill = lerp(resolvedBase, colors.errorContainer, 0.35f)
+    val focusedFill = if (isDark) colors.surfaceContainer else resolvedBase
+    val errorFill = lerp(resolvedBase, colors.errorContainer, 0.25f)
     val text = dsReadableForeground(resolvedBase, colors.onSurface)
     val hint = dsReadableForeground(resolvedBase, colors.onSurfaceVariant)
-    val disabledFill = dsDisabledActionFill(resolvedBase, colors.surface, AgclioDesign.alpha.secondaryText)
+    val disabledFill = if (isDark) {
+        dsDisabledActionFill(resolvedBase, colors.surface, AgclioDesign.alpha.secondaryText)
+    } else {
+        lerp(resolvedBase, colors.onSurface, 0.04f)
+    }
     val disabledText = dsReadableForeground(disabledFill, colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), 3f)
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = focusedFill,
@@ -333,8 +341,8 @@ fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFiel
         focusedTrailingIconColor = dsReadableForeground(focusedFill, colors.onSurfaceVariant, 3f),
         unfocusedTrailingIconColor = dsReadableForeground(resolvedBase, colors.onSurfaceVariant, 3f),
         focusedBorderColor = dsHighContrastFill().copy(alpha = 0.85f),
-        unfocusedBorderColor = if (isDark) colors.outlineVariant.copy(alpha = 0.28f) else Color.Transparent,
-        disabledBorderColor = if (isDark) colors.outlineVariant.copy(alpha = 0.16f) else Color.Transparent,
+        unfocusedBorderColor = colors.onSurface.copy(alpha = if (isDark) 0.14f else 0.11f),
+        disabledBorderColor = colors.onSurface.copy(alpha = if (isDark) 0.08f else 0.07f),
         errorBorderColor = colors.error,
         cursorColor = dsReadableForeground(focusedFill, dsHighContrastFill(), 3f),
         errorCursorColor = dsReadableForeground(errorFill, colors.error, 3f)
@@ -386,18 +394,49 @@ private fun DsFieldFrame(
         focused -> colors.focusedTrailingIconColor
         else -> colors.unfocusedTrailingIconColor
     }
+    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
+    val floatSpec = AppMotion.standardTween<Float>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
     val animatedFillState = animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "dsFieldFill")
     val animatedBorderState = animateColorAsState(targetValue = targetBorder, animationSpec = colorSpec, label = "dsFieldBorder")
-    val borderWidth = if (focused || isError) 1.5.dp else AgclioDesign.borders.hairline
+    val targetHaloAlpha = when {
+        !enabled -> 0f
+        focused && isError -> if (isDark) 0.22f else 0.14f
+        focused -> if (isDark) 0.18f else 0.10f
+        else -> 0f
+    }
+    val animatedHaloAlphaState = animateFloatAsState(targetValue = targetHaloAlpha, animationSpec = floatSpec, label = "dsFieldHalo")
+    val haloColor = if (isError) colors.errorIndicatorColor else colors.focusedIndicatorColor
+    val borderWidth = if (focused || isError) DsFieldFocusBorderWidth else AgclioDesign.borders.thin
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(shape)
             .drawBehind {
                 val outline = shape.createOutline(size, layoutDirection, this)
+                val haloAlpha = animatedHaloAlphaState.value
+                if (haloAlpha > 0.001f) {
+                    val spreadPx = DsFieldFocusHaloSpread.toPx()
+                    val haloFill = haloColor.copy(alpha = haloAlpha)
+                    val haloSize = Size(size.width + spreadPx * 2f, size.height + spreadPx * 2f)
+                    when (outline) {
+                        is Outline.Rounded -> {
+                            val rr = outline.roundRect
+                            val radius = CornerRadius(
+                                rr.topLeftCornerRadius.x + spreadPx,
+                                rr.topLeftCornerRadius.y + spreadPx
+                            )
+                            drawRoundRect(haloFill, Offset(-spreadPx, -spreadPx), haloSize, radius)
+                        }
+                        is Outline.Rectangle -> drawRect(haloFill, Offset(-spreadPx, -spreadPx), haloSize)
+                        is Outline.Generic -> drawOutline(
+                            outline = outline,
+                            color = haloFill,
+                            style = Stroke(width = spreadPx * 2f)
+                        )
+                    }
+                }
                 drawOutline(outline = outline, color = animatedFillState.value)
                 val borderColor = animatedBorderState.value
                 if (borderColor.alpha > 0.001f) {
@@ -419,6 +458,7 @@ private fun DsFieldFrame(
                     }
                 }
             }
+            .clip(shape)
             .padding(
                 start = if (leadingIcon != null) 12.dp else 14.dp,
                 end = if (trailingIcon != null) 2.dp else 14.dp
@@ -458,7 +498,7 @@ private fun DsFieldFrame(
     }
 }
 
-/** Standard text field with a quiet external label, soft inset fill, crisp focus ring and native IME support. */
+/** Standard text field with a quiet external label, crisp hairline border, soft focus halo and native IME support. */
 @Composable
 fun DsTextField(
     value: String,
@@ -478,7 +518,7 @@ fun DsTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(AgclioDesign.radii.md),
+    shape: Shape = RoundedCornerShape(DsFieldCornerRadius),
     colors: TextFieldColors = dsTextFieldColors()
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -578,7 +618,7 @@ fun DsTextField(
                 DsFieldFrame(
                     focused = focused, enabled = true, isError = isError,
                     isEmpty = value.text.isEmpty(), singleLine = true,
-                    shape = RoundedCornerShape(AgclioDesign.radii.md), colors = colors,
+                    shape = RoundedCornerShape(DsFieldCornerRadius), colors = colors,
                     placeholder = null, textStyle = inputStyle,
                     leadingIcon = null, trailingIcon = null, innerTextField = innerTextField
                 )
@@ -627,7 +667,7 @@ fun DsStateTextField(
             DsFieldFrame(
                 focused = focused, enabled = enabled, isError = false,
                 isEmpty = state.text.isEmpty(), singleLine = maxLines == 1,
-                shape = RoundedCornerShape(AgclioDesign.radii.md), colors = colors,
+                shape = RoundedCornerShape(DsFieldCornerRadius), colors = colors,
                 placeholder = placeholder, textStyle = resolvedStyle,
                 leadingIcon = null, trailingIcon = null, innerTextField = innerTextField
             )
