@@ -223,8 +223,7 @@ fun Modifier.dsMaterialBackdrop(
     val surfaceAlpha = rawTintAlpha.coerceIn(MIN_SURFACE_ALPHA, 1f)
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     if ((!isLiquidGlass && !ThemeManager.frostedGlassEnabled) || (state == null && liquidBackdrop == null)) {
-        return dsTouchGlow(shape = shape, pressedScale = pressedScale)
-            .clip(shape)
+        return clip(shape)
             .background(base.copy(alpha = surfaceAlpha))
             .dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
@@ -272,8 +271,7 @@ fun Modifier.dsMaterialBackdrop(
         }
     }
     if (state == null) {
-        return dsTouchGlow(shape = shape, pressedScale = pressedScale)
-            .clip(shape)
+        return clip(shape)
             .background(base.copy(alpha = surfaceAlpha))
             .dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
@@ -423,10 +421,10 @@ fun Modifier.dsEdgeMaterial(
             fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = tintAlpha)))
         }
     }
-    val veilScale = (1f - transparencyRatio * 0.50f).coerceIn(0.65f, 1f)
+    val veilScale = (1f - transparencyRatio * 0.35f).coerceIn(0.75f, 1f)
     val edgeVeil = remember(base, edge, isDark, clampedSolid, veilScale) {
-        val peak = (if (isDark) 0.78f else 0.74f) * veilScale
-        val mid = (if (isDark) 0.32f else 0.28f) * veilScale
+        val peak = (if (isDark) 0.90f else 0.92f) * veilScale
+        val mid = (if (isDark) 0.44f else 0.46f) * veilScale
         when (edge) {
             DsEdge.Top -> Brush.verticalGradient(
                 0f to base.copy(alpha = peak),

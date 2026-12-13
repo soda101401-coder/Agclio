@@ -98,13 +98,11 @@ fun DsCircleIconButton(
     val useLiquidCapsulePress = separatedSurface && containerColor.alpha > 0f
     val backdropMod = when {
         glass -> Modifier.dsMaterialBackdrop(CircleShape, containerColor, pressedScale = if (animatePress) 1.10f else 1f)
-        useLiquidCapsulePress -> Modifier
-            .dsTouchGlow(shape = CircleShape, pressedScale = if (animatePress) 1.10f else 1f)
-            .dsSubtleSpecularHighlight(CircleShape)
+        useLiquidCapsulePress -> Modifier.dsSubtleSpecularHighlight(CircleShape)
         else -> Modifier
     }
     val interaction = remember { MutableInteractionSource() }
-    val pressModifier = if (animatePress && !useLiquidCapsulePress) Modifier.pressScaleFeedback(interaction) else Modifier
+    val pressModifier = if (animatePress && !glass) Modifier.pressScaleFeedback(interaction) else Modifier
     if (onLongClick != null) {
         Surface(
             shape = CircleShape, color = surfaceColor, shadowElevation = 0.dp, border = border,
@@ -191,9 +189,7 @@ fun DsTopBarCapsuleSurface(
     } else Modifier
     val backdropMod = when {
         glass && backdropBase != null -> Modifier.dsMaterialBackdrop(CircleShape, backdropBase, pressedScale = 1.06f)
-        backdropBase != null && backdropBase.alpha > 0f -> Modifier
-            .dsTouchGlow(shape = CircleShape, pressedScale = 1.06f)
-            .dsSubtleSpecularHighlight(CircleShape)
+        backdropBase != null && backdropBase.alpha > 0f -> Modifier.dsSubtleSpecularHighlight(CircleShape)
         else -> Modifier
     }
     Surface(

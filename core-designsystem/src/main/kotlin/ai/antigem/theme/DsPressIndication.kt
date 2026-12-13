@@ -5,8 +5,6 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
@@ -49,13 +47,11 @@ private class DsPressIndicationNode(
     private val highlightProgress = Animatable(0f, 0.001f)
     private val pressInSpec = AppMotion.Springs.tactileHighlightEnter()
     private val pressOutSpec = AppMotion.Springs.tactileHighlightExit()
-    private var pressPosition: Offset = Offset.Unspecified
     private var animJob: Job? = null
     private var pressCount: Int = 0
 
     override fun onAttach() {
         pressCount = 0
-        pressPosition = Offset.Unspecified
         animJob?.cancel()
         animJob = null
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -66,7 +62,6 @@ private class DsPressIndicationNode(
                 val reduced = currentValueOf(LocalReducedMotion)
                 when (interaction) {
                     is PressInteraction.Press -> {
-                        pressPosition = interaction.pressPosition
                         pressCount++
                         if (pressCount == 1) {
                             animateHighlight(target = 1f, pressing = true, reduced = reduced)
@@ -86,7 +81,6 @@ private class DsPressIndicationNode(
 
     override fun onDetach() {
         pressCount = 0
-        pressPosition = Offset.Unspecified
         animJob?.cancel()
         animJob = null
     }
@@ -110,25 +104,7 @@ private class DsPressIndicationNode(
         if (!isAttached) return
         val progress = highlightProgress.value
         if (progress > 0.001f && size.width > 0f && size.height > 0f) {
-            val baseAlpha = pressedAlpha * 0.45f * progress
-            drawRect(color = color.copy(alpha = baseAlpha))
-            val center = if (pressPosition != Offset.Unspecified) {
-                pressPosition
-            } else {
-                Offset(size.width / 2f, size.height / 2f)
-            }
-            val radius = (maxOf(size.width, size.height) * 0.85f).coerceAtLeast(1f)
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        color.copy(alpha = (pressedAlpha * 1.15f * progress).coerceAtMost(0.32f)),
-                        color.copy(alpha = pressedAlpha * 0.35f * progress),
-                        color.copy(alpha = 0f),
-                    ),
-                    center = center,
-                    radius = radius,
-                )
-            )
+            drawRect(color = color.copy(alpha = pressedAlpha * progress))
         }
     }
 }
