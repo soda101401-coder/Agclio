@@ -122,8 +122,10 @@ int main(int argc, char **argv) {
     CHECK(fstat(before, &a) == 0 && a.st_nlink == 1);
     CHECK(close(before) == 0);
 
-    /* Same host binding: either real link or real denial, never conversion.
-     * Android-side lstat of both paths remains a mandatory independent check. */
+    /* Tracked writable projects must provide hardlink semantics. Other
+     * bindings may reject native links. Inspect the backing separately. */
+    int project = !strncmp(argv[2], "/opt/agclio/projects/", sizeof("/opt/agclio/projects/") - 1) ||
+                  !strncmp(argv[2], "/workspace/", sizeof("/workspace/") - 1);
     CHECK(create(bind, "occupied", 'K'));
     CHECK(linkat(bind, "bind-source", bind, "occupied", 0) == -1 && errno == EEXIST);
     CHECK(contents(bind, "occupied", 'K'));
@@ -135,14 +137,25 @@ int main(int argc, char **argv) {
     if (rc == 0) {
         CHECK(fstatat(bind, "bind-alias", &b, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(b.st_mode));
         CHECK(a.st_ino == b.st_ino && a.st_dev == b.st_dev);
+        CHECK(a.st_nlink == 2 && b.st_nlink == 2);
+        int writer = openat(bind, "bind-alias", O_WRONLY | O_NOFOLLOW);
+        CHECK(writer >= 0 && write(writer, "W", 1) == 1 && close(writer) == 0);
+        CHECK(contents(bind, "bind-source", 'W'));
+        CHECK(linkat(bind, "bind-alias", bind, "third", 0) == 0);
+        CHECK(fstatat(bind, "third", &b, AT_SYMLINK_NOFOLLOW) == 0 && b.st_nlink == 3);
         CHECK(unlinkat(bind, "bind-alias", 0) == 0);
+        CHECK(renameat(bind, "third", bind, "moved") == 0);
+        CHECK(contents(bind, "moved", 'W'));
+        CHECK(unlinkat(bind, "moved", 0) == 0);
+        CHECK(fstatat(bind, "bind-source", &b, AT_SYMLINK_NOFOLLOW) == 0 && b.st_nlink == 1);
     } else {
+        CHECK(!project);
         CHECK(link_error == EXDEV || link_error == EPERM || link_error == EACCES ||
               link_error == EOPNOTSUPP);
         CHECK(fstatat(bind, "bind-alias", &b, AT_SYMLINK_NOFOLLOW) == -1 && errno == ENOENT);
         printf("native-bind-link errno=%d\n", link_error);
     }
-    CHECK(contents(bind, "bind-source", 'B'));
+    CHECK(contents(bind, "bind-source", rc == 0 ? 'W' : 'B'));
     CHECK(unlinkat(root, "root-alias", 0) == 0);
     CHECK(unlinkat(bind, "bind-source", 0) == 0);
     close(root);

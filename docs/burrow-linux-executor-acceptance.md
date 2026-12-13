@@ -11,7 +11,7 @@
 
 Burrow `src/l2s.c` 和锁定 PRoot 都使用 `.l2s.` 中间链与四位计数后缀，但它们不是仅凭名称就可登记为同一格式：
 
-- Agclio 的 Burrow 在 rootfs 的 `/.l2s` 中创建新链。外部绑定只尝试原生硬链接，拒绝时不在绑定内创建模拟链；PRoot 还支持由 `PROOT_L2S_DIR` 指定的 host backing directory，并用已打开的目录 fd 保护后续操作。
+- Agclio 的 Burrow 在 rootfs 的 `/.l2s` 中创建新链。同一可写项目挂载内的普通文件允许使用该存储，其他外部绑定只尝试原生硬链接；PRoot 还支持由 `PROOT_L2S_DIR` 指定的 host backing directory，并用已打开的目录 fd 保护后续操作。
 - Agclio 的 Burrow 后缀和计数上限为 9999；锁定 PRoot 的链、计数增长和冲突处理范围不同。
 - Burrow 使用 seccomp/SIGSYS 处理 guest syscall；PRoot 的 `link2symlink` 在 supervisor 中翻译 syscall。两者需要真实运行夹具验证 `stat/readlink`、rename/unlink、成员 link 和并发计数更新。
 - Agclio 的 scoped hardlink patch 仍是未接受候选，Burrow 不得读取或写入该候选的外部 managed backing。
@@ -31,10 +31,11 @@ Burrow `src/l2s.c` 和锁定 PRoot 都使用 `.l2s.` 中间链与四位计数后
 | 0010 | 相邻共享内存映射 | 同一段连续挂载两次，先卸载低地址，高地址仍可读且能独立卸载。另测 mprotect 拆分后的单次挂载能完整卸载。 |
 | 0011 | openat2 与绑定目录 linkat | 在无嵌套挂载的目录 FD 下检查 BENEATH 内部相对链接、越界拒绝、IN_ROOT、NO_SYMLINKS、NO_MAGICLINKS 和 open_how 长度。绑定内目标已存在应为 EEXIST，源缺失应为 ENOENT。 |
 | 0012 | openat2 打开模拟硬链接 | `openat2-hardlink` 检查双成员和删除别名后的单成员，核对 inode、计数、内容和 O_PATH 类型。真实符号链接仍受 NO_SYMLINKS 限制，独占创建保留 EEXIST。 |
+| 0013 | 项目目录硬链接 | 在可写项目挂载下建空测试目录作为 bind 参数。检查共享写入、第三个链接、重命名、删除和计数。宿主侧核对项目内无 `.l2s.*` 文件，切换执行器前还原可读文件。 |
 
 0012 仅处理 rootfs 路径末尾由 Burrow 管理的普通文件。内核按原始范围固定末项，执行器核对私有存储目录、两级链接格式和文件 inode 后再打开。外部绑定、仅缓存查找和目录请求不使用这条路径。旧环境迁移导致 inode 与存储名不一致时，受限打开会拒绝该链。
 
-受限打开固定目录 FD，由内核按原始路径解析。无法用一次内核查找表达的虚拟挂载、部分绝对路径或系统禁止读取自身参数时返回 ENOSYS，供调用方回退。绑定目录拒绝原生硬链接时仍保留 EXDEV 复制回退信号，由调用方决定是否复制。
+受限打开固定目录 FD，由内核按原始路径解析。无法用一次内核查找表达的虚拟挂载、部分绝对路径或系统禁止读取自身参数时返回 ENOSYS，供调用方回退。0013 在同一可写 `/opt/agclio/projects` 或 `/workspace` 挂载内，原生 linkat 返回 EACCES 或 EPERM 时，复用 rootfs 私有存储和锁。父目录按挂载根固定，拒绝经过符号链接的父目录。普通单链接文件通过 RENAME_EXCHANGE 原子替换为成员，后续链接共享 inode。其他挂载保留 EXDEV 回退。项目文件在宿主侧可见为指向私有存储的符号链接，依赖下述维护流程。
 
 0006 使用实际描述符路径识别可能的模拟硬链接，普通单链接文件的 fstat 也可能增加一次读取。验收时单列 fstat 成本。模拟链更新仍是多次文件操作，需在隔离环境注入空间不足、锁不可用和异常终止，检查悬空成员、孤立 backing 和计数。0008 依赖 Linux 映射持有打开文件描述及其共享锁，沿用延迟回收，未实现精确的 shm_nattch 统计。
 

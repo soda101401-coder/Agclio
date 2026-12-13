@@ -89,6 +89,10 @@
       {
         "file": "0012-open-scoped-hardlink-members.patch",
         "sha256": "fc8a45a1a70042f2a1ba225f7fe47f680228403a0a07d29d2360b8a7455b4f1b"
+      },
+      {
+        "file": "0013-emulate-project-hardlinks.patch",
+        "sha256": "707474115bbdcbe029dadcb1ea6e2c957301f65fe653adc11c72f1f5edc4f648"
       }
     ]
   },

@@ -1,0 +1,204 @@
+diff --git a/src/burrow.h b/src/burrow.h
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -334,7 +334,8 @@
+ void l2s_stat_final(const char* host, struct kstat* st);
+ void l2s_statx_final(const char* host, struct kstatx* stx);
+ long l2s_scoped_open(long base, const char* path, struct open_how how);
+-long l2s_link(const char* old, const char* new);
++int project_bind(const struct bind* b);
++long l2s_link(const char* old, const char* new, const struct bind* project);
+ long l2s_unlink(const char* host, long flags);
+ long l2s_rename(const char* from, const char* to, long flags);
+ int l2s_target(const char* t); /* whether the symlink content @t names a faked hard link */
+diff --git a/src/l2s.c b/src/l2s.c
+--- a/src/l2s.c
++++ b/src/l2s.c
+@@ -12,8 +12,8 @@
+  * New chains keep their intermediate and file in the rootfs's /.l2s, named
+  * after the inode, so a link never adds or renames entries in the directory
+  * linked from: copies with hard links (cp -al, rsync -H, pressure-vessel)
+- * walk it as they link. Where the rootfs is another filesystem, the chain
+- * stays beside the file, as proot made it.
++ * walk it as they link. Project aliases use the same private store.
++ * Cross-filesystem moves fail without creating a store in the project.
+  */
+
+ #include "burrow.h"
+@@ -211,7 +211,7 @@
+     return r;
+ }
+
+-/* Caller has excluded binds. Keep the kernel's original scope on the entire
++/* Rootfs or a writable project bind. Keep the kernel's original scope on the entire
+  * guest walk, including the lookup pinning the final component itself. */
+ long l2s_scoped_open(long base, const char* path, struct open_how how) {
+     if ((how.resolve & 0x20 /* CACHED */) || (how.flags & O_DIRECTORY) ||
+@@ -417,9 +417,62 @@
+     return r;
+ }
+
++/* Only Agclio's tracked project mounts participate in persistent link
++ * recovery. Never move agent data, tool binds or arbitrary host files. */
++int project_bind(const struct bind* b) {
++    return b && !b->readonly && !b->walked &&
++           (same(b->guest, "/opt/agclio/projects") || same(b->guest, "/workspace"));
++}
++
++/* Bind suffixes normally go straight to the kernel. Pin both parents
++ * before conversion, without following directory symlinks out of the bind. */
++static long project_path(const struct bind* b, const char* path, char* out) {
++    const char* leaf = base_name(path);
++    if (!starts_with(path, b->host) || path[b->host_length] != '/' ||
++        !*leaf || same(leaf, ".") || same(leaf, "..")) return -EXDEV;
++    struct open_how dir = {O_PATH | O_DIRECTORY | O_CLOEXEC, 0, 0};
++    long anchor = sys(NR_openat2, AT_FDCWD, b->host, &dir, sizeof(dir));
++    if (anchor < 0) return anchor == -ENOSYS ? -EXDEV : anchor;
++    const char* rel = path + b->host_length + 1;
++    while (*rel == '/') rel++;
++    long fd = anchor;
++    if (leaf > rel) {
++        long n = leaf - rel;
++        memcpy(out, rel, n);
++        out[n] = 0;
++        dir.resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | 1 /* NO_XDEV */;
++        fd = sys(NR_openat2, anchor, out, &dir, sizeof(dir));
++        sys(NR_close, anchor, 0, 0, 0);
++        if (fd < 0) return fd == -ELOOP ? -EXDEV : fd;
++    }
++    memcpy(out, "/proc/self/fd/", 14);
++    char* end = format_unsigned(out + 14, (unsigned long) fd);
++    *end++ = '/';
++    if (copy(end, PATH_MAX - (end - out), leaf) < 0) {
++        sys(NR_close, fd, 0, 0, 0);
++        return -ENAMETOOLONG;
++    }
++    return fd;
++}
++
++/* Stage both store entries first. The exchange publishes the source alias
++ * and preserves the original inode in one operation, even on interruption. */
++static long project_chain(const char* old, const char* intermediate, const char* final) {
++    long r = sys(NR_symlinkat, intermediate, AT_FDCWD, final, 0);
++    if (r < 0) return r;
++    r = sys(NR_symlinkat, final, AT_FDCWD, intermediate, 0);
++    if (r == 0) {
++        r = move_name(old, final, 2 /* RENAME_EXCHANGE */);
++        if (r == 0) return 0;
++        sys(NR_unlinkat, AT_FDCWD, intermediate, 0, 0);
++    }
++    sys(NR_unlinkat, AT_FDCWD, final, 0, 0);
++    return r;
++}
++
+ /* Moves @old to the file of a new chain named after @name in the directory
+  * of the first @dir_length bytes of @dir. */
+-static long new_chain(const char* old, const char* dir, long dir_length, const char* name, char* intermediate,
++static long new_chain(int project, const char* old, const char* dir, long dir_length, const char* name, char* intermediate,
+                       char* final) {
+     long n = dir_length + (long) sizeof(PREFIX) - 1 + length_of(name);
+     if (n + 10 >= PATH_MAX) return -ENAMETOOLONG;
+@@ -437,12 +490,12 @@
+         if (r != -ENOENT) return r;
+         memcpy(final, intermediate, n + 4);
+         memcpy(final + n + 4, ".0002", 6);
+-        r = move_name(old, final, 1 /* NOREPLACE */);
++        r = project ? project_chain(old, intermediate, final) : move_name(old, final, 1 /* NOREPLACE */);
+         if (r != -17 /* EEXIST */) return r;
+     }
+ }
+
+-long l2s_link(const char* old, const char* new) {
++static long link_paths(const char* old, const char* new, int project) {
+     char intermediate[PATH_MAX], final[PATH_MAX], next[PATH_MAX];
+     struct kstat st;
+     long lock = l2s_lock();
+@@ -457,7 +510,15 @@
+         goto out;
+     }
+     if (((st.mode & S_IFMT) == S_IFLNK && resolve_link(old, intermediate, final)) ||
+-        resolve_member(old, intermediate, final)) {
++        (!project && resolve_member(old, intermediate, final))) {
++        if (project) {
++            long n = length_of(intermediate);
++            if (!store_member(intermediate) || length_of(final) != n + 5 ||
++                !starts_with(final, intermediate) || !four_digits(final + n + 1)) {
++                r = -EXDEV;
++                goto out;
++            }
++        }
+         long next_count = count_of(final) + 1;
+         if (next_count > MAX_L2S_LINKS) {
+             r = -EMLINK;
+@@ -466,7 +527,7 @@
+         with_count(final, next_count, next);
+         if ((r = change_count(intermediate, final, next)) < 0) goto out;
+     } else {
+-        if (!in_rootfs_host(old)) {
++        if (project ? ((st.mode & S_IFMT) != S_IFREG || st.nlink != 1) : !in_rootfs_host(old)) {
+             r = -EXDEV;
+             goto out;
+         }
+@@ -479,10 +540,11 @@
+         }
+         memcpy(store, cfg.root, cfg.root_length);
+         memcpy(store + cfg.root_length, "/" STORE "/", n - cfg.root_length + 1);
+-        r = new_chain(old, store, n, ino, intermediate, final);
++        r = new_chain(project, old, store, n, ino, intermediate, final);
+         if (r == -ENOENT && sys(NR_mkdirat, AT_FDCWD, store, 0700, 0) == 0)
+-            r = new_chain(old, store, n, ino, intermediate, final);
++            r = new_chain(project, old, store, n, ino, intermediate, final);
+         if (r < 0) goto out;
++        if (project) goto publish;
+         r = sys(NR_symlinkat, final, AT_FDCWD, intermediate, 0);
+         if (r == 0) {
+             r = sys(NR_symlinkat, intermediate, AT_FDCWD, old, 0);
+@@ -493,9 +555,22 @@
+             goto out;
+         }
+     }
++publish:
+     r = sys(NR_symlinkat, intermediate, AT_FDCWD, new, 0);
+     if (r < 0 && l2s_release_locked(intermediate) < 0) r = -EIO;
+ out:
+     l2s_unlock(lock);
+     return r;
+ }
++
++long l2s_link(const char* old, const char* new, const struct bind* project) {
++    if (!project) return link_paths(old, new, 0);
++    char from[PATH_MAX], to[PATH_MAX];
++    long src = project_path(project, old, from);
++    if (src < 0) return src;
++    long dst = project_path(project, new, to);
++    long r = dst < 0 ? dst : link_paths(from, to, 1);
++    if (dst >= 0) sys(NR_close, dst, 0, 0, 0);
++    sys(NR_close, src, 0, 0, 0);
++    return r;
++}
+diff --git a/src/path.c b/src/path.c
+--- a/src/path.c
++++ b/src/path.c
+@@ -682,7 +682,7 @@
+      * to leave the translated subtree and resolve in the Android namespace. */
+     int implicit = !(how.resolve & (RESOLVE_BENEATH | RESOLVE_IN_ROOT));
+     if (implicit) how.resolve |= RESOLVE_BENEATH;
+-    r = !binding
++    r = !binding || project_bind(binding)
+         ? l2s_scoped_open(base, path, how)
+         : sys(NR_openat2, base, path, &how, sizeof(how));
+     if (implicit && r == -EXDEV && !(how.resolve & 1 /* NO_XDEV */)) return -ENOSYS;
+diff --git a/src/trap.c b/src/trap.c
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -1434,7 +1434,9 @@
+         if (from_mount != guest_mount_id(to_guest)) return -EXDEV;
+         r = sys6(NR_linkat, AT_FDCWD, (long) from, AT_FDCWD, (long) to, flags & AT_SYMLINK_FOLLOW, 0);
+         if (r == -EACCES || r == -EPERM) {
+-            if (from_mount == -1) return l2s_link(from, to);
++            if (from_mount == -1) return l2s_link(from, to, 0);
++            if (from_mount >= 0 && project_bind(&cfg.binds[from_mount]))
++                return l2s_link(from, to, &cfg.binds[from_mount]);
+             /* Some Android policies deny linkat before checking the names.
+              * Preserve missing-source and collision errors before asking
+              * package managers to retry using their own copy fallback. */

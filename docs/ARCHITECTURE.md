@@ -45,6 +45,7 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 - APP 负责环境、CLI 安装库存、用户操作与展示；通过公共桥接及 Agent 原生协议调用执行能力。Rust 负责底层执行与必要的连接管理；原生 CLI 负责自身业务及状态。
 - 当前支持独立 Linux 和远程环境；本机提供 Burrow、Crest、PRoot。自动模式保留已有执行器归属和硬链接格式；无归属且格式中性的环境依次预检 Burrow、Crest、PRoot。Termux 和 rooted chroot 已退役，旧环境数据仍须保留或迁移。环境管理位于 `core-platform`，受管 daemon 按 `runtimeId` 隔离。
+- Burrow 在同一可写项目挂载内优先使用原生硬链接。宿主拒绝时，普通文件复用 rootfs 的 `/.l2s` 存储。项目目录只保留成员，环境更换前由 `recoverPersistentLinks` 还原。跨挂载仍返回 `EXDEV`。
 - `AgentPersistentStorage` 按 profile 管理 Agent 持久数据，与 rootfs、执行器和 CLI 安装独立；`AttachedFiles` 管理会话附件，`CacheJanitor` 管理临时缓存。缓存清理与环境重装不触碰持久数据。附件按原生能力直接输入，必要时复用所属环境文件服务，不向 CLI 暴露 APP 私有路径。
 
 ### 本机 Linux 与 Shizuku

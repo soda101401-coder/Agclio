@@ -2,6 +2,8 @@
 
 Use the terminal in the selected independent Linux environment, or open an SSH tab for a remote host. Install packages using that environment's package manager.
 
+When Android denies hard links, Burrow can emulate them within a writable project mount. Keep both names under the same mount. Use Agclio’s environment controls to switch executors or replace Linux so the app can restore linked files before removing the old filesystem.
+
 ---
 
 ## ⌨️ 1. Accessing the Terminal

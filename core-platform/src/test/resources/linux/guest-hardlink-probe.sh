@@ -56,12 +56,21 @@ if test "$#" -gt 0; then
     test -z "$(ls -A "$shared")"
     printf shared > "$shared/source"
     if ln survivor "$shared/cross-link"; then exit 1; fi
-    # A direct native hardlink may legitimately fail on Android. The
-    # independent host inspection must verify it never became a symlink.
-    if test -f "$shared/source"; then
-        ln "$shared/source" "$shared/native-link" || :
-        test ! -L "$shared/source"
-        test ! -L "$shared/native-link"
-    fi
+    case "$shared" in
+        /opt/agclio/projects/*|/workspace/*)
+            ln "$shared/source" "$shared/alias"
+            test "$(stat -c '%d:%i:%h' "$shared/source")" = "$(stat -c '%d:%i:%h' "$shared/alias")"
+            test "$(stat -c %h "$shared/source")" = 2
+            printf changed > "$shared/alias"
+            test "$(cat "$shared/source")" = changed
+            rm "$shared/alias" "$shared/source"
+            test -z "$(ls -A "$shared")"
+            ;;
+        *)
+            ln "$shared/source" "$shared/native-link" || :
+            test ! -L "$shared/source"
+            test ! -L "$shared/native-link"
+            ;;
+    esac
 fi
 printf '%s\n' 'guest hardlink fixture passed; host and restart checks still required'
