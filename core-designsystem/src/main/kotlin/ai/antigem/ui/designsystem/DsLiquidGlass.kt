@@ -16,7 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -208,40 +208,46 @@ fun Modifier.dsTouchGlow(
     }
     return this
         .then(scaleModifier)
-        .drawWithContent {
-            drawContent()
-            val press = activeInteraction.pressProgress
-            if (press > 0.001f && size.width > 0f && size.height > 0f) {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val clipOutlinePath = Path().apply { addOutline(outline) }
-                val radius = (size.minDimension * glowRadiusScale).coerceAtLeast(1f)
-                val center = activeInteraction.touchPosition
-                clipPath(clipOutlinePath) {
-                    if (isDark) {
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.16f * press),
-                                    Color.Transparent,
+        .drawWithCache {
+            val hasSize = size.width > 0f && size.height > 0f
+            val clipOutlinePath = if (hasSize) {
+                Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+            } else {
+                null
+            }
+            val radius = (size.minDimension * glowRadiusScale).coerceAtLeast(1f)
+            onDrawWithContent {
+                drawContent()
+                val press = activeInteraction.pressProgress
+                if (press > 0.001f && clipOutlinePath != null) {
+                    val center = activeInteraction.touchPosition
+                    clipPath(clipOutlinePath) {
+                        if (isDark) {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.16f * press),
+                                        Color.Transparent,
+                                    ),
+                                    center = center,
+                                    radius = radius,
                                 ),
-                                center = center,
-                                radius = radius,
-                            ),
-                            blendMode = BlendMode.Plus,
-                        )
-                    } else {
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.44f * press),
-                                    accent.copy(alpha = 0.05f * press),
-                                    Color.Transparent,
+                                blendMode = BlendMode.Plus,
+                            )
+                        } else {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.44f * press),
+                                        accent.copy(alpha = 0.05f * press),
+                                        Color.Transparent,
+                                    ),
+                                    center = center,
+                                    radius = radius,
                                 ),
-                                center = center,
-                                radius = radius,
-                            ),
-                            blendMode = BlendMode.SrcOver,
-                        )
+                                blendMode = BlendMode.SrcOver,
+                            )
+                        }
                     }
                 }
             }
@@ -324,13 +330,15 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             effects = {
                 if (size.width >= 1f && size.height >= 1f) {
                     val l = (luminance() * 2f - 1f).let { sign(it) * it * it }
-                    val press = activeInteraction?.pressProgress ?: 0f
                     vibrancy()
                     colorControls(
                         brightness = 0.05f,
                         contrast = 1f,
                         saturation = 1.5f,
                     )
+                    // Keep blur and lens geometry invariant across press animations so the GPU
+                    // doesn't rebuild the RenderEffect/AGSL chain every frame; press feedback
+                    // runs purely via layerBlock scale and onDrawSurface radial glow.
                     val blurRadiusPx = (
                         (
                             if (l > 0f) {
@@ -338,7 +346,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                             } else {
                                 lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
                             }
-                        ) * blurScale + 2f.dp.toPx() * press
+                        ) * blurScale
                     ).coerceAtLeast(0.5f)
                     blur(blurRadiusPx)
                     // Keep refractionHeight <= minDimension / 4 so opposite edges never meet at the
@@ -346,7 +354,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     if (size.minDimension >= 4f) {
                         val maxLens = (size.minDimension / 2f).coerceAtLeast(1f)
                         val resolvedLensHeight = (
-                            lensHeight?.toPx() ?: (size.minDimension / 4f + 2f.dp.toPx() * press)
+                            lensHeight?.toPx() ?: (size.minDimension / 4f)
                         ).coerceIn(1f, maxLens)
                         val resolvedLensAmount = (
                             lensAmount?.toPx() ?: (size.minDimension / 2f)
