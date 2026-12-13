@@ -1,0 +1,8 @@
+<resources>
+    <string name="agy_native_terminals_unavailable">The native terminal list is unavailable. It is unknown whether any terminals are running.</string>
+    <string name="agy_native_terminals_empty">No terminals could be matched to this session</string>
+    <string name="agy_native_terminals_title">AGY native terminals</string>
+    <string name="codex_background_terminals_unavailable">The current service did not provide a background terminal list.</string>
+    <string name="codex_background_terminals_empty">No background terminals are running</string>
+    <string name="codex_background_terminal_list_title">Background terminals</string>
+</resources>

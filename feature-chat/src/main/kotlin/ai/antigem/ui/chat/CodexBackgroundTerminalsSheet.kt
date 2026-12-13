@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -25,6 +26,7 @@ internal fun CodexBackgroundTerminalsSheet(
 ) {
     key(conversationId) {
         val scope = rememberCoroutineScope()
+        val context = LocalContext.current
         var terminals by remember { mutableStateOf<List<CodexChatBackend.NativeBackgroundTerminal>?>(null) }
         var busy by remember { mutableStateOf(false) }
         var notice by remember { mutableStateOf<String?>(null) }
@@ -34,7 +36,7 @@ internal fun CodexBackgroundTerminalsSheet(
         suspend fun reload() {
             backend.nativeBackgroundTerminals(conversationId).onSuccess { terminals = it }.onFailure {
                 terminals = null
-                notice = it.message ?: "当前服务未提供后台终端列表"
+                notice = it.message ?: context.getString(R.string.codex_background_terminals_unavailable)
             }
         }
         fun operation(action: suspend () -> Unit) {
@@ -49,14 +51,14 @@ internal fun CodexBackgroundTerminalsSheet(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("后台终端", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
+                    Text(stringResource(R.string.codex_background_terminal_list_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), enabled = !busy, loading = busy,
                         onClick = { operation { reload() } })
                 }
                 Text("仅显示当前 Codex 会话由官方核心管理的后台进程，不影响应用的独立终端。",
                     style = AgclioDesign.typography.rowSubtitle)
                 notice?.let { DsHintBanner(text = it, tone = noticeTone) }
-                if (!busy && terminals?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Terminal, title = "没有运行中的后台终端", kind = DsEmptyStateKind.INLINE)
+                if (!busy && terminals?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Terminal, title = stringResource(R.string.codex_background_terminals_empty), kind = DsEmptyStateKind.INLINE)
                 terminals.orEmpty().forEach { terminal ->
                     var expanded by remember(terminal.processId) { mutableStateOf(false) }
                     ai.antigem.ui.components.AgentExecutionGroup(

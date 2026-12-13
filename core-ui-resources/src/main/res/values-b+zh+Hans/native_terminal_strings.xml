@@ -1,0 +1,8 @@
+<resources>
+    <string name="agy_native_terminals_unavailable">原生终端列表不可用；不能判断当前是否有终端。</string>
+    <string name="agy_native_terminals_empty">未返回可确认归属的终端</string>
+    <string name="agy_native_terminals_title">AGY 原生终端</string>
+    <string name="codex_background_terminals_unavailable">当前服务未提供后台终端列表</string>
+    <string name="codex_background_terminals_empty">没有运行中的后台终端</string>
+    <string name="codex_background_terminal_list_title">后台终端</string>
+</resources>

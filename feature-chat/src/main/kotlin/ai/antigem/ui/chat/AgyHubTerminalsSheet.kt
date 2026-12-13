@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -28,6 +29,7 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
     val owner by LocalServerManager.agyHubPreviewStatus.collectAsState()
     key(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision) {
         val scope = rememberCoroutineScope()
+        val context = LocalContext.current
         var snapshot by remember { mutableStateOf<AgyHubTerminals.Snapshot?>(null) }
         var selected by remember { mutableStateOf<AgyHubTerminals.Terminal?>(null) }
         var busy by remember { mutableStateOf(false) }
@@ -37,7 +39,7 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
             snapshot = null
             try { snapshot = AgyHubTerminals.list(conversationId, endpoint).getOrThrow() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { noticeTone = DsStatusTone.WARNING; notice = "原生终端列表不可用；不能判断当前是否有终端。" }
+            catch (_: Exception) { noticeTone = DsStatusTone.WARNING; notice = context.getString(R.string.agy_native_terminals_unavailable) }
         }
         fun operation(action: suspend () -> Unit) {
             if (busy) return
@@ -52,8 +54,8 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("AGY 原生终端", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy,
+                    Text(stringResource(R.string.agy_native_terminals_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), enabled = !busy,
                         onClick = { operation { reload() } })
                 }
                 Text("仅显示 Hub 明确归属于当前会话的终端，不管理 Android 独立终端及其他 Agent。",
@@ -61,7 +63,7 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                 if (busy) DsLoadingRow(label = "等待原生终端确认…")
                 notice?.let { DsHintBanner(text = it, tone = noticeTone) }
                 if (!busy && snapshot?.terminals?.isEmpty() == true) {
-                    DsEmptyState(icon = DsRoundedIcons.Terminal, title = "未返回可确认归属的终端", kind = DsEmptyStateKind.INLINE)
+                    DsEmptyState(icon = DsRoundedIcons.Terminal, title = stringResource(R.string.agy_native_terminals_empty), kind = DsEmptyStateKind.INLINE)
                 }
                 snapshot?.let { state ->
                     if (state.omitted > 0) DsHintBanner(text = "另有 "+state.omitted+" 项归属不明确或超限，未列入管理。", tone = DsStatusTone.WARNING)
