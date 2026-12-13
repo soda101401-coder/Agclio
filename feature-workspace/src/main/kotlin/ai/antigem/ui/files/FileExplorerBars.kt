@@ -9,7 +9,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
@@ -558,14 +557,14 @@ internal fun FileExplorerBottomBar(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.BottomCenter
         ) {
-        AnimatedVisibility(
+        DsOverlayVisibility(
             visible = state.showFloatingBottomDock,
             enter = swapEnter,
             exit = swapExit,
         ) {
             FileExplorerFloatingBottomDock(state = state)
         }
-        AnimatedVisibility(
+        DsOverlayVisibility(
             visible = state.selecting && state.onPickFiles == null,
             enter = swapEnter,
             exit = swapExit,

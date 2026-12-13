@@ -25,7 +25,7 @@ import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import ai.antigem.ui.designsystem.DsOverlayVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -755,7 +755,7 @@ fun ChatHistoryDrawer(
                                 solidFraction = if (topBarVisible) 0.28f else 0f
                             )
                     )
-                    AnimatedVisibility(
+                    DsOverlayVisibility(
                         visible = topBarVisible,
                         enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
                             scaleIn(

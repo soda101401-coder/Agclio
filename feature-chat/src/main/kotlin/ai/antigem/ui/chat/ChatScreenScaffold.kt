@@ -16,7 +16,7 @@ import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import androidx.compose.animation.AnimatedVisibility
+import ai.antigem.ui.designsystem.DsOverlayVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -256,7 +256,7 @@ internal fun ChatScreenScaffold(
                             !scrollState.isAtBottom &&
                             messages.isNotEmpty() &&
                             timelineUiState.feedItems.size > 2
-                        AnimatedVisibility(
+                        DsOverlayVisibility(
                             visible = showScrollToBottom,
                             enter = fadeIn(
                                 AppMotion.standardTween(AppMotion.Durations.FAST, reduced)
