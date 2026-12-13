@@ -7,6 +7,9 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -328,29 +331,61 @@ fun DsAnchoredPopup(
     belowAnchor: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val layoutDirection = LocalLayoutDirection.current
-    val defaultOrigin = remember(belowAnchor, preferAbove, layoutDirection) {
-        val pivotX = when {
-            belowAnchor -> 0.5f
-            layoutDirection == LayoutDirection.Ltr -> 1f
-            else -> 0f
-        }
-        val pivotY = if (preferAbove && !belowAnchor) 1f else 0f
-        TransformOrigin(pivotX, pivotY)
-    }
-    var origin by remember(defaultOrigin) { mutableStateOf(defaultOrigin) }
-    val transition = remember { MutableTransitionState(false) }
-    transition.targetState = expanded
+    val reduced = AgclioDesign.reducedMotion
+    var origin by remember { mutableStateOf(TransformOrigin.Center) }
+    var positionReady by remember { mutableStateOf(false) }
+    var mounted by remember { mutableStateOf(false) }
+    val scaleAnim = remember { Animatable(0.82f) }
+    val alphaAnim = remember { Animatable(0f) }
     val currentOnClosed by rememberUpdatedState(onClosed)
-    var wasOpened by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded, transition.currentState, transition.isIdle) {
-        if (expanded) wasOpened = true
-        else if (wasOpened && transition.isIdle && !transition.currentState) {
-            wasOpened = false
-            origin = defaultOrigin
+
+    LaunchedEffect(expanded) {
+        if (expanded && !mounted) {
+            positionReady = false
+            scaleAnim.snapTo(if (reduced) 1f else 0.82f)
+            alphaAnim.snapTo(0f)
+            mounted = true
+        }
+    }
+
+    LaunchedEffect(expanded, positionReady, reduced) {
+        if (expanded) {
+            if (!positionReady) return@LaunchedEffect
+            if (reduced) {
+                scaleAnim.snapTo(1f)
+                alphaAnim.snapTo(1f)
+            } else {
+                coroutineScope {
+                    launch { scaleAnim.animateTo(1f, AppMotion.Springs.snappy()) }
+                    launch {
+                        alphaAnim.animateTo(
+                            1f,
+                            tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.EmphasizedDecelerate)
+                        )
+                    }
+                }
+            }
+        } else if (mounted) {
+            if (reduced) {
+                scaleAnim.snapTo(0.82f)
+                alphaAnim.snapTo(0f)
+            } else {
+                coroutineScope {
+                    launch {
+                        scaleAnim.animateTo(
+                            0.82f,
+                            tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.EmphasizedAccelerate)
+                        )
+                    }
+                    launch { alphaAnim.animateTo(0f, AppMotion.standardTween(AppMotion.Durations.MICRO)) }
+                }
+            }
+            mounted = false
+            positionReady = false
             currentOnClosed?.invoke()
         }
     }
+
     val density = LocalDensity.current
     val padding = 18.dp
     val edge = with(density) { padding.roundToPx() }
@@ -362,9 +397,11 @@ fun DsAnchoredPopup(
                 layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
                 val width = popupContentSize.width
                 val height = popupContentSize.height
-                val x = (if (belowAnchor) anchorBounds.center.x - width / 2
-                    else if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width + edge
-                    else anchorBounds.left - edge).coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
+                val x = (when {
+                    belowAnchor -> anchorBounds.center.x - width / 2
+                    anchorBounds.center.x < windowSize.width / 2 -> anchorBounds.left - edge
+                    else -> anchorBounds.right - width + edge
+                }).coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
                 val minY = (topInset - edge).coerceAtLeast(0)
                 val maxY = (windowSize.height - bottomInset - height + edge)
                     .coerceAtMost(windowSize.height - height)
@@ -377,21 +414,33 @@ fun DsAnchoredPopup(
                     if (aboveAnchor >= minY) aboveAnchor else anchorBounds.bottom - edge
                 } else if (below + height - edge <= windowSize.height - bottomInset) below else above)
                     .coerceIn(minY, maxY)
-                // Anchor pivot is expressed in the animated layer's local bounds (including shadow headroom).
+                // Compute exact anchor pivot before starting enter animation so left/right/top/bottom
+                // triggers always expand directly from the pressed control.
                 origin = TransformOrigin(
                     ((anchorBounds.center.x - x).toFloat() / width.coerceAtLeast(1)).coerceIn(0f, 1f),
                     ((anchorBounds.center.y - y).toFloat() / height.coerceAtLeast(1)).coerceIn(0f, 1f)
                 )
+                positionReady = true
                 return IntOffset(x, y)
             }
         }
     }
-    if (expanded || transition.currentState || !transition.isIdle) {
+    if (mounted) {
         Popup(popupPositionProvider = provider,
             onDismissRequest = { if (expanded) onDismissRequest() },
             properties = PopupProperties(focusable = focusable)) {
-            CompositionLocalProvider(LocalPopoverShadowInset provides padding) {
-                DsAnchoredPopupMotion(visibleState = transition, origin = origin) {
+            Box(
+                Modifier
+                    .graphicsLayer {
+                        val s = scaleAnim.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = alphaAnim.value
+                        transformOrigin = origin
+                    }
+                    .padding(padding)
+            ) {
+                CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) {
                     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
                     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
                     val insetHeight = with(density) { (topInset + bottomInset).toDp() }
