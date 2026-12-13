@@ -193,17 +193,9 @@ class DshRpcClient(
     suspend fun uploadFile(sessionId: String, bytes: ByteArray, name: String? = null): String =
         uploadFileImpl(sessionId, bytes, name)
 
-    /**
-     * Reads a durable historical image attachment (`session/attachment`).
-     * Sends `{ request: { sessionId, attachmentId } }` first (official DSH contract)
-     * and falls back to the nested `attachment` ref only if a host rejects bare `attachmentId`.
-     */
-    suspend fun readAttachment(
-        sessionId: String,
-        attachmentId: String,
-        mediaType: String? = null,
-        name: String? = null
-    ): ByteArray? = readAttachmentImpl(sessionId, attachmentId, mediaType, name)
+    /** Resolve an image from this session's durable user-message reference. */
+    suspend fun readAttachment(sessionId: String, ref: DshHistoryImage): ByteArray? =
+        readAttachmentImpl(sessionId, ref)
 
     /**
      * Switches a session's permission preset.

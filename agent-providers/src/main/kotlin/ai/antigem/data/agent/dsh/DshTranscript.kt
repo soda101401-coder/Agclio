@@ -28,12 +28,6 @@ class DshTranscript(
     internal val sessionCwd: String? = null,
     internal val resolveCachedImagePath: (String) -> String? = { null }
 ) {
-    data class RemoteImageRef(
-        val attachmentId: String,
-        val mediaType: String?,
-        val name: String?
-    )
-
     internal val durableEvents = TreeMap<Int, JsonObject>()
     internal var cursorSeq: Int = -1
     internal var draftAttemptId: String? = null
@@ -130,7 +124,7 @@ class DshTranscript(
     fun toChatMessages(): List<ChatMessage> = toChatMessagesImpl()
 
     /** Lists historical image attachments that have an `attachmentId` without inline base64 or local cache yet. */
-    fun missingImageRefs(): List<RemoteImageRef> = missingImageRefsImpl()
+    fun missingImageRefs(): List<DshHistoryImage> = missingImageRefsImpl()
 
     /** Returns unsettled DSH action cards for the current session. */
     fun activeActionCards(): List<DshActionCard> = activeActionCardsImpl()

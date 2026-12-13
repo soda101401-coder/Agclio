@@ -497,7 +497,7 @@ internal fun DshBackendService.resolveHydratedImagePath(sessionId: String, attac
 
 internal fun DshBackendService.hydrateHistoricalImages(
     sessionId: String,
-    refs: List<DshTranscript.RemoteImageRef>,
+    refs: List<DshHistoryImage>,
     transcript: DshTranscript
 ) {
     val client = rpc ?: return
@@ -506,12 +506,8 @@ internal fun DshBackendService.hydrateHistoricalImages(
         if (!inFlightImageFetches.add(key)) continue
         scope.launch {
             try {
-                val bytes = client.readAttachment(
-                    sessionId = sessionId,
-                    attachmentId = ref.attachmentId,
-                    mediaType = ref.mediaType,
-                    name = ref.name
-                ) ?: return@launch
+                val bytes = client.readAttachment(sessionId, ref) ?: return@launch
+                if (rpc !== client || activeTranscript !== transcript) return@launch
                 val dir = File(context.cacheDir, "dsh-attachments/${sessionId.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
                 dir.mkdirs()
                 val ext = when (ref.mediaType?.lowercase()) {
@@ -524,11 +520,15 @@ internal fun DshBackendService.hydrateHistoricalImages(
                 val outFile = File(dir, "$safeId.$ext")
                 outFile.writeBytes(bytes)
                 hydratedImagePaths[key] = outFile.absolutePath
-                if (_currentConversation.value?.id == sessionId) {
-                    _messages.value = enrichMessagesWithTurnCosts(sessionId, transcript.toChatMessages())
+                kotlinx.coroutines.withContext(transcriptWorker) {
+                    if (rpc === client && activeTranscript === transcript && _currentConversation.value?.id == sessionId) {
+                        _messages.value = enrichMessagesWithTurnCosts(sessionId, transcript.toChatMessages())
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.w(TAG, "hydrate image ${ref.attachmentId} failed: ${e.message}")
+                Log.w(TAG, "hydrate image failed: " + e.javaClass.simpleName)
             } finally {
                 inFlightImageFetches.remove(key)
             }

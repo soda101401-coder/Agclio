@@ -245,35 +245,22 @@ internal suspend fun DshRpcClient.uploadFileImpl(
         ?: throw DshProtocolException("fileUploads/upload: missing receiptId")
 }
 
-internal suspend fun DshRpcClient.readAttachmentImpl(
-    sessionId: String,
-    attachmentId: String,
-    mediaType: String?,
-    name: String?
-): ByteArray? {
+internal suspend fun DshRpcClient.readAttachmentImpl(sessionId: String, ref: DshHistoryImage): ByteArray? {
+    if (!ref.admissible()) return null
     suspend fun fetch(fullRef: Boolean): JsonElement = call(
         "session/attachment",
         requestArgs {
             put("sessionId", JsonPrimitive(sessionId))
-            if (fullRef) {
-                put("attachment", buildJsonObject {
-                    put("attachmentId", JsonPrimitive(attachmentId))
-                    mediaType?.takeIf { it.isNotBlank() }?.let { put("mediaType", JsonPrimitive(it)) }
-                    name?.takeIf { it.isNotBlank() }?.let { put("name", JsonPrimitive(it)) }
-                })
-            } else {
-                put("attachmentId", JsonPrimitive(attachmentId))
-            }
+            if (fullRef) put("attachment", ref.attachment())
+            else put("attachmentId", JsonPrimitive(ref.attachmentId))
         }
     )
     val res = try {
-        fetch(fullRef = false)
+        fetch(fullRef = ref.complete)
     } catch (e: DshRemoteException) {
-        if (e.code == "gateway/arguments-invalid" || e.code == "gateway/input-invalid") {
-            fetch(fullRef = true)
-        } else {
-            throw e
-        }
+        // Older hosts used a bare ID. Never retry a denial or integrity error.
+        if (e.code != "gateway/arguments-invalid" && e.code != "gateway/input-invalid") throw e
+        fetch(fullRef = !ref.complete)
     } as? JsonObject ?: return null
     val nested = (res["attachment"] as? JsonObject) ?: (res["result"] as? JsonObject)
     val rawData = listOfNotNull(
@@ -291,7 +278,12 @@ internal suspend fun DshRpcClient.readAttachmentImpl(
     } else {
         rawData
     }
-    return runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
+    if (b64.length > DshHistoryImage.MAX_BASE64) return null
+    if (nested?.str("attachmentId")?.let { it != ref.attachmentId } == true) return null
+    val bytes = try { Base64.decode(b64, Base64.DEFAULT) } catch (_: IllegalArgumentException) { return null }
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    return bytes.takeIf { ref.matches(it.size, bounds.outMimeType, bounds.outWidth, bounds.outHeight) }
 }
 
 internal suspend fun DshRpcClient.setPermissionPresetImpl(sessionId: String, preset: String): String {

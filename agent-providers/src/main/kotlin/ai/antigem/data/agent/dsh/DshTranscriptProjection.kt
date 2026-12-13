@@ -568,8 +568,8 @@ internal fun DshTranscript.classifyToolType(name: String): ToolType {
     }
 }
 
-internal fun DshTranscript.missingImageRefsImpl(): List<RemoteImageRef> {
-    val refs = ArrayList<RemoteImageRef>()
+internal fun DshTranscript.missingImageRefsImpl(): List<DshHistoryImage> {
+    val refs = ArrayList<DshHistoryImage>()
     val seen = HashSet<String>()
     for (event in durableEvents.values) {
         if (event.str("type") != "user/message") continue
@@ -585,10 +585,13 @@ internal fun DshTranscript.missingImageRefsImpl(): List<RemoteImageRef> {
             if (!(obj.str("data") ?: att.str("data")).isNullOrBlank()) continue
             if (!resolveCachedImagePath(attId).isNullOrBlank()) continue
             if (seen.add(attId)) {
-                refs += RemoteImageRef(
+                refs += DshHistoryImage(
                     attachmentId = attId,
                     mediaType = att.str("mediaType") ?: obj.str("mediaType"),
-                    name = att.str("name") ?: obj.str("name")
+                    name = att.str("name") ?: obj.str("name"),
+                    bytes = att.long("bytes"),
+                    width = att.int("width"),
+                    height = att.int("height")
                 )
             }
         }

@@ -241,6 +241,10 @@ class DshTranscriptTest {
         assertEquals("sha256:abc123", missing[0].attachmentId)
         assertEquals("image/jpeg", missing[0].mediaType)
         assertEquals("photo.jpg", missing[0].name)
+        assertEquals(2048L, missing[0].bytes)
+        assertEquals(640, missing[0].width)
+        assertEquals(480, missing[0].height)
+        assertTrue(missing[0].complete)
 
         cachedPath = "/tmp/cache/sha256_abc123.jpg"
         assertTrue(transcript.missingImageRefs().isEmpty())
