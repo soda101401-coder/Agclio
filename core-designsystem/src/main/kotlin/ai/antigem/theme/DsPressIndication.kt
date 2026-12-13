@@ -5,21 +5,21 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Finger-anchored soft radial press indication inspired by SimpMusic's liquid press feedback.
- * Anchors a gentle radial glow at the exact [PressInteraction.Press.pressPosition] with spring
- * fade-out while strictly respecting the host surface's clip shape (sharp rows stay sharp;
- * pills stay rounded). Zero extra pointerInput overhead.
+ * Uniform press highlight with rounded corners, clipped further by the host where applicable.
+ * Finger-anchored glow is owned by liquid-glass controls, not this shared indication.
  */
 class DsPressIndication(
     private val color: Color,
@@ -104,7 +104,17 @@ private class DsPressIndicationNode(
         if (!isAttached) return
         val progress = highlightProgress.value
         if (progress > 0.001f && size.width > 0f && size.height > 0f) {
-            drawRect(color = color.copy(alpha = pressedAlpha * progress))
+            val minDim = minOf(size.width, size.height)
+            val maxDim = maxOf(size.width, size.height)
+            val cornerPx = when {
+                maxDim <= 64.dp.toPx() && maxDim <= minDim * 1.25f -> minDim / 2f
+                minDim <= 56.dp.toPx() -> minOf(minDim / 2f, 14.dp.toPx())
+                else -> minOf(minDim / 2f, 16.dp.toPx())
+            }
+            drawRoundRect(
+                color = color.copy(alpha = pressedAlpha * progress),
+                cornerRadius = CornerRadius(cornerPx),
+            )
         }
     }
 }
