@@ -262,6 +262,40 @@ fun Modifier.dsTouchGlow(
  *
  * The element MUST be a sibling of the [com.kyant.backdrop.backdrops.layerBackdrop] source.
  */
+
+/**
+ * Renders a uniform frosted-glass surface on the shared Kyant [Backdrop] engine without lens
+ * refraction or Haze 2.1.0 capture nodes, keeping LIQUID_GLASS <-> FROSTED switches on one
+ * single capture engine with zero mid-frame engine swaps or Haze source-positioning hangs.
+ */
+internal fun Modifier.dsDrawFrostedBackdrop(
+    backdrop: Backdrop,
+    shape: Shape,
+    blurRadius: Dp,
+    tintColor: Color,
+): Modifier = this.drawBackdrop(
+    backdrop = backdrop,
+    shape = { shape },
+    shadow = null,
+    innerShadow = null,
+    highlight = null,
+    effects = {
+        if (size.width >= 1f && size.height >= 1f) {
+            blur(blurRadius.toPx().coerceAtLeast(0.5f))
+        }
+    },
+    onDrawBackdrop = { drawBackdrop ->
+        if (size.width > 0f && size.height > 0f) {
+            drawBackdrop()
+        }
+    },
+    onDrawSurface = {
+        if (size.width > 0f && size.height > 0f) {
+            drawRect(tintColor)
+        }
+    },
+)
+
 internal fun Modifier.dsDrawInteractiveLiquidGlass(
     isDark: Boolean,
     backdrop: Backdrop,

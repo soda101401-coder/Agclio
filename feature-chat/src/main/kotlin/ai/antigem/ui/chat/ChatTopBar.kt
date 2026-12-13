@@ -32,6 +32,7 @@ import androidx.compose.material3.DrawerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -310,26 +311,29 @@ internal fun ChatTopBar(
                 val activeModelId = contextState.modelId?.takeIf { it.isNotBlank() }
                     ?: currentConv?.modelId?.takeIf { it.isNotBlank() }
                 if (contextHudState != null) {
-                    contextHudState.agentLabel = activeAgentLabel
-                    contextHudState.activeAgent = activeAgent
-                    contextHudState.activeCustomAcp = activeCustomAcp
-                    contextHudState.isPaseoChat = isPaseoChat
-                    contextHudState.paseoProvider = currentConv?.paseoProvider
-                    contextHudState.modelId = activeModelId
-                    contextHudState.projectName = displayedProjectName
-                    contextHudState.contextState = contextState
-                    contextHudState.sessionUsage = sessionUsage
-                    contextHudState.agentStatus = agentEntries.firstOrNull { it.agent == activeAgent }
-                    contextHudState.canCompact = canCompactContext
-                    contextHudState.onCompact = { viewModel.sendMessage("/compact") }
-                    contextHudState.onOpenModelPicker = {
-                        onDismissSessionStats()
-                        onOpenModelPicker()
+                    val currentAgentStatus = agentEntries.firstOrNull { it.agent == activeAgent }
+                    SideEffect {
+                        contextHudState.agentLabel = activeAgentLabel
+                        contextHudState.activeAgent = activeAgent
+                        contextHudState.activeCustomAcp = activeCustomAcp
+                        contextHudState.isPaseoChat = isPaseoChat
+                        contextHudState.paseoProvider = currentConv?.paseoProvider
+                        contextHudState.modelId = activeModelId
+                        contextHudState.projectName = displayedProjectName
+                        contextHudState.contextState = contextState
+                        contextHudState.sessionUsage = sessionUsage
+                        contextHudState.agentStatus = currentAgentStatus
+                        contextHudState.canCompact = canCompactContext
+                        contextHudState.onCompact = { viewModel.sendMessage("/compact") }
+                        contextHudState.onOpenModelPicker = {
+                            onDismissSessionStats()
+                            onOpenModelPicker()
+                        }
+                        contextHudState.onOpenTelemetry = onOpenChatTelemetry
+                        contextHudState.onOpenNativeReview = onOpenNativeReview
+                        contextHudState.onOpenNativeTerminals = onOpenNativeTerminals
+                        contextHudState.onOpenLocalServerOutput = onOpenLocalServerOutput
                     }
-                    contextHudState.onOpenTelemetry = onOpenChatTelemetry
-                    contextHudState.onOpenNativeReview = onOpenNativeReview
-                    contextHudState.onOpenNativeTerminals = onOpenNativeTerminals
-                    contextHudState.onOpenLocalServerOutput = onOpenLocalServerOutput
                 }
                 if (sessionStatsOpen) {
                     ChatTopBarSessionStatsSheet(

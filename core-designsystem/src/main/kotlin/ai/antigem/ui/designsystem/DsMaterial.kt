@@ -77,18 +77,13 @@ fun DsMaterialHost(
 ) {
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     val pageActive = enabled && LocalMaterialPageActive.current != false
-    val useLiquidBackdrop = pageActive && isLiquidGlass
-    val useHazeBackdrop = pageActive && !isLiquidGlass && ThemeManager.frostedGlassEnabled
+    val useBackdrop = pageActive && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
 
-    // Keep each engine's capture state alive for the lifetime of this host once allocated so
-    // toggling LIQUID_GLASS <-> FROSTED or dragging overlays never disposes a GraphicsLayer
-    // mid-frame while RenderThread is still draining backdrop shader commands.
-    val hazeAllocated = remember { booleanArrayOf(false) }
-    if (useHazeBackdrop) hazeAllocated[0] = true
-    val cachedHazeState = if (hazeAllocated[0]) rememberHazeState() else null
-
+    // Both LIQUID_GLASS and FROSTED share the single Kyant LayerBackdrop capture engine so
+    // FROSTED never triggers Haze 2.1.0's unpositioned-source/preDrawListener freeze and
+    // toggling LIQUID_GLASS <-> FROSTED never swaps or disposes capture engines mid-frame.
     val liquidAllocated = remember { booleanArrayOf(false) }
-    if (useLiquidBackdrop) liquidAllocated[0] = true
+    if (useBackdrop) liquidAllocated[0] = true
     val currentBackdropFill by rememberUpdatedState(MaterialTheme.colorScheme.background)
     val cachedLiquidBackdrop = if (liquidAllocated[0]) {
         rememberLayerBackdrop {
@@ -99,10 +94,9 @@ fun DsMaterialHost(
         null
     }
 
-    // Strictly mutually exclusive: never stack Haze and Kyant LayerBackdrop on the same source.
     CompositionLocalProvider(
-        LocalMaterialBackdrop provides if (useHazeBackdrop) cachedHazeState else null,
-        LocalLiquidBackdrop provides if (useLiquidBackdrop) cachedLiquidBackdrop else null,
+        LocalMaterialBackdrop provides null,
+        LocalLiquidBackdrop provides if (useBackdrop) cachedLiquidBackdrop else null,
         content = content
     )
 }
@@ -129,13 +123,9 @@ fun DsClearMaterialBackdrop(content: @Composable () -> Unit) {
 fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
     if (!visible || LocalMaterialPageActive.current == false) return this
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    if (isLiquidGlass) {
-        val liquidBackdrop = LocalLiquidBackdrop.current
-        return if (liquidBackdrop != null) layerBackdrop(liquidBackdrop) else this
-    }
-    if (!ThemeManager.frostedGlassEnabled) return this
-    val state = LocalMaterialBackdrop.current
-    return if (state != null) hazeSource(state) else this
+    if (!isLiquidGlass && !ThemeManager.frostedGlassEnabled) return this
+    val liquidBackdrop = LocalLiquidBackdrop.current
+    return if (liquidBackdrop != null) layerBackdrop(liquidBackdrop) else this
 }
 
 @Composable
@@ -287,28 +277,20 @@ fun Modifier.dsMaterialBackdrop(
                 )
         }
     }
-    if (state == null) {
-        return clip(shape)
-            .background(base.copy(alpha = surfaceAlpha))
-            .dsSubtleSpecularHighlight(shape = shape, enabled = true)
-    }
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
     val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
     val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
-    val style = remember(base, radius, tintAlpha, surfaceAlpha) {
-        HazeBlurStyle {
-            backgroundColor(base.copy(alpha = 1f))
-            colorEffects(listOf(HazeColorEffect.tint(base.copy(alpha = tintAlpha))))
-            blurRadius(radius)
-            noiseFactor(0f)
-            fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = surfaceAlpha)))
-        }
+    if (liquidBackdrop != null) {
+        return dsDrawFrostedBackdrop(
+            backdrop = liquidBackdrop,
+            shape = shape,
+            blurRadius = radius,
+            tintColor = base.copy(alpha = tintAlpha),
+        )
     }
     return clip(shape)
-        .hazeBlur(
-            input = HazeInput.Sources(state = state),
-            style = style
-        )
+        .background(base.copy(alpha = surfaceAlpha))
+        .dsSubtleSpecularHighlight(shape = shape, enabled = true)
 }
 
 enum class DsEdge { Top, Bottom }
