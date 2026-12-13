@@ -75,7 +75,7 @@ Before troubleshooting, check the status indicators across the app:
 ### ❌ Symptom: A settings page I read about is missing.
 - **What to check**: Check your installed app build type and active operating mode:
   - **Backups & Restore**: Only appears when local Linux tools are installed AND you are in local mode. In remote/server mode, Backups is hidden because backups apply to the phone's local environment.
-  - **Utilities**: Does not exist as a page in the UI because its former tools (GitHub, ADB Connect, and Android Automation) now each have their own prominent top-level rows.
+  - **Utilities**: Does not exist as a page in the UI because its former tools (GitHub, ADB & Shizuku, and Android Automation) now each have their own prominent top-level rows.
   - **Terminal Row**: Shows *"SSH"* when SSH mode or remote server mode is on, and *"Local"* otherwise.
 
 ---

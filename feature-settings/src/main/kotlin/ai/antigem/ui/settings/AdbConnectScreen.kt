@@ -94,6 +94,7 @@ fun AdbConnectScreen(cardBg: Color) {
     var showManualConnect by remember(remoteMode) { mutableStateOf(false) }
 
     SettingsPageBody {
+        if (!remoteMode) LinuxShizukuSettings(cardBg)
         StatusCard(state, cardBg)
 
         state.message?.let { msg ->

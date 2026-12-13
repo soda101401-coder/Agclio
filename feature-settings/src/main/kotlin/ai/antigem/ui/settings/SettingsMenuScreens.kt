@@ -479,6 +479,7 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
         }
     }
     val adb by ai.antigem.data.adb.AdbConnectManager.state.collectAsState()
+    val shellReady by ai.antigem.data.adb.LinuxShizukuBridge.ready.collectAsState()
     val connected = adb.connectedDevice
     var automationAllowed by remember { mutableStateOf(ai.antigem.data.automation.AndroidAutomation.isServiceRunning()) }
     LaunchedEffect(Unit) {
@@ -492,11 +493,12 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
         adb = SettingsRowItem(
             DsRoundedIcons.Device, c.accentTeal, stringResource(SettingsSection.ADB_CONNECT.titleRes),
             when {
+                shellReady -> "Shizuku"
                 connected != null -> stringResource(R.string.connection_status_connected)
                 adb.adbInstalled == false -> stringResource(R.string.android_dev_screen_not_installed)
                 else -> null
             },
-            if (connected != null) QuotaGreen else if (adb.adbInstalled == false) c.warning else null
+            if (shellReady || connected != null) QuotaGreen else if (adb.adbInstalled == false) c.warning else null
         ) { onNavigate(SettingsSection.ADB_CONNECT) },
         automation = SettingsRowItem(
             DsRoundedIcons.Touch, c.accentAlt, stringResource(SettingsSection.ANDROID_AUTOMATION.titleRes),

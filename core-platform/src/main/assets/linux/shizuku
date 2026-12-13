@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Agclio local Android command client. Never connects to an IP address."""
+import shlex
+import socket
+import struct
+import sys
+
+APP_UID = int("@APP_UID@")
+MAX_COMMAND = 65536
+
+
+def read_exact(stream, size):
+    data = stream.read(size)
+    if len(data) != size:
+        raise OSError("Shizuku disconnected")
+    return data
+
+
+def main(args):
+    if not args or args[0] in ("-h", "--help"):
+        print("Usage: shizuku PROGRAM [ARG ...] | shizuku -c 'SHELL COMMAND'")
+        return 0 if args else 2
+    if args[0] == "-c":
+        if len(args) != 2:
+            raise ValueError("Expected one shell command after -c")
+        command = args[1]
+    else:
+        command = " ".join(shlex.quote(arg) for arg in args)
+    payload = command.encode("utf-8")
+    if not command.strip() or len(payload) > MAX_COMMAND:
+        raise ValueError("Command must be 1–65536 UTF-8 bytes")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(85)
+        client.connect("\0agclio.shizuku.v1." + str(APP_UID))
+        # Root-emulating executors report the app's own UID as zero.
+        _, uid, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        if uid not in (0, APP_UID):
+            raise PermissionError("Unexpected Android peer")
+        client.sendall(struct.pack(">I", len(payload)) + payload)
+        with client.makefile("rb") as stream:
+            while True:
+                channel, value = struct.unpack(">Bi", read_exact(stream, 5))
+                if channel == 0:
+                    return value if 0 <= value <= 255 else 125
+                if channel not in (1, 2) or not 0 < value <= MAX_COMMAND:
+                    raise OSError("Invalid Shizuku response")
+                target = sys.stdout.buffer if channel == 1 else sys.stderr.buffer
+                target.write(read_exact(stream, value))
+                target.flush()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except ConnectionRefusedError:
+        sys.exit("Enable Linux shell in Agclio settings and authorize Shizuku.")
+    except (OSError, ValueError) as exc:
+        sys.exit("shizuku: " + str(exc))

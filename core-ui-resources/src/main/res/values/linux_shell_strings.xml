@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_shell_title">Shizuku for Linux</string>
+    <string name="linux_shell_summary">Run Android shell commands locally without an ADB connection.</string>
+    <string name="linux_shell_ready">Connected · Try shizuku id in the Linux terminal</string>
+    <string name="linux_shell_failed">Local connection failed. Turn this switch off and on to retry.</string>
+    <string name="linux_shell_stopped">Start Shizuku on this phone. Agclio will reconnect automatically.</string>
+    <string name="linux_shell_unauthorized">Allow Agclio in Shizuku to continue.</string>
+    <string name="linux_shell_wrong_uid">Start Shizuku as shell (UID 2000). Root mode is unsupported.</string>
+    <string name="linux_shell_old">Update to Shizuku 13 or later.</string>
+    <string name="linux_shell_starting">Connecting…</string>
+    <string name="linux_shell_authorize">Authorize Agclio</string>
+    <string name="linux_shell_manager">Open or install Shizuku</string>
+    <string name="linux_shell_action_failed">Open Shizuku and check access for Agclio.</string>
+    <string name="linux_shell_enable">Allow Linux access</string>
+    <string name="linux_shell_consent">All local Linux environments, including agents and project scripts, will be able to run Android shell commands and change system settings without further prompts. Only enable this for trusted code. Turning it off blocks new commands.</string>
+    <string name="linux_shell_hint">Requires Python 3 in Linux. Try shizuku getprop ro.product.model. Local mode only. Commands time out after 60 seconds.</string>
+</resources>

@@ -55,8 +55,8 @@
     <string name="settings_section_agent_history_subtitle">查看、编辑或清理旧版保存的聊天副本（不影响原生会话）</string>
     <string name="settings_section_github_title">"GitHub"</string>
     <string name="settings_section_github_subtitle">"使用 GitHub CLI 登录，管理仓库与 Git 凭据"</string>
-    <string name="settings_section_adb_connect_title">"ADB 连接"</string>
-    <string name="settings_section_adb_connect_subtitle">无线调试连接本机 ADB，供终端与 Agent 调试设备</string>
+    <string name="settings_section_adb_connect_title">ADB 与 Shizuku</string>
+    <string name="settings_section_adb_connect_subtitle">通过 Shizuku 执行本机命令或连接 ADB</string>
     <string name="settings_section_android_automation_title">"Android 自动化"</string>
     <string name="settings_section_android_automation_subtitle">无障碍权限开关，允许 Agent 查看与操作本机屏幕</string>
     <string name="settings_section_about_title">"关于"</string>

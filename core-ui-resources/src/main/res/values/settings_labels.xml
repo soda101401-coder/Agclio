@@ -55,8 +55,8 @@
     <string name="settings_section_agent_history_subtitle">View, edit or remove preserved legacy chat copies (separate from native sessions)</string>
     <string name="settings_section_github_title">"GitHub"</string>
     <string name="settings_section_github_subtitle">"Sign in with the GitHub CLI, your repositories and git credentials"</string>
-    <string name="settings_section_adb_connect_title">"ADB Connect"</string>
-    <string name="settings_section_adb_connect_subtitle">Connect local ADB over Wireless debugging for terminal &amp; agents</string>
+    <string name="settings_section_adb_connect_title">ADB &amp; Shizuku</string>
+    <string name="settings_section_adb_connect_subtitle">Run local Android commands with Shizuku or connect ADB</string>
     <string name="settings_section_android_automation_title">"Android Automation"</string>
     <string name="settings_section_android_automation_subtitle">Accessibility permission letting agents view and control this phone</string>
     <string name="settings_section_about_title">"About"</string>

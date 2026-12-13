@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_shell_title">Linux 直连 Shizuku</string>
+    <string name="linux_shell_summary">在本机 Linux 运行 Android 命令，无需连接 ADB。</string>
+    <string name="linux_shell_ready">已连接 · 在 Linux 终端输入 shizuku id 试用</string>
+    <string name="linux_shell_failed">本机连接失败，请关闭开关后重新开启。</string>
+    <string name="linux_shell_stopped">请先启动本机 Shizuku 服务，启动后将自动连接。</string>
+    <string name="linux_shell_unauthorized">请在 Shizuku 中授权 Agclio。</string>
+    <string name="linux_shell_wrong_uid">请以 shell 身份启动 Shizuku，不支持 Root 模式。</string>
+    <string name="linux_shell_old">请升级至 Shizuku 13 或更新版本。</string>
+    <string name="linux_shell_starting">正在连接…</string>
+    <string name="linux_shell_authorize">授权 Agclio 使用 Shizuku</string>
+    <string name="linux_shell_manager">打开或安装 Shizuku</string>
+    <string name="linux_shell_action_failed">请打开 Shizuku，检查 Agclio 的授权状态。</string>
+    <string name="linux_shell_enable">允许 Linux 使用</string>
+    <string name="linux_shell_consent">开启后，所有本机 Linux 环境里的 Agent、项目脚本等进程都可以直接执行 Android shell 命令、更改系统设置，执行时不会逐条询问。仅在信任这些代码时开启。关闭后将拒绝新命令。</string>
+    <string name="linux_shell_hint">仅限本机模式，Linux 需要 Python 3。可用 shizuku getprop ro.product.model 查看机型。单条命令最长运行 60 秒。</string>
+</resources>

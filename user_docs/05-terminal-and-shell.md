@@ -125,3 +125,19 @@ Under **Settings → Terminal & Shell**, you can configure whether the shell exe
 
 ### ❌ Symptom: Text is too small or too large to read comfortably.
 - **How to fix**: Use a two-finger pinch gesture directly on the terminal screen to zoom in or zoom out between 16 and 60 font size.
+
+## Run Android commands with Shizuku
+
+Start [Shizuku](https://shizuku.rikka.app/guide/setup/) 13 or later as Android shell (UID 2000). USB activation works without Wi-Fi. In local mode, open **Settings → ADB & Shizuku → Shizuku for Linux** and authorize Agclio. Leave this off if you run untrusted code. All local Linux environments, agents and project scripts can use this access without a prompt for each command.
+
+The Linux client needs Python 3 on PATH. Try these in a local terminal.
+
+```sh
+shizuku id
+shizuku getprop ro.product.model
+shizuku -c 'getprop | head -n 5'
+```
+
+Arguments are passed literally. Use `-c` for Android shell syntax and Android paths. Each invocation runs one non-interactive command for up to 60 seconds. Output, errors and exit status return to Linux. Only one command can run at a time.
+
+While Shizuku runs, no Wi-Fi or ADB connection is needed. After reboot you may need to start Shizuku again. Agclio listens for the service to return. Switching off access blocks new commands. ADB pairing, file transfer and APK installation through ADB remain separate.

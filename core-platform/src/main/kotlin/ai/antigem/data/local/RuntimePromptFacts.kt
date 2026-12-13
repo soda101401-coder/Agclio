@@ -27,7 +27,10 @@ val RuntimeEnvironment.promptFacts: RuntimePromptFacts
         is RuntimeEnvironment.IndependentLinux -> RuntimePromptFacts(
             displayName = "独立 Linux",
             canReadAppFiles = false,
-            executionNotes = "- Independent Linux with ${distro.libc.name.lowercase()}. Paths are guest paths. A mapped workspace is available at $projectsPath when configured.",
+            executionNotes = "- Independent Linux with ${distro.libc.name.lowercase()}. Paths are guest paths. A mapped workspace is available at $projectsPath when configured." +
+                if (ai.antigem.data.adb.LinuxShizukuBridge.ready.value)
+                    "\n- For authorized local Android shell commands use `shizuku PROGRAM [ARG ...]` or `shizuku -c 'COMMAND'`. This runs on the phone as Android shell, outside the guest. No ADB connection required."
+                else "",
         )
         is RuntimeEnvironment.Termux -> RuntimePromptFacts(
             displayName = "Agclio 内置环境",

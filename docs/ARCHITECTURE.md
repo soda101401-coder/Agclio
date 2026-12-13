@@ -43,6 +43,12 @@ Agclio 是 Android 上的本地 AI 编程工作区，集成 Agent、运行环境
 - 当前支持独立 Linux 和远程环境；本机提供 Burrow、Crest、PRoot。自动模式保留已有执行器归属和硬链接格式；无归属且格式中性的环境依次预检 Burrow、Crest、PRoot。Termux 和 rooted chroot 已退役，旧环境数据仍须保留或迁移。环境管理位于 `core-platform`，受管 daemon 按 `runtimeId` 隔离。
 - `AgentPersistentStorage` 按 profile 管理 Agent 持久数据，与 rootfs、执行器和 CLI 安装独立；`AttachedFiles` 管理会话附件，`CacheJanitor` 管理临时缓存。缓存清理与环境重装不触碰持久数据。附件按原生能力直接输入，必要时复用所属环境文件服务，不向 CLI 暴露 APP 私有路径。
 
+### 本机 Linux 与 Shizuku
+
+用户在「ADB 与 Shizuku」单独授权后，主进程通过 Shizuku 服务事件和运行模式切换管理 Unix 域套接字。独立 Linux 从既有私有 PATH 挂载读取 `shizuku` 客户端。Android 校验对端 UID、本机模式和授权状态，再按命令绑定非守护 UserService，限定 shell UID 2000，按块传回标准输出和错误流。关闭开关、切换远程模式或服务消失时停止接收。权限覆盖同一应用 UID 下的所有本机 Linux 进程，不能隔离不同项目或 Agent。
+
+该入口不注册到 MCP、SSH 或 ADB 隧道，不改无线调试状态。无障碍设置助手保留独立事务和确认。验证脚本为 `core-platform/src/test/resources/linux/test_shizuku_client.py`。新版授权后在本机 Linux 以 `AGCLIO_TEST_SHIZUKU=1` 运行同一脚本核对 UID、双流和退出码。真机验收需覆盖首次拒绝、授权、断网执行、服务重启恢复、切换远程模式、关闭后拒绝、超时及大输出。
+
 ### UI 管理
 
 当前设计系统采用四层独立管理，公共实现集中在 `core-designsystem`，跨业务复合组件由 `core-ui-components` 管理。

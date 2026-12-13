@@ -147,6 +147,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         }
         ai.antigem.theme.ThemeManager.init(this)
         // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
+        runStartupStep("LinuxShizukuBridge") { ai.antigem.data.adb.LinuxShizukuBridge.attach(this) }
         runStartupStep("AdbConnectManager") { AdbConnectManager.init(this) }
         // Initialize local independent Linux runtime selection and network observers
         runStartupStep("RuntimeEnvironments") { ai.antigem.data.local.RuntimeEnvironments.initialize(this) }

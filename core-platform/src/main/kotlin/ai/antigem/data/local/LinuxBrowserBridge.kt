@@ -13,8 +13,6 @@ import android.os.Looper
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -71,20 +69,10 @@ object LinuxBrowserBridge {
 
     /** One private inbox per environment, shared only with its Android opener. */
     internal fun directory(context: Context, distro: LinuxTerminalRuntime): File {
-        val dir = File(context.filesDir, "linux-browser/" + distro.container)
-        Files.createDirectories(dir.toPath())
+        val dir = LinuxGuestBin.directory(context, distro)
         val openerBytes = openerScript().toByteArray(Charsets.UTF_8)
         for (name in listOf("open-url", "xdg-open", "sensible-browser", "x-www-browser")) {
-            val file = File(dir, name)
-            if (Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) && file.canExecute() &&
-                file.length() == openerBytes.size.toLong() &&
-                runCatching { file.readBytes().contentEquals(openerBytes) }.getOrDefault(false)) continue
-            val stage = Files.createTempFile(dir.toPath(), ".opener-", ".tmp")
-            try {
-                Files.write(stage, openerBytes)
-                check(stage.toFile().setExecutable(true, true))
-                Files.move(stage, file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-            } finally { Files.deleteIfExists(stage) }
+            LinuxGuestBin.install(dir, name, openerBytes)
         }
         return dir
     }
@@ -113,8 +101,7 @@ object LinuxBrowserBridge {
         for (distro in LinuxTerminalRuntime.entries) {
             try {
                 // Install opener scripts only when this guest actually launches.
-                val dir = File(app.filesDir, "linux-browser/" + distro.container)
-                Files.createDirectories(dir.toPath())
+                val dir = LinuxGuestBin.directory(app, distro)
                 // Do not replay old authorization URLs after process death.
                 dir.listFiles()?.filter { it.name.startsWith(".request.") }?.forEach { it.delete() }
                 fun handleEvent(path: String?) {

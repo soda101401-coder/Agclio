@@ -12,7 +12,7 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 | **Shared extensions** | [MCP servers](09-mcp-servers-and-tools.md) and [skills](10-plugins-and-skills.md) assigned to selected Agents. Per-Agent configuration stays separate. |
 | **Terminal** | Font, cursor, colors and [SSH terminal sessions](05-terminal-and-shell.md). |
 | **GitHub** | [CLI sign-in, repositories and Git identity](08-github-integration.md). |
-| **ADB Connect / Android Automation** | Wireless debugging and separately authorized device automation. For manual pairing, distinguish the pairing port from the connection port. |
+| **ADB & Shizuku / Android Automation** | [Use Shizuku from Linux](05-terminal-and-shell.md#run-android-commands-with-shizuku), connect ADB or authorize accessibility separately. For manual pairing, distinguish the pairing port from the connection port. |
 | **Data & Security** | Backups, project checkpoints, preserved legacy chats, storage cleanup and data protection. |
 | **About** | Version, updates and repository. |
 

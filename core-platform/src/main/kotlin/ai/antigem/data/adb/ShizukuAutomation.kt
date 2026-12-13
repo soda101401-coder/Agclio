@@ -17,7 +17,7 @@ import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuProvider
 import kotlin.coroutines.resume
 
-/** This integration accepts the wireless-debugging shell backend only. */
+/** This integration accepts only shell UID 2000, including USB-started Shizuku. */
 class WirelessShizukuProvider : ShizukuProvider() {
     override fun onCreate(): Boolean {
         disableAutomaticSuiInitialization()
@@ -25,14 +25,14 @@ class WirelessShizukuProvider : ShizukuProvider() {
     }
 }
 
-/** Shizuku access belongs to the local Android automation setup screen. */
+/** The accessibility helper and Linux shell have separate services and consent. */
 object ShizukuAutomation {
     private val operation = Mutex()
 
     enum class Status(val label: String) {
         STOPPED("请在 Shizuku 应用中启动服务"),
         OLD("需要 Shizuku 13 或更新版本"),
-        WRONG_UID("请使用无线调试启动 Shizuku（shell 身份）"),
+        WRONG_UID("请以 shell 身份启动 Shizuku（不支持 Root 模式）"),
         UNAUTHORIZED("等待 Shizuku 授权"),
         READY("Shizuku 已授权")
     }
@@ -54,43 +54,18 @@ object ShizukuAutomation {
 
     suspend fun enable(context: Context): Result<Unit> = operation.withLock {
         try {
-            withContext(Dispatchers.Main.immediate) {
-                check(status() == Status.READY) { status().label }
-                val args = Shizuku.UserServiceArgs(
-                    ComponentName(context, ShizukuAutomationService::class.java)
-                ).tag("automation_setup").processNameSuffix("automation_setup").daemon(false)
-                var connection: ServiceConnection? = null
+            withService(context, ShizukuAutomationService::class.java, "automation_setup") { binder ->
+                val data = Parcel.obtain()
+                val reply = Parcel.obtain()
                 try {
-                    val binder = withTimeoutOrNull(10_000) {
-                        suspendCancellableCoroutine<IBinder> { continuation ->
-                            val callback = object : ServiceConnection {
-                                override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                                    if (binder != null && continuation.isActive) continuation.resume(binder)
-                                }
-
-                                override fun onServiceDisconnected(name: ComponentName?) = Unit
-                            }
-                            connection = callback
-                            Shizuku.bindUserService(args, callback)
-                        }
-                    } ?: error("Shizuku 未能启动设置助手，请确认服务仍在运行。")
-                    withContext(Dispatchers.IO) {
-                        check(status() == Status.READY) { status().label }
-                        val data = Parcel.obtain()
-                        val reply = Parcel.obtain()
-                        try {
-                            data.writeInterfaceToken(ShizukuAutomationService.DESCRIPTOR)
-                            check(binder.transact(ShizukuAutomationService.ENABLE, data, reply, 0)) {
-                                "Shizuku 设置助手不可用。"
-                            }
-                            reply.readException()
-                        } finally {
-                            data.recycle()
-                            reply.recycle()
-                        }
+                    data.writeInterfaceToken(ShizukuAutomationService.DESCRIPTOR)
+                    check(binder.transact(ShizukuAutomationService.ENABLE, data, reply, 0)) {
+                        "Shizuku 设置助手不可用。"
                     }
+                    reply.readException()
                 } finally {
-                    connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } }
+                    data.recycle()
+                    reply.recycle()
                 }
             }
             Result.success(Unit)
@@ -100,4 +75,39 @@ object ShizukuAutomation {
             Result.failure(error)
         }
     }
+
+    internal suspend fun <T> withService(
+        context: Context,
+        service: Class<*>,
+        tag: String,
+        block: (IBinder) -> T
+    ): T =
+        withContext(Dispatchers.Main.immediate) {
+            check(status() == Status.READY) { status().label }
+            val args = Shizuku.UserServiceArgs(
+                ComponentName(context, service)
+            ).tag(tag).processNameSuffix(tag).daemon(false)
+            var connection: ServiceConnection? = null
+            try {
+                val binder = withTimeoutOrNull(10_000) {
+                    suspendCancellableCoroutine<IBinder> { continuation ->
+                        val callback = object : ServiceConnection {
+                            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                                if (binder != null && continuation.isActive) continuation.resume(binder)
+                            }
+
+                            override fun onServiceDisconnected(name: ComponentName?) = Unit
+                        }
+                        connection = callback
+                        Shizuku.bindUserService(args, callback)
+                    }
+                } ?: error("Shizuku 服务连接超时，请确认服务仍在运行。")
+                withContext(Dispatchers.IO) {
+                    check(status() == Status.READY) { status().label }
+                    block(binder)
+                }
+            } finally {
+                connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } }
+            }
+        }
 }
