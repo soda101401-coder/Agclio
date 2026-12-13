@@ -165,6 +165,18 @@ class ChatWebViewCache(context: Context) {
     }
 
     companion object {
+        private val wholeDocumentDrawEnabled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /**
+         * Lazily enables whole-document WebView drawing right before the first WebView is created,
+         * avoiding synchronous Chromium provider initialization during Activity cold start.
+         */
+        fun ensureWholeDocumentDrawEnabled() {
+            if (wholeDocumentDrawEnabled.compareAndSet(false, true)) {
+                runCatching { WebView.enableSlowWholeDocumentDraw() }
+            }
+        }
+
         /** Parked (off screen) views kept per chat. */
         const val MAX_PARKED = 12
 
@@ -212,7 +224,15 @@ fun KeptWebView(
     val cache = LocalChatWebViewCache.current
     val item = LocalWebViewSlot.current
     if (!keep || cache == null || item == null) {
-        AndroidView(factory = factory, update = update, onRelease = { ChatWebViewCache.destroyView(it) }, modifier = modifier)
+        AndroidView(
+            factory = { ctx ->
+                ChatWebViewCache.ensureWholeDocumentDrawEnabled()
+                factory(ctx)
+            },
+            update = update,
+            onRelease = { ChatWebViewCache.destroyView(it) },
+            modifier = modifier
+        )
         return
     }
     val slot = "$item/$part"
@@ -220,7 +240,10 @@ fun KeptWebView(
         // this build of the block: a release from an older build (put aside by Compose) can't park our view
         val owner = remember { Any() }
         AndroidView(
-            factory = { ctx -> cache.obtain(slot, owner) { factory(ctx) } },
+            factory = { ctx ->
+                ChatWebViewCache.ensureWholeDocumentDrawEnabled()
+                cache.obtain(slot, owner) { factory(ctx) }
+            },
             update = update,
             onRelease = { cache.release(slot, it, owner) },
             modifier = modifier

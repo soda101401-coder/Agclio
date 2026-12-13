@@ -344,6 +344,7 @@ fun CodeBlock(
                     }
                     AndroidView(
                         factory = { ctx ->
+                            ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                             WebView(ctx).apply {
                                 layoutParams = ViewGroup.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -529,6 +530,7 @@ fun CodeBlock(
                             }
                             AndroidView(
                                 factory = { ctx ->
+                                    ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                                     WebView(ctx).apply {
                                         layoutParams = ViewGroup.LayoutParams(
                                             ViewGroup.LayoutParams.MATCH_PARENT,

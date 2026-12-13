@@ -227,6 +227,7 @@ object YouTubeMediaSessionManager {
         initMediaSession(appContext)
         loadThumbnailAsync(appContext, activeThumbnailUrl)
 
+        ai.antigem.ui.components.ChatWebViewCache.ensureWholeDocumentDrawEnabled()
         val webView = KeepAliveWebView(appContext).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,

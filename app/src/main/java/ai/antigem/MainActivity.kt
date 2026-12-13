@@ -112,11 +112,6 @@ class MainActivity : ComponentActivity() {
         runStartupStep("CustomSlashCommands") { ai.antigem.data.remote.CustomSlashCommands.init(this) }
         runStartupStep("AgentMemory") { ai.antigem.data.memory.AgentMemory.init(this) }
 
-        try {
-            android.webkit.WebView.enableSlowWholeDocumentDraw()
-        } catch (_: Exception) {
-        }
-
         startLocalServices()
         runStartupStep("IdeDaemonManager") { ai.antigem.data.daemon.IdeDaemonManager.init(this) }
         runStartupStep("LocalTerminalBridge") { ai.antigem.data.local.LocalTerminalBridge.instance.init(this) }
@@ -125,6 +120,7 @@ class MainActivity : ComponentActivity() {
         window.decorView.doOnPreDraw { view ->
             val firstPreDrawMs = android.os.SystemClock.elapsedRealtime() - createStartMs
             android.util.Log.i("MainActivity", "[AppStartupTiming] firstPreDrawMs=$firstPreDrawMs")
+            runCatching { reportFullyDrawn() }
             view.post {
                 runStartupStep("ChatCompletionMonitor") { ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel) }
                 runStartupStep("MemorySync") { ai.antigem.data.agent.MemorySync.start(chatViewModel) }

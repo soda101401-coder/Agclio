@@ -12,7 +12,7 @@ coroutinesCore = "1.11.0"
 coroutinesTest = "1.10.2"
 junit = "4.13.2"
 kotlin = "2.4.21"
-haze = "2.1.0"
+androidxProfileinstaller = "1.4.1"
 kyantBackdrop = "2.0.2"
 nav3Core = "1.0.1"
 lifecycleViewmodelNav3 = "2.10.0"
@@ -29,9 +29,7 @@ androidxNavigationevent = "1.1.1"
 okio = "3.18.2"
 
 [libraries]
-haze-core = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
-haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
-haze-glass = { module = "dev.chrisbanes.haze:haze-glass", version.ref = "haze" }
+androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "androidxProfileinstaller" }
 kyant-backdrop = { module = "io.github.kyant0:backdrop", version.ref = "kyantBackdrop" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }

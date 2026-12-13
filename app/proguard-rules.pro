@@ -10,9 +10,6 @@
 # Kotlinx Serialization
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.SerializationKt
--keepclassmembers class * {
-    *** Companion;
-}
 -keepclasseswithmembers class * {
     kotlinx.serialization.KSerializer serializer(...);
 }
@@ -25,15 +22,12 @@
 # OkHttp & Okio
 -dontwarn okhttp3.**
 -dontwarn okio.**
--keep class okhttp3.** { *; }
--keep interface okhttp3.** { *; }
 -dontwarn javax.annotation.**
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
 # Coil Image Loader
--keep class coil.** { *; }
 -dontwarn coil.**
 
 # JSch SSH

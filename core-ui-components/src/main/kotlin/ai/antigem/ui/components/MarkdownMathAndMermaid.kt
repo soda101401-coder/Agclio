@@ -458,6 +458,7 @@ fun MermaidFullscreenDialog(
                 ) {
                     AndroidView(
                         factory = { ctx ->
+                            ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                             android.webkit.WebView(ctx).apply {
                                 layoutParams = android.view.ViewGroup.LayoutParams(
                                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,

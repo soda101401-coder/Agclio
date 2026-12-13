@@ -243,6 +243,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                 AndroidView(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     factory = { ctx ->
+                        ai.antigem.ui.components.ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
