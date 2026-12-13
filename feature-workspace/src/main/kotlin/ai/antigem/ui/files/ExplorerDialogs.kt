@@ -61,6 +61,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.dsTextFieldColors
 import kotlinx.coroutines.launch
@@ -672,32 +673,30 @@ private fun ChoiceButton(icon: ImageVector, title: String, subtitle: String, dan
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExtractTo: () -> Unit, onDismiss: () -> Unit, side: ExplorerSide = ExplorerSide.BRIDGE) {
-    var entries by remember { mutableStateOf<List<ArchiveEntry>?>(null) }
-    var truncated by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(entry.path) {
-        ExplorerSource.of(side).archiveEntries(entry.path).onSuccess { entries = it.first; truncated = it.second }.onFailure { error = it.message }
+    var entries by remember(entry.path, side) { mutableStateOf<List<ArchiveEntry>?>(null) }
+    var truncated by remember(entry.path, side) { mutableStateOf(false) }
+    var error by remember(entry.path, side) { mutableStateOf<String?>(null) }
+    val unreadable = stringResource(R.string.workspace_file_cannot_read, entry.name)
+    LaunchedEffect(entry.path, side) {
+        ExplorerSource.of(side).archiveEntries(entry.path).onSuccess { entries = it.first; truncated = it.second }.onFailure { error = it.message?.takeIf(String::isNotBlank) ?: unreadable }
     }
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxWidth().dsSheetHeightCap(0.85f).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 EntryIcon(entry, 44.dp, thumbnails = false)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(entry.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                    val list = entries
-                    Text(
-                        when {
-                            error != null -> error!!
-                            list == null -> stringResource(R.string.explorer_dialogs_reading)
-                            else -> stringResource(R.string.explorer_dialogs_files_unpacked, (list.count { !it.isDir }).toString(), (if (truncated) "+" else "").toString(), (FileKinds.formatSize(list.sumOf { it.size })).toString())
-                        },
-                        fontSize = 12.5.sp,
-                        color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    entries?.let { list ->
+                        Text(
+                            stringResource(R.string.explorer_dialogs_files_unpacked, (list.count { !it.isDir }).toString(), (if (truncated) "+" else "").toString(), FileKinds.formatSize(list.sumOf { it.size })),
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -718,17 +717,17 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
             }
             DsMorphingContent(
                 targetState = archiveState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                 label = "archive_sheet_content"
             ) { state ->
                 when (state) {
-                    0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    0 -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                         DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
                     }
-                    1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    1 -> Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                         Text(error.orEmpty(), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
                     }
-                    else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    else -> LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
                         items(entries.orEmpty()) { a ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val depth = a.name.trimEnd('/').count { it == '/' }

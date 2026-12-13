@@ -24,7 +24,15 @@ import ai.antigem.ui.components.ThinkingAccordion
 import ai.antigem.ui.components.PlanProgressCard
 import ai.antigem.ui.components.FileDiffCard
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -36,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -51,7 +58,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId: String,
     initialLiveChildId: String? = null, onOpenTasksTerminal: (() -> Unit)? = null, onDismiss: () -> Unit) {
@@ -62,7 +68,12 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
     var liveChildId by remember(conversationId, initialLiveChildId) { mutableStateOf(initialLiveChildId) }
     var childId by remember(conversationId) { mutableStateOf<String?>(null) }
     var refresh by remember(conversationId) { mutableIntStateOf(0) }
-    var snapshot by remember(conversationId, childId) { mutableStateOf<AgyNativeChildSnapshot?>(null) }
+    // Keep list geometry while the detail is open and while revalidating after Back.
+    val listScroll = key(conversationId) { rememberScrollState() }
+    val expandedTasks = remember(conversationId) { mutableStateMapOf<Pair<String, String>, Boolean>() }
+    val expandedRows = remember(conversationId) { mutableStateMapOf<Pair<String?, String>, Boolean>() }
+    var listSnapshot by remember(conversationId, isAgy) { mutableStateOf<AgyNativeChildSnapshot?>(null) }
+    var detailSnapshot by remember(conversationId, childId, isAgy) { mutableStateOf<AgyNativeChildSnapshot?>(null) }
     var loading by remember(conversationId, childId) { mutableStateOf(true) }
     var failure by remember(conversationId, childId) { mutableStateOf<String?>(null) }
     var taskSnapshot by remember(conversationId) { mutableStateOf<ai.antigem.data.agent.acp.AgyNativeTaskSnapshot?>(null) }
@@ -84,23 +95,54 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
             loading = false
             return@LaunchedEffect
         }
-        snapshot = null
+        val selectedId = childId
         loading = true
         failure = null
         try {
-            snapshot = backend.inspectAgyNativeChildren(conversationId, childId)
+            val result = backend.inspectAgyNativeChildren(conversationId, selectedId)
+            if (selectedId == null) listSnapshot = result else detailSnapshot = result
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            if (selectedId == null) listSnapshot = null else detailSnapshot = null
             failure = error.message ?: "读取原生子会话失败"
         } finally {
             loading = false
         }
     }
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (isAgy) "原生子 Agent 与后台任务" else "ACP 子会话", style = MaterialTheme.typography.titleLarge)
+    val showingDetail = liveChildId != null || childId != null
+    val navigateBack: () -> Unit = {
+        if (showingDetail) {
+            liveChildId = null
+            childId = null
+        } else onDismiss()
+    }
+    val background = dsGroupedCanvasColor()
+    DsFullScreenDialog(
+        onDismissRequest = onDismiss,
+        systemBarSurfaceColor = background,
+        dismissOnBackPress = !showingDetail
+    ) {
+        // Only dismiss the window at the root; a detail back must not animate the host away.
+        BackHandler(enabled = showingDetail, onBack = navigateBack)
+        DsPageFrame(
+            containerColor = background,
+            overlayHeader = true,
+            header = {
+                DsTopBar(
+                    title = stringResource(if (isAgy) R.string.agy_native_tasks_title else R.string.acp_child_sessions_title),
+                    navigationIcon = if (showingDetail) DsRoundedIcons.Back else DsRoundedIcons.Close,
+                    navigationDescription = stringResource(if (showingDetail) R.string.thread_history_back else R.string.accounts_ui_close),
+                    onNavigateBack = navigateBack
+                ) {
+                    if (showingDetail) DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss
+                    )
+                }
+            }
+        ) {
             DsMorphingContent(
                 targetState = liveChildId to childId,
                 modifier = Modifier.fillMaxWidth(),
@@ -123,8 +165,16 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 },
                 label = "agy_native_child_sheet_view",
             ) { (targetLiveChildId, targetChildId) ->
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (isAgy && targetLiveChildId == null && targetChildId == null) {
+            val isList = targetLiveChildId == null && targetChildId == null
+            val scroll = if (isList) listScroll else rememberScrollState()
+            val snapshot = if (isList) listSnapshot else detailSnapshot
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(scroll)
+                    .padding(top = LocalPageHeaderHeight.current)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+            if (isAgy && isList) {
                 DsSectionHeader("原生后台任务")
                 Text("原生记录与 Hook 观测，不是完整实时任务目录；官方 /tasks 可核实状态并控制任务，独立终端不接管当前 ACP。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (onOpenTasksTerminal != null) {
@@ -163,9 +213,10 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                     else DsEmptyState(icon = DsRoundedIcons.History, title = "尚未读取当前任务记录", subtitle = "点击刷新获取最新任务状态", kind = DsEmptyStateKind.INLINE)
                 }
                 for (task in tasks) key(task.sessionId, task.taskId) {
-                    var expanded by remember { mutableStateOf(false) }
+                    val taskKey = task.sessionId to task.taskId
+                    val expanded = expandedTasks[taskKey] ?: false
                     ai.antigem.ui.components.AgentExecutionGroup(
-                        title = "任务 · step ${task.stepIdx}", expanded = expanded, onToggle = { expanded = !expanded },
+                        title = "任务 · step ${task.stepIdx}", expanded = expanded, onToggle = { expandedTasks[taskKey] = !expanded },
                         summary = task.status + if (session?.connected != true) " · 历史" else "", compact = true,
                         headerContentColor = if (task.status == "原生命令失败") MaterialTheme.colorScheme.error else null,
                         leading = { androidx.compose.material3.Icon(DsRoundedIcons.History, null) }
@@ -183,8 +234,6 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 }
             }
             if (targetLiveChildId != null) {
-                DsButton(text = "返回列表", kind = DsButtonKind.TEXT,
-                    modifier = Modifier.fillMaxWidth(), onClick = { liveChildId = null })
                 val child = liveChildren.firstOrNull { it.sessionId == targetLiveChildId }
                 if (child == null) DsEmptyState(icon = DsRoundedIcons.History, title = "当前连接未提供该子会话记录", kind = DsEmptyStateKind.INLINE)
                 else AcpLiveChildDetails(child, liveChildren, onOpenChild = { liveChildId = it }) {
@@ -209,32 +258,15 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 return@Column
             }
             Text("只读本地记录 · 不启动或修改会话", style = AgclioDesign.typography.rowSubtitle)
-            if (targetChildId != null) {
-                DsJoinedActionPair(
-                    first = DsAction(
-                        label = "返回列表",
-                        leadingIcon = DsRoundedIcons.Back,
-                        onClick = { childId = null }
-                    ),
-                    second = DsAction(
-                        label = "刷新",
-                        leadingIcon = DsRoundedIcons.Refresh,
-                        enabled = !loading,
-                        onClick = { refresh++ }
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                DsButton(
-                    text = "刷新",
-                    kind = DsButtonKind.SECONDARY,
-                    leadingIcon = DsRoundedIcons.Refresh,
-                    enabled = !loading,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { refresh++ }
-                )
-            }
-            if (loading) DsLoadingRow(label = "读取原生记录…")
+            DsButton(
+                text = stringResource(R.string.agent_sheet_ui_refresh),
+                kind = DsButtonKind.SECONDARY,
+                leadingIcon = DsRoundedIcons.Refresh,
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { refresh++ }
+            )
+            if (loading && snapshot == null) DsLoadingRow(label = "读取原生记录…")
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             snapshot?.let { data ->
                 if (data.unverifiedCount > 0) Text("注：另有 ${data.unverifiedCount} 条记录无法确认父子归属，未展示。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -246,10 +278,11 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                         "SUBAGENT_STATE_ALIVE" -> "存活 · 实时活动未知"
                         else -> child.nativeState ?: "未知"
                     }
-                    var expanded by remember(child.sessionId, targetChildId) { mutableStateOf(targetChildId != null) }
+                    val rowKey = targetChildId to child.sessionId
+                    val expanded = expandedRows[rowKey] ?: (targetChildId != null)
                     ai.antigem.ui.components.AgentExecutionGroup(
                         title = title, summary = status, expanded = expanded,
-                        onToggle = { expanded = !expanded }, compact = true,
+                        onToggle = { expandedRows[rowKey] = !expanded }, compact = true,
                         leading = { androidx.compose.material3.Icon(DsRoundedIcons.Hub, null) }
                     ) {
                         SelectionContainer { Text(child.sessionId, style = AgclioDesign.typography.rowSubtitle) }

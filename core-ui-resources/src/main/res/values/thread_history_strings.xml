@@ -33,4 +33,6 @@
     <string name="thread_history_handoff_failed">Could not prepare the handoff.</string>
     <string name="thread_history_reference_attached">Referenced in this chat: %1$s</string>
     <string name="thread_history_reference_failed">Could not reference this conversation.</string>
+    <string name="agy_native_tasks_title">Subagents and background tasks</string>
+    <string name="acp_child_sessions_title">ACP child sessions</string>
 </resources>

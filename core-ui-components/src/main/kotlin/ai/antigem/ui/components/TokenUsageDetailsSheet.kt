@@ -241,6 +241,42 @@ private fun ReplyConsumptionRows(usage: TokenUsage?) {
     }
 }
 
+internal fun TokenUsage.cacheReadFraction(): Float? {
+    val total = promptTokens.toLong() + cachedTokens.toLong()
+    return if (cachedTokens > 0 && total > 0L) (cachedTokens.toDouble() / total).toFloat().coerceIn(0f, 1f) else null
+}
+
+@Composable
+internal fun UsageTokenPair(input: Long?, output: Long?, cumulative: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+    ) {
+        RollingMetricTile(
+            label = if (cumulative) "累计输入" else stringResource(R.string.reply_usage_input),
+            value = input?.let(::formatMetricTileCount) ?: "—",
+            detail = "tokens",
+            modifier = Modifier.weight(1f)
+        )
+        RollingMetricTile(
+            label = if (cumulative) "累计输出" else stringResource(R.string.reply_usage_output),
+            value = output?.let(::formatMetricTileCount) ?: "—",
+            detail = "tokens",
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+internal fun TurnUsageTotals(usage: TokenUsage?, nativeCounters: Map<String, out Number>?) {
+    if (nativeCounters == null && usage == null) return
+    // Never fill a missing native counter from an unrelated fallback estimate.
+    UsageTokenPair(
+        input = if (nativeCounters != null) nativeCounters["inputTokens"]?.toLong() else usage?.promptTokens?.toLong(),
+        output = if (nativeCounters != null) nativeCounters["outputTokens"]?.toLong() else usage?.outputTokens?.toLong()
+    )
+}
+
 /**
  * Reusable single-turn statistics body shared by both standalone [TokenUsageDetailsSheet]
  * and the unified [ChatTelemetryContent] turn tab.
@@ -260,25 +296,6 @@ internal fun TurnUsageDetailsBody(
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         if (nativeCounters != null) {
-            val inputVal = nativeCounters["inputTokens"]?.let { formatMetricTileCount(it.toLong()) } ?: "—"
-            val outputVal = nativeCounters["outputTokens"]?.let { formatMetricTileCount(it.toLong()) } ?: "—"
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                RollingMetricTile(
-                    label = stringResource(R.string.reply_usage_input),
-                    value = inputVal,
-                    detail = "tokens",
-                    modifier = Modifier.weight(1f)
-                )
-                RollingMetricTile(
-                    label = stringResource(R.string.reply_usage_output),
-                    value = outputVal,
-                    detail = "tokens",
-                    modifier = Modifier.weight(1f)
-                )
-            }
             DsGroupedCard {
                 Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
                     listOf(
@@ -304,27 +321,8 @@ internal fun TurnUsageDetailsBody(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else if (usage != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                RollingMetricTile(
-                    label = stringResource(R.string.reply_usage_input),
-                    value = formatMetricTileCount(usage.promptTokens.toLong()),
-                    detail = "tokens",
-                    modifier = Modifier.weight(1f)
-                )
-                RollingMetricTile(
-                    label = stringResource(R.string.reply_usage_output),
-                    value = formatMetricTileCount(usage.outputTokens.toLong()),
-                    detail = "tokens",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
             if (usage.cachedTokens > 0) {
-                val denom = usage.promptTokens.toLong() + usage.cachedTokens.toLong()
-                val fraction = if (denom > 0L) (usage.cachedTokens.toDouble() / denom.toDouble()).toFloat().coerceIn(0f, 1f) else null
+                val fraction = usage.cacheReadFraction()
                 val pctLabel = fraction?.let { "${(it * 100f).toInt()}%" } ?: grouped(usage.cachedTokens)
                 DsGroupedCard {
                     Column(Modifier.padding(AgclioDesign.spacing.md)) {
@@ -471,6 +469,7 @@ fun TokenUsageDetailsSheet(
                 }
             }
 
+            TurnUsageTotals(usage, nativeCounters)
             TurnUsageDetailsBody(
                 usage = usage,
                 onViewPayload = onViewPayload,

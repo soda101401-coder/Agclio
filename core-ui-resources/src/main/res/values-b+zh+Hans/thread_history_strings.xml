@@ -33,4 +33,6 @@
     <string name="thread_history_handoff_failed">无法准备对话接力。</string>
     <string name="thread_history_reference_attached">已引用到当前对话：%1$s</string>
     <string name="thread_history_reference_failed">无法引用该历史对话。</string>
+    <string name="agy_native_tasks_title">原生子 Agent 与后台任务</string>
+    <string name="acp_child_sessions_title">ACP 子会话</string>
 </resources>

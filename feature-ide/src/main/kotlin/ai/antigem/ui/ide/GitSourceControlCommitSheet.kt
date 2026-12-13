@@ -7,7 +7,6 @@ import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsAction
@@ -24,7 +23,7 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import androidx.compose.animation.core.animateFloatAsState
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -143,12 +142,6 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
     }
 
     val displayHash = details?.shortHash?.ifBlank { reference.hash.take(7) } ?: reference.hash
-    val targetSheetFraction = if (!loading && details == null && error != null) 0.56f else 0.82f
-    val sheetFraction by animateFloatAsState(
-        targetValue = targetSheetFraction,
-        animationSpec = AppMotion.Springs.disclosureFloat(AgclioDesign.reducedMotion),
-        label = "commit_sheet_fraction"
-    )
     val scheme = MaterialTheme.colorScheme
     val cardColor = scheme.surfaceContainerHigh
     val hairlineBorder = scheme.outlineVariant.copy(alpha = 0.45f)
@@ -161,7 +154,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(sheetFraction)
+                .dsSheetHeightCap(0.82f)
         ) {
             // Pinned Header
             Row(
@@ -270,7 +263,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
             // Scrollable Body
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
@@ -291,7 +284,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 48.dp),
+                                .padding(vertical = AgclioDesign.spacing.md),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                         ) {

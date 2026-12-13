@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,7 +35,6 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMetricBar
-import ai.antigem.ui.designsystem.DsMetricTile
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -128,6 +128,9 @@ fun ChatTelemetryContent(
         mutableStateOf(if (hasTurnData) TelemetryScopeTab.TURN else TelemetryScopeTab.SESSION)
     }
 
+    var detailsExpanded by remember(conversation?.id, focusMessage?.id) { mutableStateOf(false) }
+    BackHandler(enabled = detailsExpanded) { detailsExpanded = false }
+
     val headerBadgeSource: MetricSource? = when {
         selectedTab == TelemetryScopeTab.TURN && turnNativeCounters == null -> {
             val s = turnUsageForBody?.let {
@@ -183,10 +186,8 @@ fun ChatTelemetryContent(
             headerBadgeSource?.let { MetricSourceBadge(it) }
         }
 
-        // Fixed Top Section (Session entry only): optional native entries + Current Context Card
+        // Current context is independent of the selected usage scope.
         if (!isReplyFocus) {
-            headerActions?.invoke()
-
             ContextWindowSummaryCard(
                 contextState = contextState,
                 numberFormat = numberFormat,
@@ -226,42 +227,86 @@ fun ChatTelemetryContent(
             label = "chat_telemetry_scope_tab"
         ) { tab ->
             if (tab == TelemetryScopeTab.TURN) {
-                TurnUsageDetailsBody(
-                    usage = turnUsageForBody,
-                    onViewPayload = turnViewPayload,
-                    onDismiss = onDismiss,
-                    stepCount = turnUsageForBody?.stepCount ?: 0,
-                    nativeCounters = turnNativeCounters,
-                    responseDurationMs = turnDurationMs
+                TurnUsageTotals(turnUsageForBody, turnNativeCounters)
+            } else if (reportedUsage != null || useSummary || turnsWithUsage.isNotEmpty()) {
+                UsageTokenPair(
+                    input = if (reportedUsage != null) reportedUsage.inputTokens else totalPromptTokens,
+                    output = if (reportedUsage != null) reportedUsage.outputTokens else totalOutputTokens,
+                    cumulative = true
                 )
             } else {
-                SessionCumulativeBody(
-                    conversation = conversation,
-                    reportedUsage = reportedUsage,
-                    useSummary = useSummary,
-                    hasTurns = turnsWithUsage.isNotEmpty(),
-                    totalPromptTokens = totalPromptTokens,
-                    totalOutputTokens = totalOutputTokens,
-                    totalReasoningTokens = totalReasoningTokens,
-                    totalCachedTokens = totalCachedTokens,
-                    totalCreationTokens = totalCreationTokens,
-                    totalCombinedTokens = totalCombinedTokens,
-                    totalRequests = totalRequests,
-                    totalDurationMs = totalDurationMs,
-                    totalCostUsd = totalCostUsd,
-                    totalCostCurrency = totalCostCurrency,
-                    sessionQuotaDelta = sessionQuotaDelta,
-                    cacheEfficiencyFraction = cacheEfficiencyFraction,
-                    cacheEfficiencyPct = cacheEfficiencyPct,
-                    modelRecords = sessionUsage.modelRecords,
-                    compactionRecords = sessionUsage.compactionRecords,
-                    userMessagesCount = userMessagesCount,
-                    assistantMessagesCount = assistantMessagesCount,
-                    toolsExecutedCount = toolsExecutedCount,
-                    numberFormat = numberFormat,
-                    onOpenSystemPrompt = onOpenSystemPrompt,
-                    onDismiss = onDismiss
+                Text(
+                    text = "暂无会话累计用量",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+        if (!isReplyFocus) {
+            if (!detailsExpanded) {
+                val turn = activeTab == TelemetryScopeTab.TURN
+                val fraction = when {
+                    turn && turnNativeCounters == null -> turnUsageForBody?.cacheReadFraction()
+                    !turn && reportedUsage == null -> cacheEfficiencyFraction
+                    else -> null
+                }
+                val duration = if (turn) turnDurationMs else totalDurationMs.takeIf { reportedUsage == null }
+                val summary = listOfNotNull(
+                    fraction?.let { "缓存命中率 ${(it * 100f).toInt()}%" },
+                    duration?.takeIf { it > 0 }?.let { "耗时 ${formatTelemetryDuration(it)}" }
+                ).joinToString(" · ")
+                if (summary.isNotEmpty()) {
+                    Text(summary, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            DsDisclosureHeader(
+                title = if (detailsExpanded) "收起详情" else "查看详情",
+                expanded = detailsExpanded,
+                onToggle = { detailsExpanded = !detailsExpanded }
+            )
+        }
+        DsExpandableContent(expanded = isReplyFocus || detailsExpanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                if (!isReplyFocus) {
+                    ContextWindowDetails(contextState, numberFormat)
+                    headerActions?.invoke()
+                }
+                if (activeTab == TelemetryScopeTab.TURN) {
+                    TurnUsageDetailsBody(
+                        usage = turnUsageForBody,
+                        onViewPayload = turnViewPayload,
+                        onDismiss = onDismiss,
+                        stepCount = turnUsageForBody?.stepCount ?: 0,
+                        nativeCounters = turnNativeCounters,
+                        responseDurationMs = turnDurationMs
+                    )
+                } else {
+                    SessionCumulativeBody(
+                        conversation = conversation,
+                        reportedUsage = reportedUsage,
+                        useSummary = useSummary,
+                        hasTurns = turnsWithUsage.isNotEmpty(),
+                        totalReasoningTokens = totalReasoningTokens,
+                        totalCachedTokens = totalCachedTokens,
+                        totalCreationTokens = totalCreationTokens,
+                        totalCombinedTokens = totalCombinedTokens,
+                        totalRequests = totalRequests,
+                        totalDurationMs = totalDurationMs,
+                        totalCostUsd = totalCostUsd,
+                        totalCostCurrency = totalCostCurrency,
+                        sessionQuotaDelta = sessionQuotaDelta,
+                        cacheEfficiencyFraction = cacheEfficiencyFraction,
+                        cacheEfficiencyPct = cacheEfficiencyPct,
+                        modelRecords = sessionUsage.modelRecords,
+                        compactionRecords = sessionUsage.compactionRecords,
+                        userMessagesCount = userMessagesCount,
+                        assistantMessagesCount = assistantMessagesCount,
+                        toolsExecutedCount = toolsExecutedCount,
+                        numberFormat = numberFormat,
+                        onOpenSystemPrompt = onOpenSystemPrompt,
+                        onDismiss = onDismiss
+                    )
+                }
             }
         }
     }
@@ -318,13 +363,29 @@ private fun ContextWindowSummaryCard(
                 }
             }
 
-            CleanStatRow("当前占用", usedText)
-            CleanStatRow("模型容量", maxText)
-            // 行始终存在：数据回流时只更新数值，不再让整张卡片增高/收缩。
-            CleanStatRow(
-                "剩余容量",
-                contextState.remainingTokens?.let { "${numberFormat.format(it)} tokens" } ?: "—",
-            )
+            if (fraction == null) {
+                CleanStatRow("当前上下文", "$usedText / $maxText")
+            } else {
+                CleanStatRow(
+                    "剩余容量",
+                    contextState.remainingTokens?.let { "${numberFormat.format(it)} tokens" } ?: "—"
+                )
+            }
+            nativeContextActions?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun ContextWindowDetails(contextState: ContextWindowState, numberFormat: NumberFormat) {
+    DsGroupedCard {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            CleanStatRow("当前占用", contextState.currentTokens.value?.let { "${numberFormat.format(it)} tokens" } ?: "未知")
+            CleanStatRow("模型容量", contextState.maxContextTokens.value?.takeIf { it > 0 }?.let { "${numberFormat.format(it)} tokens" } ?: "未知")
             CleanStatRow(
                 "自动压缩阈值",
                 contextState.autoCompactionThresholdTokens.value?.takeIf { it > 0 }?.let { th ->
@@ -348,9 +409,6 @@ private fun ContextWindowSummaryCard(
                 }
             }
 
-            if (nativeContextActions != null) {
-                nativeContextActions()
-            }
         }
     }
 }
@@ -361,8 +419,6 @@ private fun SessionCumulativeBody(
     reportedUsage: ai.antigem.domain.model.ReportedTokenUsage?,
     useSummary: Boolean,
     hasTurns: Boolean,
-    totalPromptTokens: Long,
-    totalOutputTokens: Long,
     totalReasoningTokens: Long,
     totalCachedTokens: Long,
     totalCreationTokens: Long,
@@ -388,23 +444,6 @@ private fun SessionCumulativeBody(
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         if (reportedUsage != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                DsMetricTile(
-                    label = "累计输入",
-                    value = reportedUsage.inputTokens?.let(::formatMetricTileCount) ?: "—",
-                    detail = "tokens",
-                    modifier = Modifier.weight(1f)
-                )
-                DsMetricTile(
-                    label = "累计输出",
-                    value = reportedUsage.outputTokens?.let(::formatMetricTileCount) ?: "—",
-                    detail = "tokens",
-                    modifier = Modifier.weight(1f)
-                )
-            }
             DsGroupedCard {
                 Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
                     CleanStatRow(
@@ -413,34 +452,7 @@ private fun SessionCumulativeBody(
                     )
                 }
             }
-        } else if (!useSummary && !hasTurns) {
-            DsGroupedCard {
-                Text(
-                    text = "暂无会话累计用量",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(AgclioDesign.spacing.md)
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                DsMetricTile(
-                    label = "累计输入",
-                    value = formatMetricTileCount(totalPromptTokens),
-                    detail = "tokens",
-                    modifier = Modifier.weight(1f)
-                )
-                DsMetricTile(
-                    label = "累计输出",
-                    value = formatMetricTileCount(totalOutputTokens),
-                    detail = "tokens",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
+        } else if (useSummary || hasTurns) {
             if (totalCachedTokens > 0L) {
                 DsGroupedCard {
                     Column(

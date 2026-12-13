@@ -38,10 +38,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+/** Limit a sheet body after window insets and the handle, without stretching short content. */
+@Composable
+fun Modifier.dsSheetHeightCap(fraction: Float): Modifier {
+    val windowHeight = LocalConfiguration.current.screenHeightDp.dp
+    return layout { measurable, constraints ->
+        val available = if (constraints.hasBoundedHeight) constraints.maxHeight else windowHeight.roundToPx()
+        val cap = (available * fraction).toInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+        val child = measurable.measure(constraints.copy(maxHeight = cap))
+        layout(child.width, child.height) { child.placeRelative(0, 0) }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
