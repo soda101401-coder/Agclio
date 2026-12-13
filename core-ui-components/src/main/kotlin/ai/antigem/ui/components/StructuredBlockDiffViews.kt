@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -241,19 +240,14 @@ fun FileDiffCard(
 
 @Composable
 private fun DiffStatBadge(text: String, color: Color) {
-    Surface(
-        shape = RoundedCornerShape(AgclioDesign.radii.xs),
-        color = Color.Transparent
-    ) {
-        Text(
-            text = text,
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            color = color,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-        )
-    }
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        color = color,
+        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+    )
 }
 
 private val DIFF_HUNK = Regex("""^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*$""")
@@ -338,10 +332,11 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
             }
         }
         if (entry.diffPreview.isNotBlank()) {
-            Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                color = AppColors.editorBg,
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                    .background(AppColors.editorBg)
             ) {
                 Column(
                     modifier = Modifier

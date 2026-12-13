@@ -357,12 +357,12 @@ fun AgentToolCallCard(
                         else -> null
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                    color = dsGroupedCanvasColor(),
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = AgclioDesign.spacing.md, top = AgclioDesign.spacing.xs, bottom = AgclioDesign.spacing.xs)
+                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                        .background(dsGroupedCanvasColor())
                 ) {
                     Column(
                         modifier = Modifier
