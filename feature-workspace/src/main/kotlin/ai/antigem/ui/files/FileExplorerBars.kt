@@ -884,17 +884,16 @@ internal fun ConfirmFolderBar(
     onConfirm: () -> Unit
 ) {
     val subtitle = if (!storageHint.isNullOrBlank()) "$path · $storageHint" else path
-    Surface(
-        shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
-        color = dsMaterialCardColor(dsGroupedCardColor()),
-        border = BorderStroke(
-            AgclioDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-        ),
-        shadowElevation = AgclioDesign.elevation.flat,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.sm)
+    DsCard(
+        containerColor = dsMaterialCardColor(dsGroupedCardColor()),
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        cornerRadius = AgclioDesign.radii.cardGroup,
+        contentPadding = PaddingValues(0.dp),
+        flat = true,
+        modifier = Modifier.padding(
+            horizontal = AgclioDesign.spacing.screenHorizontal,
+            vertical = AgclioDesign.spacing.sm
+        )
     ) {
         Row(
             modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
