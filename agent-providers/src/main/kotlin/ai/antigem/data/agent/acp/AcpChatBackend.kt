@@ -93,6 +93,8 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         val contextUsageAtMs: Long = 0L,
         val nativeChildrenHistory: List<AcpNativeChildSession> = emptyList(),
         val nativeDirectedHistory: List<AcpSessionMessage> = emptyList(),
+        // ChatMessage.supplementDelivery is transient; a restart must never turn a pending send into a receipt.
+        val unconfirmedSupplementIds: Set<String> = emptySet(),
     )
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString()) {
@@ -331,7 +333,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
             val interrupted = record.messages.lastOrNull()?.isStreaming == true
             record.conversation.id to SessionState(record.copy(
                 conversation = record.conversation.copy(acpProviderName = record.provider.name),
-                messages = record.messages.replaceLast { it.copy(isStreaming = false) },
+                messages = record.restoredMessages().replaceLast { it.copy(isStreaming = false) },
             ), error = if (interrupted) "上次 ACP 回复已中断，已保留本地内容" else null)
         }
         mutableSessions.value = restored + mutableSessions.value

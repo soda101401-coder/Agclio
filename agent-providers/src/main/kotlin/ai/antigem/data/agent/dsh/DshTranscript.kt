@@ -28,6 +28,7 @@ class DshTranscript(
     internal val sessionCwd: String? = null,
     internal val resolveCachedImagePath: (String) -> String? = { null }
 ) {
+    internal val steering = DshSteeringClaims()
     internal val durableEvents = TreeMap<Int, JsonObject>()
     internal var cursorSeq: Int = -1
     internal var draftAttemptId: String? = null

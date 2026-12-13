@@ -58,6 +58,7 @@ private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
         val eventObj = (recObj["event"] as? JsonObject) ?: recObj
         recordDurableEvent(eventObj, fromSnapshot = true)
     }
+    steering.restore(durableEvents, inbox["next-step"].orEmpty())
     val activeAttempt = (snapshot["assistantStream"] as? JsonObject)?.get("activeAttempt") as? JsonObject
     if (activeAttempt != null) {
         running = true
@@ -108,7 +109,10 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
     val isNewEvent = fromSnapshot || seq !in durableEvents
     val fresh = !fromSnapshot && seq > cursorSeq
     durableEvents[seq] = event
-    if (fresh) cursorSeq = seq
+    if (fresh) {
+        cursorSeq = seq
+        steering.observe(seq, event)
+    }
 
     val data = (event["data"] as? JsonObject) ?: event
     when (event.str("type")) {
@@ -376,16 +380,16 @@ internal fun DshTranscript.queuedMessagesImpl(): List<QueuedMessage> {
     fun appendTarget(target: String, steering: Boolean) {
         val items = inbox[target] ?: return
         for ((idx, msg) in items.withIndex()) {
-            val id = msg.str("id")?.takeIf { it.isNotBlank() } ?: "$target-$idx"
+            val id = msg.str("id")?.takeIf { it.isNotBlank() }
             val parts = msg["content"] as? JsonArray
             val text = extractPartsByType(parts, "text").trim()
             val attCount = countAttachments(parts)
             result += QueuedMessage(
-                id = id,
+                id = id ?: "$target-$idx",
                 text = text.ifBlank { if (attCount > 0) "[$attCount 个附件]" else "" },
                 attachmentCount = attCount,
-                canSendNow = !steering,
-                canDelete = true,
+                canSendNow = id != null && !steering,
+                canDelete = id != null,
                 isPending = false,
                 interruptsCurrentTurn = false,
                 delivery = if (steering) QueuedMessageDelivery.NEXT_MODEL_CALL else QueuedMessageDelivery.AFTER_TURN

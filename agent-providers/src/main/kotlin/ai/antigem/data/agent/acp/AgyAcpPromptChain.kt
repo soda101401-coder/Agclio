@@ -32,19 +32,22 @@ internal class AgyAcpPromptChain(
         get() = current?.let { it === awaiting && it.dispatched && !it.response.isCompleted } == true
 
     /** Admit at most one successor until the superseded request has settled. */
-    fun start(content: JsonArray): Boolean {
+    fun start(content: JsonArray, onSettled: ((JsonObject?) -> Unit)? = null): Boolean {
         if (finished || (current != null && !canSteer)) return false
         val next = Pending()
         next.response = scope.async(start = CoroutineStart.LAZY) {
+            var reply: JsonObject? = null
             try {
                 Result.success(send(content) {
                     next.dispatched = true
                     onReady(canSteer)
-                })
+                }.also { reply = it })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 Result.failure(failure)
+            } finally {
+                onSettled?.invoke(reply)
             }
         }
         current = next

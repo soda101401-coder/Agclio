@@ -50,11 +50,19 @@ internal fun OpenCodeChatBackend.publishQueuedMessages() {
         ?.second
         ?.filter { it.id !in serverIds }
         .orEmpty()
-    _queuedMessages.value = serverItems + localPending
+    val queued = serverItems + localPending
+    if (transcript.sessionId == activeId) {
+        _queuedMessages.value = queued.filterNot { transcript.inboxTracker.isDelivered(it.id) }
+        if (transcript.inboxTracker.show(_queuedMessages.value.mapTo(HashSet()) { it.id })) {
+            messagePublisher.schedule()
+        }
+    } else _queuedMessages.value = queued
 }
 
 internal fun OpenCodeChatBackend.addPendingQueued(sessionId: String, id: String, text: String, attachmentCount: Int) {
     val current = _pendingQueued.value?.takeIf { it.first == sessionId }?.second.orEmpty()
+    // Only requests actually admitted to the busy queue are candidates for a native steer.
+    if (transcript.sessionId == sessionId) transcript.inboxTracker.observe(id, "queue")
     val entry = ai.antigem.domain.model.QueuedMessage(
         id = id,
         text = text,
@@ -112,6 +120,9 @@ internal suspend fun OpenCodeChatBackend.refreshNativeInbox(id: String, captured
             if (type == "synthetic") payload.str("description")?.takeIf { it.isNotBlank() } ?: "系统上下文更新"
             else payload.str("text") ?: payload.str("description").orEmpty())
     }
+    if (transcript.sessionId == id) {
+        items.filter { it.type == "user" }.forEach { transcript.inboxTracker.observe(it.id, it.delivery) }
+    }
     inboxScope = scope
     _nativeInbox.value = NativeInboxState(id, items, busyId = _nativeInbox.value.busyId.takeIf {
         _nativeInbox.value.sessionId == id
@@ -142,6 +153,13 @@ internal fun OpenCodeChatBackend.changeNativeInboxImpl(sessionId: String, itemId
             val result = if (delivery == null) client.api("DELETE", route, location = scope)
                 else client.api("PATCH", route, buildJsonObject { put("delivery", delivery) }, scope)
             result.onFailure { _toasts.tryEmit("无法修改待处理消息：${it.message}") }
+            if (result.isSuccess && attachedId == sessionId && transcript.sessionId == sessionId) {
+                if (delivery == null) {
+                    if (transcript.inboxTracker.cancel(itemId) && transcript.messages[itemId]?.role == "user")
+                        transcript.messages.remove(itemId)
+                } else transcript.inboxTracker.observe(itemId, delivery, explicitChange = true)
+                messagePublisher.schedule()
+            }
             if (attachedId == sessionId) refreshNativeInbox(sessionId, scope)
         } finally {
             if (_nativeInbox.value.sessionId == sessionId) {

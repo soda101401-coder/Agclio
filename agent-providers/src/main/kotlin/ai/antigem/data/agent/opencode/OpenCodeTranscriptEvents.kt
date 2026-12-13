@@ -68,6 +68,7 @@ private fun OpenCodeTranscript.applyStored(m: JsonObject) {
     val created = m.o("time").long("created") ?: 0L
     when (m.str("type")) {
         "user" -> {
+            inboxTracker.delivered(id)
             val msg = Msg(id, "user", created)
             msg.text = m.str("text") ?: m.o("payload").str("text") ?: ""
             val files = (m.a("files") ?: m.o("payload").a("files")).orEmpty().mapNotNull { it.obj() }
@@ -167,6 +168,7 @@ private fun OpenCodeTranscript.applyStored(m: JsonObject) {
 // ------------------------------------------------------------------ live events
 
 internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean {
+    if (type.startsWith("session.inbox.") && d.str("sessionID")?.let { sessionId.isNotEmpty() && it != sessionId } == true) return false
     when (type) {
         "session.execution.started" -> {
             isTurnActive = true
@@ -216,17 +218,31 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
             val id = d.str("inboxID") ?: return false
             val item = d.o("item")
             if (item.str("type") != "user") return false
+            inboxTracker.observe(id, item.str("delivery"))
             val existing = messages[id]
             if (existing != null) {
                 existing.pending = false
                 return false
             }
             val msg = Msg(id, "user", System.currentTimeMillis())
+            // Preserve a live user row through a stale history read until storage contains the same id.
+            msg.local = true
             msg.text = item.o("payload").str("text").orEmpty()
             messages[id] = msg
         }
-        "session.inbox.delivered" -> messages[d.str("inboxID")]?.pending = false
-        "session.inbox.cancelled" -> messages.remove(d.str("inboxID"))
+        "session.inbox.delivery.changed" -> {
+            val id = d.str("inboxID") ?: return false
+            inboxTracker.observe(id, d.str("delivery"), explicitChange = true)
+        }
+        "session.inbox.delivered" -> {
+            val id = d.str("inboxID") ?: return false
+            inboxTracker.delivered(id)
+            messages[id]?.pending = false
+        }
+        "session.inbox.cancelled" -> {
+            val id = d.str("inboxID") ?: return false
+            if (inboxTracker.cancel(id) && messages[id]?.role == "user") messages.remove(id)
+        }
         "session.step.started" -> {
             isTurnActive = true
             retryNotice = null

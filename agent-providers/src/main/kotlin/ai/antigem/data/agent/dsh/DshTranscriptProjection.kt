@@ -71,6 +71,7 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
                     id = "dsh-u-$seq",
                     conversationId = conversationId,
                     role = MessageRole.USER,
+                    isSupplement = steering.matches(seq, data),
                     content = text,
                     attachments = attachments,
                     createdAt = ts,

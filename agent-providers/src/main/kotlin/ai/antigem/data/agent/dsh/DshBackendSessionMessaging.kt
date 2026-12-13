@@ -434,14 +434,28 @@ internal suspend fun DshBackendService.sendMessageImpl(
     _error.value = e.message
 }
 
-internal suspend fun DshBackendService.sendQueuedNowImpl(itemId: String): Result<Unit> = withRpc { client ->
-    val sessionId = _currentConversation.value?.id ?: throw IllegalStateException("无活动 DSH 会话")
-    client.updateQueue(sessionId = sessionId, itemId = itemId, steer = true)
-}
+internal suspend fun DshBackendService.sendQueuedNowImpl(itemId: String): Result<Unit> =
+    updateQueueOnce(itemId, remove = false)
 
-internal suspend fun DshBackendService.deleteQueuedImpl(itemId: String): Result<Unit> = withRpc { client ->
-    val sessionId = _currentConversation.value?.id ?: throw IllegalStateException("无活动 DSH 会话")
-    client.updateQueue(sessionId = sessionId, itemId = itemId, remove = true)
+internal suspend fun DshBackendService.deleteQueuedImpl(itemId: String): Result<Unit> =
+    updateQueueOnce(itemId, remove = true)
+
+// A dropped reply does not prove the server rejected this non-idempotent mutation.
+private suspend fun DshBackendService.updateQueueOnce(itemId: String, remove: Boolean): Result<Unit> {
+    val session = _currentConversation.value?.id ?: return Result.failure(IllegalStateException("无活动 DSH 会话"))
+    return try {
+        val client = ensureLocalRpcReady() ?: error("DSH 尚未连接")
+        check(_currentConversation.value?.id == session && _queuedMessages.value.any {
+            it.id == itemId && (if (remove) it.canDelete else it.canSendNow)
+        }) { "待处理消息已变化" }
+        client.updateQueue(sessionId = session, itemId = itemId, steer = !remove, remove = remove)
+        Result.success(Unit)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        if (_currentConversation.value?.id == session) reportError("未确认待处理消息变更，请核对队列")
+        Result.failure(failure)
+    }
 }
 
 /**

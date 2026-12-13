@@ -58,6 +58,7 @@ internal fun OpenCodeTranscript.toChatMessagesImpl(conversationId: String): List
     for (m in messages.values) {
         when (m.role) {
             "user" -> {
+                if (m.id in inboxTracker.shownInQueue && !inboxTracker.isDelivered(m.id)) continue
                 flush()
                 // files sent by path are listed in the message's hidden text: shown as cards
                 val (text, files) = ai.antigem.data.files.AttachedFiles.extract(m.text, m.id)
@@ -66,6 +67,9 @@ internal fun OpenCodeTranscript.toChatMessagesImpl(conversationId: String): List
                         id = m.id,
                         conversationId = conversationId,
                         role = MessageRole.USER,
+                        isSupplement = inboxTracker.isSupplement(m.id),
+                        supplementDelivery = if (inboxTracker.isSupplement(m.id) && !inboxTracker.isDelivered(m.id))
+                            ai.antigem.domain.model.SupplementDelivery.WAITING_FOR_AGENT else null,
                         content = text + transcriptAttachmentSuffix(m.attachmentNames),
                         attachments = m.images + files,
                         createdAt = m.created

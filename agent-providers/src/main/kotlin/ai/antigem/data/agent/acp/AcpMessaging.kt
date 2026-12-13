@@ -24,6 +24,7 @@ import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.SupplementDelivery
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.TokenUsage
@@ -433,10 +434,16 @@ internal fun AcpChatBackend.steerImpl(id: String, text: String, onNotSent: (Stri
         (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty())) return false
     val turn = executor.turn
     val chain = executor.nativePromptChain
-    change(id) { it.copy(canSteer = false) }
+    val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text,
+        isSupplement = true, supplementDelivery = SupplementDelivery.SENDING)
+    fun resolve(delivery: SupplementDelivery?, rollback: Boolean = false) {
+        change(id, persist = true) { it.copy(transcript = it.transcript.resolveSupplement(user.id, delivery, rollback)) }
+    }
     var deliveryAttempted = false
+    var handedOff = false
     val job = scope.launch(start = CoroutineStart.LAZY) {
         val conversation = session.transcript.conversation
+        change(id) { it.copy(canSteer = false, transcript = it.transcript.stageSupplement(user)) }
         try {
             val wireText = if (session.transcript.provider.id == "agy") agyWirePrompt(id, text) else text
             val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", wireText) }) }
@@ -448,18 +455,26 @@ internal fun AcpChatBackend.steerImpl(id: String, text: String, onNotSent: (Stri
             executionUnavailable(id)?.let { error(it) }
             check(executors[id] === executor && executor.turn === turn && turn?.isActive == true &&
                 executor.cancel?.isActive != true && state(id).generating) { "当前回合已结束，请重新发送" }
-            val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text, isSupplement = true)
             val checkpointStorage = ProjectCheckpoints.storageScope(runtimeForSession(id)?.id ?: "unavailable")
             val checkpointEligible = !AuthPreferences.isRemoteEndpoint() &&
                 ProjectCheckpoints.mayCheckpoint(conversation.workspaceUri, checkpointStorage)
+            resolve(SupplementDelivery.WAITING_FOR_AGENT)
             if (chain != null) {
-                check(executor.nativePromptChain === chain && chain.start(content)) { "当前回合已结束，请重新发送" }
+                check(executor.nativePromptChain === chain && chain.start(content) { result ->
+                    val acknowledged = result?.str("stopReason") == "end_turn" &&
+                        (result["error"] == null || result["error"] == JsonNull)
+                    resolve(if (acknowledged) null else SupplementDelivery.UNCONFIRMED)
+                }) { "当前回合已结束，请重新发送" }
                 deliveryAttempted = true
+                handedOff = true
             } else {
                 deliveryAttempted = true
                 val result = client.steer(conversation.sessionId, content)
                 when (result.str("outcome")) {
-                    "injected" -> Unit
+                    "injected" -> {
+                        handedOff = true
+                        resolve(null)
+                    }
                     "promptRequired" -> {
                         deliveryAttempted = false
                         error("当前回合已结束，请重新发送")
@@ -467,22 +482,21 @@ internal fun AcpChatBackend.steerImpl(id: String, text: String, onNotSent: (Stri
                     else -> error("Agent 未确认追加指令")
                 }
             }
-            val checkpointUser = if (checkpointEligible) {
+            if (checkpointEligible) {
                 ProjectCheckpoints.beforeTurnInBackground(conversation.agent, id, conversation.workspaceUri,
                     user.id, text, storage = checkpointStorage)
-                user.copy(checkpointKey = user.id)
-            } else user
-            change(id, persist = true) { current ->
-                val messages = current.transcript.messages
-                val withUser = if (messages.lastOrNull()?.role == MessageRole.ASSISTANT)
-                    messages.dropLast(1) + checkpointUser + messages.last() else messages + checkpointUser
-                current.copy(transcript = current.transcript.copy(messages = withUser))
+                change(id, persist = true) { current ->
+                    current.copy(transcript = current.transcript.copy(messages = current.transcript.messages.map {
+                        if (it.id == user.id) it.copy(checkpointKey = user.id) else it
+                    }))
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             change(id) { it.copy(error = failure.message ?: "追加指令失败") }
         } finally {
+            if (!handedOff) resolve(SupplementDelivery.UNCONFIRMED, rollback = !deliveryAttempted)
             if (executors[id] === executor && executor.turn === turn && turn?.isActive == true) change(id) {
                 it.copy(canSteer = executor.cancel?.isActive != true && it.generating &&
                     (chain?.canSteer ?: client.supportsSteeringExtension))

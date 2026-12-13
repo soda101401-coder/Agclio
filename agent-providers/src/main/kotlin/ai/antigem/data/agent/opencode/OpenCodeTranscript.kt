@@ -144,6 +144,7 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
         val steps: List<StepVersion>,
     )
     internal val completedProjections = HashMap<AssistantProjectionKey, ChatMessage>()
+    internal val inboxTracker = OpenCodeInboxTracker()
     internal val messages = LinkedHashMap<String, Msg>()
     val pendingPermissions = LinkedHashMap<String, Permission>()
     val pendingForms = LinkedHashMap<String, Form>()
@@ -180,6 +181,7 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
     fun reset(id: String) {
         cachedUsageSummary = null
         sessionId = id
+        inboxTracker.reset()
         completedProjections.clear()
         messages.clear()
         pendingPermissions.clear()

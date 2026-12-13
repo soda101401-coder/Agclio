@@ -633,6 +633,16 @@ internal suspend fun OpenCodeChatBackend.handleEvent(e: JsonObject, scope: OpenC
         startWatchdog()
     }
     val changed = transcript.apply(type, d)
+    if (changed && (type == "session.inbox.delivered" || type == "session.inbox.cancelled")) {
+        val itemId = d.str("inboxID")
+        if (itemId != null) {
+            if (_nativeInbox.value.sessionId == sid) {
+                _nativeInbox.value = _nativeInbox.value.copy(items = _nativeInbox.value.items.filterNot { it.id == itemId })
+            }
+            removePendingQueued(sid, itemId)
+            publishQueuedMessages()
+        }
+    }
     // First-turn interactions may arrive before any history reload.
     // The event stream's actual binding, not the currently selected server, owns them.
     if (changed && type == "permission.asked") permissionScope = scope
