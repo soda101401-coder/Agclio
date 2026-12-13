@@ -213,10 +213,12 @@ fun DsButtonAnchoredPopup(
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     focusable: Boolean = true,
     motionAnchor: IntRect = anchor,
+    // For surfaces aligned to a measured host, never spend content width on shadow padding.
+    maxShadowInset: Dp = 18.dp,
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
-    val inset = 18.dp
+    val inset = maxShadowInset.coerceIn(0.dp, 18.dp)
     val edge = with(density) { inset.roundToPx() }
     val topSafe = WindowInsets.statusBars.getTop(density)
     val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }

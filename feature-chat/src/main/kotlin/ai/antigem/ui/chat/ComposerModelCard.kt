@@ -28,6 +28,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -99,7 +102,7 @@ private enum class PopoverExit { DISMISS, OPEN_PICKER }
 @Composable
 internal fun ComposerModelCardPopover(
     currentModel: AiModel,
-    composerWidth: Dp,
+    composerSpan: IntRange,
     anchor: IntRect,
     quotaWindows: List<QuotaWindowUi>,
     quotaSections: List<Pair<String, List<QuotaWindowUi>>> = emptyList(),
@@ -138,8 +141,18 @@ internal fun ComposerModelCardPopover(
     }
     BackHandler(enabled = exit == null) { exit = PopoverExit.DISMISS }
 
+    // The button controls Y and motion. X comes from the actual input Surface, including split panes.
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val direction = LocalLayoutDirection.current
+    val safe = WindowInsets.safeDrawing
+    val left = maxOf(composerSpan.first, safe.getLeft(density, direction))
+    val right = minOf(composerSpan.last + 1, windowWidth - safe.getRight(density, direction))
+    if (right <= left) return
+    val composerWidth = with(density) { (right - left).toDp() }
     DsButtonAnchoredPopup(
-        anchor = anchor,
+        anchor = IntRect(left, anchor.top, right, anchor.bottom),
+        motionAnchor = anchor,
+        maxShadowInset = with(density) { minOf(left, windowWidth - right).toDp() },
         focusable = false,
         onDismissRequest = {
             if (exit == null) {
@@ -238,7 +251,7 @@ internal fun ComposerModelCardPopover(
                             .clickable(enabled = exit == null, role = Role.Button) {
                                 exit = PopoverExit.OPEN_PICKER
                             }
-                            .heightIn(min = 46.dp)
+                            .heightIn(min = AgclioDesign.sizes.touchTarget)
                             .padding(horizontal = 6.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -324,8 +337,9 @@ private fun unifiedCardTitle(group: ComposerOptionGroup): String {
 }
 
 private fun ComposerOptionGroup.isPairableShortSelect(): Boolean {
-    // Keep mode and permission on their own dedicated rows so ACP/agent mode and permission controls never merge side-by-side.
-    if (category == AgentControlCategory.MODE || category == AgentControlCategory.PERMISSION) return false
+    if (type != AgentControlType.SELECT || category == AgentControlCategory.MODE ||
+        category == AgentControlCategory.REASONING || category == AgentControlCategory.PERMISSION
+    ) return false
     val selectedId = options.firstOrNull { it.selected }?.id
     val optionIds = options.map { it.id }
     if (type.canRenderSwitch(selectedId, optionIds)) return false
@@ -337,13 +351,38 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
         val canPair = maxWidth >= 276.dp && density.fontScale <= 1.3f
-        val rows = remember(groups, canPair) {
+        val titles = groups.map { unifiedCardTitle(it) }
+        val measurer = rememberTextMeasurer()
+        val titleStyle = MaterialTheme.typography.labelMedium
+        val labelStyle = controlLabelStyle()
+        val touch = AgclioDesign.sizes.touchTarget
+        val gap = AgclioDesign.spacing.md
+        val modePairFits = remember(groups, titles, canPair, constraints.maxWidth, density,
+            titleStyle, labelStyle, measurer, touch, gap) {
+            canPair && groups.size >= 2 && groups[0].id == "execution-mode" &&
+                groups[1].category == AgentControlCategory.MODE && with(density) {
+                val column = (constraints.maxWidth - gap.roundToPx()) / 2
+                (0..1).all { index ->
+                    val group = groups[index]
+                    group.type == AgentControlType.SELECT && group.options.size == 2 &&
+                        !group.type.canRenderSwitch(group.options.firstOrNull { it.selected }?.id, group.options.map { it.id }) &&
+                        measurer.measure(AnnotatedString(titles[index]), style = titleStyle,
+                            maxLines = 1, softWrap = false).size.width + 2 * 2.dp.roundToPx() <= column &&
+                        group.options.sumOf { option ->
+                            maxOf(touch.roundToPx(), measurer.measure(AnnotatedString(option.label), style = labelStyle,
+                                maxLines = 1, softWrap = false).size.width + 2 * 5.dp.roundToPx())
+                        } + 2 * DsSlidingSelectorSize.Compact.inset.roundToPx() + 1.dp.roundToPx() <= column
+                }
+            }
+        }
+        val rows = remember(groups, canPair, modePairFits) {
             buildList<List<ComposerOptionGroup>> {
                 var i = 0
                 while (i < groups.size) {
                     val current = groups[i]
                     val next = groups.getOrNull(i + 1)
-                    if (canPair && next != null && current.isPairableShortSelect() && next.isPairableShortSelect()) {
+                    if (next != null && ((i == 0 && modePairFits) ||
+                        (canPair && current.isPairableShortSelect() && next.isPairableShortSelect()))) {
                         add(listOf(current, next))
                         i += 2
                     } else {
@@ -363,7 +402,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                     val right = rowGroups[1]
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
                         verticalAlignment = Alignment.Top
                     ) {
                         key(left.id) {
@@ -433,35 +472,33 @@ private fun ControlBlock(
         !hasSelection && title.contains("自定义") -> "当前会话使用自定义规则，点击上方预设可切换"
         !hasSelection && title.contains("待同步") -> "正在同步当前会话配置，稍后将显示实际生效项"
         !hasSelection && options.isNotEmpty() -> "当前未匹配预设档位，可能受项目或宿主策略限制"
-        title.contains("下一轮") -> "已记录新配置，将在发送下一条消息时生效"
         else -> null
     }
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
+    Column(modifier = modifier) {
         val secondaryColor = composerPanelSecondaryTextColor()
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            color = secondaryColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 2.dp)
-        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = secondaryColor)
+            if (title.contains("下一轮") && hasSelection) {
+                Text("发送时生效", style = MaterialTheme.typography.labelSmall, color = secondaryColor)
+            }
+        }
         ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
         hintText?.let { hint ->
             Text(
                 text = hint,
                 style = MaterialTheme.typography.labelSmall,
                 color = secondaryColor.copy(alpha = 0.90f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 2.dp)
             )
         }
     }
 }
+
+@Composable
+private fun controlLabelStyle() =
+    MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 
 @Composable
 private fun ControlSelector(
@@ -517,7 +554,8 @@ private fun ControlSelector(
             DsSegmentOption<String?>(value = option.id, label = labels[index], contentDescription = option.label)
         }
     }
-    val textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+    val textStyle = controlLabelStyle()
+    val touch = AgclioDesign.sizes.touchTarget
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
@@ -531,19 +569,20 @@ private fun ControlSelector(
             }
         }
         // Allocate in pixels so measured labels, rounded padding and segment widths fit exactly.
-        val layoutMetrics = remember(textWidths, constraints.maxWidth, density, optionIds) {
+        val layoutMetrics = remember(textWidths, constraints.maxWidth, density, optionIds, touch) {
             val available = with(density) {
                 (constraints.maxWidth - 2 * inset.roundToPx() -
                     spacing.roundToPx() * (optionIds.size - 1)).coerceAtLeast(0)
             }
             val minPadding = with(density) { 5.dp.roundToPx() * 2 }
-            val minWidths = textWidths.map { it + minPadding }
+            val minTouch = with(density) { touch.roundToPx() }
+            val minWidths = textWidths.map { maxOf(it + minPadding, minTouch) }
             val scroll = minWidths.sum() > available
             val equalWidth = !scroll && (minWidths.maxOrNull() ?: 0) <= available / optionIds.size
             val widths = if (scroll) {
                 // Small-screen / large-font fallback: preserve full text and a single row.
                 val scrollPadding = with(density) { 8.dp.roundToPx() * 2 }
-                textWidths.map { it + scrollPadding }
+                textWidths.map { maxOf(it + scrollPadding, minTouch) }
             } else {
                 val baseWidths = if (equalWidth) List(optionIds.size) { 0 } else minWidths
                 val remaining = available - baseWidths.sum()
@@ -580,6 +619,9 @@ private fun ControlSelector(
             equalWidth = false,
             unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),
             size = DsSlidingSelectorSize.Compact,
+            minTouchHeight = touch,
+            // If labels overflow, swiping must reveal offscreen choices rather than select a different permission.
+            dragToSelect = !scroll,
             itemSpacing = spacing,
             itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Compact.verticalPadding),
             textStyle = textStyle
@@ -709,6 +751,7 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
         fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"
     )
     val resetStyle = MaterialTheme.typography.labelMedium
+    val headlineStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val rows = sections.map { (title, windows) ->
@@ -730,6 +773,8 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
     val resetWidth = measuredWidth(allRows.map { it.reset }, resetStyle)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = 8.dp
+        val columnGap = AgclioDesign.spacing.lg
+        val half = (maxWidth - columnGap) / 2
         val hasReset = allRows.any { it.reset.isNotBlank() }
         val horizontal = maxWidth >= labelWidth + percentWidth + resetWidth +
             gap * (if (hasReset) 3 else 2) + 48.dp
@@ -739,7 +784,28 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
                 if (title.isNotBlank()) {
                     Text(title, style = resetStyle, color = secondaryColor)
                 }
-                entries.forEach { entry ->
+                val twoColumns = entries.size == 2 && entries.all { entry ->
+                    measuredWidth(listOf(entry.window.label), labelStyle) + gap +
+                        measuredWidth(listOf(entry.percent), headlineStyle) <= half &&
+                        measuredWidth(listOf(entry.reset), resetStyle) <= half
+                }
+                if (twoColumns) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(columnGap)) {
+                        entries.forEach { entry ->
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(entry.window.label, style = labelStyle, color = secondaryColor)
+                                    Text(entry.percent, style = headlineStyle, color = colors.onSurface)
+                                }
+                                ComposerQuotaTrack(entry.window, Modifier.fillMaxWidth())
+                                if (entry.reset.isNotBlank()) {
+                                    Text(entry.reset, style = resetStyle, color = secondaryColor)
+                                }
+                            }
+                        }
+                    }
+                } else entries.forEach { entry ->
                     if (horizontal) {
                         Row(
                             Modifier.fillMaxWidth(),

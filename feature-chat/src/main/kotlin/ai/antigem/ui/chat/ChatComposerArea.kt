@@ -157,6 +157,7 @@ internal fun ChatComposerArea(
     var workspaceExpanded by remember { mutableStateOf(false) }
     var workspaceRuntimeTab by remember { mutableStateOf(false) }
     var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
+    var composerSpan by remember { mutableStateOf(IntRange.EMPTY) }
     var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
     var quickModelOpen by remember { mutableStateOf(false) }
     val quickDrag = remember { QuickModelDragState() }
@@ -325,6 +326,7 @@ internal fun ChatComposerArea(
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
         onComposerWidthChanged = onComposerWidthChanged,
+        onComposerBoundsChanged = { composerSpan = it.left until it.right },
         onAttachmentAnchorChanged = onAttachmentAnchorChanged,
         onModelAnchorChanged = { modelAnchor = it },
         onQuickModelDragStart = if (!state.isPaseoChat && !state.isReadOnlyChat) {
@@ -472,7 +474,7 @@ internal fun ChatComposerArea(
         inputState = inputState,
         state = state,
         callbacks = callbacks,
-        composerWidthPx = composerWidthPx,
+        composerSpan = composerSpan,
         activeModelAnchor = modelAnchor,
         activeControls = activeControls,
         hasBackendControls = hasBackendControls,

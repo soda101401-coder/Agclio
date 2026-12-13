@@ -161,6 +161,7 @@ fun ChatInputBar(
     onQuickModelDragStart: (() -> Unit)? = null,
     onQuickModelDragMove: ((Offset) -> Unit)? = null,
     onQuickModelDragEnd: ((Boolean) -> Unit)? = null,
+    onComposerBoundsChanged: ((IntRect) -> Unit)? = null,
     workspaceCapsuleVisible: Boolean = true,
     workspaceStatus: (@Composable () -> Unit)? = null
 ) {
@@ -258,6 +259,7 @@ fun ChatInputBar(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .dsReportButtonAnchor(onComposerBoundsChanged)
                     .then(if (onComposerWidthChanged != null) Modifier.onSizeChanged {
                         onComposerWidthChanged(it.width)
                     } else Modifier)

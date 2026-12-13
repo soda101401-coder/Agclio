@@ -138,13 +138,13 @@ internal fun ChatComposerModelControls(
     inputState: TextFieldState,
     state: ChatComposerUiState,
     callbacks: ChatComposerCallbacks,
-    composerWidthPx: Int,
+    composerSpan: IntRange,
     activeModelAnchor: IntRect?,
     activeControls: AgentChatControls?,
     hasBackendControls: Boolean,
     isUploadingAttachment: Boolean,
 ) {
-    if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerWidthPx <= 0 || activeModelAnchor == null) return
+    if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerSpan.isEmpty() || activeModelAnchor == null) return
     val chatControlQuota = if (hasBackendControls && state.showModelQuota)
         viewModel.activeChatQuota.collectAsStateWithLifecycle().value else null
     val context = LocalContext.current
@@ -284,7 +284,7 @@ internal fun ChatComposerModelControls(
     key(state.activeConversationKey, source, nativeOptionsBackend) {
         ComposerModelCardPopover(
             currentModel = currentModel,
-            composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
+            composerSpan = composerSpan,
             anchor = activeModelAnchor,
             quotaWindows = sections.quotaWindows.takeIf { state.showModelQuota }.orEmpty(),
             quotaSections = sections.quotaSections.takeIf { state.showModelQuota }.orEmpty(),

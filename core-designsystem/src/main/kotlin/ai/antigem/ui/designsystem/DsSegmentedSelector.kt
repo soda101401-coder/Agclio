@@ -182,6 +182,8 @@ fun <T> DsSlidingSelector(
     // Pending backend confirmation may temporarily lock gestures without dimming the control.
     interactionEnabled: Boolean = enabled,
     dragToSelect: Boolean = true,
+    // Opt-in: extend the actual gesture row and each tab’s semantics, not the painted track.
+    minTouchHeight: Dp = 0.dp,
     itemContent: (@Composable (option: DsSegmentOption<T>, isHighlighted: Boolean, contentColor: Color) -> Unit)? = null
 ) {
     // Readers filter by currentOptions/selected, so never prune bounds asynchronously in a LaunchedEffect
@@ -314,8 +316,12 @@ fun <T> DsSlidingSelector(
 
     val startInset = contentPadding.calculateStartPadding(layoutDirection)
     val endInset = contentPadding.calculateEndPadding(layoutDirection)
-    val topInset = contentPadding.calculateTopPadding()
-    val bottomInset = contentPadding.calculateBottomPadding()
+    val touchOutset = ((minTouchHeight - minItemHeight - contentPadding.calculateTopPadding() -
+        contentPadding.calculateBottomPadding()) / 2).coerceAtLeast(0.dp)
+    val topInset = contentPadding.calculateTopPadding() + touchOutset
+    val bottomInset = contentPadding.calculateBottomPadding() + touchOutset
+    val extendTargets = touchOutset > 0.dp
+    val rowPadding = if (extendTargets) PaddingValues(start = startInset, end = endInset) else contentPadding
     val hairlineWidth = AgclioDesign.borders.hairline
     val isDark = isAppInDarkTheme()
     val outerInteraction = rememberDsGlassInteraction()
@@ -342,6 +348,7 @@ fun <T> DsSlidingSelector(
         Box(
             modifier = Modifier
                 .matchParentSize()
+                .then(if (extendTargets) Modifier.padding(vertical = touchOutset) else Modifier)
                 .clip(shape)
                 .background(containerColor)
                 .then(if (border != null) Modifier.border(border, shape) else Modifier)
@@ -612,7 +619,7 @@ fun <T> DsSlidingSelector(
                     }
                 }
             }
-            .padding(contentPadding),
+            .padding(rowPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(itemSpacing)
     ) {
@@ -653,7 +660,8 @@ fun <T> DsSlidingSelector(
                 Box(
                     modifier = (if (equalWidth) Modifier.weight(1f) else Modifier)
                         .onPlaced { bounds[option.value] = it.boundsInParent() }
-                        .then(if (minItemHeight > 0.dp) Modifier.heightIn(min = minItemHeight) else Modifier)
+                        .then(if (extendTargets) Modifier.heightIn(min = minTouchHeight)
+                            else if (minItemHeight > 0.dp) Modifier.heightIn(min = minItemHeight) else Modifier)
                         .semantics(mergeDescendants = true) {
                             this.selected = isSelected
                             this.role = Role.Tab
@@ -674,6 +682,7 @@ fun <T> DsSlidingSelector(
                                 }
                             }
                         }
+                        .then(if (extendTargets) Modifier.padding(top = topInset, bottom = bottomInset) else Modifier)
                         .padding(itemContentPadding),
                     contentAlignment = Alignment.Center
                 ) {
