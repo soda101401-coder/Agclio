@@ -10,8 +10,6 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,7 +34,6 @@ val LocalIsDarkTheme = compositionLocalOf { false }
 /** Fixed dark workspace chrome, without changing global theme state or system bars. */
 val LocalDarkWorkspaceUi = compositionLocalOf { false }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
     val darkAppTheme = ThemeManager.themeFor(true)
@@ -51,11 +48,7 @@ fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
         LocalThemeColors provides darkColors
     ) {
         MaterialTheme(colorScheme = scheme) {
-            CompositionLocalProvider(
-                LocalIndication provides pressIndication,
-                LocalRippleConfiguration provides null,
-                content = content
-            )
+            CompositionLocalProvider(LocalIndication provides pressIndication, content = content)
         }
     }
 }
@@ -116,7 +109,6 @@ fun isSystemInDarkThemeRobust(): Boolean {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GeminiTheme(
     darkTheme: Boolean = isSystemInDarkThemeRobust(),
@@ -184,10 +176,7 @@ fun GeminiTheme(
             typography = Typography,
             shapes = radii.materialShapes,
             content = {
-                CompositionLocalProvider(
-                    LocalIndication provides pressIndication,
-                    LocalRippleConfiguration provides null
-                ) {
+                CompositionLocalProvider(LocalIndication provides pressIndication) {
                     ProvideDevicePageShape(content)
                 }
             }

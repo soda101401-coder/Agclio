@@ -287,8 +287,7 @@ fun Modifier.dsMaterialBackdrop(
             fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = surfaceAlpha)))
         }
     }
-    return dsTouchGlow(shape = shape, pressedScale = pressedScale)
-        .clip(shape)
+    return clip(shape)
         .hazeBlur(
             input = HazeInput.Sources(state = state),
             style = style
