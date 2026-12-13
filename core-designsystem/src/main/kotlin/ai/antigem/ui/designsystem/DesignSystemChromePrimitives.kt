@@ -48,8 +48,15 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,7 +93,13 @@ fun DsCircleIconButton(
     val glass = separatedSurface && dsMaterialHasBackdrop() && containerColor.alpha > 0f
     val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
     val surfaceColor = if (glass) Color.Transparent else fill
+    val isDark = isAppInDarkTheme()
     val useLiquidCapsulePress = separatedSurface && containerColor.alpha > 0f
+    val haloMod = Modifier.dsFloatingControlHalo(
+        cornerRadius = 999.dp,
+        isDark = isDark,
+        enabled = useLiquidCapsulePress
+    )
     val backdropMod = when {
         glass -> Modifier.dsMaterialBackdrop(CircleShape, containerColor, pressedScale = if (animatePress) 1.10f else 1f)
         useLiquidCapsulePress -> Modifier.dsSubtleSpecularHighlight(CircleShape)
@@ -97,7 +110,7 @@ fun DsCircleIconButton(
     if (onLongClick != null) {
         Surface(
             shape = CircleShape, color = surfaceColor, shadowElevation = 0.dp, border = border,
-            modifier = modifier.size(size).then(pressModifier).then(backdropMod)
+            modifier = modifier.size(size).then(pressModifier).then(haloMod).then(backdropMod)
         ) {
             Box(Modifier.fillMaxSize().combinedClickable(
                 interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
@@ -113,7 +126,7 @@ fun DsCircleIconButton(
         color = surfaceColor,
         shadowElevation = 0.dp,
         border = border,
-        modifier = modifier.size(size).then(pressModifier).then(backdropMod)
+        modifier = modifier.size(size).then(pressModifier).then(haloMod).then(backdropMod)
     ) {
         Box(
             modifier = Modifier
@@ -166,14 +179,21 @@ fun DsTopBarCapsuleSurface(
     backdropBase: Color? = null,
     content: @Composable () -> Unit = {},
 ) {
-    val glass = backdropBase != null && dsMaterialHasBackdrop() && backdropBase.alpha > 0f
+    val isDark = isAppInDarkTheme()
+    val hasFloatingSurface = backdropBase != null && backdropBase.alpha > 0f
+    val glass = hasFloatingSurface && dsMaterialHasBackdrop()
+    val haloMod = Modifier.dsFloatingControlHalo(
+        cornerRadius = 999.dp,
+        isDark = isDark,
+        enabled = hasFloatingSurface
+    )
     val backdropMod = when {
         glass && backdropBase != null -> Modifier.dsMaterialBackdrop(CircleShape, backdropBase, pressedScale = 1.06f)
-        backdropBase != null && backdropBase.alpha > 0f -> Modifier.dsSubtleSpecularHighlight(CircleShape)
+        hasFloatingSurface -> Modifier.dsSubtleSpecularHighlight(CircleShape)
         else -> Modifier
     }
     Surface(
-        modifier = modifier.then(backdropMod),
+        modifier = modifier.then(haloMod).then(backdropMod),
         shape = CircleShape,
         color = if (glass) Color.Transparent else color,
         border = border,
@@ -486,6 +506,80 @@ private fun DsTopBarLayout(
  * Uses two lightweight stacked rounded rects with no BlurMaskFilter and no clipOutPath,
  * eliminating offscreen Skia blur passes during 120Hz expand, drag, and fade animations.
  */
+/**
+ * 悬浮圆形/胶囊控件的柔和羽化外阴影（类似 iOS / Telegram 悬浮按钮的光晕质感）。
+ * 使用硬件加速 BlurMaskFilter.Blur.OUTER 并以 ClipOp.Difference 抠空按钮内部，
+ * 保证液态玻璃半透明内部零发灰、外部无方形裁切框。
+ */
+fun Modifier.dsFloatingControlHalo(
+    cornerRadius: Dp = 999.dp,
+    isDark: Boolean = false,
+    enabled: Boolean = true,
+): Modifier = if (!enabled) this else drawWithCache {
+    if (size.width <= 0f || size.height <= 0f) {
+        onDrawBehind {}
+    } else {
+        val radiusPx = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
+        val buttonPath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = size.width,
+                    bottom = size.height,
+                    cornerRadius = CornerRadius(radiusPx, radiusPx)
+                )
+            )
+        }
+        val ambientBlurPx = 10.dp.toPx().coerceAtLeast(1f)
+        val ambientOffsetY = 2.dp.toPx()
+        val contactBlurPx = 3.dp.toPx().coerceAtLeast(1f)
+        val contactOffsetY = 0.75.dp.toPx()
+
+        val ambientPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.FILL
+            color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.085f).toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(
+                ambientBlurPx,
+                android.graphics.BlurMaskFilter.Blur.OUTER
+            )
+        }
+        val contactPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.FILL
+            color = Color.Black.copy(alpha = if (isDark) 0.16f else 0.045f).toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(
+                contactBlurPx,
+                android.graphics.BlurMaskFilter.Blur.OUTER
+            )
+        }
+        onDrawBehind {
+            clipPath(path = buttonPath, clipOp = ClipOp.Difference) {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.drawRoundRect(
+                        0f,
+                        ambientOffsetY,
+                        size.width,
+                        size.height + ambientOffsetY,
+                        radiusPx,
+                        radiusPx,
+                        ambientPaint
+                    )
+                    native.drawRoundRect(
+                        0f,
+                        contactOffsetY,
+                        size.width,
+                        size.height + contactOffsetY,
+                        radiusPx,
+                        radiusPx,
+                        contactPaint
+                    )
+                }
+            }
+        }
+    }
+}
+
 private fun Modifier.dsSoftPopoverShadow(
     elevation: Dp,
     cornerRadius: Dp,
