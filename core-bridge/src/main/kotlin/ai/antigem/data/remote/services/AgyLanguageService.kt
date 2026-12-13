@@ -34,11 +34,71 @@ internal suspend fun <T> withAgyHub(hubUrl: String, block: suspend (LanguageServ
 suspend fun <T> withAgyHubAccount(hubUrl: String, block: suspend (LanguageServerServiceClient) -> T): Result<T> =
     withAgyHubTimeout(hubUrl, 25, strictAccount = true, block = block)
 
+private data class AgyHubPoolSlot(
+    val rustOwned: Boolean,
+    val remoteOwned: Boolean,
+    val runtimeId: String?,
+)
+
+private data class AgyHubPoolKey(
+    val hubUrl: String,
+    val rustOwned: Boolean,
+    val remoteOwned: Boolean,
+    val runtimeId: String?,
+    val hostGeneration: String?,
+    val runtimeGeneration: Long?,
+    val accountRevision: Long,
+    val executionRevision: Long,
+    val token: String,
+    val framed: String,
+    val edge: Pair<String, String>?,
+)
+
+private val agyHubPoolLock = Any()
+private val agyHubPools = HashMap<AgyHubPoolSlot, Pair<AgyHubPoolKey, okhttp3.ConnectionPool>>()
+
+private fun acquireAgyHubPool(key: AgyHubPoolKey): okhttp3.ConnectionPool {
+    val evicted = mutableListOf<okhttp3.ConnectionPool>()
+    val pool = synchronized(agyHubPoolLock) {
+        // Evict pools from a superseded ownership mode (local <-> remote).
+        val iter = agyHubPools.entries.iterator()
+        while (iter.hasNext()) {
+            val (slot, entry) = iter.next()
+            if (slot.rustOwned != key.rustOwned || slot.remoteOwned != key.remoteOwned) {
+                evicted.add(entry.second)
+                iter.remove()
+            }
+        }
+        val slot = AgyHubPoolSlot(key.rustOwned, key.remoteOwned, key.runtimeId)
+        val existing = agyHubPools[slot]
+        if (existing != null && existing.first == key) {
+            existing.second
+        } else {
+            existing?.second?.let { evicted.add(it) }
+            okhttp3.ConnectionPool(5, 5, TimeUnit.MINUTES).also { fresh ->
+                agyHubPools[slot] = key to fresh
+            }
+        }
+    }
+    evicted.forEach { it.evictAll() }
+    return pool
+}
+
+private fun evictAgyHubPool(key: AgyHubPoolKey) {
+    val evicted = synchronized(agyHubPoolLock) {
+        val slot = AgyHubPoolSlot(key.rustOwned, key.remoteOwned, key.runtimeId)
+        val existing = agyHubPools[slot]
+        if (existing != null && existing.first == key) {
+            agyHubPools.remove(slot)?.second
+        } else null
+    }
+    evicted?.evictAll()
+}
+
 private class BoundAgyHub(
     val client: LanguageServerServiceClient,
     val localBinding: LocalServerManager.AgyHubRpcBinding?,
     val verify: () -> Unit,
-    val pool: okhttp3.ConnectionPool,
 )
 
 /** Keep a multi-RPC chat submission on the same verified local Hub generation.
@@ -130,13 +190,34 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
         .callTimeout(seconds, TimeUnit.SECONDS)
     if (rustOwned || remoteOwned) builder.proxy(java.net.Proxy.NO_PROXY)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-    val pool = okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS)
+    val poolKey = AgyHubPoolKey(
+        hubUrl = hub.toString(),
+        rustOwned = rustOwned,
+        remoteOwned = remoteOwned,
+        runtimeId = rust?.runtimeId,
+        hostGeneration = rust?.hostGeneration,
+        runtimeGeneration = rust?.generation ?: remote?.generation,
+        accountRevision = accountRevision,
+        executionRevision = executionRevision,
+        token = token,
+        framed = framed,
+        edge = edge,
+    )
+    val pool = acquireAgyHubPool(poolKey)
+    val verifyBinding: () -> Unit = {
+        try {
+            verify()
+        } catch (failure: IllegalStateException) {
+            evictAgyHubPool(poolKey)
+            throw failure
+        }
+    }
     builder.connectionPool(pool)
     builder.addInterceptor { chain ->
         // OkHttp interceptors report transport failures as IOException, not unchecked
         // exceptions on its worker threads.
         fun verifyTransport() {
-            try { verify() } catch (failure: Exception) { throw IOException("Hub binding changed", failure) }
+            try { verifyBinding() } catch (failure: Exception) { throw IOException("Hub binding changed", failure) }
         }
         verifyTransport()
         val request = chain.request()
@@ -157,7 +238,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     val transport = builder.build()
     val client = GrpcLanguageServerServiceClient(GrpcClient.Builder().client(transport)
         .baseUrl(hub.toString().trimEnd('/')).build())
-    return BoundAgyHub(client, rust, ::verify, pool)
+    return BoundAgyHub(client, rust, verifyBinding)
 }
 
 internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,
@@ -165,11 +246,9 @@ internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,
     block: suspend (LanguageServerServiceClient) -> T): Result<T> = withContext(Dispatchers.IO) {
     try {
         val bound = openBoundAgyHub(hubUrl, seconds, strictAccount)
-        try {
-            val result = block(bound.client)
-            bound.verify()
-            Result.success(result)
-        } finally { bound.pool.evictAll() }
+        val result = block(bound.client)
+        bound.verify()
+        Result.success(result)
     } catch (cancelled: CancellationException) { throw cancelled }
       catch (failure: Exception) { Result.failure(IllegalStateException("Hub 请求未获确认。", failure)) }
 }
@@ -181,14 +260,12 @@ internal suspend fun <T> withAgyHubCascade(hubUrl: String, cascadeId: String,
     block: suspend (LanguageServerServiceClient) -> T): Result<T> = withContext(Dispatchers.IO) {
     try {
         val bound = openBoundAgyHub(hubUrl, 25, strictAccount = true, cascadeId = cascadeId, createCloud = createCloud)
-        try {
-            val result = block(bound.client)
-            bound.verify()
-            if (forkedId != null) bound.localBinding?.let {
-                LocalServerManager.inheritAgyHubCascade(it, cascadeId, forkedId(result))
-            }
-            Result.success(result)
-        } finally { bound.pool.evictAll() }
+        val result = block(bound.client)
+        bound.verify()
+        if (forkedId != null) bound.localBinding?.let {
+            LocalServerManager.inheritAgyHubCascade(it, cascadeId, forkedId(result))
+        }
+        Result.success(result)
     } catch (cancelled: CancellationException) { throw cancelled }
       catch (failure: Exception) { Result.failure(IllegalStateException(failure.message ?: "Hub 会话请求未获确认。", failure)) }
 }
@@ -223,28 +300,26 @@ internal fun <Req : Any, Resp : Any> boundAgyHubStream(
     open: (LanguageServerServiceClient) -> GrpcStreamingCall<Req, Resp>,
 ): Flow<Resp> = kotlinx.coroutines.flow.channelFlow {
     val bound = openBoundAgyHub(hubUrl, 0, strictAccount = true, cascadeId = cascadeId)
+    bound.verify()
+    onBinding?.invoke(bound.verify)
+    onLocalBinding?.invoke(bound.localBinding)
+    val (requests, responses) = open(bound.client).executeIn(this)
+    val guard = launch {
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            kotlinx.coroutines.delay(500)
+            bound.verify()
+        }
+    }
     try {
-        bound.verify()
-        onBinding?.invoke(bound.verify)
-        onLocalBinding?.invoke(bound.localBinding)
-        val (requests, responses) = open(bound.client).executeIn(this)
-        val guard = launch {
-            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                kotlinx.coroutines.delay(500)
-                bound.verify()
-            }
+        requests.send(request)
+        requests.close()
+        for (response in responses) {
+            bound.verify()
+            send(response)
         }
-        try {
-            requests.send(request)
-            requests.close()
-            for (response in responses) {
-                bound.verify()
-                send(response)
-            }
-        } finally {
-            guard.cancel()
-            requests.close()
-            responses.cancel()
-        }
-    } finally { bound.pool.evictAll() }
-}.buffer(0).flowOn(Dispatchers.IO)
+    } finally {
+        guard.cancel()
+        requests.close()
+        responses.cancel()
+    }
+}.buffer(64).flowOn(Dispatchers.IO)

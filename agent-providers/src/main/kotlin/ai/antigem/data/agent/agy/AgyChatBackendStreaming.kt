@@ -12,7 +12,9 @@ import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.chat.ChatErrorPresentation
+import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ChatTurn
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelQuota
@@ -91,7 +93,8 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
         _conversationError.value = null
     }
 
-    persistentStreamJob = backendScope.launch(Dispatchers.IO) {
+    val streamWorker = Dispatchers.IO.limitedParallelism(1)
+    persistentStreamJob = backendScope.launch(streamWorker) {
         val hubUrl = AuthPreferences.currentHubUrl
         var isFirstChunk = true
         val lastFrameAtMs = java.util.concurrent.atomic.AtomicLong(android.os.SystemClock.elapsedRealtime())
@@ -108,7 +111,60 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
             var streamFailure: Exception? = null
             try {
                 kotlinx.coroutines.coroutineScope {
-                    val collectJob = launch {
+                    var latestTurns: List<ChatTurn>? = null
+                    var pendingHistoryChunk = false
+                    var hasUnpublishedFrame = false
+                    var lastPublishedRunning: Boolean? = null
+                    var lastPublishedWaiting: Boolean? = null
+                    var lastPublishedFullyIdle: Boolean? = null
+
+                    suspend fun publishState() {
+                        if (activeStreamConversationId != conversationId) return
+                        val turns = latestTurns ?: trajectoryEngine.getTurns()
+                        val msgs = trajectoryEngine.toChatMessages(conversationId, turns)
+                        val isRunning = trajectoryEngine.isRunning
+                        val isWaiting = trajectoryEngine.isWaitingInteraction
+                        val fullyIdle = trajectoryEngine.fullyIdle
+                        val historyChunk = pendingHistoryChunk
+                        pendingHistoryChunk = false
+                        hasUnpublishedFrame = false
+                        lastPublishedRunning = isRunning
+                        lastPublishedWaiting = isWaiting
+                        lastPublishedFullyIdle = fullyIdle
+
+                        withContext(Dispatchers.Main) {
+                            if (activeStreamConversationId != conversationId) return@withContext
+                            _isServerOnline.value = true
+                            _conversationError.value = null
+                            _isLoadingConversation.value = false
+                            _isReconnecting.value = false
+
+                            _isStreaming.value = isRunning && !isWaiting
+                            _streamRun.value = StreamRunState(conversationId, isRunning, fullyIdle)
+                            _optimisticSend.value?.let { o ->
+                                // the sent message started (loop running) or already finished (its step is there)
+                                if (o.conversationId == conversationId && (isRunning || trajectoryEngine.hasSeenClientTag(o.tag))) {
+                                    clearOptimisticSend()
+                                }
+                            }
+                            refreshQueuedMessages(conversationId)
+
+                            Log.d("CHAT_OPEN_DEBUG", "✨ [ChatViewModel State Update] convId=$conversationId, turnsCount=${turns.size}, msgsCount=${msgs.size}, isRunning=$isRunning, isWaiting=$isWaiting")
+
+                            _messages.value = msgs
+                            reconcileSupplements(conversationId, msgs)
+                            if (historyChunk) adoptChatModelFromHistory(conversationId, msgs)
+                        }
+                    }
+
+                    val messagePublisher = AgentCoalescingTask(
+                        scope = this,
+                        context = streamWorker,
+                        intervalMs = 50L,
+                        action = { publishState() },
+                    )
+
+                    val collectJob = launch(streamWorker) {
                         try {
                             agyHubClient.streamAgentStateUpdates(conversationId, hubUrl).collect { resp ->
                                 if (activeStreamConversationId != conversationId) {
@@ -124,44 +180,42 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                                 Log.d("CHAT_OPEN_DEBUG", "📥 [ChatViewModel Stream Frame] convId=$conversationId, isFirstChunk=$isFirstChunk, status=$statusStr, stepsCount=$stepsCount")
                                 val historyChunk = isFirstChunk
                                 isFirstChunk = false
+                                if (historyChunk) pendingHistoryChunk = true
                                 val turns = if (update != null) trajectoryEngine.ingestAgentStateUpdate(update) else trajectoryEngine.getTurns()
-                                val msgs = trajectoryEngine.toChatMessages(conversationId, turns)
+                                latestTurns = turns
+                                hasUnpublishedFrame = true
 
+                                val isRunning = trajectoryEngine.isRunning
+                                val isWaiting = trajectoryEngine.isWaitingInteraction
+                                val fullyIdle = trajectoryEngine.fullyIdle
+                                val immediateFlush = historyChunk ||
+                                    !isRunning ||
+                                    isWaiting ||
+                                    isRunning != lastPublishedRunning ||
+                                    isWaiting != lastPublishedWaiting ||
+                                    fullyIdle != lastPublishedFullyIdle
 
-                                withContext(Dispatchers.Main) {
-                                    if (activeStreamConversationId != conversationId) return@withContext
-                                    _isServerOnline.value = true
-                                    _conversationError.value = null
-                                    _isLoadingConversation.value = false
-                                    _isReconnecting.value = false
-
-                                    val isRunning = trajectoryEngine.isRunning
-                                    val isWaiting = trajectoryEngine.isWaitingInteraction
-                                    _isStreaming.value = isRunning && !isWaiting
-                                    _streamRun.value = StreamRunState(conversationId, isRunning, trajectoryEngine.fullyIdle)
-                                    _optimisticSend.value?.let { o ->
-                                        // the sent message started (loop running) or already finished (its step is there)
-                                        if (o.conversationId == conversationId && (isRunning || trajectoryEngine.hasSeenClientTag(o.tag))) {
-                                            clearOptimisticSend()
-                                        }
-                                    }
-                                    refreshQueuedMessages(conversationId)
-
-                                    Log.d("CHAT_OPEN_DEBUG", "✨ [ChatViewModel State Update] convId=$conversationId, turnsCount=${turns.size}, msgsCount=${msgs.size}, isRunning=$isRunning, isWaiting=$isWaiting")
-
-                                    _messages.value = msgs
-                                    reconcileSupplements(conversationId, msgs)
-                                    if (historyChunk) adoptChatModelFromHistory(conversationId, msgs)
+                                if (immediateFlush) {
+                                    messagePublisher.cancel()
+                                    publishState()
+                                } else {
+                                    messagePublisher.schedule()
                                 }
+                            }
+                            if (hasUnpublishedFrame && activeStreamConversationId == conversationId) {
+                                messagePublisher.cancel()
+                                publishState()
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             streamFailure = e
+                        } finally {
+                            messagePublisher.cancel()
                         }
                     }
 
-                    val watchdogJob = launch {
+                    val watchdogJob = launch(Dispatchers.Default) {
                         var mismatchSinceMs = 0L
                         while (isActive && collectJob.isActive && activeStreamConversationId == conversationId) {
                             delay(1_000L)

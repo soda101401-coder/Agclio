@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.data.ssh.SshSessionFactory
 import ai.antigem.theme.AgclioDesign
@@ -92,10 +93,20 @@ private suspend fun probeHub(url: String, edge: Pair<String, String>? = null): P
     }
 }
 
-private suspend fun probeBridge(base: String, token: String, edge: Pair<String, String>? = null): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-    val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS)
+private val probeBridgeClient: OkHttpClient by lazy {
+    AgyBridgeService.instance.client.newBuilder()
+        .apply {
+            interceptors().clear()
+            networkInterceptors().clear()
+        }
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
         .build()
+}
+
+private suspend fun probeBridge(base: String, token: String, edge: Pair<String, String>? = null): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+    val client = probeBridgeClient
     try {
         val health = client.newCall(Request.Builder().url("${base.trimEnd('/')}/api/health").apply { edge?.let { header(it.first, it.second) } }.build()).execute()
         health.use {

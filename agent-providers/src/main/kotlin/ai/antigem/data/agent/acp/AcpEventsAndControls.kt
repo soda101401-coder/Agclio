@@ -16,6 +16,7 @@ import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.validateNativeAgyConfig
 import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
+import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.data.remote.AgyAccounts
@@ -288,6 +289,7 @@ internal suspend fun AcpChatBackend.requestApproval(id: String, executor: Execut
             else {
                 // Native launch policy is evaluated by the CLI. Any request it still
                 // emits is a real approval and must remain visible to the user.
+                flushBufferedAcpChunks(id, executor, resetWindow = true)
                 change(id) { it.copy(approvals = it.approvals + approval) }
                 true
             }
@@ -330,6 +332,7 @@ internal suspend fun AcpChatBackend.requestElicitation(id: String, executor: Exe
                 (current.transcript.provider.usesManagedAgyAccount && agyAuthBusy(current.transcript.runtimeId)) ||
                 current.elicitations.size >= 16) false
             else {
+                flushBufferedAcpChunks(id, executor, resetWindow = true)
                 change(id) { it.copy(elicitations = it.elicitations + pending) }
                 true
             }
@@ -383,8 +386,95 @@ internal fun AcpChatBackend.answerElicitationImpl(conversationId: String, reques
     return pending.reply.complete(elicitationResult(action, content))
 }
 
+private const val ACP_CHUNK_COALESCE_MS = 50L
+
+private data class BufferedAcpChunk(
+    val envelope: JsonObject,
+    val update: JsonObject,
+    val targetMessageId: String,
+    val kind: String,
+)
+
+private class AcpChunkCoalescer(
+    backend: AcpChatBackend,
+    id: String,
+    executor: Executor,
+) {
+    val pending = ArrayList<BufferedAcpChunk>()
+    var lastMessageId: String? = null
+    var lastChunkKind: String? = null
+    val task = AgentCoalescingTask(
+        scope = backend.scope,
+        context = Dispatchers.Main.immediate,
+        intervalMs = ACP_CHUNK_COALESCE_MS,
+        action = { backend.flushBufferedAcpChunks(id, executor) },
+    )
+}
+
+private val acpChunkCoalescers = java.util.WeakHashMap<Executor, AcpChunkCoalescer>()
+
+internal fun AcpChatBackend.flushBufferedAcpChunks(id: String, executor: Executor, resetWindow: Boolean = false) {
+    val coalescer = acpChunkCoalescers[executor] ?: return
+    if (resetWindow) {
+        coalescer.task.cancel()
+        coalescer.lastChunkKind = null
+    }
+    if (coalescer.pending.isEmpty()) return
+    val batch = coalescer.pending.toList()
+    coalescer.pending.clear()
+    val knownChild: (String) -> Boolean = { childId -> executor.subagents?.registry?.child(childId) != null }
+    change(id) { state ->
+        val transcript = state.transcript
+        val sessionId = transcript.conversation.sessionId
+        val matching = batch.filter { acpEnvelopeHasSession(it.envelope, sessionId) }
+        if (matching.isEmpty()) return@change state
+        var mutableMessages: MutableList<ChatMessage>? = null
+        var finalizedTargetTouched = false
+        for (item in matching) {
+            val currentMessages = mutableMessages ?: transcript.messages
+            val idx = currentMessages.indexOfLast { it.id == item.targetMessageId && it.role == MessageRole.ASSISTANT }
+            if (idx >= 0) {
+                val original = currentMessages[idx]
+                if (!original.isStreaming) finalizedTargetTouched = true
+                val reduced = reduceMessage(original.copy(isStreaming = true), item.update, knownChild, transcript.provider.id)
+                    .copy(isStreaming = original.isStreaming)
+                if (reduced != original) {
+                    val list = mutableMessages ?: transcript.messages.toMutableList().also { mutableMessages = it }
+                    list[idx] = reduced
+                }
+            }
+        }
+        val messages = mutableMessages ?: transcript.messages
+        val next = transcript.copy(
+            messages = messages,
+            updates = recentAcpUpdates(transcript.updates + matching.map { it.envelope }),
+        )
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (messages !== transcript.messages && (finalizedTargetTouched || !state.generating || now - executor.lastCheckpoint >= 3_000)) {
+            executor.lastCheckpoint = now
+            transcriptStore.save(next)
+        }
+        val lastKind = matching.last().kind
+        val foreground = state.generating && (transcript.provider.id != "agy" || acpHasForegroundAssistant(messages))
+        val phase = if (foreground && !executor.restoring && !state.turnPhase.isTerminal) {
+            when (lastKind) {
+                "agent_thought_chunk" -> AgentRunPhase.THINKING
+                "agent_message_chunk" -> AgentRunPhase.GENERATING
+                else -> state.turnPhase
+            }
+        } else state.turnPhase
+        val liveRootUpdate = transcript.provider.id == "agy" && !executor.restoring
+        state.copy(
+            transcript = next,
+            turnPhase = phase,
+            nativeActivityAtMs = if (liveRootUpdate) System.currentTimeMillis() else state.nativeActivityAtMs,
+        )
+    }
+}
+
 internal fun AcpChatBackend.update(id: String, executor: Executor, envelope: JsonObject) {
     if (envelope.str("method") == "elicitation/complete") {
+        flushBufferedAcpChunks(id, executor, resetWindow = true)
         controlNotice("外部网页交互已完成。")
         return
     }
@@ -433,6 +523,40 @@ internal fun AcpChatBackend.update(id: String, executor: Executor, envelope: Jso
         executor.pendingSessionUpdates = stageAcpSetupUpdate(executor.pendingSessionUpdates.orEmpty(), envelope)
         return
     }
+    val incomingKind = update?.str("sessionUpdate")
+    if (envelope.str("method") == "session/update" && update != null && !executor.restoring &&
+        (incomingKind == "agent_message_chunk" || incomingKind == "agent_thought_chunk")) {
+        val currentState = stateOrNull(id)
+        if (currentState != null) {
+            val transcript = currentState.transcript
+            val sessionId = transcript.conversation.sessionId
+            if (!acpEnvelopeHasSession(envelope, sessionId)) return
+            val toolOwner = if (transcript.provider.id == "agy")
+                acpToolUpdateOwnerIndex(transcript.messages, update, transcript.previousMessageCount) else -1
+            val foreground = currentState.generating && (transcript.provider.id != "agy" ||
+                acpHasForegroundAssistant(transcript.messages))
+            val target = transcript.messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT && it.isStreaming }
+            if (foreground && toolOwner < 0 && target != null) {
+                transcriptStore.append(id, envelope)
+                val coalescer = acpChunkCoalescers.getOrPut(executor) { AcpChunkCoalescer(this, id, executor) }
+                val desiredPhase = if (incomingKind == "agent_thought_chunk") AgentRunPhase.THINKING else AgentRunPhase.GENERATING
+                val isFirstOrPhaseChange = coalescer.lastMessageId != target.id ||
+                    coalescer.lastChunkKind != incomingKind ||
+                    (!currentState.turnPhase.isTerminal && currentState.turnPhase != desiredPhase)
+                coalescer.lastMessageId = target.id
+                coalescer.lastChunkKind = incomingKind
+                coalescer.pending.add(BufferedAcpChunk(envelope, update, target.id, incomingKind))
+                if (isFirstOrPhaseChange) {
+                    coalescer.task.cancel()
+                    flushBufferedAcpChunks(id, executor)
+                } else {
+                    coalescer.task.schedule()
+                }
+                return
+            }
+        }
+    }
+    flushBufferedAcpChunks(id, executor, resetWindow = true)
     change(id) { state ->
         val transcript = state.transcript
         val sessionId = transcript.conversation.sessionId
@@ -588,6 +712,7 @@ internal fun AcpChatBackend.startNativeHookObservation(id: String, executor: Exe
                     val outcome = latestRoot?.takeIf { fresh && it.event == "Stop" && it.sequence !in seen &&
                         it.observedAtMs >= current.nativeActivityAtMs && System.currentTimeMillis() - it.observedAtMs in 0L..30_000L }
                         ?.let { agyStopOutcome(it) }
+                    flushBufferedAcpChunks(id, executor, resetWindow = true)
                     change(id) { state -> state.copy(nativeHookEvents = merged, nativeHooksLive = fresh,
                         error = outcome?.takeUnless { it.kind == AgyFailureKind.CANCELLED }?.notice() ?: state.error,
                         turnPhase = if (outcome == null || state.generating) state.turnPhase
@@ -616,6 +741,7 @@ internal fun AcpChatBackend.publishSubagents(id: String, executor: Executor) {
     val projection = executor.subagents ?: return
     val children = retainAcpChildHistory(executor.cachedChildren, projection.snapshot())
     val directed = retainAcpDirectedHistory(executor.cachedDirected, projection.rootDirectedMessages())
+    flushBufferedAcpChunks(id, executor, resetWindow = true)
     change(id) { state ->
         state.copy(nativeChildren = children, nativeSessionMessages = directed,
             transcript = state.transcript.copy(
