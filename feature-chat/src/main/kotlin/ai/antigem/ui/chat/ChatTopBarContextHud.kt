@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -120,13 +121,14 @@ internal fun Modifier.topBarPullDownContextHud(
     hudState: TopBarContextHudState?,
     onDragStarted: () -> Unit = {},
 ): Modifier = composed {
-    if (!enabled || hudState == null) return@composed this
+    if (hudState == null) return@composed this
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val reducedMotion = AgclioDesign.reducedMotion
     val scope = rememberCoroutineScope()
     val dragRangePx = with(density) { 170.dp.toPx() }.coerceAtLeast(1f)
     val latestOnStart by rememberUpdatedState(onDragStarted)
+    if (!enabled) return@composed this
     pointerInput(enabled, hudState, dragRangePx, reducedMotion) {
         var startP = 0f
         var accumulatedY = 0f
@@ -220,6 +222,19 @@ internal fun TopBarMorphingContextHudOverlay(
     val reducedMotion = AgclioDesign.reducedMotion
     var measuredExpandedHeightPx by remember { mutableIntStateOf(0) }
     val p = state.progress.value
+    val isPartiallyOpen = p > 0.004f && p < 0.999f
+    LaunchedEffect(state.isDragging, isPartiallyOpen, reducedMotion) {
+        if (!state.isDragging && isPartiallyOpen && state.settleJob?.isActive != true) {
+            val target = if (state.progress.value > 0.36f) 1f else 0f
+            val spec = if (target == 0f) {
+                AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
+            } else {
+                AppMotion.Springs.snappy<Float>(reducedMotion)
+            }
+            state.progress.animateTo(target, spec)
+            if (target == 0f) state.progress.snapTo(0f)
+        }
+    }
     if (p <= 0.004f && !state.isDragging) return
     val t = p.coerceIn(0f, 1f)
     val over = (p - 1f).coerceAtLeast(0f)
@@ -232,7 +247,7 @@ internal fun TopBarMorphingContextHudOverlay(
             state.progress.snapTo(0f)
         }
     }
-    BackHandler(enabled = t > 0.05f && !state.isDragging) { dismissHud() }
+    BackHandler(enabled = t > 0.004f && !state.isDragging) { dismissHud() }
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -267,7 +282,7 @@ internal fun TopBarMorphingContextHudOverlay(
                     }
                 }
                 .then(
-                    if (t > 0.05f && !state.isDragging) {
+                    if (t > 0.004f && !state.isDragging) {
                         Modifier.clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,

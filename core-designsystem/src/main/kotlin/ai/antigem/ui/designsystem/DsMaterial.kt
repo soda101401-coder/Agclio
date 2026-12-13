@@ -5,16 +5,13 @@ import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -32,20 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeProgressive
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.glass.GlassOptics
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.OpticalSizeValue
-import dev.chrisbanes.haze.glass.hazeGlass
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 
-private val LocalMaterialBackdrop = compositionLocalOf<HazeState?> { null }
 private val LocalLiquidBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
 /** Foreground or visible back-preview route; null lets standalone surfaces use their own visibility. */
@@ -95,7 +79,6 @@ fun DsMaterialHost(
     }
 
     CompositionLocalProvider(
-        LocalMaterialBackdrop provides null,
         LocalLiquidBackdrop provides if (useBackdrop) cachedLiquidBackdrop else null,
         content = content
     )
@@ -109,7 +92,6 @@ fun DsMaterialHost(
 @Composable
 fun DsClearMaterialBackdrop(content: @Composable () -> Unit) {
     CompositionLocalProvider(
-        LocalMaterialBackdrop provides null,
         LocalLiquidBackdrop provides null,
         content = content,
     )
@@ -131,7 +113,7 @@ fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
 @Composable
 fun dsMaterialHasBackdrop(): Boolean =
     (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS || ThemeManager.frostedGlassEnabled) &&
-        (LocalMaterialBackdrop.current != null || LocalLiquidBackdrop.current != null)
+        LocalLiquidBackdrop.current != null
 
 /** In-route cards only tint their own background; do not sample a source containing themselves. */
 @Composable
@@ -223,13 +205,12 @@ fun Modifier.dsMaterialBackdrop(
     pressedScale: Float = 1.05f,
     adaptiveLuminance: Boolean = false,
 ): Modifier {
-    val state = LocalMaterialBackdrop.current
     val liquidBackdrop = LocalLiquidBackdrop.current
     val isDark = isAppInDarkTheme()
     val rawTintAlpha = dsMaterialCardColor(base).alpha
     val surfaceAlpha = rawTintAlpha.coerceIn(MIN_SURFACE_ALPHA, 1f)
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    if ((!isLiquidGlass && !ThemeManager.frostedGlassEnabled) || (state == null && liquidBackdrop == null)) {
+    if ((!isLiquidGlass && !ThemeManager.frostedGlassEnabled) || liquidBackdrop == null) {
         return clip(shape)
             .background(base.copy(alpha = surfaceAlpha))
             .dsSubtleSpecularHighlight(shape = shape, enabled = true)
@@ -237,60 +218,30 @@ fun Modifier.dsMaterialBackdrop(
     val radiusDp = ThemeManager.glassBlurRadius.coerceIn(2, 64)
     val radius = radiusDp.dp
     if (isLiquidGlass) {
-        if (liquidBackdrop != null) {
-            val sampleLayer = if (adaptiveLuminance) rememberGraphicsLayer() else null
-            val luminance = if (sampleLayer != null) rememberDsGlassLuminance(sampleLayer, enabled = true) else null
-            val interaction = rememberDsGlassInteraction()
-            val reducedMotion = LocalReducedMotion.current
-            return dsDrawInteractiveLiquidGlass(
-                isDark = isDark,
-                backdrop = liquidBackdrop,
-                layer = sampleLayer,
-                luminance = { luminance?.value ?: 0.5f },
-                shape = shape,
-                interaction = interaction,
-                reducedMotion = reducedMotion,
-                pressedScale = pressedScale,
-            )
-        }
-        if (state != null) {
-            val minAlpha = if (isDark) MIN_LIQUID_GLASS_TINT_ALPHA_DARK else MIN_LIQUID_GLASS_TINT_ALPHA_LIGHT
-            val maxAlpha = if (isDark) MAX_LIQUID_GLASS_TINT_ALPHA_DARK else MAX_LIQUID_GLASS_TINT_ALPHA_LIGHT
-            val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
-            val glassShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(16.dp)
-            val glassStyle = remember(base, radius, tintAlpha, glassShape) {
-                GlassStyle.regular.then {
-                    backgroundColor(base.copy(alpha = 1f))
-                    tint(base.copy(alpha = tintAlpha))
-                    optics(
-                        GlassOptics.regular.copy(
-                            blurRadius = OpticalSizeValue.Fixed(radius),
-                        )
-                    )
-                    shape(glassShape)
-                }
-            }
-            return clip(shape)
-                .hazeGlass(
-                    input = HazeInput.Sources(state = state),
-                    style = glassStyle
-                )
-        }
+        val sampleLayer = if (adaptiveLuminance) rememberGraphicsLayer() else null
+        val luminance = if (sampleLayer != null) rememberDsGlassLuminance(sampleLayer, enabled = true) else null
+        val interaction = rememberDsGlassInteraction()
+        val reducedMotion = LocalReducedMotion.current
+        return dsDrawInteractiveLiquidGlass(
+            isDark = isDark,
+            backdrop = liquidBackdrop,
+            layer = sampleLayer,
+            luminance = { luminance?.value ?: 0.5f },
+            shape = shape,
+            interaction = interaction,
+            reducedMotion = reducedMotion,
+            pressedScale = pressedScale,
+        )
     }
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
     val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
     val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
-    if (liquidBackdrop != null) {
-        return dsDrawFrostedBackdrop(
-            backdrop = liquidBackdrop,
-            shape = shape,
-            blurRadius = radius,
-            tintColor = base.copy(alpha = tintAlpha),
-        )
-    }
-    return clip(shape)
-        .background(base.copy(alpha = surfaceAlpha))
-        .dsSubtleSpecularHighlight(shape = shape, enabled = true)
+    return dsDrawFrostedBackdrop(
+        backdrop = liquidBackdrop,
+        shape = shape,
+        blurRadius = radius,
+        tintColor = base.copy(alpha = tintAlpha),
+    )
 }
 
 enum class DsEdge { Top, Bottom }
@@ -312,134 +263,48 @@ fun Modifier.dsEdgeMaterial(
     backdrop: Boolean = true,
     solidFraction: Float = 0f
 ): Modifier {
-    val state = LocalMaterialBackdrop.current
-    val isDark = isAppInDarkTheme()
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    val useBlur = backdrop && !isLiquidGlass && ThemeManager.frostedGlassEnabled && state != null
     val clampedSolid = solidFraction.coerceIn(0f, 0.85f)
     val transparencyRatio = if (isLiquidGlass) 0f else (ThemeManager.cardTransparency / 100f).coerceIn(0f, 0.60f)
-
-    if (!useBlur || state == null) {
-        val alphaScale = (1f - transparencyRatio * 0.45f).coerceIn(0.70f, 1f)
-        val fade = remember(base, edge, clampedSolid, alphaScale) {
-            when (edge) {
-                DsEdge.Top -> if (clampedSolid > 0f) {
-                    Brush.verticalGradient(
-                        0f to base.copy(alpha = 0.96f * alphaScale),
-                        clampedSolid to base.copy(alpha = 0.86f * alphaScale),
-                        (clampedSolid + (1f - clampedSolid) * 0.55f) to base.copy(alpha = 0.32f * alphaScale),
-                        1f to base.copy(alpha = 0f)
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        0f to base.copy(alpha = 0.96f * alphaScale),
-                        0.42f to base.copy(alpha = 0.78f * alphaScale),
-                        0.76f to base.copy(alpha = 0.28f * alphaScale),
-                        1f to base.copy(alpha = 0f)
-                    )
-                }
-                DsEdge.Bottom -> {
-                    val solidStart = (1f - clampedSolid).coerceIn(0.15f, 1f)
-                    if (clampedSolid > 0f) {
-                        Brush.verticalGradient(
-                            0f to base.copy(alpha = 0f),
-                            solidStart * 0.45f to base.copy(alpha = 0.28f * alphaScale),
-                            solidStart to base.copy(alpha = 0.86f * alphaScale),
-                            1f to base.copy(alpha = 0.96f * alphaScale)
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            0f to base.copy(alpha = 0f),
-                            0.24f to base.copy(alpha = 0.28f * alphaScale),
-                            0.58f to base.copy(alpha = 0.78f * alphaScale),
-                            1f to base.copy(alpha = 0.96f * alphaScale)
-                        )
-                    }
-                }
-            }
-        }
-        return background(fade)
-    }
-
-    val radius = if (isLiquidGlass) 24.dp else ThemeManager.glassBlurRadius.dp.coerceIn(2.dp, 64.dp)
-    val tintAlpha = (1f - transparencyRatio).coerceIn(
-        if (isDark) 0.42f else 0.48f,
-        if (isDark) 0.88f else 0.92f
-    )
-    val maskBrush = remember(edge, clampedSolid) {
+    val alphaScale = (1f - transparencyRatio * 0.45f).coerceIn(0.70f, 1f)
+    val fade = remember(base, edge, clampedSolid, alphaScale) {
         when (edge) {
             DsEdge.Top -> if (clampedSolid > 0f) {
                 Brush.verticalGradient(
-                    0f to Color.Black,
-                    clampedSolid to Color.Black.copy(alpha = 0.92f),
-                    (clampedSolid + (1f - clampedSolid) * 0.55f) to Color.Black.copy(alpha = 0.38f),
-                    1f to Color.Transparent
+                    0f to base.copy(alpha = 0.96f * alphaScale),
+                    clampedSolid to base.copy(alpha = 0.86f * alphaScale),
+                    (clampedSolid + (1f - clampedSolid) * 0.55f) to base.copy(alpha = 0.32f * alphaScale),
+                    1f to base.copy(alpha = 0f)
                 )
             } else {
                 Brush.verticalGradient(
-                    0f to Color.Black,
-                    0.52f to Color.Black.copy(alpha = 0.88f),
-                    0.82f to Color.Black.copy(alpha = 0.36f),
-                    1f to Color.Transparent
+                    0f to base.copy(alpha = 0.96f * alphaScale),
+                    0.42f to base.copy(alpha = 0.78f * alphaScale),
+                    0.76f to base.copy(alpha = 0.28f * alphaScale),
+                    1f to base.copy(alpha = 0f)
                 )
             }
             DsEdge.Bottom -> {
                 val solidStart = (1f - clampedSolid).coerceIn(0.15f, 1f)
                 if (clampedSolid > 0f) {
                     Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        solidStart * 0.45f to Color.Black.copy(alpha = 0.36f),
-                        solidStart to Color.Black.copy(alpha = 0.92f),
-                        1f to Color.Black
+                        0f to base.copy(alpha = 0f),
+                        solidStart * 0.45f to base.copy(alpha = 0.28f * alphaScale),
+                        solidStart to base.copy(alpha = 0.86f * alphaScale),
+                        1f to base.copy(alpha = 0.96f * alphaScale)
                     )
                 } else {
                     Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.18f to Color.Black.copy(alpha = 0.36f),
-                        0.48f to Color.Black.copy(alpha = 0.88f),
-                        1f to Color.Black
+                        0f to base.copy(alpha = 0f),
+                        0.24f to base.copy(alpha = 0.28f * alphaScale),
+                        0.58f to base.copy(alpha = 0.78f * alphaScale),
+                        1f to base.copy(alpha = 0.96f * alphaScale)
                     )
                 }
             }
         }
     }
-    val style = remember(base, radius, tintAlpha, edge, maskBrush) {
-        HazeBlurStyle {
-            backgroundColor(base.copy(alpha = 1f))
-            colorEffects(listOf(HazeColorEffect.tint(base.copy(alpha = tintAlpha))))
-            blurRadius(radius)
-            noiseFactor(0f)
-            progressive(
-                HazeProgressive.verticalGradient(
-                    startIntensity = if (edge == DsEdge.Top) 1f else 0f,
-                    endIntensity = if (edge == DsEdge.Top) 0f else 1f,
-                )
-            )
-            mask(maskBrush)
-            fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = tintAlpha)))
-        }
-    }
-    val veilScale = (1f - transparencyRatio * 0.35f).coerceIn(0.75f, 1f)
-    val edgeVeil = remember(base, edge, isDark, clampedSolid, veilScale) {
-        val peak = (if (isDark) 0.90f else 0.92f) * veilScale
-        val mid = (if (isDark) 0.44f else 0.46f) * veilScale
-        when (edge) {
-            DsEdge.Top -> Brush.verticalGradient(
-                0f to base.copy(alpha = peak),
-                (clampedSolid + 0.42f).coerceAtMost(0.75f) to base.copy(alpha = mid),
-                1f to Color.Transparent
-            )
-            DsEdge.Bottom -> Brush.verticalGradient(
-                0f to Color.Transparent,
-                (1f - clampedSolid - 0.42f).coerceAtLeast(0.25f) to base.copy(alpha = mid),
-                1f to base.copy(alpha = peak)
-            )
-        }
-    }
-    return hazeBlur(
-        input = HazeInput.Sources(state = state),
-        style = style
-    ).background(edgeVeil)
+    return background(fade)
 }
 
 /** A single progressive frosted-glass backdrop for a top header. Delegates to [dsEdgeMaterial]. */

@@ -240,9 +240,11 @@ fun DsButtonAnchoredPopup(
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = focusable)
     ) {
-        Box(Modifier.heightIn(max = available)) {
-            CompositionLocalProvider(LocalPopoverShadowInset provides inset) {
-                content()
+        DsClearMaterialBackdrop {
+            Box(Modifier.heightIn(max = available)) {
+                CompositionLocalProvider(LocalPopoverShadowInset provides inset) {
+                    content()
+                }
             }
         }
     }
@@ -429,6 +431,7 @@ fun DsAnchoredPopup(
         Popup(popupPositionProvider = provider,
             onDismissRequest = { if (expanded) onDismissRequest() },
             properties = PopupProperties(focusable = focusable)) {
+            DsClearMaterialBackdrop {
             Box(
                 Modifier
                     .graphicsLayer {
@@ -462,6 +465,7 @@ fun DsAnchoredPopup(
                         }
                     }
                 }
+            }
             }
         }
     }

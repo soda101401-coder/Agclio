@@ -161,7 +161,7 @@ internal fun ChatComposerArea(
     var quickModelOpen by remember { mutableStateOf(false) }
     val quickDrag = remember { QuickModelDragState() }
     val workspaceTransition = remember { MutableTransitionState(false) }
-    workspaceTransition.targetState = workspaceExpanded
+    LaunchedEffect(workspaceExpanded) { workspaceTransition.targetState = workspaceExpanded }
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
         workspaceExpanded = false
     }

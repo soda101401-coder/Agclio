@@ -21,6 +21,7 @@ import ai.antigem.ui.designsystem.dsFloatingChromeEdgeScrim
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
+import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
@@ -286,7 +287,7 @@ fun ChatHistoryDrawer(
         val base = if (enabledAgents.isNotEmpty()) enabledAgents else conversations.map { it.agent }.distinct().toSet()
         ai.antigem.domain.model.AgentKind.entries.filter { it in base }
     }
-    if (agentFilter != null && agentFilter !in visibleAgents) agentFilter = null
+    LaunchedEffect(agentFilter, visibleAgents) { if (agentFilter != null && agentFilter !in visibleAgents) agentFilter = null }
     // archived chats, sub-agent chats included when a parent up the chain is archived (they move with it)
     val archivedIds = remember(conversations) {
         val byId = conversations.associateBy { it.id }
@@ -560,10 +561,12 @@ fun ChatHistoryDrawer(
                         filtered.isEmpty() -> "empty"
                         else -> "content"
                     }
+                    val drawerSourceModifier = Modifier.fillMaxSize().dsMaterialSource(isOpen).padding(horizontal = 16.dp)
+                    DsClearMaterialBackdrop {
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(top = statusBarTop, bottom = bottomFadeHeight),
-                        modifier = Modifier.fillMaxSize().dsMaterialSource(isOpen).padding(horizontal = 16.dp)
+                        modifier = drawerSourceModifier
                     ) {
                         item("history-intro") {
                             Column(Modifier.fillMaxWidth()) {
@@ -757,6 +760,7 @@ fun ChatHistoryDrawer(
                                 )
                             }
                         }
+                    }
                     }
                     // Pinned top progressive blur & floating chrome bar: stays fixed over shortcuts, retracts when chats header arrives.
                     Box(

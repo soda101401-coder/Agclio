@@ -137,7 +137,9 @@ fun DsWindowNotificationOverlay(
                 dismissOnClickOutside = false
             )
         ) {
-            DsNotificationSnackbarRenderer(state = state, backdrop = backdrop)
+            DsClearMaterialBackdrop {
+                DsNotificationSnackbarRenderer(state = state, backdrop = backdrop)
+            }
         }
     }
 }

@@ -131,7 +131,8 @@ internal fun AppearanceSettingsScreen(
     cardBorder: BorderStroke?
 ) {
     val chatFontScale by authPrefs.chatFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
-    val themeMode by authPrefs.themeMode.collectAsStateWithLifecycle(initialValue = authPrefs.getThemeModeSync())
+    val initialThemeMode = remember(authPrefs) { authPrefs.getThemeModeSync() }
+    val themeMode by authPrefs.themeMode.collectAsStateWithLifecycle(initialValue = initialThemeMode)
 
     AppearanceSubScreen(
         themeMode = themeMode,
@@ -233,7 +234,8 @@ private fun AppearanceSubScreen(
                         }
                         DsSlider(
                             value = blur.toFloat(),
-                            onValueChange = { manager.updateMaterialBlur(kotlin.math.round(it).toInt()) },
+                            onValueChange = { manager.updateMaterialBlur(kotlin.math.round(it).toInt(), persist = false) },
+                            onValueChangeFinished = { manager.persistMaterialSettings() },
                             valueRange = 0f..64f,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -245,7 +247,8 @@ private fun AppearanceSubScreen(
                         }
                         DsSlider(
                             value = manager.cardTransparency.toFloat(),
-                            onValueChange = { manager.updateCardTransparency(kotlin.math.round(it).toInt()) },
+                            onValueChange = { manager.updateCardTransparency(kotlin.math.round(it).toInt(), persist = false) },
+                            onValueChangeFinished = { manager.persistMaterialSettings() },
                             valueRange = 0f..60f,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -299,48 +302,56 @@ private fun AppearanceSubScreen(
                         Text(stringResource(R.string.agclio_capsule_double_tap_hint), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
-                    DsSlider(
-                        value = chatFontScale.coerceIn(0.75f, 1.60f),
-                        onValueChange = { value ->
-                            val scale = (kotlin.math.round(value * 20f) / 20f).coerceIn(0.75f, 1.60f)
-                            if (scale != chatFontScale) onSetChatFontScale(scale)
-                        },
-                        valueRange = 0.75f..1.60f,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (chatFontScale != 1.0f) {
-                        DsJoinedActionPair(
-                            first = DsAction(
-                                label = stringResource(R.string.settings_dialog_live_preview),
-                                onClick = { toggle("fontPreview") }
-                            ),
-                            second = DsAction(
-                                label = stringResource(R.string.agclio_ui_reset),
-                                onClick = { onSetChatFontScale(1.0f) }
-                            ),
+                1 -> {
+                    var draftFontScale by remember(chatFontScale) { mutableStateOf(chatFontScale.coerceIn(0.75f, 1.60f)) }
+                    AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(draftFontScale * 100).toInt()}%") {
+                        DsSlider(
+                            value = draftFontScale,
+                            onValueChange = { value ->
+                                draftFontScale = (kotlin.math.round(value * 20f) / 20f).coerceIn(0.75f, 1.60f)
+                            },
+                            onValueChangeFinished = {
+                                if (draftFontScale != chatFontScale) onSetChatFontScale(draftFontScale)
+                            },
+                            valueRange = 0.75f..1.60f,
                             modifier = Modifier.fillMaxWidth()
                         )
-                    } else {
-                        DsButton(
-                            text = stringResource(R.string.settings_dialog_live_preview),
-                            onClick = { toggle("fontPreview") },
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 36.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    DsExpandableContent(opened == "fontPreview") {
-                        Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Surface(shape = RoundedCornerShape(AgclioDesign.radii.lg), color = dsSoftSelectedFill()) {
-                                    Text(stringResource(R.string.settings_dialog_how_does_agclio_connect_to_agy_hub),
-                                        modifier = Modifier.padding(AgclioDesign.spacing.md), fontSize = (13 * chatFontScale).sp)
+                        if (draftFontScale != 1.0f) {
+                            DsJoinedActionPair(
+                                first = DsAction(
+                                    label = stringResource(R.string.settings_dialog_live_preview),
+                                    onClick = { toggle("fontPreview") }
+                                ),
+                                second = DsAction(
+                                    label = stringResource(R.string.agclio_ui_reset),
+                                    onClick = {
+                                        draftFontScale = 1.0f
+                                        onSetChatFontScale(1.0f)
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            DsButton(
+                                text = stringResource(R.string.settings_dialog_live_preview),
+                                onClick = { toggle("fontPreview") },
+                                kind = DsButtonKind.SECONDARY,
+                                minHeight = 36.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        DsExpandableContent(opened == "fontPreview") {
+                            Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Surface(shape = RoundedCornerShape(AgclioDesign.radii.lg), color = dsSoftSelectedFill()) {
+                                        Text(stringResource(R.string.settings_dialog_how_does_agclio_connect_to_agy_hub),
+                                            modifier = Modifier.padding(AgclioDesign.spacing.md), fontSize = (13 * draftFontScale).sp)
+                                    }
                                 }
+                                Text(stringResource(R.string.settings_dialog_agclio_connects_via_grpc_web_to_stream),
+                                    fontSize = (13 * draftFontScale).sp, lineHeight = (19 * draftFontScale).sp)
                             }
-                            Text(stringResource(R.string.settings_dialog_agclio_connects_via_grpc_web_to_stream),
-                                fontSize = (13 * chatFontScale).sp, lineHeight = (19 * chatFontScale).sp)
                         }
                     }
                 }

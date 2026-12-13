@@ -203,6 +203,8 @@ fun DsPredictiveBackOverlay(
             view.addOnAttachStateChangeListener(attachListener)
 
             onDispose {
+                animJob[0]?.cancel()
+                animJob[0] = null
                 view.removeOnAttachStateChangeListener(attachListener)
                 unregister()
             }

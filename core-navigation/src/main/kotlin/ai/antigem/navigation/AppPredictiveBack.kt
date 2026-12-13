@@ -16,12 +16,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Gesture samples are read only by the drawing layer, not the page composition. */
@@ -32,7 +34,7 @@ class AppPredictiveBackState internal constructor() : State<Float> {
     private val previewActive = mutableStateOf(false)
     // A disabled host or a newer gesture invalidates an older settling animation.
     private var gestureId = 0L
-    internal var isCommitted: Boolean = false
+    internal var isCommitted by mutableStateOf(false)
         private set
 
     internal fun beginGesture(): Long {
@@ -112,6 +114,11 @@ fun rememberAppPredictiveBackProgress(
     LaunchedEffect(routeKey) {
         state.invalidateGesture(preserveCommitted = false)
         cancellation[0]?.cancelAndJoin()
+    }
+    LaunchedEffect(state.isCommitted, latestHold) {
+        if (!state.isCommitted || !latestHold) return@LaunchedEffect
+        delay(300L)
+        if (state.isCommitted) state.reset()
     }
     PredictiveBackHandler(enabled = enabled) { events ->
         cancellation[0]?.cancelAndJoin()

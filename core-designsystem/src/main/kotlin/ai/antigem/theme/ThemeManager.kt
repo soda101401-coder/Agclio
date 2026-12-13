@@ -101,32 +101,41 @@ object ThemeManager {
     }
 
     /** Percentage of the underlying surface visible through the card, not content opacity. */
-    fun updateCardTransparency(percent: Int) {
+    fun updateCardTransparency(percent: Int, persist: Boolean = true) {
         val value = percent.coerceIn(0, 60)
         if (cardTransparency == value) return
         cardTransparency = value
-        prefs?.edit()?.putInt("card_transparency", value)?.apply()
+        if (persist) prefs?.edit()?.putInt("card_transparency", value)?.apply()
     }
 
     /** Zero disables backdrop capture; transparency remains independent. */
-    fun updateMaterialBlur(radius: Int) {
+    fun updateMaterialBlur(radius: Int, persist: Boolean = true) {
         val value = radius.coerceIn(0, 64)
         if (value == 0) {
-            if (frostedGlassEnabled) selectFrostedGlass(false)
+            if (frostedGlassEnabled) selectFrostedGlass(false, persist = persist)
         } else {
-            if (glassBlurRadius != value) updateGlassRadius(value)
-            if (!frostedGlassEnabled) selectFrostedGlass(true)
+            if (glassBlurRadius != value) updateGlassRadius(value, persist = persist)
+            if (!frostedGlassEnabled) selectFrostedGlass(true, persist = persist)
         }
     }
 
-    fun selectFrostedGlass(enabled: Boolean) {
+    fun selectFrostedGlass(enabled: Boolean, persist: Boolean = true) {
         frostedGlassEnabled = enabled
-        prefs?.edit()?.putBoolean("frosted_glass", enabled)?.apply()
+        if (persist) prefs?.edit()?.putBoolean("frosted_glass", enabled)?.apply()
     }
 
-    fun updateGlassRadius(radius: Int) {
-        glassBlurRadius = radius.coerceIn(1, 64)
-        prefs?.edit()?.putInt("glass_blur_radius", glassBlurRadius)?.apply()
+    fun updateGlassRadius(radius: Int, persist: Boolean = true) {
+        glassBlurRadius = radius.coerceIn(2, 64)
+        if (persist) prefs?.edit()?.putInt("glass_blur_radius", glassBlurRadius)?.apply()
+    }
+
+    /** Batches blur, frosted toggle, and card transparency into a single SharedPreferences write. */
+    fun persistMaterialSettings() {
+        prefs?.edit()
+            ?.putBoolean("frosted_glass", frostedGlassEnabled)
+            ?.putInt("glass_blur_radius", glassBlurRadius)
+            ?.putInt("card_transparency", cardTransparency)
+            ?.apply()
     }
 
     private class Resolved(val theme: AppTheme, val map: Map<String, Long>, val scheme: ColorScheme, val colors: ThemeColors)
@@ -141,7 +150,7 @@ object ThemeManager {
         prefs = p
         ChatPaletteSettings.init(p)
         frostedGlassEnabled = p.getBoolean("frosted_glass", true)
-        glassBlurRadius = p.getInt("glass_blur_radius", 12).coerceIn(1, 64)
+        glassBlurRadius = p.getInt("glass_blur_radius", 12).coerceIn(2, 64)
         glassMaterialStyle = runCatching {
             p.getString("glass_material_style", null)?.let { GlassMaterialStyle.valueOf(it) }
         }.getOrNull() ?: GlassMaterialStyle.FROSTED

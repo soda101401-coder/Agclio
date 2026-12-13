@@ -30,7 +30,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.drawToBitmap
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.applyAgclioWindowEdgeToEdge
 import ai.antigem.data.agent.ChatRunNotification
@@ -198,7 +200,9 @@ class MainActivity : ComponentActivity() {
                     )
                 } finally {
                     themeSnapshot = null
-                    themeSnapshotAlpha.snapTo(0f)
+                    withContext(NonCancellable) {
+                        themeSnapshotAlpha.snapTo(0f)
+                    }
                 }
             }
 

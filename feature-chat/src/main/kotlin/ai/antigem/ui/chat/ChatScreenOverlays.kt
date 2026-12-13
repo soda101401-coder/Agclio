@@ -47,7 +47,7 @@ internal fun ChatSettingsOverlay(
     var skipSettingsExit by remember { mutableStateOf(false) }
     var lastRequest by remember { mutableStateOf<ChatSettingsRequest?>(null) }
     val visible = request != null
-    if (request != null) lastRequest = request
+    SideEffect { if (request != null) lastRequest = request }
     LaunchedEffect(visible) {
         if (visible) skipSettingsExit = false
     }
