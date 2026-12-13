@@ -14,7 +14,6 @@ import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -210,17 +209,8 @@ fun InteractiveUiView(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        val canvasShape = RoundedCornerShape(16.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(canvasShape)
-                .border(
-                    width = AgclioDesign.borders.hairline,
-                    color = scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
-                    shape = canvasShape
-                )
-        ) {
+        val placeholderShape = RoundedCornerShape(12.dp)
+        Box(modifier = Modifier.fillMaxWidth()) {
             val bodyState = when {
                 fileMissing && watchedFile != null -> InteractiveUiBodyState.MISSING
                 selectedTab == 0 && inlineHtml.isBlank() -> InteractiveUiBodyState.LOADING
@@ -245,6 +235,7 @@ fun InteractiveUiView(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(placeholderShape)
                                     .background(scheme.surfaceContainerLow)
                                     .padding(16.dp)
                             ) {
@@ -260,6 +251,7 @@ fun InteractiveUiView(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(placeholderShape)
                                 .background(scheme.surfaceContainerLow)
                                 .padding(AgclioDesign.spacing.md)
                         ) {

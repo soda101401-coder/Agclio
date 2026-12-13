@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -178,195 +179,205 @@ internal fun InteractiveUiBottomBar(
     extraMenuActions: List<InteractiveUiMenuAction>
 ) {
     val scheme = MaterialTheme.colorScheme
-    // Single-row bottom capsule bar: left = Live badge + subtle title, right = Download | Fullscreen | More
+    val barShape = RoundedCornerShape(14.dp)
+    val itemShape = RoundedCornerShape(10.dp)
+    val badgeShape = RoundedCornerShape(7.dp)
+
+    // Style A: unified full-width light capsule bar — tap left title area to open fullscreen,
+    // right side holds only Download + More overflow menu.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp),
+            .padding(top = 8.dp)
+            .heightIn(min = 42.dp)
+            .clip(barShape)
+            .background(scheme.surfaceContainerLow)
+            .border(
+                width = AgclioDesign.borders.hairline,
+                color = scheme.outlineVariant.copy(alpha = 0.42f),
+                shape = barShape
+            )
+            .padding(horizontal = 5.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 8.dp),
+                .clip(itemShape)
+                .clickable(
+                    enabled = hasHtml,
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.interactive_ui_view_open_fullscreen),
+                    onClick = onOpenFullscreen
+                )
+                .padding(start = 5.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(badgeShape)
+                    .background(scheme.surface)
+                    .border(
+                        width = AgclioDesign.borders.hairline,
+                        color = scheme.outlineVariant.copy(alpha = 0.4f),
+                        shape = badgeShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Code,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
             if (showLiveBadge) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(AgclioDesign.radii.pill))
-                        .background(AppColors.successContainer)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(AppColors.success)
-                    )
-                    Text(
-                        text = stringResource(R.string.interactive_ui_view_live_badge),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = AppColors.success
-                    )
-                }
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(AppColors.success)
+                )
             }
             Text(
                 text = title,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (hasHtml) {
+                Icon(
+                    imageVector = DsRoundedIcons.External,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(16.dp)
+                .background(scheme.outlineVariant.copy(alpha = 0.45f))
+        )
+
+        Row(
+            modifier = Modifier
+                .clip(itemShape)
+                .clickable(
+                    enabled = hasHtml,
+                    role = Role.Button,
+                    onClick = onDownloadHtml
+                )
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = DsRoundedIcons.Download,
+                contentDescription = null,
+                tint = if (hasHtml) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = stringResource(R.string.interactive_ui_view_download),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (hasHtml) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.45f)
             )
         }
 
-        val capsuleShape = RoundedCornerShape(AgclioDesign.radii.pill)
-        Row(
-            modifier = Modifier
-                .clip(capsuleShape)
-                .background(scheme.surfaceContainerHigh)
-                .border(
-                    width = AgclioDesign.borders.hairline,
-                    color = scheme.outlineVariant.copy(alpha = 0.45f),
-                    shape = capsuleShape
-                )
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(capsuleShape)
-                    .clickable(
-                        enabled = hasHtml,
-                        role = Role.Button,
-                        onClick = onDownloadHtml
-                    )
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Download,
-                    contentDescription = null,
-                    tint = scheme.onSurface,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = stringResource(R.string.interactive_ui_view_download),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.onSurface
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(14.dp)
-                    .background(scheme.outlineVariant.copy(alpha = 0.45f))
-            )
-
+        Box {
             DsIconButton(
-                icon = DsRoundedIcons.Fullscreen,
-                label = stringResource(R.string.interactive_ui_view_open_fullscreen),
-                onClick = onOpenFullscreen,
+                icon = DsRoundedIcons.MoreHorizontal,
+                label = stringResource(R.string.interactive_ui_view_more_actions),
+                onClick = { onMenuExpandedChange(true) },
                 modifier = Modifier.size(28.dp),
                 tint = scheme.onSurfaceVariant,
                 iconSize = 16.dp
             )
 
-            Box {
-                DsIconButton(
-                    icon = DsRoundedIcons.MoreHorizontal,
-                    label = stringResource(R.string.interactive_ui_view_more_actions),
-                    onClick = { onMenuExpandedChange(true) },
-                    modifier = Modifier.size(28.dp),
-                    tint = scheme.onSurfaceVariant,
-                    iconSize = 16.dp
+            DsAnchoredPopup(
+                expanded = menuExpanded,
+                onDismissRequest = { onMenuExpandedChange(false) },
+                fitContent = true,
+                preferAbove = true
+            ) {
+                DsActionItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                if (isCodeView) R.string.interactive_ui_view_back_to_preview
+                                else R.string.interactive_ui_view_view_source
+                            )
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Code,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onToggleCodeView()
+                    }
                 )
-
-                DsAnchoredPopup(
-                    expanded = menuExpanded,
-                    onDismissRequest = { onMenuExpandedChange(false) },
-                    fitContent = true,
-                    preferAbove = true
-                ) {
+                DsActionItem(
+                    text = { Text(stringResource(R.string.interactive_ui_view_restart_app)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onRestartApp()
+                    }
+                )
+                if (hasHtml) {
                     DsActionItem(
-                        text = {
-                            Text(
-                                stringResource(
-                                    if (isCodeView) R.string.interactive_ui_view_back_to_preview
-                                    else R.string.interactive_ui_view_view_source
-                                )
-                            )
-                        },
+                        text = { Text(stringResource(R.string.interactive_ui_view_copy_code)) },
                         leadingIcon = {
                             Icon(
-                                imageVector = DsRoundedIcons.Code,
+                                imageVector = DsRoundedIcons.Copy,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                         },
                         onClick = {
                             onMenuExpandedChange(false)
-                            onToggleCodeView()
+                            onCopyCode()
                         }
                     )
-                    DsActionItem(
-                        text = { Text(stringResource(R.string.interactive_ui_view_restart_app)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = DsRoundedIcons.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        onClick = {
-                            onMenuExpandedChange(false)
-                            onRestartApp()
-                        }
-                    )
-                    if (hasHtml) {
+                }
+                if (extraMenuActions.isNotEmpty()) {
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    extraMenuActions.forEach { action ->
                         DsActionItem(
-                            text = { Text(stringResource(R.string.interactive_ui_view_copy_code)) },
+                            text = { Text(action.label) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = DsRoundedIcons.Copy,
+                                    imageVector = action.icon,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
                             onClick = {
                                 onMenuExpandedChange(false)
-                                onCopyCode()
+                                action.onClick()
                             }
                         )
-                    }
-                    if (extraMenuActions.isNotEmpty()) {
-                        DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        extraMenuActions.forEach { action ->
-                            DsActionItem(
-                                text = { Text(action.label) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = action.icon,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    onMenuExpandedChange(false)
-                                    action.onClick()
-                                }
-                            )
-                        }
                     }
                 }
             }
