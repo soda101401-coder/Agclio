@@ -643,7 +643,11 @@ object AppMotion {
                 Springs.disclosureSize(reducedMotion)
             }
             if (reducedMotion) {
-                return (EnterTransition.None togetherWith ExitTransition.None) using sizeTransform
+                return ContentTransform(
+                    targetContentEnter = EnterTransition.None,
+                    initialContentExit = ExitTransition.None,
+                    sizeTransform = sizeTransform,
+                )
             }
             val exitFade = fadeOut(
                 tween(durationMillis = 85, easing = Easings.EmphasizedAccelerate)
@@ -670,7 +674,12 @@ object AppMotion {
                 ) { -sign * (it / 7) }
                 (enterSlide + enterFade) togetherWith (exitSlide + exitFade)
             }
-            return contentTransform using sizeTransform
+            return ContentTransform(
+                targetContentEnter = contentTransform.targetContentEnter,
+                initialContentExit = contentTransform.initialContentExit,
+                targetContentZIndex = contentTransform.targetContentZIndex,
+                sizeTransform = sizeTransform,
+            )
         }
     }
 }
