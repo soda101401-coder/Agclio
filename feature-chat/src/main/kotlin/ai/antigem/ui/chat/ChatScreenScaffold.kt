@@ -104,6 +104,7 @@ internal fun ChatScreenScaffold(
 ) {
     val density = LocalDensity.current
     var bottomDockHeight by remember { mutableIntStateOf(0) }
+    var composerContentHeight by remember { mutableIntStateOf(0) }
     val overlayHeader = hasFeedItems && (!mode.isPaseo || conversationError.isNullOrBlank())
     val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
     val reduced = AgclioDesign.reducedMotion
@@ -216,10 +217,12 @@ internal fun ChatScreenScaffold(
                     val hasActiveExecutionPlan = remember(currentConv?.id, messages) {
                         currentConv != null && activeSessionPlan(messages) != null
                     }
+                    // System insets already animate. Tween only changes to the composer itself.
+                    val composerPadding = with(density) { composerContentHeight.toDp() }
                     val scrollButtonBottomTarget = if (hasSeparateWorkspaceRow && !hasActiveExecutionPlan) {
-                        (overlayPadding - 38.dp).coerceAtLeast(12.dp)
+                        (composerPadding - 38.dp).coerceAtLeast(12.dp)
                     } else {
-                        overlayPadding + 10.dp
+                        composerPadding + 10.dp
                     }
                     val scrollButtonBottom by animateDpAsState(
                         targetValue = scrollButtonBottomTarget,
@@ -293,6 +296,9 @@ internal fun ChatScreenScaffold(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .zIndex(2f)
+                                .windowInsetsPadding(
+                                    WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)
+                                )
                                 .padding(end = 16.dp, bottom = scrollButtonBottom.coerceAtLeast(0.dp))
                         ) {
                             Box {
@@ -333,6 +339,7 @@ internal fun ChatScreenScaffold(
                                 Box(
                                     modifier = Modifier
                                         .matchParentSize()
+                                        .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
                                         .dsEdgeMaterial(
                                             base = MaterialTheme.colorScheme.background,
                                             edge = DsEdge.Bottom,
@@ -346,6 +353,7 @@ internal fun ChatScreenScaffold(
                                     .fillMaxWidth()
                                     .navigationBarsPadding()
                                     .imePadding()
+                                    .onSizeChanged { composerContentHeight = it.height }
                             ) {
                                 ChatComposerArea(
                                     viewModel = viewModel,

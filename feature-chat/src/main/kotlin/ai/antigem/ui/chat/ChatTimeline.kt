@@ -172,7 +172,10 @@ internal fun ChatTimeline(
     val messages = state.messages
     val lastMessageId = messages.lastOrNull()?.id
     val canonicalMessages = state.canonicalMessages
-    val canonicalMessageIds = remember(canonicalMessages) { canonicalMessages.mapTo(HashSet()) { it.id } }
+    val hasSubmissions = state.paseoSubmissions.isNotEmpty()
+    val canonicalMessageIds = remember(canonicalMessages, hasSubmissions) {
+        if (hasSubmissions) canonicalMessages.mapTo(HashSet()) { it.id } else emptySet()
+    }
     val feedItems = state.feedItems
     val diagnosticFooterIds = remember(feedItems) {
         val visibleDiagnostics = feedItems.mapNotNullTo(HashSet()) { item ->
@@ -182,9 +185,11 @@ internal fun ChatTimeline(
                 else -> null
             }
         }
-        feedItems.filterIsInstance<ChatFeedItem.AssistantFooter>()
-            .filter { it.diagnosticText != null && it.message.id in visibleDiagnostics }
-            .mapTo(HashSet()) { it.message.id }
+        if (visibleDiagnostics.isEmpty()) emptySet() else feedItems.mapNotNullTo(HashSet()) { item ->
+            if (item is ChatFeedItem.AssistantFooter && item.diagnosticText != null &&
+                item.message.id in visibleDiagnostics
+            ) item.message.id else null
+        }
     }
     val artifacts = state.artifacts
     val messageCheckpoints = state.messageCheckpoints

@@ -365,7 +365,7 @@ internal fun currentTurnPlan(messages: List<ChatMessage>): StructuredBlock.PlanP
     val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
     if (start < 0) return null
     return messages.subList(start + 1, messages.size).asReversed().firstNotNullOfOrNull { message ->
-        message.structuredBlocks.asReversed().filterIsInstance<StructuredBlock.PlanProgress>().firstOrNull()
+        message.structuredBlocks.lastOrNull { it is StructuredBlock.PlanProgress } as? StructuredBlock.PlanProgress
     }?.takeIf { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
 }
 
@@ -378,14 +378,14 @@ internal fun activeSessionPlan(messages: List<ChatMessage>): StructuredBlock.Pla
     val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
     if (start >= 0) {
         val currentTurnLatest = messages.subList(start + 1, messages.size).asReversed().firstNotNullOfOrNull { message ->
-            message.structuredBlocks.asReversed().filterIsInstance<StructuredBlock.PlanProgress>().firstOrNull()
+            message.structuredBlocks.lastOrNull { it is StructuredBlock.PlanProgress } as? StructuredBlock.PlanProgress
         }
         if (currentTurnLatest != null) {
             return currentTurnLatest.takeIf { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
         }
     }
     val sessionLatest = messages.asReversed().firstNotNullOfOrNull { message ->
-        message.structuredBlocks.asReversed().filterIsInstance<StructuredBlock.PlanProgress>().firstOrNull()
+        message.structuredBlocks.lastOrNull { it is StructuredBlock.PlanProgress } as? StructuredBlock.PlanProgress
     } ?: return null
     if (sessionLatest.steps.isEmpty()) return null
     return sessionLatest.takeIf { plan ->

@@ -281,7 +281,14 @@ internal fun recentRowAt(point: Offset?, viewport: Rect, scrollPx: Int, rowPx: F
     return ((point.y - viewport.top + scrollPx) / rowPx).toInt().takeIf { it in 0 until count }
 }
 
-private data class MessageAnchor(val key: String, val index: Int, val text: String)
+private data class MessageAnchor(val key: String, val index: Int, val rawText: String)
+
+private val anchorWhitespace = Regex("\\s+")
+
+@Composable
+private fun MessageAnchor.previewText(): String = remember(rawText) {
+    rawText.trim().replace(anchorWhitespace, " ").take(180)
+}
 
 @Composable
 internal fun MessageAnchorScrubber(
@@ -293,7 +300,7 @@ internal fun MessageAnchorScrubber(
     val anchors = remember(feedItems) {
         feedItems.mapIndexedNotNull { index, item ->
             (item as? ChatFeedItem.User)?.takeUnless { it.message.isSupplement }?.let {
-                MessageAnchor(item.key, index, item.message.content.trim().replace(Regex("\\s+"), " ").take(180))
+                MessageAnchor(item.key, index, item.message.content)
             }
         }
     }
@@ -315,7 +322,7 @@ internal fun MessageAnchorScrubber(
     val scrollPosition by remember(anchors, listState) {
         derivedStateOf {
             val first = listState.firstVisibleItemIndex
-            val lower = anchors.indexOfLast { it.index <= first }.coerceAtLeast(0)
+            val lower = current
             val upper = anchors.getOrNull(lower + 1)
             if (upper == null || first < anchors.first().index) lower.toFloat()
             else {
@@ -340,8 +347,6 @@ internal fun MessageAnchorScrubber(
     val next = stringResource(R.string.agclio_gesture_next_prompt)
     val previous = stringResource(R.string.agclio_gesture_previous_prompt)
     val direction = LocalLayoutDirection.current
-    val position = if (dragging) dragPosition.coerceIn(0f, displayedAnchors.lastIndex.toFloat()) else scrollPosition
-    val selected = if (dragging) position.roundToInt().coerceIn(displayedAnchors.indices) else current
     val color = MaterialTheme.colorScheme.onSurface
     val reduced = AgclioDesign.reducedMotion
     val railActive = visible || dragging || panelOpen
@@ -370,7 +375,6 @@ internal fun MessageAnchorScrubber(
             .coerceAtLeast(1.dp)
         val railWidth = AgclioDesign.sizes.touchTarget
         val travel = (railHeight - 40.dp).coerceAtLeast(1.dp)
-        val thumbY = 20.dp + travel * (position / displayedAnchors.lastIndex.coerceAtLeast(1))
         val panelWidth = (screenWidth * .88f).coerceAtMost(348.dp)
         val panelHeight = (maxHeight * .68f).coerceAtLeast(64.dp)
         val panelSelection = panelIndex.coerceIn(anchors.indices)
@@ -393,6 +397,8 @@ internal fun MessageAnchorScrubber(
                 )
             }
             Canvas(Modifier.fillMaxSize()) {
+                // During ordinary scrolling only the drawing needs the fractional offset.
+                val position = if (dragging) dragPosition.coerceIn(0f, displayedAnchors.lastIndex.toFloat()) else scrollPosition
                 val ltr = direction == androidx.compose.ui.unit.LayoutDirection.Ltr
                 val edge = if (ltr) size.width - 4.dp.toPx() else 4.dp.toPx()
                 val inset = 20.dp.toPx()
@@ -496,7 +502,7 @@ internal fun MessageAnchorScrubber(
                         itemsIndexed(anchors, key = { _, anchor -> anchor.key }) { index, anchor ->
                             DsActionItem(
                                 text = {
-                                    Text(anchor.text.ifBlank { description },
+                                    Text(anchor.previewText().ifBlank { description },
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 },
@@ -518,6 +524,9 @@ internal fun MessageAnchorScrubber(
         }
         if (dragging && !panelOpen) {
             // Follow the selected tick with a fixed top anchor; only clamp near viewport edges.
+            val position = dragPosition.coerceIn(0f, displayedAnchors.lastIndex.toFloat())
+            val selected = position.roundToInt().coerceIn(displayedAnchors.indices)
+            val thumbY = 20.dp + travel * (position / displayedAnchors.lastIndex.coerceAtLeast(1))
             val preferredTop = (maxHeight - railHeight) / 2 + thumbY - 38.dp
             val viewportHeight = maxHeight
             DsFloatingPopover(
@@ -539,7 +548,7 @@ internal fun MessageAnchorScrubber(
                 Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, displayedAnchors.size),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(4.dp))
-                Text(displayedAnchors[selected].text.ifBlank { description },
+                Text(displayedAnchors[selected].previewText().ifBlank { description },
                     maxLines = 3, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium)
             }
