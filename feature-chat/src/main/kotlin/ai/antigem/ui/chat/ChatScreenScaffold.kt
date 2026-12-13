@@ -207,10 +207,8 @@ internal fun ChatScreenScaffold(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     val overlayPadding = with(density) { bottomDockHeight.toDp() }
-                    val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
                     val hasSeparateWorkspaceRow = composerUiState.navStyle.usesBottomWorkspace &&
-                        !isReadOnlyChat &&
-                        workspaceLayout == ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE
+                        !isReadOnlyChat
                     val scrollButtonBottomTarget = if (hasSeparateWorkspaceRow && !scrollState.showWorkspaceCapsule) {
                         (overlayPadding - 26.dp).coerceAtLeast(12.dp)
                     } else {

@@ -164,7 +164,6 @@ fun ChatInputBar(
     onQuickModelDragStart: (() -> Unit)? = null,
     onQuickModelDragMove: ((Offset) -> Unit)? = null,
     onQuickModelDragEnd: ((Boolean) -> Unit)? = null,
-    separateWorkspace: Boolean = false,
     workspaceCapsuleVisible: Boolean = true,
     workspaceStatus: (@Composable () -> Unit)? = null
 ) {
@@ -205,7 +204,7 @@ fun ChatInputBar(
                 modifier = Modifier.padding(bottom = 4.dp)
             )
 
-            if (separateWorkspace && workspaceAction != null) {
+            if (workspaceAction != null) {
                 val reducedMotion = AgclioDesign.reducedMotion
                 Row(
                     modifier = Modifier
@@ -767,15 +766,11 @@ fun ChatInputBar(
                         composerActions?.invoke()
                         if (showModelSelector) {
                             Box(
-                                modifier = Modifier.weight(if (workspaceAction != null && !separateWorkspace) 1.6f else 1f).padding(horizontal = 6.dp),
+                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) { modelPicker() }
-                        } else if (workspaceAction == null || separateWorkspace) Spacer(Modifier.weight(1f))
-                        if (workspaceAction != null && !separateWorkspace) {
-                            Box(
-                                modifier = Modifier.weight(1f).padding(end = 4.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) { workspaceAction() }
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
 
                         val showStop = isStreaming && (!canSend || showStopWhileSending || !allowQueueWhileStreaming)

@@ -252,7 +252,6 @@ internal fun ChatComposerArea(
     // Workspace placement is a display preference; the picker and current conversation stay shared.
     remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
     val showBottomWorkspace = state.navStyle.usesBottomWorkspace && !isReadOnlyChat
-    val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
     val showLocalRuntime = showBottomWorkspace && !isPaseoChat && currentConv?.isCloud != true &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var workspaceRuntimeId by remember(currentConv?.id, showLocalRuntime) { mutableStateOf<String?>(null) }
@@ -271,9 +270,6 @@ internal fun ChatComposerArea(
             }
         }
     }
-    val separateWorkspace = showBottomWorkspace &&
-        workspaceLayout == ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE
-
     val visibleRunSnapshot = if (!isReadOnlyChat) {
         val conversationId = currentConv?.id
         val runSnapshot = state.activeRunState.takeIf { it.conversationId == conversationId }
@@ -358,7 +354,6 @@ internal fun ChatComposerArea(
         selectedModel = state.currentModel,
         quota = if (state.showModelQuota) state.currentQuota else null,
         showModelSelector = true,
-        separateWorkspace = separateWorkspace,
         workspaceCapsuleVisible = workspaceCapsuleVisible || workspaceExpanded || WindowInsets.isImeVisible || !availability.isOnline || !availability.isAuth,
         workspaceStatus = if (state.currentConv != null) {
             val convId = state.currentConv.id
