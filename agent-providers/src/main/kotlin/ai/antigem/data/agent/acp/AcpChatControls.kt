@@ -133,7 +133,9 @@ internal fun AcpChatBackend.SessionState.mapControls(
         val deny = choices.firstOrNull { it.text("kind") == "reject_once" }?.text("optionId")
         val sessionId = params.text("sessionId")
         val child = nativeChildren.firstOrNull { it.sessionId == sessionId }
-        val title = tool?.text("title") ?: "工具权限"
+        val preview = acpApprovalPreview(params, transcript.conversation.sessionId,
+            transcript.conversation.id, transcript.messages.lastOrNull())
+        val title = preview.title
         val attributedTitle = if (sessionId != null && sessionId != transcript.conversation.sessionId) {
             val name = child?.metadata?.text("title")?.takeIf { it.isNotBlank() }
             "原生会话 ${name?.let { "$it · " }.orEmpty()}$sessionId：$title"
@@ -145,11 +147,10 @@ internal fun AcpChatBackend.SessionState.mapControls(
             val trigger = meta.text("trigger") ?: meta.text("reason") ?: meta.text("escalationTrigger")
             if (trigger != null) "自动审查升级：$trigger" else "自动审查已升级为人工确认"
         }
-        val rawDetail = tool?.get("rawInput")?.toString()
-        val detail = listOfNotNull(autoReviewNote, rawDetail).joinToString("\n\n").takeIf { it.isNotBlank() }
+        val detail = listOfNotNull(autoReviewNote?.let(::acpApprovalPart), preview.detail).joinToString("\n\n").takeIf { it.isNotBlank() }
         AgentApproval(
             this.approval?.id.orEmpty(),
-            attributedTitle,
+            acpApprovalPart(attributedTitle),
             detail,
             choices.mapNotNull { choice -> choice.text("optionId")?.let {
                 AgentControlChoice(it, choice.text("name") ?: it, description = choice.text("description").orEmpty(),

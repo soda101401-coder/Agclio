@@ -23,6 +23,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
+import ai.antigem.ui.components.SecretMasking
 import ai.antigem.ui.claude.ClaudePickerSheet
 import ai.antigem.ui.claude.PickerOption
 
@@ -207,8 +208,8 @@ internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, Str
         key = id,
         agent = agent,
         icon = DsRoundedIcons.Security,
-        title = title,
-        preview = preview,
+        title = SecretMasking.mask(title).maskedText,
+        preview = preview?.let { SecretMasking.mask(it).maskedText },
         primary = actions.firstOrNull() ?: ApprovalChoice("取消") { answer(id, null) },
         secondary = actions.drop(1),
         denyLabel = choices.firstOrNull { it.id == denyId }?.label ?: "取消",

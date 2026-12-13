@@ -14,7 +14,7 @@ private fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty()
 private fun JsonObject.line(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }
     ?.longOrNull?.takeIf { it in 1L..4294967295L }
 
-private fun acpDiffPreview(oldText: String?, newText: String): String {
+internal fun acpDiffPreview(oldText: String?, newText: String): String {
     fun lines(text: String): List<String> {
         if (text.isEmpty()) return emptyList()
         val rows = text.removeSuffix("\n").split('\n')
