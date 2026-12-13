@@ -147,14 +147,14 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
                         ?: event.str("error")?.takeIf { it.isNotBlank() }
                         ?: event.str("failure")?.takeIf { it.isNotBlank() }
                         ?: "本轮请求执行失败"
-                    val formatted = if (code != null) "**执行失败（$code）：** $msg" else "**执行失败：** $msg"
+                    val detail = dshSaveFailure("dsh-err-$seq", msg, code)
+                        ?: StructuredBlock.ErrorDetail("dsh-err-$seq", title = code?.let { "执行失败（$it）" } ?: "执行失败", userMessage = msg)
                     result += ChatMessage(
                         id = "dsh-err-$seq",
                         conversationId = conversationId,
                         role = MessageRole.SYSTEM,
-                        content = formatted,
-                        structuredBlocks = listOf(StructuredBlock.ErrorDetail("dsh-err-$seq",
-                            title = code?.let { "执行失败（$it）" } ?: "执行失败", userMessage = msg)),
+                        content = "**${detail.title}：** ${detail.userMessage}",
+                        structuredBlocks = listOf(detail),
                         createdAt = ts,
                         sequence = seq
                     )
@@ -244,13 +244,14 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
             "turn/error", "session/error" -> {
                 val errObj = (data["error"] as? JsonObject) ?: data
                 val msg = errObj.str("message") ?: data.str("reason") ?: "会话发生错误"
+                val detail = dshSaveFailure("dsh-err-$seq", msg, errObj.str("code"))
+                    ?: StructuredBlock.ErrorDetail("dsh-err-$seq", title = "执行失败", userMessage = msg)
                 result += ChatMessage(
                     id = "dsh-err-$seq",
                     conversationId = conversationId,
                     role = MessageRole.SYSTEM,
-                    content = "**执行失败：** $msg",
-                    structuredBlocks = listOf(StructuredBlock.ErrorDetail("dsh-err-$seq",
-                        title = "执行失败", userMessage = msg)),
+                    content = "**${detail.title}：** ${detail.userMessage}",
+                    structuredBlocks = listOf(detail),
                     createdAt = ts,
                     sequence = seq
                 )

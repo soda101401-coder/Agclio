@@ -186,6 +186,17 @@ object ProjectCheckpoints {
     fun pathOf(workspaceUri: String?): String? =
         workspaceUri?.removePrefix("file://")?.trim()?.takeIf { it.startsWith("/") }?.trimEnd('/')?.ifBlank { "/" }
 
+    /** Only auto-capture skips the shared root. Remote bridges own their own project namespace. */
+    internal fun autoProjectPath(
+        workspaceUri: String?,
+        storage: String,
+        isSharedRoot: (String) -> Boolean = RustPublicServices::isSharedProjectRoot
+    ): String? {
+        val path = pathOf(workspaceUri) ?: return null
+        val local = storage.startsWith("session:local:") || storage.startsWith("local:")
+        return path.takeUnless { local && isSharedRoot(it) }
+    }
+
     // ------------------------------------------------------------------ http
 
     private val baseUrl get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/checkpoints"
@@ -281,7 +292,7 @@ object ProjectCheckpoints {
 
     /** Whether a message in this project may get a checkpoint (false: skip the call entirely). */
     fun mayCheckpoint(workspaceUri: String?, storage: String = scope()): Boolean {
-        return pathOf(workspaceUri) != null && valid(storage) && (storage != scope() || _settings.value?.isOn != false)
+        return autoProjectPath(workspaceUri, storage) != null && valid(storage) && (storage != scope() || _settings.value?.isOn != false)
     }
 
     suspend fun updateSettings(
@@ -322,7 +333,7 @@ object ProjectCheckpoints {
         storage: String = scope()
     ): CheckpointSummary? {
         if (!valid(storage)) return null
-        val path = pathOf(workspaceUri) ?: return null
+        val path = autoProjectPath(workspaceUri, storage) ?: return null
         // The local Rust /turn handler reads the current settings and project
         // decision before opening the snapshot store. Do not query them twice.
         // Preserve the settings preflight for externally deployed legacy bridges.
@@ -376,7 +387,7 @@ object ProjectCheckpoints {
      * now, so the first message does not wait for it. Once per project per app run.
      */
     suspend fun warm(workspaceUri: String?, storage: String = scope()) {
-        val path = pathOf(workspaceUri) ?: return
+        val path = autoProjectPath(workspaceUri, storage) ?: return
         val warmKey = cacheKey(storage, path)
         if (knownSettings(storage)?.isOn != true || !valid(storage) || !warmed.add(warmKey)) return
         projectState(path, storage).onFailure { warmed.remove(warmKey) }

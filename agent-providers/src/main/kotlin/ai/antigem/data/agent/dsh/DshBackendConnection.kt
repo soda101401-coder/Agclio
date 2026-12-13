@@ -553,7 +553,7 @@ internal fun DshBackendService.observeHostEvents(muxClient: DshMuxClient) {
                     val errSid = (args?.getOrNull(0) as? JsonPrimitive)?.contentOrNull
                     val errMsg = (args?.getOrNull(1) as? JsonPrimitive)?.contentOrNull
                     if (!errMsg.isNullOrBlank() && (errSid.isNullOrBlank() || errSid == _currentConversation.value?.id)) {
-                        _error.value = errMsg
+                        reportError(errMsg)
                         if (
                             errMsg.contains("ACCOUNT_QUOTA", ignoreCase = true) ||
                             errMsg.contains("QUOTA", ignoreCase = true) ||

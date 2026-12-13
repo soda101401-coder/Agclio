@@ -134,6 +134,13 @@ object RustPublicServices {
         return canonical.absolutePath
     }
 
+    /** Classification only. Checkpoint writes still go through the host's path validation. */
+    fun isSharedProjectRoot(path: String): Boolean {
+        val context = app ?: return false
+        return RuntimeEnvironments.hostProjectPath(context, path) ==
+            LocalEnvironmentManager.getProjectsDir(context).absolutePath
+    }
+
     /** Public history is scoped to the selected environment, not an Agent account.
      * Capture selection before opening an editor; never route a stale editor to a new store. */
     fun memoryScope(runtimeId: String? = null): String = memoryScopeImpl(runtimeId)

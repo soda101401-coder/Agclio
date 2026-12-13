@@ -364,7 +364,7 @@ internal fun DshBackendService.resetForNewChatImpl() {
 }
 
 internal fun DshBackendService.reportErrorImpl(message: String?) {
-    _error.value = message
+    _error.value = message?.let(::dshDisplayError)
 }
 
 internal fun DshBackendService.selectSessionImpl(sessionId: String, initialCwd: String? = null) {
@@ -431,7 +431,7 @@ internal suspend fun DshBackendService.sendMessageImpl(
     )
     reqId
 }.onFailure { e ->
-    _error.value = e.message
+    reportError(e.message)
 }
 
 internal suspend fun DshBackendService.sendQueuedNowImpl(itemId: String): Result<Unit> =

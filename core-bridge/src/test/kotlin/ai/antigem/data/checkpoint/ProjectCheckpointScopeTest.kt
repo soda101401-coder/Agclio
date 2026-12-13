@@ -10,6 +10,21 @@ class ProjectCheckpointScopeTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
+    fun sharedRootIsNotAnAutomaticProjectOnlyForLocalChats() {
+        val root = "/opt/agclio/projects"
+        fun auto(path: String, scope: String) =
+            ProjectCheckpoints.autoProjectPath("file://$path/", scope) { it == root }
+        for (scope in listOf("local:current", "session:local:owned")) {
+            assertNull(auto(root, scope))
+            assertEquals("$root/repo", auto("$root/repo", scope))
+            assertEquals("$root/projects", auto("$root/projects", scope))
+            assertEquals("/private/projects", auto("/private/projects", scope))
+        }
+        assertEquals(root, auto(root, "remote:server"))
+        assertEquals(root, ProjectCheckpoints.pathOf("file://$root/"))
+    }
+
+    @Test
     fun existingSnapshotFormatRemainsCompatible() {
         val original = json.decodeFromString<CheckpointSummary>(
             """{"id":"old-snapshot","chat_id":"chat","kind":"pre-restore"}"""
