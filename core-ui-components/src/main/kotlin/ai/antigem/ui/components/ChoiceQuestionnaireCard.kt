@@ -1,23 +1,37 @@
 package ai.antigem.ui.components
 
-import ai.antigem.theme.chatContentColors
-
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
+import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
+import ai.antigem.domain.model.ChatDisplayMode
+import ai.antigem.domain.model.ChoiceQuestionnaire
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.ToolCall
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
-import ai.antigem.domain.model.*
-import ai.antigem.theme.QuotaGreen
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /** Only the question actually hosted by the composer is represented by an inline status row. */
 val LocalDockedQuestionId = staticCompositionLocalOf<String?> { null }
@@ -40,25 +54,57 @@ fun ChoiceQuestionnaireCard(
         val count = questionnaire?.questions?.size?.takeIf { it > 0 } ?: pairs.size
         AgentExecutionGroup(
             title = stringResource(R.string.choice_questionnaire_card_preferences_submitted),
-            expanded = expanded, onToggle = { expanded = !expanded },
-            modifier = modifier.fillMaxWidth(), compact = true,
+            expanded = expanded,
+            onToggle = { expanded = !expanded },
+            modifier = modifier.fillMaxWidth(),
+            compact = true,
             summary = stringResource(R.string.choice_questionnaire_card_count, count),
             headerContentColor = chatContentColors().interaction,
-            leading = { Icon(DsRoundedIcons.Success, null, tint = chatContentColors().success, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)) }
+            leading = {
+                Icon(
+                    imageVector = DsRoundedIcons.Success,
+                    contentDescription = null,
+                    tint = chatContentColors().success,
+                    modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+                )
+            }
         ) {
             pairs.forEachIndexed { index, item ->
-                if (index > 0) DsHairlineDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(item.question, style = AgclioDesign.typography.sectionTitle,
-                            color = MaterialTheme.colorScheme.onSurface)
+                if (index > 0) {
+                    DsHairlineDivider()
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = AgclioDesign.spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = item.question,
+                            style = AgclioDesign.typography.rowTitle.copy(
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalAlignment = Alignment.Top) {
-                        Text(stringResource(R.string.choice_questionnaire_card_a), style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        androidx.compose.foundation.text.selection.SelectionContainer(modifier = Modifier.weight(1f)) {
-                            Text(item.answer, style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = stringResource(R.string.choice_questionnaire_card_a),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        SelectionContainer(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.answer,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -68,10 +114,26 @@ fun ChoiceQuestionnaireCard(
     }
     if (questionnaire == null || questionnaire.questions.isEmpty()) {
         AgentExecutionSurface(active = state.isActive, modifier = modifier.fillMaxWidth()) {
-            Column(Modifier.padding(AgclioDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-                Text(stringResource(R.string.choice_questionnaire_card_questionnaire), style = AgclioDesign.typography.sectionTitle)
-                Text(toolCall.command, style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier.padding(AgclioDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                Text(
+                    text = stringResource(R.string.choice_questionnaire_card_questionnaire),
+                    style = AgclioDesign.typography.rowTitle.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                toolCall.command.takeIf { it.isNotBlank() }?.let { command ->
+                    Text(
+                        text = command,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
         return
@@ -84,7 +146,10 @@ fun ChoiceQuestionnaireCard(
         requestId = toolCall.id,
         questionnaire = questionnaire,
         title = questionnaire.title.ifBlank { stringResource(R.string.choice_questionnaire_card_questionnaire) },
-        onSubmit = onSubmit, onSkip = onSkip, onCancel = onCancel, modifier = modifier.fillMaxWidth()
+        onSubmit = onSubmit,
+        onSkip = onSkip,
+        onCancel = onCancel,
+        modifier = modifier.fillMaxWidth()
     )
 }
 
@@ -205,7 +270,6 @@ private fun parseAnswerSummary(output: String, questionnaire: ChoiceQuestionnair
     return results
 }
 
-
 /** Compact in-chat state of a question answered through the docked panel. */
 @Composable
 private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQuestionnaire, modifier: Modifier) {
@@ -220,20 +284,35 @@ private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQues
         else -> stringResource(R.string.choice_questionnaire_card_closed)
     }
     AgentExecutionSurface(active = waiting, modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = AgclioDesign.sizes.agentExecutionCompactRow).padding(horizontal = AgclioDesign.spacing.sm),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = AgclioDesign.sizes.agentExecutionCompactRow)
+                .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Icon(when {
-                state == ExecutionState.RUNNING -> DsRoundedIcons.Success
-                state.isTerminal -> executionStateIcon(state) ?: DsRoundedIcons.Help
-                else -> DsRoundedIcons.Help
-            }, null,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
+            Icon(
+                imageVector = when {
+                    state == ExecutionState.RUNNING -> DsRoundedIcons.Success
+                    state.isTerminal -> executionStateIcon(state) ?: DsRoundedIcons.Help
+                    else -> DsRoundedIcons.Help
+                },
+                contentDescription = null,
                 tint = statusColor,
-                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
-            Text(title, style = AgclioDesign.typography.rowSubtitle, color = statusColor,
-                modifier = Modifier.weight(1f))
-            Text(stringResource(R.string.choice_questionnaire_card_count, questionnaire.questions.size),
-                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+            )
+            Text(
+                text = title,
+                style = AgclioDesign.typography.rowSubtitle,
+                color = statusColor,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = stringResource(R.string.choice_questionnaire_card_count, questionnaire.questions.size),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

@@ -1,34 +1,48 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import ai.antigem.ui.components.ChatToastType
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
-import androidx.compose.animation.*
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.settings.SettingsDialog
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.ChatMessage
-import ai.antigem.theme.*
-import ai.antigem.ui.settings.SettingsDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import ai.antigem.ui.designsystem.DsConfirmDialog
 
 @Composable
 internal fun ChatSettingsOverlay(
@@ -47,15 +61,16 @@ internal fun ChatSettingsOverlay(
     var skipSettingsExit by remember { mutableStateOf(false) }
     var lastRequest by remember { mutableStateOf<ChatSettingsRequest?>(null) }
     val visible = request != null
+    val reducedMotion = AgclioDesign.reducedMotion
     SideEffect { if (request != null) lastRequest = request }
     LaunchedEffect(visible) {
         if (visible) skipSettingsExit = false
     }
     AnimatedVisibility(
         visible = visible,
-        enter = AppMotion.Transitions.sidePanelEnter(LocalReducedMotion.current),
-        exit = if (skipSettingsExit) androidx.compose.animation.ExitTransition.None
-            else AppMotion.Transitions.sidePanelExit(LocalReducedMotion.current),
+        enter = AppMotion.Transitions.sidePanelEnter(reducedMotion),
+        exit = if (skipSettingsExit) ExitTransition.None
+            else AppMotion.Transitions.sidePanelExit(reducedMotion),
         modifier = Modifier.fillMaxSize()
     ) {
         val active = request ?: lastRequest ?: ChatSettingsRequest()
@@ -321,16 +336,29 @@ internal fun ChatCheckpointAndActionDialogsHost(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                            .clickable {
+                            .clickable(role = Role.Button) {
                                 onSetRestoreSheetFor(action.message to cp)
                                 onClearPendingMessageAction()
                             }
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                            .padding(
+                                horizontal = AgclioDesign.spacing.sm,
+                                vertical = AgclioDesign.spacing.sm
+                            )
                     ) {
-                        Icon(DsRoundedIcons.History, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.chat_screen_put_files_back_too_use_this_message), fontSize = 13.5.sp, color = AppColors.info)
+                        Icon(
+                            imageVector = DsRoundedIcons.History,
+                            contentDescription = null,
+                            tint = AppColors.info,
+                            modifier = Modifier.size(AgclioDesign.iconSizes.sm)
+                        )
+                        Spacer(Modifier.width(AgclioDesign.spacing.sm))
+                        Text(
+                            text = stringResource(R.string.chat_screen_put_files_back_too_use_this_message),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = AppColors.info
+                        )
                     }
                 }
             } else null

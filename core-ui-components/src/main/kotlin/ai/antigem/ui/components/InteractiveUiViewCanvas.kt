@@ -5,9 +5,8 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsPageFrame
@@ -126,41 +125,17 @@ internal fun InteractiveUiRuntimeErrorBanner(
     error: String
 ) {
     val context = LocalContext.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(AppColors.dangerContainer.copy(alpha = 0.65f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = DsRoundedIcons.Error,
-            contentDescription = null,
-            tint = AppColors.danger,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = error,
-            fontSize = 12.sp,
-            color = AppColors.danger,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        DsButton(
-            text = stringResource(R.string.interactive_ui_view_copy_error),
-            onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Preview Error", error))
-                AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_error))
-            },
-            kind = DsButtonKind.TEXT,
-            size = DsButtonSize.COMPACT
-        )
-    }
+    DsHintBanner(
+        text = error,
+        tone = DsStatusTone.DANGER,
+        actionLabel = stringResource(R.string.interactive_ui_view_copy_error),
+        onAction = {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Preview Error", error))
+            AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_error))
+        },
+        modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
+    )
 }
 
 @Composable

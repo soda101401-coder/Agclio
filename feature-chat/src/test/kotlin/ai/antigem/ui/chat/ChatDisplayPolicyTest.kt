@@ -413,12 +413,17 @@ class ChatDisplayPolicyTest {
             entries = listOf(ai.antigem.domain.model.FileDiffEntry(path = "B.kt", changeType = "add", addedLines = 9, removedLines = 0))
         ))
         val answer = tool(3).copy(messageId = "a2", block = MarkdownBlock.Paragraph("Done"))
-        val result = display(listOf(prompt, tool(0), diff1, diff2, answer), ChatDisplayMode.STANDARD)
+        val footer = ChatFeedItem.AssistantFooter(ChatMessage(id = "a2", conversationId = "c", role = MessageRole.ASSISTANT, content = "Done"))
+        val result = display(listOf(prompt, tool(0), diff1, diff2, answer, footer), ChatDisplayMode.STANDARD)
         assertEquals(1, result.filterIsInstance<ChatFeedItem.CompletedTools>().size)
         val surfacedDiffs = result.filterIsInstance<ChatFeedItem.Structured>()
             .mapNotNull { it.block as? StructuredBlock.FileDiff }
         assertEquals(1, surfacedDiffs.size)
         assertEquals(listOf("A.kt", "B.kt"), surfacedDiffs.single().entries.map { it.path })
+        val answerIdx = result.indexOf(answer)
+        val diffIdx = result.indexOfFirst { it is ChatFeedItem.Structured && it.block is StructuredBlock.FileDiff }
+        val footerIdx = result.indexOf(footer)
+        assertTrue(answerIdx in 0 until diffIdx && diffIdx < footerIdx)
     }
 
     @Test

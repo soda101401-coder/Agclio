@@ -18,14 +18,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Functions
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,7 +32,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ai.antigem.data.remote.HubMediaResolver
@@ -50,8 +42,12 @@ import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.toSemanticCategory
 import ai.antigem.theme.*
+import ai.antigem.ui.designsystem.DsCompactRow
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
 /** Selects which parts of the same native tool call are presented. */
 enum class ToolCallDetailMode(val showInput: Boolean, val showOutput: Boolean) {
@@ -254,8 +250,7 @@ fun AgentToolCallCard(
                             Spacer(modifier = Modifier.width(AgclioDesign.spacing.xs))
                             Text(
                                 text = formatDuration(cardDurationMs),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
+                                style = AgclioDesign.typography.monoBadge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                             )
                         }
@@ -272,7 +267,9 @@ fun AgentToolCallCard(
                     val toolName = shortDiagnosticTitle(toolCall.name).orEmpty()
                     val commandTitle = shortDiagnosticTitle(toolCall.command)
                     val genericToolTitle = toolName.takeIf { it.isNotBlank() && it != "ACP" }
-                    val summary = if (isFailed && !isSystemNotice) "" else when (mode) {
+                    val summary = if (isFailed && !isSystemNotice) {
+                        commandTitle ?: genericToolTitle.orEmpty()
+                    } else when (mode) {
                         ToolCallDetailMode.LOGS -> toolName
                         ToolCallDetailMode.STEPS -> when {
                             isPendingApproval || isWaitingInput || isImageOutput -> commandTitle ?: toolName
@@ -293,7 +290,7 @@ fun AgentToolCallCard(
                         }
                     }
                     if (summary.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(AgclioDesign.spacing.xxs))
                         Text(
                             text = summary,
                             fontFamily = if (mode.showInput && !isSystemNotice && technicalCommand) FontFamily.Monospace else FontFamily.Default,
@@ -355,24 +352,21 @@ fun AgentToolCallCard(
                         else -> null
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                    color = dsGroupedCanvasColor(),
+                DsInsetBlock(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = AgclioDesign.spacing.md, top = AgclioDesign.spacing.xs, bottom = AgclioDesign.spacing.xs)
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(AgclioDesign.spacing.md),
+                            .padding(AgclioDesign.spacing.sm),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                                .background(dsGroupedCardColor())
                                 .clickable {
                                     if (displayUri.isNotBlank()) showFullScreenViewer = true
                                 },
@@ -453,9 +447,9 @@ fun AgentToolCallCard(
             }
 
         // Expanded Terminal / Tool Output
-        ai.antigem.ui.designsystem.DsExpandableContent(isExpanded) {
+        DsExpandableContent(isExpanded) {
             Column {
-                ai.antigem.ui.designsystem.DsHairlineDivider(
+                DsHairlineDivider(
                     modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md)
                 )
                 Column(
@@ -525,17 +519,17 @@ fun AgentToolCallCard(
                         val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
                         if (input != null) {
                             var showInput by remember(toolCall.id) { mutableStateOf(false) }
-                            ai.antigem.ui.designsystem.DsDisclosureHeader(
+                            DsDisclosureHeader(
                                 title = stringResource(R.string.agclio_execution_tool_input),
                                 expanded = showInput, onToggle = { showInput = !showInput }, compact = true
                             )
-                            ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
+                            DsExpandableContent(showInput) {
                                 val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
                                 CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
                             }
                         }
                         toolCall.filePaths.distinct().filter { it.isNotBlank() }.forEach { path ->
-                            ai.antigem.ui.designsystem.DsCompactRow(
+                            DsCompactRow(
                                 title = path.substringAfterLast('/').ifBlank { path },
                                 subtitle = toolCall.fileLineNumbers[path]?.let { "$path:$it" } ?: path,
                                 titleColor = contentColors.linkMuted,
@@ -549,7 +543,7 @@ fun AgentToolCallCard(
                     if (mode.showOutput && (toolCall.output.isNotEmpty() || showEmptyOutputNotice)) {
                         if (mode.showInput) {
                             Spacer(Modifier.height(AgclioDesign.spacing.sm))
-                            ai.antigem.ui.designsystem.DsHairlineDivider()
+                            DsHairlineDivider()
                             Spacer(Modifier.height(AgclioDesign.spacing.sm))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
@@ -573,20 +567,31 @@ fun AgentToolCallCard(
                                 isFailed -> "执行失败，未返回输出"
                                 else -> "未返回输出"
                             }
-                            Text(
-                                text = emptyMessage,
-                                style = AgclioDesign.typography.codeBlock,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = emptyMessage,
+                                    style = AgclioDesign.typography.codeBlock,
+                                    color = if (isFailed) contentColors.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(AgclioDesign.spacing.sm)
+                                )
+                            }
                         } else {
                             val sourceLanguage = if (isViewFile) toolCall.filePaths.singleOrNull()?.let(CodeSyntax::fileLanguage) else null
                             if (sourceLanguage != null || toolCall.output.count { it == '\n' } >= CODE_PREVIEW_LINES || toolCall.output.length > 600) {
                                 CodeBlock(toolCall.output, language = sourceLanguage ?: "log", readOnly = true, plainText = sourceLanguage == null, showInlineCopy = false)
                             } else {
-                                androidx.compose.foundation.text.selection.SelectionContainer {
-                                    Text(text = rememberLinkedOutput(toolCall.output), style = AgclioDesign.typography.codeBlock,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
+                                DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
+                                    SelectionContainer {
+                                        Text(
+                                            text = rememberLinkedOutput(toolCall.output),
+                                            style = AgclioDesign.typography.codeBlock,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState())
+                                                .padding(AgclioDesign.spacing.sm)
+                                        )
+                                    }
                                 }
                             }
                         }

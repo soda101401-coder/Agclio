@@ -1,45 +1,6 @@
 package ai.antigem.ui.codex
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsButtonKind
-
 import ai.antigem.core.resources.R
-import ai.antigem.ui.models.modelMatches
-import ai.antigem.ui.models.ModelChoiceSheet
-import ai.antigem.ui.models.ModelChoiceRow
-import ai.antigem.ui.models.ModelChoiceMessage
-import ai.antigem.ui.models.ModelChoiceGroupLabel
-import ai.antigem.ui.models.ModelChoiceAction
-import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorSize
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
-import ai.antigem.ui.designsystem.dsGroupedRowShape
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexPending
 import ai.antigem.data.agent.codex.CodexTranscript
@@ -48,11 +9,42 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsStatusContentColor
+import ai.antigem.ui.models.ModelChoiceGroupLabel
+import ai.antigem.ui.models.ModelChoiceMessage
+import ai.antigem.ui.models.ModelChoiceRow
+import ai.antigem.ui.models.ModelChoiceSheet
+import ai.antigem.ui.models.modelMatches
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 /**
@@ -254,37 +246,28 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                     }
                     val colors = MaterialTheme.colorScheme
                     Column(
-                        Modifier.fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 4.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xs)
                     ) {
                         DsHairlineDivider(
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-                            color = colors.onSurface.copy(alpha = 0.08f)
+                            modifier = Modifier.padding(
+                                horizontal = AgclioDesign.spacing.xs,
+                                vertical = AgclioDesign.spacing.xs
+                            )
                         )
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(AgclioDesign.spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                         ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "服务档位",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.onSurface
-                                )
-                                Text(
-                                    text = hintText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isWarning) ai.antigem.theme.QuotaAmber else colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 12.dp)
-                                )
-                            }
+                            Text(
+                                text = "服务档位",
+                                style = AgclioDesign.typography.sectionTitle.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.onSurface,
+                                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xxs)
+                            )
                             DsSlidingSelector(
                                 options = segmentOptions,
                                 selected = selectedId,
@@ -300,7 +283,13 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                                 enabled = !refreshing,
                                 equalWidth = true,
                                 size = DsSlidingSelectorSize.Compact,
-                                textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                textStyle = AgclioDesign.typography.rowSubtitle.copy(fontWeight = FontWeight.Medium)
+                            )
+                            Text(
+                                text = hintText,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = if (isWarning) dsStatusContentColor(DsStatusTone.WARNING) else colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xxs)
                             )
                         }
                     }

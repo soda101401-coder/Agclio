@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -962,18 +963,57 @@ fun DsRadioButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    RadioButton(
-        selected = selected,
-        onClick = onClick?.let { callback ->
-            {
-                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                callback()
-            }
-        },
-        modifier = modifier,
-        enabled = enabled,
-        colors = RadioButtonDefaults.colors(selectedColor = dsHighContrastFill(), unselectedColor = colors.outline)
+    val reduced = AgclioDesign.reducedMotion
+    val fill by animateColorAsState(
+        targetValue = if (selected) dsHighContrastFill().copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
+        else colors.onSurface.copy(alpha = 0.04f),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+        label = "ds_radio_fill"
     )
+    val stroke by animateColorAsState(
+        targetValue = if (selected) dsHighContrastFill().copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
+        else colors.outline.copy(alpha = if (enabled) 0.45f else AgclioDesign.alpha.disabled),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+        label = "ds_radio_stroke"
+    )
+    val interaction = if (onClick != null) Modifier.selectable(
+        selected = selected,
+        enabled = enabled,
+        role = Role.RadioButton,
+        onClick = {
+            if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        }
+    ) else Modifier
+    Box(
+        modifier = modifier
+            .size(if (onClick != null) AgclioDesign.sizes.touchTarget else 20.dp)
+            .clip(CircleShape)
+            .then(interaction),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(fill)
+                .border(1.5.dp, stroke, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedVisibility(
+                visible = selected,
+                enter = AppMotion.Transitions.selectionEnter(reduced),
+                exit = AppMotion.Transitions.selectionExit(reduced)
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Check,
+                    contentDescription = null,
+                    tint = colors.onPrimary.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled),
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+        }
+    }
 }
 
 @Composable

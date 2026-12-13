@@ -1,17 +1,14 @@
 package ai.antigem.ui.claude
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import android.content.Context
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.ui.graphics.vector.ImageVector
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.agent.claude.ClaudeTranscript
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import android.content.Context
+import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject

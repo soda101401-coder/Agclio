@@ -1,24 +1,25 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.AppToastHelper
-import androidx.compose.animation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.*
-import ai.antigem.ui.settings.SettingsDialog
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -71,7 +72,11 @@ internal fun agyAcpStatusEntry(
                 else -> "ACP 待验证"
             }
         },
-        color = if (ready) AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = when {
+            ready -> AppColors.success
+            signedOut -> AppColors.warning
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
         detail = if (overview) null else account?.email ?: "官方 AGY ACP",
         action = action,
         pending = signingIn,

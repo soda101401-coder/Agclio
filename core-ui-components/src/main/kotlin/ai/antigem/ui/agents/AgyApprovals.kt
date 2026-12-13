@@ -1,13 +1,12 @@
 package ai.antigem.ui.agents
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
 import ai.antigem.core.resources.R
 import ai.antigem.data.remote.dto.PermissionScopes
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.PendingToolApproval
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
-import ai.antigem.domain.model.PendingToolApproval
+import ai.antigem.ui.designsystem.DsRoundedIcons
 
 /**
  * Antigravity's pending tool approvals as approval-panel items: allow once, always allow (conversation /
@@ -30,7 +29,19 @@ fun agyApprovalItems(
         ToolType.MCP -> DsRoundedIcons.Extensions to context.getString(R.string.main_ui_use, call.name.substringAfterLast("__"))
         else -> DsRoundedIcons.Security to context.getString(R.string.main_ui_allow, call.name)
     }
-    val body = call.command.ifBlank { call.output }
+    val body = call.command.ifBlank { call.output }.trim()
+    val preview = body.takeIf { it.isNotEmpty() }?.let {
+        if (call.toolType == ToolType.BASH) "$ $it" else it
+    }
+    val subtitle = call.name.trim().takeIf {
+        it.isNotEmpty() && !it.equals(title.trim(), ignoreCase = true) && !title.trim().endsWith(it, ignoreCase = true)
+    }
+    val target = call.filePaths
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .joinToString(" · ")
+        .takeIf { it.isNotBlank() }
     // Only PermissionInteraction carries a native PermissionScope. MCP,
     // browser and artifact interactions carry a single confirmation boolean.
     val supportsScope = call.interactionType.equals("permission", ignoreCase = true)
@@ -49,8 +60,9 @@ fun agyApprovalItems(
         agent = AgentKind.AGY,
         icon = icon,
         title = title,
-        subtitle = call.name,
-        preview = if (call.toolType == ToolType.BASH) "$ $body" else body,
+        subtitle = subtitle,
+        target = target,
+        preview = preview,
         primary = ApprovalChoice(context.getString(R.string.app_permissions_dialog_allow)) { onApprove(call, approval.messageId, PermissionScopes.ONCE) },
         always = if (supportsScope) listOfNotNull(
             scope(context.getString(R.string.main_ui_for_this_conversation), context.getString(R.string.main_ui_don_t_ask_again_in_this_chat), PermissionScopes.CONVERSATION).takeIf { scopeAllowed(PermissionScopes.CONVERSATION) },

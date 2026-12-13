@@ -5,27 +5,29 @@
 
 package ai.antigem.ui.chat
 
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.LocalIndication
-import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.FileLinkHandler
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,10 +41,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -80,13 +83,18 @@ internal fun ChatComposerAgentBanners(
         }
         val childInteractions by focusedInteractions.collectAsStateWithLifecycle(initialValue = emptyList())
         childInteractions.forEach { request ->
-            ai.antigem.ui.designsystem.DsHintBanner(
+            DsHintBanner(
                 text = request.title + " · " + listOfNotNull(
                     "等待审批".takeIf { request.needsApproval },
                     "等待回复".takeIf { request.needsInput }
                 ).joinToString(" / "),
+                tone = DsStatusTone.WARNING,
                 actionLabel = "打开子 Agent",
-                onAction = { viewModel.selectConversation(request.sessionId) }
+                onAction = { viewModel.selectConversation(request.sessionId) },
+                modifier = Modifier.padding(
+                    horizontal = AgclioDesign.spacing.md,
+                    vertical = AgclioDesign.spacing.xs
+                )
             )
         }
         ai.antigem.ui.opencode.OpenCodeNativeRevertPanel(openCodeBackend, currentConv?.id, isActivelyRunning)
@@ -116,7 +124,12 @@ internal fun ChatComposerAgentBanners(
     }
     // Both native backends publish parent-linked child conversations.
     if ((isClaudeChat || isOpenCodeChat || state.isDshChat) && chatSubagents.isNotEmpty()) {
-        Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Box(
+            Modifier.padding(
+                horizontal = AgclioDesign.spacing.md,
+                vertical = AgclioDesign.spacing.xs
+            )
+        ) {
             ai.antigem.ui.claude.ClaudeSubagentsControl(
                 chatSubagents, onOpen = { id -> fileLinkHandler.onOpenConversation(id) }
             )
@@ -241,56 +254,66 @@ private fun PlanModeStatusBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(
+                horizontal = AgclioDesign.spacing.screenHorizontal,
+                vertical = AgclioDesign.spacing.xs
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val interaction = remember { MutableInteractionSource() }
         val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
+        val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         Surface(
             modifier = Modifier.pressScaleFeedback(interaction),
             shape = pillShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = contentColor,
             border = BorderStroke(
                 AgclioDesign.borders.hairline,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-            )
+            ),
+            tonalElevation = AgclioDesign.elevation.flat,
+            shadowElevation = AgclioDesign.elevation.flat
         ) {
             Row(
                 modifier = Modifier
+                    .heightIn(min = 32.dp)
                     .clip(pillShape)
                     .clickable(
                         interactionSource = interaction,
                         indication = LocalIndication.current,
+                        role = Role.Button,
                         onClick = onExit
                     )
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(
+                        horizontal = AgclioDesign.spacing.md,
+                        vertical = AgclioDesign.spacing.xs
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
                 Icon(
                     imageVector = DsRoundedIcons.Plan,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(14.dp)
+                    tint = contentColor,
+                    modifier = Modifier.size(AgclioDesign.iconSizes.xs)
                 )
                 Text(
                     text = "计划模式",
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    color = contentColor
                 )
                 Text(
                     text = "· 退出",
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText)
                 )
                 Icon(
                     imageVector = DsRoundedIcons.Close,
                     contentDescription = "退出计划模式",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                    modifier = Modifier.size(12.dp)
+                    tint = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText),
+                    modifier = Modifier.size(AgclioDesign.iconSizes.xs)
                 )
             }
         }

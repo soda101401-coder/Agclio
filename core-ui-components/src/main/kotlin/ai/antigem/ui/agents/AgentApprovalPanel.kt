@@ -1,38 +1,41 @@
 package ai.antigem.ui.agents
 
-import androidx.compose.ui.draw.clip
-import ai.antigem.theme.chatContentColors
-
-import ai.antigem.theme.AppMotion
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.chatContentColors
+import ai.antigem.ui.components.AgentRequestFrame
+import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsNestedPopupContent
+import ai.antigem.ui.designsystem.DsPopupBackHeader
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,9 +49,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -58,25 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.components.AgentRequestFrame
-import ai.antigem.ui.components.MarkdownContent
-import ai.antigem.ui.components.label
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsNestedPopupContent
-import ai.antigem.ui.designsystem.DsPopupBackHeader
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 
-private val AllowGreen: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.AppColors.success
-private val DenyRed: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.AppColors.danger
+private val AllowGreen: Color get() = AppColors.success
+private val DenyRed: Color get() = AppColors.danger
 
 private enum class ApprovalMenuPage {
     ROOT,
@@ -151,15 +141,25 @@ fun AgentApprovalPanel(
         label = "approval"
     ) { current ->
         key(current.key) {
-            ApprovalBody(current, count = items.size, onAllowAll = onAllowAll, onDenyAll = onDenyAll,
-                submissionPending = submissionPending?.invoke(current.key))
+            ApprovalBody(
+                item = current,
+                count = items.size,
+                onAllowAll = onAllowAll,
+                onDenyAll = onDenyAll,
+                submissionPending = submissionPending?.invoke(current.key)
+            )
         }
     }
 }
 
 @Composable
-private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit)?, onDenyAll: (() -> Unit)?,
-    submissionPending: Boolean?) {
+private fun ApprovalBody(
+    item: ApprovalItem,
+    count: Int,
+    onAllowAll: (() -> Unit)?,
+    onDenyAll: (() -> Unit)?,
+    submissionPending: Boolean?
+) {
     var denying by remember(item.key) { mutableStateOf(false) }
     var localSubmitted by remember(item.key) { mutableStateOf(false) }
     val submitted = submissionPending ?: localSubmitted
@@ -169,7 +169,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
     var menuOpen by remember(item.key) { mutableStateOf(false) }
     var menuPage by remember(item.key) { mutableStateOf(ApprovalMenuPage.ROOT) }
     val hasBatchActions = count > 1 && (onAllowAll != null || onDenyAll != null)
-    val inStandardActionRow = item.nativeActions == null && !denying && item.secondary.isEmpty()
+    val showOverflowMenu = !denying && (hasBatchActions || (item.nativeActions == null && item.secondary.isEmpty() && item.always.isNotEmpty()))
     var previewExpanded by remember(item.key) { mutableStateOf(false) }
 
     fun submitOnce(action: () -> Unit) {
@@ -178,41 +178,80 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
         action()
     }
 
+    val cleanSubtitle = item.subtitle
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && !it.equals(item.title.trim(), ignoreCase = true) }
+
     AgentRequestFrame(
         title = item.title,
-        subtitle = listOfNotNull(item.agent.label(), item.subtitle).joinToString(" · "),
+        subtitle = cleanSubtitle,
         counter = if (count > 1) stringResource(R.string.agent_approval_panel_1_of, count.toString()) else null,
         icon = item.icon,
         tone = DsStatusTone.NEUTRAL,
         iconColor = chatContentColors().warning,
+        sourceBadge = item.agent.label(),
+        headerTrailing = if (showOverflowMenu) {
+            {
+                val availableAlways = if (item.nativeActions == null && item.secondary.isEmpty()) item.always else emptyList()
+                ApprovalUnifiedOverflowMenu(
+                    expanded = menuOpen,
+                    page = menuPage,
+                    hasBatchActions = hasBatchActions,
+                    alwaysChoices = availableAlways,
+                    count = count,
+                    submitted = submitted,
+                    onAllowAll = onAllowAll,
+                    onDenyAll = onDenyAll,
+                    onOpen = {
+                        menuPage = if (hasBatchActions) ApprovalMenuPage.ROOT else ApprovalMenuPage.ALWAYS
+                        menuOpen = true
+                    },
+                    onNavigate = { menuPage = it },
+                    onDismiss = {
+                        menuOpen = false
+                        menuPage = ApprovalMenuPage.ROOT
+                    },
+                    onSubmitChoice = ::submitOnce,
+                )
+            }
+        } else null,
         actions = {
             val nativeActions = item.nativeActions
             if (nativeActions != null) {
-                val allow = nativeActions.singleOrNull { it.second == DsButtonKind.PRIMARY }
-                val reject = nativeActions.singleOrNull { it.second == DsButtonKind.DANGER }
-                if (nativeActions.size == 2 && allow != null && reject != null &&
-                    nativeActions.all { it.first.description.isNullOrBlank() }) {
+                val primary = nativeActions.singleOrNull { it.second == DsButtonKind.PRIMARY }
+                val other = nativeActions.singleOrNull { it.second != DsButtonKind.PRIMARY }
+                if (nativeActions.size == 2 && primary != null && other != null &&
+                    nativeActions.all { it.first.description.isNullOrBlank() }
+                ) {
                     DsActionPair(
-                        secondaryLabel = reject.first.label,
-                        primaryLabel = allow.first.label,
-                        onSecondary = { submitOnce(reject.first.onClick) },
-                        onPrimary = { submitOnce(allow.first.onClick) },
+                        secondaryLabel = other.first.label,
+                        primaryLabel = primary.first.label,
+                        onSecondary = { submitOnce(other.first.onClick) },
+                        onPrimary = { submitOnce(primary.first.onClick) },
                         secondaryEnabled = !submitted,
                         primaryEnabled = !submitted,
                         primaryLoading = submitted
                     )
                 } else {
-                    nativeActions.forEach { (choice, kind) ->
-                        DsButton(
-                            text = choice.label,
-                            onClick = { submitOnce(choice.onClick) },
-                            kind = kind,
-                            enabled = !submitted,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        choice.description?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                    ) {
+                        nativeActions.forEach { (choice, kind) ->
+                            DsButton(
+                                text = choice.label,
+                                onClick = { submitOnce(choice.onClick) },
+                                kind = kind,
+                                enabled = !submitted,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            choice.description?.takeIf { it.isNotBlank() }?.let {
+                                Text(
+                                    text = it,
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -225,7 +264,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                 ) { isDenying ->
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                     ) {
                         if (isDenying) {
                             DsTextField(
@@ -274,135 +313,117 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                                 modifier = Modifier.fillMaxWidth()
                             )
                         } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (item.always.isNotEmpty() || hasBatchActions) {
-                                    ApprovalUnifiedOverflowMenu(
-                                        expanded = menuOpen,
-                                        page = menuPage,
-                                        hasBatchActions = hasBatchActions,
-                                        alwaysChoices = item.always,
-                                        count = count,
-                                        submitted = submitted,
-                                        onAllowAll = onAllowAll,
-                                        onDenyAll = onDenyAll,
-                                        onOpen = {
-                                            menuPage = if (hasBatchActions) ApprovalMenuPage.ROOT else ApprovalMenuPage.ALWAYS
-                                            menuOpen = true
-                                        },
-                                        onNavigate = { menuPage = it },
-                                        onDismiss = {
-                                            menuOpen = false
-                                            menuPage = ApprovalMenuPage.ROOT
-                                        },
-                                        onSubmitChoice = ::submitOnce,
-                                    )
-                                }
-                                DsActionPair(
-                                    secondaryLabel = denyLabel,
-                                    primaryLabel = item.primary.label,
-                                    onSecondary = { denying = true },
-                                    onPrimary = { submitOnce(item.primary.onClick) },
-                                    secondaryEnabled = !submitted,
-                                    primaryEnabled = !submitted,
-                                    primaryLoading = submitted,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                            DsActionPair(
+                                secondaryLabel = denyLabel,
+                                primaryLabel = item.primary.label,
+                                onSecondary = { denying = true },
+                                onPrimary = { submitOnce(item.primary.onClick) },
+                                secondaryEnabled = !submitted,
+                                primaryEnabled = !submitted,
+                                primaryLoading = submitted
+                            )
                         }
                     }
                 }
             }
         }
     ) {
-        if (hasBatchActions && !inStandardActionRow) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ApprovalUnifiedOverflowMenu(
-                    expanded = menuOpen,
-                    page = menuPage,
-                    hasBatchActions = true,
-                    alwaysChoices = emptyList(),
-                    count = count,
-                    submitted = submitted,
-                    onAllowAll = onAllowAll,
-                    onDenyAll = onDenyAll,
-                    onOpen = {
-                        menuPage = ApprovalMenuPage.ROOT
-                        menuOpen = true
-                    },
-                    onNavigate = { menuPage = it },
-                    onDismiss = {
-                        menuOpen = false
-                        menuPage = ApprovalMenuPage.ROOT
-                    },
-                    onSubmitChoice = ::submitOnce,
-                )
-            }
-        }
-        item.target?.let {
+        item.target?.takeIf { it.isNotBlank() }?.let {
             Text(
-                it,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.5.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                text = it,
+                style = AgclioDesign.typography.codeInline,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
         if (!item.preview.isNullOrBlank()) {
             val isLongPreview = item.preview.length > 90 || item.preview.count { it == '\n' } >= 2
+            val canTogglePreview = isLongPreview || !item.reason.isNullOrBlank()
+            val insetShape = RoundedCornerShape(AgclioDesign.radii.md)
             Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
+                shape = insetShape,
+                color = dsGroupedCanvasColor(),
+                tonalElevation = AgclioDesign.elevation.flat,
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
-                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                    .clickable(enabled = isLongPreview || !item.reason.isNullOrBlank()) {
+                    .clip(insetShape)
+                    .clickable(enabled = canTogglePreview) {
                         previewExpanded = !previewExpanded
                     }
             ) {
-                Text(
-                    previewText(item.preview),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (previewExpanded) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (previewExpanded) {
-                        Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 7.dp)
-                    } else {
-                        Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = previewText(item.preview),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (previewExpanded) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (previewExpanded) {
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 190.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
+                        }
+                    )
+                    if (canTogglePreview) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = AgclioDesign.spacing.md,
+                                    end = AgclioDesign.spacing.md,
+                                    bottom = AgclioDesign.spacing.xs
+                                ),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (previewExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
-                )
+                }
             }
         }
         if (!item.markdown.isNullOrBlank()) {
             Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
+                shape = RoundedCornerShape(AgclioDesign.radii.md),
+                color = dsGroupedCanvasColor(),
+                tonalElevation = AgclioDesign.elevation.flat,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 240.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(AgclioDesign.spacing.md)
+                ) {
                     MarkdownContent(content = item.markdown)
                 }
             }
         }
         item.reason?.takeIf { it.isNotBlank() && (item.preview.isNullOrBlank() || previewExpanded) }?.let {
-            Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+            Text(
+                text = it,
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
-
 
 @Composable
 private fun ApprovalUnifiedOverflowMenu(
@@ -429,6 +450,7 @@ private fun ApprovalUnifiedOverflowMenu(
             },
             onClick = onOpen,
             enabled = !submitted,
+            iconSize = AgclioDesign.iconSizes.sm,
         )
         DsAnchoredPopup(expanded = expanded, onDismissRequest = onDismiss) {
             DsNestedPopupContent(
@@ -505,7 +527,7 @@ private fun previewText(raw: String): AnnotatedString = buildAnnotatedString {
             line.startsWith("+ ") -> withStyle(SpanStyle(color = AllowGreen)) { append(line) }
             line.startsWith("- ") -> withStyle(SpanStyle(color = DenyRed)) { append(line) }
             line.startsWith("$ ") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(line) }
-            line.startsWith("# ") -> withStyle(SpanStyle(color = ai.antigem.theme.AppColors.textSecondary)) { append(line) }
+            line.startsWith("# ") -> withStyle(SpanStyle(color = AppColors.textSecondary)) { append(line) }
             else -> append(line)
         }
     }

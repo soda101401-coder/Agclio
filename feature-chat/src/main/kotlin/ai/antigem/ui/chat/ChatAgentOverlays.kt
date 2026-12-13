@@ -7,16 +7,15 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.paseo.PaseoAgentSettings
 import ai.antigem.data.agent.paseo.PaseoChatBackend
-import ai.antigem.data.agent.paseo.PaseoChatUsage
 import ai.antigem.data.agent.paseo.PaseoWorkspace
-import ai.antigem.domain.model.QuotaSummaryResponse
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ModelQuota
+import ai.antigem.domain.model.QuotaSummaryResponse
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.models.ModelSelectorBottomSheet
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 
 /**
  * Paseo-specific workspace and child task dialogs.
@@ -58,8 +57,8 @@ internal fun ChatPaseoDialogsHost(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = AgclioDesign.spacing.md),
+                    .padding(horizontal = AgclioDesign.spacing.xl)
+                    .padding(bottom = AgclioDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 Text(
@@ -75,11 +74,19 @@ internal fun ChatPaseoDialogsHost(
                     )
                 }
                 DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = conversationDirectory.ifBlank { "Daemon 未返回工作区目录。" },
-                        style = AgclioDesign.typography.codeInline,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = conversationDirectory.ifBlank { "Daemon 未返回工作区目录。" },
+                            style = AgclioDesign.typography.codeInline,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = AgclioDesign.spacing.md,
+                                    vertical = AgclioDesign.spacing.sm
+                                )
+                        )
+                    }
                 }
             }
         }

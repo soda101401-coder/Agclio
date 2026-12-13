@@ -1,6 +1,5 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.core.resources.R
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.QueuedMessage
@@ -10,17 +9,17 @@ import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,31 +47,36 @@ fun QueuedMessagesCard(
             Column(
                 modifier = Modifier.padding(
                     horizontal = AgclioDesign.spacing.md,
-                    vertical = AgclioDesign.spacing.xs
+                    vertical = AgclioDesign.spacing.sm
                 )
             ) {
-            val count = if (messages.size == 1) {
-                stringResource(R.string.queued_messages_card_1_queued_message)
-            } else {
-                stringResource(R.string.queued_messages_card_queued_messages, messages.size.toString())
-            }
-            messages.forEachIndexed { index, msg ->
-                key(msg.id) {
-                    val delivery = stringResource(when (msg.delivery) {
-                        QueuedMessageDelivery.AFTER_TURN -> R.string.queued_messages_card_sends_when_the_agent_is_done
-                        QueuedMessageDelivery.NEXT_MODEL_CALL -> R.string.queued_delivery_next_call
-                        QueuedMessageDelivery.WAITING -> R.string.queued_delivery_waiting
-                        QueuedMessageDelivery.SYNC_PENDING -> R.string.queued_delivery_sync_pending
-                        QueuedMessageDelivery.SUBMITTING -> R.string.queued_delivery_submitting
-                    })
-                    QueuedRow(
-                        msg = msg,
-                        status = if (index == 0) "$count · $delivery" else delivery,
-                        onSendNow = onSendNow,
-                        onDelete = onDelete
-                    )
+                val count = if (messages.size == 1) {
+                    stringResource(R.string.queued_messages_card_1_queued_message)
+                } else {
+                    stringResource(R.string.queued_messages_card_queued_messages, messages.size.toString())
                 }
-            }
+                messages.forEachIndexed { index, msg ->
+                    key(msg.id) {
+                        if (index > 0) {
+                            DsHairlineDivider(
+                                modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs)
+                            )
+                        }
+                        val delivery = stringResource(when (msg.delivery) {
+                            QueuedMessageDelivery.AFTER_TURN -> R.string.queued_messages_card_sends_when_the_agent_is_done
+                            QueuedMessageDelivery.NEXT_MODEL_CALL -> R.string.queued_delivery_next_call
+                            QueuedMessageDelivery.WAITING -> R.string.queued_delivery_waiting
+                            QueuedMessageDelivery.SYNC_PENDING -> R.string.queued_delivery_sync_pending
+                            QueuedMessageDelivery.SUBMITTING -> R.string.queued_delivery_submitting
+                        })
+                        QueuedRow(
+                            msg = msg,
+                            status = if (index == 0) "$count · $delivery" else delivery,
+                            onSendNow = onSendNow,
+                            onDelete = onDelete
+                        )
+                    }
+                }
             }
         }
     }
@@ -114,9 +118,9 @@ private fun QueuedRow(
                     )
                 } else {
                     DsActivityIndicator(
+                        diameter = AgclioDesign.iconSizes.sm,
                         strokeWidth = 1.5.dp,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.size(AgclioDesign.iconSizes.sm)
+                        color = colors.onSurfaceVariant
                     )
                 }
             }
@@ -145,7 +149,7 @@ private fun QueuedRow(
                 kind = DsButtonKind.TEXT,
                 contentColor = chatContentColors().interaction,
                 leadingIcon = DsRoundedIcons.SendEarly,
-                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
+                size = DsButtonSize.COMPACT
             )
         }
     }

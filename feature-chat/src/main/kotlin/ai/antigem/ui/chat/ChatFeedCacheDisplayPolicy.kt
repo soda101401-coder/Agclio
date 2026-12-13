@@ -274,9 +274,9 @@ private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
     else -> false
 }
 
-/** Merges multiple [StructuredBlock.FileDiff] blocks within the same user turn into one unified A2UI diff card. */
+/** Merges [StructuredBlock.FileDiff] blocks within the same user turn into one end-of-turn summary card. */
 internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedItem> {
-    if (items.count { it is ChatFeedItem.Structured && it.block is StructuredBlock.FileDiff } <= 1) return items
+    if (items.none { it is ChatFeedItem.Structured && it.block is StructuredBlock.FileDiff }) return items
     val out = ArrayList<ChatFeedItem>(items.size)
     var index = 0
     while (index < items.size) {
@@ -291,62 +291,72 @@ internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedI
             }
             end++
         }
-        if (diffIndices.size <= 1) {
+        if (diffIndices.isEmpty()) {
             for (i in index until end) out.add(items[i])
         } else {
-            val diffPairs = diffIndices.map { i ->
-                val structured = items[i] as ChatFeedItem.Structured
-                structured to (structured.block as StructuredBlock.FileDiff)
-            }
-            val grouped = LinkedHashMap<String, MutableList<ai.antigem.domain.model.FileDiffEntry>>()
-            diffPairs.forEach { (_, diff) ->
-                diff.entries.forEach { entry ->
-                    val key = entry.path.trim().ifBlank { "未命名文件" }
-                    grouped.getOrPut(key) { mutableListOf() }.add(entry)
+            val summaryItem: ChatFeedItem = if (diffIndices.size == 1) {
+                items[diffIndices.single()]
+            } else {
+                val diffPairs = diffIndices.map { i ->
+                    val structured = items[i] as ChatFeedItem.Structured
+                    structured to (structured.block as StructuredBlock.FileDiff)
                 }
-            }
-            val mergedEntries = grouped.map { (path, list) ->
-                val first = list.first()
-                val last = list.last()
-                val changeType = when {
-                    last.changeType == "delete" -> "delete"
-                    first.changeType == "add" -> "add"
-                    else -> last.changeType.ifBlank { first.changeType }
+                val grouped = LinkedHashMap<String, MutableList<ai.antigem.domain.model.FileDiffEntry>>()
+                diffPairs.forEach { (_, diff) ->
+                    diff.entries.forEach { entry ->
+                        val key = entry.path.trim().ifBlank { "未命名文件" }
+                        grouped.getOrPut(key) { mutableListOf() }.add(entry)
+                    }
                 }
-                val anyAdded = list.any { it.addedLines != null }
-                val anyRemoved = list.any { it.removedLines != null }
-                val previews = list.map { it.diffPreview.trimEnd() }.filter { it.isNotBlank() }
-                ai.antigem.domain.model.FileDiffEntry(
-                    path = path,
-                    changeType = changeType,
-                    addedLines = if (anyAdded) list.sumOf { it.addedLines ?: 0 } else null,
-                    removedLines = if (anyRemoved) list.sumOf { it.removedLines ?: 0 } else null,
-                    diffPreview = previews.joinToString("\n")
+                val mergedEntries = grouped.map { (path, list) ->
+                    val first = list.first()
+                    val last = list.last()
+                    val changeType = when {
+                        last.changeType == "delete" -> "delete"
+                        first.changeType == "add" -> "add"
+                        else -> last.changeType.ifBlank { first.changeType }
+                    }
+                    val anyAdded = list.any { it.addedLines != null }
+                    val anyRemoved = list.any { it.removedLines != null }
+                    val previews = list.map { it.diffPreview.trimEnd() }.filter { it.isNotBlank() }
+                    ai.antigem.domain.model.FileDiffEntry(
+                        path = path,
+                        changeType = changeType,
+                        addedLines = if (anyAdded) list.sumOf { it.addedLines ?: 0 } else null,
+                        removedLines = if (anyRemoved) list.sumOf { it.removedLines ?: 0 } else null,
+                        diffPreview = previews.joinToString("\n")
+                    )
+                }
+                val firstItem = diffPairs.first().first
+                val firstBlock = diffPairs.first().second
+                val lastBlock = diffPairs.last().second
+                val mergedStatus = when {
+                    diffPairs.any { it.second.status.isActive } -> ExecutionState.RUNNING
+                    diffPairs.any { it.second.status == ExecutionState.FAILED } -> ExecutionState.FAILED
+                    else -> lastBlock.status
+                }
+                firstItem.copy(
+                    block = StructuredBlock.FileDiff(
+                        id = "merged_diff_${firstBlock.id}",
+                        sequence = firstBlock.sequence,
+                        timestampMs = lastBlock.timestampMs,
+                        status = mergedStatus,
+                        entries = mergedEntries,
+                        summary = "代码改动 · ${mergedEntries.size} 个文件"
+                    )
                 )
             }
-            val firstItem = diffPairs.first().first
-            val firstBlock = diffPairs.first().second
-            val lastBlock = diffPairs.last().second
-            val mergedStatus = when {
-                diffPairs.any { it.second.status.isActive } -> ExecutionState.RUNNING
-                diffPairs.any { it.second.status == ExecutionState.FAILED } -> ExecutionState.FAILED
-                else -> lastBlock.status
-            }
-            val mergedItem = firstItem.copy(
-                block = StructuredBlock.FileDiff(
-                    id = "merged_diff_${firstBlock.id}",
-                    sequence = firstBlock.sequence,
-                    timestampMs = lastBlock.timestampMs,
-                    status = mergedStatus,
-                    entries = mergedEntries,
-                    summary = "代码改动 · ${mergedEntries.size} 个文件"
-                )
-            )
-            val firstDiffPos = diffIndices.first()
             val diffIndexSet = diffIndices.toHashSet()
-            for (i in index until end) {
-                if (i == firstDiffPos) out.add(mergedItem)
-                else if (i !in diffIndexSet) out.add(items[i])
+            var insertPos = end
+            while (insertPos > index && items[insertPos - 1] is ChatFeedItem.AssistantFooter) {
+                insertPos--
+            }
+            for (i in index until insertPos) {
+                if (i !in diffIndexSet) out.add(items[i])
+            }
+            out.add(summaryItem)
+            for (i in insertPos until end) {
+                if (i !in diffIndexSet) out.add(items[i])
             }
         }
         index = end

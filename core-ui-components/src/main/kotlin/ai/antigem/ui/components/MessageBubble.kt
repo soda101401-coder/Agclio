@@ -8,6 +8,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -413,12 +414,28 @@ fun ContextSummaryCheckpointBanner(
     var expanded by remember(summaryText, detailed) { mutableStateOf(detailed) }
     AgentExecutionGroup(
         title = stringResource(R.string.message_bubble_context_compacted_history_summarized),
-        expanded = expanded, onToggle = { expanded = !expanded },
-        modifier = modifier, compact = true,
-        leading = { Icon(DsRoundedIcons.Context, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
+        expanded = expanded,
+        onToggle = { expanded = !expanded },
+        modifier = modifier,
+        compact = true,
+        leading = {
+            Icon(
+                imageVector = DsRoundedIcons.Context,
+                contentDescription = null,
+                tint = agentThinkingForeground(),
+                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+            )
+        }
     ) {
-        SelectionContainer {
-            Text(summaryText, style = AgclioDesign.typography.rowSubtitle)
+        DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
+            SelectionContainer {
+                Text(
+                    text = summaryText,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(AgclioDesign.spacing.sm)
+                )
+            }
         }
     }
 }

@@ -1,20 +1,44 @@
 package ai.antigem.ui.agents
 
-import ai.antigem.theme.chatContentColors
-
-import ai.antigem.ui.designsystem.DsExpandableContent
-
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.data.remote.dto.AskQuestionOptionDto
+import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ChoiceQuestion
+import ai.antigem.domain.model.ChoiceQuestionnaire
+import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ToolType
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
+import ai.antigem.theme.chatContentColors
+import ai.antigem.ui.components.AgentRequestFrame
+import ai.antigem.ui.components.formatSelectionsSummary
+import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsStateTextField
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsAnimatedSelectionFill
+import ai.antigem.ui.designsystem.dsHighContrastFill
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,44 +51,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.data.remote.dto.AskQuestionOptionDto
-import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
-import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.ChoiceQuestion
-import ai.antigem.domain.model.ChoiceQuestionnaire
-import ai.antigem.domain.model.ToolCall
-import ai.antigem.domain.model.ToolType
-import ai.antigem.domain.model.ChatMessage
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.components.AgentRequestFrame
-import ai.antigem.ui.components.formatSelectionsSummary
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCheckbox
-import ai.antigem.ui.designsystem.DsChoiceSurface
-import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsRadioButton
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsHighContrastFill
+import kotlinx.coroutines.delay
 
 /** A question an agent is waiting on (Claude's AskUserQuestion, Antigravity's ask-choice step). */
 class PendingQuestion(val agent: AgentKind, val toolCall: ToolCall, val messageId: String)
@@ -79,8 +97,8 @@ fun findPendingQuestion(agent: AgentKind, messages: List<ChatMessage>): PendingQ
 }
 
 /**
- * Question panel docked above the input: one question per page with option cards (single or multi select),
- * an "Other" answer, and skip / back / next / submit. Answers use the same format as the in-chat card.
+ * Question panel docked above the input: one question per page with flat option rows (single or multi select),
+ * an "Other" answer, and clean two-button actions. Answers use the same format as the in-chat card.
  */
 @Composable
 fun AgentQuestionPanel(
@@ -95,10 +113,13 @@ fun AgentQuestionPanel(
         requestId = question.toolCall.id,
         questionnaire = question.toolCall.questionnaire ?: return,
         title = stringResource(R.string.choice_questionnaire_card_request_title),
-        onSubmit = onSubmit, onSkip = onSkip, onCancel = onCancel,
+        onSubmit = onSubmit,
+        onSkip = onSkip,
+        onCancel = onCancel,
         modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
         submissionPending = submissionPending,
         enableAutoResolution = true,
+        sourceBadge = question.agent.label(),
     )
 }
 
@@ -141,6 +162,7 @@ internal fun QuestionnaireRequestPanel(
     dismissLabel: String? = null,
     submissionPending: Boolean? = null,
     enableAutoResolution: Boolean = false,
+    sourceBadge: String? = null,
 ) {
     val questions = questionnaire.questions
     if (questions.isEmpty()) return
@@ -148,8 +170,8 @@ internal fun QuestionnaireRequestPanel(
     // state survives recomposition but resets for the next question set
     val selected = remember(requestId, questionnaire) { mutableStateMapOf<String, Set<String>>() }
     val otherOn = remember(requestId, questionnaire) { mutableStateMapOf<String, Boolean>() }
-    val otherTexts = remember(requestId, questionnaire) { mutableMapOf<String, androidx.compose.foundation.text.input.TextFieldState>() }
-    fun customState(qid: String) = otherTexts.getOrPut(qid) { androidx.compose.foundation.text.input.TextFieldState() }
+    val otherTexts = remember(requestId, questionnaire) { mutableMapOf<String, TextFieldState>() }
+    fun customState(qid: String) = otherTexts.getOrPut(qid) { TextFieldState() }
     var page by remember(requestId, questionnaire) { mutableIntStateOf(0) }
     var localSubmitted by remember(requestId, questionnaire) { mutableStateOf(false) }
     val submitted = submissionPending ?: localSubmitted
@@ -184,14 +206,14 @@ internal fun QuestionnaireRequestPanel(
     val canSubmit = if (requireAllAnswers) questions.all(::canLeave)
         else questions.any(::answered) || questions.all { it.allowEmpty }
 
-    val autoSkip by androidx.compose.runtime.rememberUpdatedState(newValue = { onSkip(responses(skipAll = true)) })
-    androidx.compose.runtime.LaunchedEffect(requestId, questionnaire.isBlocking, enableAutoResolution, snoozed, submitted) {
+    val autoSkip by rememberUpdatedState(newValue = { onSkip(responses(skipAll = true)) })
+    LaunchedEffect(requestId, questionnaire.isBlocking, enableAutoResolution, snoozed, submitted) {
         remaining = 0
         if (enableAutoResolution && !questionnaire.isBlocking && !snoozed && !submitted) {
-            kotlinx.coroutines.delay(60_000)
+            delay(60_000)
             for (seconds in 60 downTo 1) {
                 remaining = seconds
-                kotlinx.coroutines.delay(1_000)
+                delay(1_000)
             }
             remaining = 0
             snoozed = true
@@ -199,72 +221,100 @@ internal fun QuestionnaireRequestPanel(
             autoSkip()
         }
     }
-    AgentRequestFrame(
-        title = questionnaire.title.ifBlank { title },
-        subtitle = if (remaining > 0) "${remaining} 秒后自动跳过" else questionnaire.description?.takeIf { it.isNotBlank() },
-        counter = if (questions.size > 1) "${page + 1}/${questions.size}" else null,
-        headerTrailing = if (onCancel != null) {
-            {
-                DsIconButton(icon = DsRoundedIcons.Close,
-                    label = stringResource(R.string.agent_question_panel_dismiss_question),
-                    onClick = { onCancel() }, enabled = !submitted)
+
+    val resolvedTitle = questionnaire.title.ifBlank { title }
+    val resolvedSubtitle = when {
+        remaining > 0 -> "${remaining} 秒后自动跳过"
+        else -> questionnaire.description
+            ?.trim()
+            ?.takeIf {
+                it.isNotEmpty() &&
+                    !it.equals(resolvedTitle.trim(), ignoreCase = true) &&
+                    !it.equals(current.prompt.trim(), ignoreCase = true)
             }
-        } else null,
+    }
+    val skipAllLabel = dismissLabel ?: if (questions.size > 1) {
+        stringResource(R.string.agent_question_panel_skip_all)
+    } else {
+        stringResource(R.string.agent_question_panel_skip)
+    }
+
+    AgentRequestFrame(
+        title = resolvedTitle,
+        subtitle = resolvedSubtitle,
+        counter = if (questions.size > 1) "${page + 1}/${questions.size}" else null,
+        headerTrailing = when {
+            onCancel != null -> {
+                {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = stringResource(R.string.agent_question_panel_dismiss_question),
+                        onClick = { onCancel() },
+                        enabled = !submitted,
+                        iconSize = AgclioDesign.iconSizes.sm
+                    )
+                }
+            }
+            questions.size > 1 && page > 0 -> {
+                {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Skip,
+                        label = skipAllLabel,
+                        onClick = {
+                            if (!submitted) {
+                                localSubmitted = true
+                                onSkip(responses(skipAll = true))
+                            }
+                        },
+                        enabled = !submitted,
+                        iconSize = AgclioDesign.iconSizes.sm
+                    )
+                }
+            }
+            else -> null
+        },
         icon = DsRoundedIcons.Help,
         tone = DsStatusTone.NEUTRAL,
         iconColor = chatContentColors().interaction,
+        sourceBadge = sourceBadge,
         modifier = modifier.fillMaxWidth(),
         actions = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DsButton(
-                    text = dismissLabel ?: if (questions.size > 1) stringResource(R.string.agent_question_panel_skip_all) else stringResource(R.string.agent_question_panel_skip),
-                    onClick = {
-                        if (!submitted) {
-                            localSubmitted = true
-                            onSkip(responses(skipAll = true))
-                        }
-                    },
-                    kind = DsButtonKind.TEXT,
-                    enabled = !submitted,
-                    size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD
-                )
-                Spacer(Modifier.weight(1f))
-                if (page > 0) {
-                    DsButton(
-                        text = stringResource(R.string.agent_approval_panel_back),
-                        onClick = { snoozed = true; page-- },
-                        kind = DsButtonKind.SECONDARY,
-                        enabled = !submitted
-                    )
-                    Spacer(Modifier.width(AgclioDesign.spacing.xs))
-                }
-                DsButton(
-                    text = when {
-                        !isLast -> if (answered(current)) stringResource(R.string.agent_question_panel_next) else stringResource(R.string.agent_question_panel_skip_question)
-                        else -> stringResource(R.string.agent_question_panel_submit)
-                    },
-                    kind = DsButtonKind.PRIMARY,
-                    enabled = !submitted && (if (isLast) canSubmit else !requireAllAnswers || canLeave(current)),
-                    loading = submitted && isLast,
-                    onClick = {
+            DsActionPair(
+                secondaryLabel = if (page > 0) stringResource(R.string.agent_approval_panel_back) else skipAllLabel,
+                primaryLabel = when {
+                    !isLast -> if (answered(current)) stringResource(R.string.agent_question_panel_next) else stringResource(R.string.agent_question_panel_skip_question)
+                    else -> stringResource(R.string.agent_question_panel_submit)
+                },
+                onSecondary = {
+                    if (page > 0) {
                         snoozed = true
-                        if (!isLast) {
-                            page++
-                        } else if (!submitted) {
-                            localSubmitted = true
-                            onSubmit(
-                                responses(skipAll = false),
-                                formatSelectionsSummary(
-                                    questionnaire,
-                                    selected,
-                                    otherOn,
-                                    otherTexts.mapValues { it.value.text.toString() }
-                                )
-                            )
-                        }
+                        page--
+                    } else if (!submitted) {
+                        localSubmitted = true
+                        onSkip(responses(skipAll = true))
                     }
-                )
-            }
+                },
+                onPrimary = {
+                    snoozed = true
+                    if (!isLast) {
+                        page++
+                    } else if (!submitted) {
+                        localSubmitted = true
+                        onSubmit(
+                            responses(skipAll = false),
+                            formatSelectionsSummary(
+                                questionnaire,
+                                selected,
+                                otherOn,
+                                otherTexts.mapValues { it.value.text.toString() }
+                            )
+                        )
+                    }
+                },
+                secondaryEnabled = !submitted,
+                primaryEnabled = !submitted && (if (isLast) canSubmit else !requireAllAnswers || canLeave(current)),
+                primaryLoading = submitted && isLast
+            )
         }
     ) {
         val reducedMotion = AgclioDesign.reducedMotion
@@ -286,13 +336,17 @@ internal fun QuestionnaireRequestPanel(
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(Modifier.size(width = dotWidth, height = 5.dp)
-                            .clip(CircleShape)
-                            .background(when {
-                                i == page -> dsHighContrastFill()
-                                answered(q) -> dsHighContrastFill().copy(alpha = 0.45f)
-                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
-                            }))
+                        Box(
+                            Modifier.size(width = dotWidth, height = 5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        i == page -> dsHighContrastFill()
+                                        answered(q) -> dsHighContrastFill().copy(alpha = 0.45f)
+                                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
+                                    }
+                                )
+                        )
                     }
                 }
             }
@@ -305,68 +359,148 @@ internal fun QuestionnaireRequestPanel(
             label = "question_page"
         ) { index ->
             val q = questions[index.coerceIn(0, questions.lastIndex)]
-            Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
-                Text(q.prompt, style = AgclioDesign.typography.sectionTitle,
-                    color = MaterialTheme.colorScheme.onSurface)
-                q.description?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = AgclioDesign.spacing.xxs))
+            val questionDescription = q.description
+                ?.trim()
+                ?.takeIf {
+                    it.isNotEmpty() &&
+                        !it.equals(q.prompt.trim(), ignoreCase = true) &&
+                        !it.equals(resolvedSubtitle, ignoreCase = true)
                 }
-                if (q.isMultiSelect) Text(
-                    stringResource(R.string.agent_question_panel_choose_any),
-                    style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = AgclioDesign.spacing.xs)
+            ) {
+                Text(
+                    text = q.prompt,
+                    style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (questionDescription != null) {
+                    Text(
+                        text = questionDescription,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
+                    )
+                }
+                if (q.isMultiSelect) {
+                    Text(
+                        text = stringResource(R.string.agent_question_panel_choose_any),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = AgclioDesign.spacing.xxs)
+                    )
+                }
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val showOtherRow = q.allowCustomAnswer && !q.allowOptionNotes
+                val otherLabel = stringResource(R.string.choice_questionnaire_card_other)
+                val optionEntries = buildList {
                     q.options.forEach { opt ->
                         val isOn = opt.id in selected[q.id].orEmpty()
-                        QuestionOptionCard(opt.label, opt.description, isOn, q.isMultiSelect, enabled = !submitted) {
-                            snoozed = true
-                            val cur = selected[q.id].orEmpty()
-                            if (q.isMultiSelect) {
-                                selected[q.id] = if (isOn) cur - opt.id else cur + opt.id
-                            } else {
-                                selected[q.id] = if (isOn) emptySet() else setOf(opt.id)
-                                otherOn[q.id] = false
+                        add(
+                            Triple(opt.label, opt.description, isOn) to {
+                                snoozed = true
+                                val cur = selected[q.id].orEmpty()
+                                if (q.isMultiSelect) {
+                                    selected[q.id] = if (isOn) cur - opt.id else cur + opt.id
+                                } else {
+                                    selected[q.id] = if (isOn) emptySet() else setOf(opt.id)
+                                    otherOn[q.id] = false
+                                }
+                            }
+                        )
+                    }
+                    if (showOtherRow) {
+                        val isOn = otherOn[q.id] == true
+                        add(
+                            Triple(otherLabel, null as String?, isOn) to {
+                                snoozed = true
+                                otherOn[q.id] = !isOn
+                                if (!q.isMultiSelect && !isOn) selected[q.id] = emptySet()
+                            }
+                        )
+                    }
+                }
+                val useTwoColChips = optionEntries.size in 2..6 &&
+                    optionEntries.all { (meta, _) -> meta.second.isNullOrBlank() && meta.first.trim().length <= 18 }
+                Column(
+                    modifier = if (q.isMultiSelect) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    if (useTwoColChips) {
+                        optionEntries.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                            ) {
+                                pair.forEach { (meta, onOptionClick) ->
+                                    QuestionOptionCard(
+                                        label = meta.first,
+                                        description = meta.second,
+                                        selected = meta.third,
+                                        multi = q.isMultiSelect,
+                                        enabled = !submitted,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = onOptionClick
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
-                    }
-                    if (q.allowCustomAnswer && !q.allowOptionNotes) {
-                        val isOn = otherOn[q.id] == true
-                        QuestionOptionCard(stringResource(R.string.choice_questionnaire_card_other), null, isOn, q.isMultiSelect, enabled = !submitted) {
-                            snoozed = true
-                            otherOn[q.id] = !isOn
-                            if (!q.isMultiSelect && !isOn) selected[q.id] = emptySet()
+                    } else {
+                        optionEntries.forEach { (meta, onOptionClick) ->
+                            QuestionOptionCard(
+                                label = meta.first,
+                                description = meta.second,
+                                selected = meta.third,
+                                multi = q.isMultiSelect,
+                                enabled = !submitted,
+                                onClick = onOptionClick
+                            )
                         }
                     }
                     if (q.allowCustomAnswer || q.allowOptionNotes) {
                         DsExpandableContent(expanded = noteEnabled(q)) {
-                            if (q.isSecret || q.allowOptionNotes) {
-                                val state = customState(q.id)
-                                ai.antigem.ui.designsystem.DsTextField(
-                                    value = state.text.toString(),
-                                    onValueChange = { value ->
-                                        snoozed = true
-                                        state.edit { replace(0, length, value) }
-                                    },
-                                    placeholder = stringResource(R.string.agent_question_panel_your_answer),
-                                    enabled = !submitted,
-                                    keyboardOptions = if (q.isSecret) androidx.compose.foundation.text.KeyboardOptions(
-                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
-                                    ) else androidx.compose.foundation.text.KeyboardOptions.Default,
-                                    visualTransformation = if (q.isSecret) androidx.compose.ui.text.input.PasswordVisualTransformation()
-                                        else androidx.compose.ui.text.input.VisualTransformation.None,
-                                    singleLine = q.isSecret,
-                                    maxLines = if (q.isSecret) 1 else 4,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else ai.antigem.ui.designsystem.DsStateTextField(
-                                state = customState(q.id),
-                                placeholder = stringResource(R.string.agent_question_panel_your_answer),
-                                enabled = !submitted,
-                                maxLines = 4,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Box(Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm)) {
+                                if (q.isSecret || q.allowOptionNotes) {
+                                    val state = customState(q.id)
+                                    DsTextField(
+                                        value = state.text.toString(),
+                                        onValueChange = { value ->
+                                            snoozed = true
+                                            state.edit { replace(0, length, value) }
+                                        },
+                                        placeholder = stringResource(R.string.agent_question_panel_your_answer),
+                                        enabled = !submitted,
+                                        keyboardOptions = if (q.isSecret) {
+                                            KeyboardOptions(keyboardType = KeyboardType.Password)
+                                        } else {
+                                            KeyboardOptions.Default
+                                        },
+                                        visualTransformation = if (q.isSecret) {
+                                            PasswordVisualTransformation()
+                                        } else {
+                                            VisualTransformation.None
+                                        },
+                                        singleLine = q.isSecret,
+                                        maxLines = if (q.isSecret) 1 else 4,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    DsStateTextField(
+                                        state = customState(q.id),
+                                        placeholder = stringResource(R.string.agent_question_panel_your_answer),
+                                        enabled = !submitted,
+                                        maxLines = 4,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -375,27 +509,110 @@ internal fun QuestionnaireRequestPanel(
     }
 }
 
+/**
+ * Modern adaptive choice chip (Plan D): soft inset surface when unselected, high-contrast
+ * inverted fill with animated trailing check on selection — zero legacy radio/checkbox chrome.
+ */
 @Composable
-fun QuestionOptionCard(label: String, description: String?, selected: Boolean, multi: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    DsChoiceSurface(
-        selected = selected,
-        onClick = onClick,
-        enabled = enabled,
-        kind = DsChoiceSurfaceKind.QUESTION
+fun QuestionOptionCard(
+    label: String,
+    description: String?,
+    selected: Boolean,
+    multi: Boolean,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val reduced = AgclioDesign.reducedMotion
+    val chipFill by animateColorAsState(
+        targetValue = if (selected) dsHighContrastFill() else colors.surfaceVariant,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+        label = "question_chip_fill"
+    )
+    val titleColor by animateColorAsState(
+        targetValue = if (selected) {
+            colors.onPrimary.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
+        } else {
+            colors.onSurface.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
+        },
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+        label = "question_chip_title"
+    )
+    val subtitleColor by animateColorAsState(
+        targetValue = if (selected) {
+            colors.onPrimary.copy(alpha = AgclioDesign.alpha.secondaryText)
+        } else {
+            colors.onSurfaceVariant
+        },
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+        label = "question_chip_subtitle"
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val chipShape = RoundedCornerShape(AgclioDesign.radii.md)
+    val selectionModifier = if (multi) {
+        Modifier.toggleable(
+            value = selected,
+            interactionSource = interaction,
+            indication = LocalIndication.current,
+            enabled = enabled,
+            role = Role.Checkbox,
+            onValueChange = { onClick() }
+        )
+    } else {
+        Modifier.selectable(
+            selected = selected,
+            interactionSource = interaction,
+            indication = LocalIndication.current,
+            enabled = enabled,
+            role = Role.RadioButton,
+            onClick = onClick
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(chipShape)
+            .background(chipFill)
+            .then(selectionModifier)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
-        Row(Modifier.heightIn(min = AgclioDesign.sizes.touchTarget).padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-            if (multi) {
-                DsCheckbox(checked = selected, onCheckedChange = null, enabled = enabled)
-            } else {
-                DsRadioButton(selected = selected, onClick = null, enabled = enabled)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
+        ) {
+            Text(
+                text = label,
+                style = AgclioDesign.typography.rowTitle.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = titleColor
+            )
+            description?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text = it,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = subtitleColor
+                )
             }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
-                description?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+        }
+        AnimatedVisibility(
+            visible = selected,
+            enter = AppMotion.Transitions.selectionEnter(reduced),
+            exit = AppMotion.Transitions.selectionExit(reduced)
+        ) {
+            Icon(
+                imageVector = DsRoundedIcons.Check,
+                contentDescription = null,
+                tint = titleColor,
+                modifier = Modifier.size(AgclioDesign.iconSizes.sm)
+            )
         }
     }
 }

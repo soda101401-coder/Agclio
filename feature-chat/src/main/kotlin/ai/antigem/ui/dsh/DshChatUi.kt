@@ -1,8 +1,5 @@
 package ai.antigem.ui.dsh
 
-import ai.antigem.ui.designsystem.DsInsetDivider
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChoiceOption
@@ -10,69 +7,79 @@ import ai.antigem.domain.model.ChoiceQuestion
 import ai.antigem.domain.model.ChoiceQuestionnaire
 import ai.antigem.protocol.dsh.DshAccountAlert
 import ai.antigem.protocol.dsh.DshActionCard
-import ai.antigem.ui.components.openAgentSignInBrowser
-import androidx.compose.ui.platform.LocalContext
+import ai.antigem.protocol.dsh.DshAgentTeamState
 import ai.antigem.protocol.dsh.DshApprovalRequest
+import ai.antigem.protocol.dsh.DshBackgroundJob
+import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.agents.AgentSheetHeader
-import ai.antigem.ui.components.AgentRequestFrame
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.ui.draw.clip
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
+import ai.antigem.ui.components.AgentRequestFrame
+import ai.antigem.ui.components.openAgentSignInBrowser
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsConnectionNotice
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import androidx.compose.ui.graphics.vector.ImageVector
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import ai.antigem.protocol.dsh.DshAgentTeamState
-import ai.antigem.protocol.dsh.DshBackgroundJob
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.dsAnimatedSelectionFill
+import ai.antigem.ui.designsystem.dsSheetHeightCap
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Projects pending DeepSeek Harness (`dsh web`) tool approval requests into shared
@@ -212,7 +219,7 @@ internal fun DshActionCardsPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         cards.forEach { card ->
@@ -286,8 +293,8 @@ internal fun DshSessionToolsStrip(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (jobs.isNotEmpty()) {
@@ -332,21 +339,23 @@ private fun DshDockChip(
     live: Boolean,
     onClick: () -> Unit
 ) {
-    val fg = MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(
+                horizontal = AgclioDesign.spacing.md,
+                vertical = AgclioDesign.spacing.xs + AgclioDesign.spacing.xxs
+            ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs + AgclioDesign.spacing.xxs)
         ) {
             if (live) {
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
+                        .size(AgclioDesign.spacing.xs + AgclioDesign.spacing.xxs)
                         .clip(CircleShape)
                         .background(AppColors.success)
                 )
@@ -355,14 +364,14 @@ private fun DshDockChip(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(AgclioDesign.iconSizes.xs)
                 )
             }
             Text(
                 text = label,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
-                color = fg,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
         }
@@ -417,6 +426,7 @@ private fun DshJobsDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .dsSheetHeightCap(0.82f)
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
@@ -430,31 +440,45 @@ private fun DshJobsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 if (jobs.isEmpty()) {
-                    Text(
-                        text = "当前会话没有后台任务。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Terminal,
+                        title = "当前会话没有后台任务",
+                        kind = DsEmptyStateKind.INLINE
                     )
                 } else {
-                    jobs.forEach { job ->
-                        val active = job.id == selectedJobId
-                        Surface(
-                            onClick = { selectedJobId = job.id },
-                            shape = RoundedCornerShape(AgclioDesign.radii.md),
-                            color = if (active) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                    DsGroupedCard {
+                        jobs.forEachIndexed { index, job ->
+                            if (index > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                            val active = job.id == selectedJobId
+                            val rowBg by dsAnimatedSelectionFill(active)
+                            val interaction = remember { MutableInteractionSource() }
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(rowBg)
+                                    .clickable(
+                                        interactionSource = interaction,
+                                        indication = LocalIndication.current,
+                                        role = Role.Button,
+                                        onClick = { selectedJobId = job.id }
+                                    )
+                                    .heightIn(min = AgclioDesign.sizes.touchTarget)
+                                    .padding(
+                                        horizontal = AgclioDesign.spacing.lg,
+                                        vertical = AgclioDesign.spacing.sm
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
+                                ) {
                                     Text(
                                         text = job.label,
                                         style = AgclioDesign.typography.rowTitle,
@@ -501,25 +525,25 @@ private fun DshJobsDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(AgclioDesign.radii.md),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    modifier = Modifier.fillMaxWidth()
+                                DsInsetBlock(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    radius = AgclioDesign.radii.md
                                 ) {
-                                    Text(
-                                        text = outputText.ifBlank { job.summary ?: "等待输出…" },
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
+                                    SelectionContainer {
+                                        Text(
+                                            text = outputText.ifBlank { job.summary ?: "等待输出…" },
+                                            style = AgclioDesign.typography.codeInline,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(AgclioDesign.spacing.md)
+                                        )
+                                    }
                                 }
                                 streamError?.let { err ->
-                                    Text(
+                                    DsHintBanner(
                                         text = "输出流中断：$err",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error
+                                        tone = DsStatusTone.DANGER
                                     )
                                 }
                             }
@@ -581,6 +605,7 @@ private fun DshTeamBoardDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .dsSheetHeightCap(0.82f)
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
@@ -591,61 +616,55 @@ private fun DshTeamBoardDialog(
                 detail = if (teamState.enabled) "协作模式已开启" else "协作模式已关闭"
             )
 
-            Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.md),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("启用团队协作模式", style = AgclioDesign.typography.rowTitle)
-                    DsSwitch(
-                        checked = teamState.enabled,
-                        enabled = !toggling,
-                        onCheckedChange = { next ->
-                            scope.launch {
-                                toggling = true
-                                backend.setAgentTeamEnabled(next)
-                                toggling = false
+            DsGroupedCard {
+                DsSettingsRow(
+                    title = "启用团队协作模式",
+                    trailing = {
+                        DsSwitch(
+                            checked = teamState.enabled,
+                            enabled = !toggling,
+                            onCheckedChange = { next ->
+                                scope.launch {
+                                    toggling = true
+                                    backend.setAgentTeamEnabled(next)
+                                    toggling = false
+                                }
                             }
-                        }
-                    )
-                }
+                        )
+                    }
+                )
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 380.dp)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 if (teamState.tasks.isEmpty()) {
-                    Text(
-                        text = "当前还没有共享任务条目。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Branch,
+                        title = "当前还没有共享任务条目",
+                        kind = DsEmptyStateKind.INLINE
                     )
                 } else {
-                    teamState.tasks.forEach { task ->
-                        Surface(
-                            shape = RoundedCornerShape(AgclioDesign.radii.md),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                    DsGroupedCard {
+                        teamState.tasks.forEachIndexed { index, task ->
+                            if (index > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                             Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = AgclioDesign.spacing.lg,
+                                        vertical = AgclioDesign.spacing.md
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                                 ) {
                                     Text(
                                         text = task.subject,
@@ -687,15 +706,13 @@ private fun DshTeamBoardDialog(
                     }
                 }
             }
-
         }
     }
 }
 
 /**
- * DSH account alert card rendered above the chat composer using the shared
- * [AgentRequestFrame] + [DsActionPair] V1 contract when the official account
- * runs out of quota, expires, or requires sign-in for the selected model.
+ * DSH account alert notice rendered above the chat composer via [DsConnectionNotice]
+ * when the official account runs out of quota, expires, or requires sign-in.
  */
 @Composable
 internal fun DshAccountAlertBanner(
@@ -717,13 +734,8 @@ internal fun DshAccountAlertBanner(
         alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED -> "重新登录"
         else -> "立即登录"
     }
-    val tone = if (isQuota || alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED) {
-        DsStatusTone.DANGER
-    } else {
-        DsStatusTone.WARNING
-    }
 
-    ai.antigem.ui.designsystem.DsConnectionNotice(
+    DsConnectionNotice(
         title = title,
         detail = alert.message.takeIf { it.isNotBlank() },
         actionLabel = primaryLabel,
@@ -740,6 +752,6 @@ internal fun DshAccountAlertBanner(
         onDetailAction = onDismiss,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
     )
 }
