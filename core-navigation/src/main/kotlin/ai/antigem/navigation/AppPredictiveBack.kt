@@ -91,6 +91,7 @@ class AppPredictiveBackState internal constructor() : State<Float> {
 fun rememberAppPredictiveBackProgress(
     enabled: Boolean,
     holdOffscreenAfterCommit: Boolean = false,
+    routeKey: Any = Unit,
     onBack: (Boolean) -> Unit
 ): AppPredictiveBackState {
     val state = remember { AppPredictiveBackState() }
@@ -108,6 +109,10 @@ fun rememberAppPredictiveBackProgress(
             cancellation[0]?.cancelAndJoin()
         }
     }
+    LaunchedEffect(routeKey) {
+        state.invalidateGesture(preserveCommitted = false)
+        cancellation[0]?.cancelAndJoin()
+    }
     PredictiveBackHandler(enabled = enabled) { events ->
         cancellation[0]?.cancelAndJoin()
         // AndroidX may dispatch a gesture with the previous frame's enabled value.
@@ -122,6 +127,7 @@ fun rememberAppPredictiveBackProgress(
         var maxRawProgress = 0f
         var initialY: Float? = null
         var velocity = 0f
+        var eventsCompleted = false
         fun recentVelocity(): Float = if (System.nanoTime() - sampleTime <= 80_000_000L) velocity else 0f
         try {
             events.collect { event ->
@@ -150,6 +156,7 @@ fun rememberAppPredictiveBackProgress(
                 }
             }
             if (!ownsGesture()) return@PredictiveBackHandler
+            eventsCompleted = true
             if (!reducedMotion) {
                 val elapsedMs = if (gestureStartNs != 0L) (System.nanoTime() - gestureStartNs) / 1_000_000L else 0L
                 val isQuickFlick = elapsedMs <= 160L && maxRawProgress <= 0.35f
@@ -174,6 +181,12 @@ fun rememberAppPredictiveBackProgress(
             }
         } catch (cancelled: CancellationException) {
             if (!ownsGesture()) throw cancelled
+            if (eventsCompleted) {
+                // Gesture already committed; a rapid second swipe interrupted only the exit tween.
+                state.reset()
+                latestBack(!reducedMotion)
+                throw cancelled
+            }
             cancellation[0] = scope.launch {
                 if (!ownsGesture()) return@launch
                 if (reducedMotion) {

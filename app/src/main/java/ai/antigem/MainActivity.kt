@@ -164,7 +164,11 @@ class MainActivity : ComponentActivity() {
 
             // Coordinated window-level snapshot crossfade when Light <-> Dark flips.
             LaunchedEffect(useDarkTheme) {
-                if (useDarkTheme == displayedDarkTheme) return@LaunchedEffect
+                if (useDarkTheme == displayedDarkTheme) {
+                    themeSnapshot = null
+                    themeSnapshotAlpha.snapTo(0f)
+                    return@LaunchedEffect
+                }
                 if (reducedMotion || !rootView.isLaidOut || rootView.width <= 0 || rootView.height <= 0) {
                     themeSnapshot = null
                     themeSnapshotAlpha.snapTo(0f)
@@ -175,21 +179,27 @@ class MainActivity : ComponentActivity() {
                     rootView.drawToBitmap(Bitmap.Config.ARGB_8888).asImageBitmap()
                 }.getOrNull()
                 if (captured == null) {
+                    themeSnapshot = null
+                    themeSnapshotAlpha.snapTo(0f)
                     displayedDarkTheme = useDarkTheme
                     return@LaunchedEffect
                 }
-                themeSnapshot = captured
-                themeSnapshotAlpha.snapTo(1f)
-                displayedDarkTheme = useDarkTheme
-                withFrameNanos { }
-                themeSnapshotAlpha.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = AppMotion.Durations.NORMAL,
-                        easing = AppMotion.Easings.Standard
+                try {
+                    themeSnapshot = captured
+                    themeSnapshotAlpha.snapTo(1f)
+                    displayedDarkTheme = useDarkTheme
+                    withFrameNanos { }
+                    themeSnapshotAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            durationMillis = AppMotion.Durations.NORMAL,
+                            easing = AppMotion.Easings.Standard
+                        )
                     )
-                )
-                themeSnapshot = null
+                } finally {
+                    themeSnapshot = null
+                    themeSnapshotAlpha.snapTo(0f)
+                }
             }
 
             val requestedMode by chatViewModel.requestedViewMode.collectAsState()
@@ -377,7 +387,8 @@ class MainActivity : ComponentActivity() {
                         } else {
                             val backProgress = rememberAppPredictiveBackProgress(
                                 enabled = currentViewMode != AppViewMode.CHAT,
-                                holdOffscreenAfterCommit = false
+                                holdOffscreenAfterCommit = false,
+                                routeKey = currentViewMode
                             ) { goBack() }
                             val isBackPreview = backProgress.isPreviewActive
                             val backDestination = previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT
