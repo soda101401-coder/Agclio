@@ -1,0 +1,211 @@
+diff --git a/src/burrow.h b/src/burrow.h
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -80,6 +80,7 @@
+ #define O_CLOEXEC 02000000
+ #define O_PATH 010000000
+ #define RESOLVE_NO_SYMLINKS 0x04
++#define RESOLVE_BENEATH 0x08
+ #define RESOLVE_IN_ROOT 0x10
+ #define S_IFMT 0170000
+ #define S_IFLNK 0120000
+@@ -257,6 +258,7 @@
+ int decode_config(const char* s);
+
+ /* path.c */
++long scoped_open(long dirfd, const char* path, struct open_how how);
+ long guest_absolute(long dirfd, const char* path, char* out);
+ long to_host(const char* guest, int follow, char* host, char* resolved);
+ long host_path(long dirfd, const char* path, int follow, char* host);
+diff --git a/src/path.c b/src/path.c
+--- a/src/path.c
++++ b/src/path.c
+@@ -655,3 +655,69 @@
+ long host_path(long dirfd, const char* path, int follow, char* host) {
+     return host_path_resolved(dirfd, path, follow, host, 0);
+ }
++
++/* Pin the original directory through policy checks and lookup. Never pre-walk
++ * the request: that would hide '..' and symlinks from RESOLVE_* checks. */
++static long scoped_at(long base, const char* path, struct open_how how) {
++    char host[PATH_MAX], guest[PATH_MAX];
++    long r = fd_path(base, host, PATH_MAX);
++    if (r < 0) return r;
++    if (r >= PATH_MAX - 1) return -ENAMETOOLONG;
++    if (!guest_sees(host)) return -EXDEV;
++    long n = host_to_guest(host, guest, PATH_MAX);
++    if (n < 0) return n;
++    /* A single kernel lookup cannot model nested guest mounts or synthetic
++     * proc files. Let callers use their existing component-wise fallback. */
++    if (n <= 1 || binds_below(guest, n) || same(host, "/proc") || is_proc_candidate(host)) return -ENOSYS;
++    int readonly = is_readonly_guest(guest);
++    int create = readonly && (how.flags & O_CREAT);
++    if (readonly && ((how.flags & (3 | 01000 /* O_TRUNC */)) || (create && (how.flags & O_EXCL))))
++        return -EROFS;
++    if (create) {
++        how.flags &= ~O_CREAT;
++        how.mode = 0;
++    }
++    /* Without an explicit root, don't allow an absolute symlink or '..'
++     * to leave the translated subtree and resolve in the Android namespace. */
++    int implicit = !(how.resolve & (RESOLVE_BENEATH | RESOLVE_IN_ROOT));
++    if (implicit) how.resolve |= RESOLVE_BENEATH;
++    r = sys(NR_openat2, base, path, &how, sizeof(how));
++    if (implicit && r == -EXDEV && !(how.resolve & 1 /* NO_XDEV */)) return -ENOSYS;
++    if (create && r == -ENOENT) return -EROFS;
++    return r;
++}
++
++long scoped_open(long dirfd, const char* path, struct open_how how) {
++    if (!path) return -EFAULT;
++    if (!*path) return -ENOENT;
++    if ((how.resolve & RESOLVE_IN_ROOT) && (how.resolve & RESOLVE_BENEATH)) return -EINVAL;
++    if (*path == '/' && !(how.resolve & RESOLVE_IN_ROOT)) {
++        if (how.resolve & RESOLVE_BENEATH) return -EXDEV;
++        if (!plain(path)) return -ENOSYS;
++        if (is_proc_candidate(path)) {
++            /* Ask the kernel to detect magic links without returning a raw
++             * proc file that would bypass the synthetic proc views. */
++            struct open_how probe = {O_PATH | O_CLOEXEC | (how.flags & O_NOFOLLOW), 0, how.resolve};
++            long fd = sys(NR_openat2, AT_FDCWD, path, &probe, sizeof(probe));
++            if (fd < 0) return fd;
++            sys(NR_close, fd, 0, 0, 0);
++            return -ENOSYS;
++        }
++        /* Absolute, symlink-free paths can be looked up relative to the
++         * guest root. A virtual mount crossing still needs the guest walk. */
++        if (!(how.resolve & RESOLVE_NO_SYMLINKS) || binding_of(path, length_of(path))) return -ENOSYS;
++        long root = sys(NR_openat, AT_FDCWD, cfg.root, O_PATH | O_DIRECTORY | O_CLOEXEC, 0);
++        if (root < 0) return root;
++        how.resolve |= RESOLVE_IN_ROOT;
++        long r = sys(NR_openat2, root, path, &how, sizeof(how));
++        sys(NR_close, root, 0, 0, 0);
++        return r;
++    }
++    long base = dirfd == AT_FDCWD
++        ? sys(NR_openat, AT_FDCWD, ".", O_PATH | O_DIRECTORY | O_CLOEXEC, 0)
++        : sys(NR_fcntl, dirfd, 1030 /* F_DUPFD_CLOEXEC */, 0, 0);
++    if (base < 0) return base;
++    long r = scoped_at(base, path, how);
++    sys(NR_close, base, 0, 0, 0);
++    return r;
++}
+diff --git a/src/trap.c b/src/trap.c
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -1262,6 +1262,47 @@
+     return 0;
+ }
+
++/* Copy once before inspecting the request. A short or inaccessible how must
++ * not be dereferenced directly inside the signal handler. */
++static long copy_open_how(struct open_how* how, const void* source, size_t size) {
++    if (size < sizeof(*how)) return -EINVAL;
++    if (size > host_page_size) return -E2BIG;
++    if (!source) return -EFAULT;
++    long pid = sys(NR_getpid, 0, 0, 0, 0);
++    unsigned char tail[128] = {0};
++    for (size_t off = 0; off < size;) {
++        size_t n = off ? size - off : sizeof(*how);
++        if (n > sizeof(tail)) n = sizeof(tail);
++        struct { void* base; size_t length; } local = {off ? (void*) tail : (void*) how, n},
++            remote = {(void*) ((uintptr_t) source + off), n};
++        long r = sys6(NR_process_vm_readv, pid, (long) &local, 1, (long) &remote, 1, 0);
++        if (r == -EPERM || r == -EACCES || r == -ENOSYS) return -ENOSYS;
++        if (r != (long) n) return -EFAULT;
++        if (off) for (size_t i = 0; i < n; i++) if (tail[i]) return -E2BIG;
++        off += n;
++    }
++    if (how->resolve & ~0x3fULL) return -EINVAL;
++    return 0;
++}
++
++/* Consult policy and perform the kernel lookup on the same pathname.
++ * Stop at each page boundary so a NUL before a guard page is sufficient. */
++static long copy_open_path(char* out, const char* source) {
++    if (!source) return -EFAULT;
++    long pid = sys(NR_getpid, 0, 0, 0, 0);
++    for (size_t off = 0; off < PATH_MAX;) {
++        uintptr_t addr = (uintptr_t) source + off;
++        size_t n = host_page_size - (addr & (host_page_size - 1));
++        if (n > PATH_MAX - off) n = PATH_MAX - off;
++        struct { void* base; size_t length; } local = {out + off, n}, remote = {(void*) addr, n};
++        long r = sys6(NR_process_vm_readv, pid, (long) &local, 1, (long) &remote, 1, 0);
++        if (r <= 0) return -EFAULT;
++        for (long i = 0; i < r; i++) if (!out[off + i]) return 0;
++        off += (size_t) r;
++    }
++    return -ENAMETOOLONG;
++}
++
+ /* -- Dispatch ------------------------------------------------------------------------------- */
+
+ static long emulate(long nr, const uint64_t* x) {
+@@ -1286,26 +1327,28 @@
+         return l2s_path_fd(open_as_root(NR_openat, host, flags, flags, (long) x[3]), flags);
+     }
+     case NR_openat2: {
+-        const struct open_how* how = (const struct open_how*) x[2];
+-        /* RESOLVE_BENEATH and the like would apply to the host path (EXDEV for
+-         * an absolute one): say openat2 is missing, and callers (libglnx's,
+-         * Flatpak's) confine the path themselves. */
+-        if (how == 0) return -EFAULT;
+-        if (how->resolve != 0) return -ENOSYS;
+-        if ((how->flags & 020040000) == 020040000) return -95 /* EOPNOTSUPP */;
++        struct open_how snapshot;
++        const struct open_how* how = &snapshot;
++        long copied = copy_open_how(&snapshot, (const void*) x[2], x[3]);
++        if (copied < 0) return copied;
++        if (how->flags & 020000000 /* __O_TMPFILE */) return -95 /* EOPNOTSUPP */;
++        char request[PATH_MAX];
++        copied = copy_open_path(request, path);
++        if (copied < 0) return copied;
++        path = request;
++        if (how->resolve) return scoped_open(dirfd, path, snapshot);
+         int follow = !(how->flags & O_NOFOLLOW) && (how->flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+         char host[PATH_MAX], resolved[PATH_MAX];
+         long r = host_path_resolved(dirfd, path, follow, host, resolved);
+         if (r < 0) return r;
+         if ((r = check_ro_open(resolved, host, (long) how->flags)) < 0) return r;
+         if ((how->flags & O_CREAT) && is_readonly_guest(resolved)) {
+-            if (x[3] != sizeof(*how)) return -ENOSYS;
+             struct open_how read = *how;
+             read.flags &= ~O_CREAT;
+             read.mode = 0;
+             return l2s_path_fd(open_as_root(NR_openat2, host, read.flags, (long) &read, sizeof(read)), read.flags);
+         }
+-        return l2s_path_fd(open_as_root(NR_openat2, host, (long) how->flags, (long) how, (long) x[3]),
++        return l2s_path_fd(open_as_root(NR_openat2, host, (long) how->flags, (long) how, sizeof(*how)),
+                            (long) how->flags);
+     }
+     case NR_getdents64: {
+@@ -1372,6 +1415,7 @@
+         char from[PATH_MAX], to[PATH_MAX], from_guest[PATH_MAX], to_guest[PATH_MAX];
+         long flags = (long) x[4];
+         long r;
++        if (flags & ~(AT_EMPTY_PATH | AT_SYMLINK_FOLLOW)) return -EINVAL;
+         if (empty(path) && (flags & AT_EMPTY_PATH)) {
+             /* The file of descriptor @dirfd, by its host path: an unnamed one (O_TMPFILE) cannot get a name. */
+             r = fd_path(dirfd, from, PATH_MAX);
+@@ -1389,7 +1433,20 @@
+         int from_mount = guest_mount_id(from_guest);
+         if (from_mount != guest_mount_id(to_guest)) return -EXDEV;
+         r = sys6(NR_linkat, AT_FDCWD, (long) from, AT_FDCWD, (long) to, flags & AT_SYMLINK_FOLLOW, 0);
+-        if (r == -EACCES || r == -EPERM) return from_mount >= 0 ? -EXDEV : l2s_link(from, to);
++        if (r == -EACCES || r == -EPERM) {
++            if (from_mount == -1) return l2s_link(from, to);
++            /* Some Android policies deny linkat before checking the names.
++             * Preserve missing-source and collision errors before asking
++             * package managers to retry using their own copy fallback. */
++            struct kstat st;
++            long src = sys(NR_newfstatat, AT_FDCWD, from, &st,
++                           (flags & AT_SYMLINK_FOLLOW) ? 0 : AT_SYMLINK_NOFOLLOW);
++            if (src < 0) return src;
++            if ((st.mode & S_IFMT) == S_IFDIR) return -EPERM;
++            long dst = sys(NR_newfstatat, AT_FDCWD, to, &st, AT_SYMLINK_NOFOLLOW);
++            if (dst == 0) return -17 /* EEXIST */;
++            return dst == -ENOENT ? -EXDEV : dst;
++        }
+         return r;
+     }
+     case NR_renameat:

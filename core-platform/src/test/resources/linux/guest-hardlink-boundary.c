@@ -124,6 +124,11 @@ int main(int argc, char **argv) {
 
     /* Same host binding: either real link or real denial, never conversion.
      * Android-side lstat of both paths remains a mandatory independent check. */
+    CHECK(create(bind, "occupied", 'K'));
+    CHECK(linkat(bind, "bind-source", bind, "occupied", 0) == -1 && errno == EEXIST);
+    CHECK(contents(bind, "occupied", 'K'));
+    CHECK(unlinkat(bind, "occupied", 0) == 0);
+    CHECK(linkat(bind, "missing", bind, "bind-alias", 0) == -1 && errno == ENOENT);
     int rc = linkat(bind, "bind-source", bind, "bind-alias", 0);
     int link_error = errno;
     CHECK(fstatat(bind, "bind-source", &a, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(a.st_mode));
@@ -132,6 +137,9 @@ int main(int argc, char **argv) {
         CHECK(a.st_ino == b.st_ino && a.st_dev == b.st_dev);
         CHECK(unlinkat(bind, "bind-alias", 0) == 0);
     } else {
+        CHECK(link_error == EXDEV || link_error == EPERM || link_error == EACCES ||
+              link_error == EOPNOTSUPP);
+        CHECK(fstatat(bind, "bind-alias", &b, AT_SYMLINK_NOFOLLOW) == -1 && errno == ENOENT);
         printf("native-bind-link errno=%d\n", link_error);
     }
     CHECK(contents(bind, "bind-source", 'B'));

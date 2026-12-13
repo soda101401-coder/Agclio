@@ -81,6 +81,10 @@
       {
         "file": "0010-isolate-adjacent-shm-attachments.patch",
         "sha256": "755179aeffa51e6f194832a37deb221b457a27bd1303f0a078482fab468a71c7"
+      },
+      {
+        "file": "0011-scope-openat2-and-preserve-bind-link-errors.patch",
+        "sha256": "116cd2be19f21f202ab4e0e49eb275dc408a18dd018b25da3594d017ed00af39"
       }
     ]
   },

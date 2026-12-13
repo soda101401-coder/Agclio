@@ -196,6 +196,15 @@ static void probe_openat2(const char *base_dir) {
         goto cleanup;
     }
 
+    /* An internal relative symlink is legal with BENEATH. */
+    fd = (int)syscall(SYS_openat2, sub_fd, "link.txt", &how, sizeof(how));
+    if (fd < 0 || read_first_byte(fd, &c) || c != 'O') {
+        if (fd >= 0) close(fd);
+        report_str("openat2", "failed:beneath_internal_symlink");
+        goto cleanup;
+    }
+    close(fd);
+
     /* 3. RESOLVE_IN_ROOT: leading / and /../ clamp inside sub_fd */
     memset(&how, 0, sizeof(how));
     how.flags = O_RDONLY | O_CLOEXEC;
@@ -286,6 +295,21 @@ static void probe_openat2(const char *base_dir) {
         }
     }
     close(fd);
+
+    how.resolve = RESOLVE_IN_ROOT | RESOLVE_BENEATH;
+    fd = (int)syscall(SYS_openat2, sub_fd, "file.txt", &how, sizeof(how));
+    if (fd >= 0 || errno != EINVAL) {
+        if (fd >= 0) close(fd);
+        report_str("openat2", "failed:conflicting_scope");
+        goto cleanup;
+    }
+    how.resolve = 0;
+    fd = (int)syscall(SYS_openat2, sub_fd, "file.txt", &how, sizeof(how) - 1);
+    if (fd >= 0 || errno != EINVAL) {
+        if (fd >= 0) close(fd);
+        report_str("openat2", "failed:short_how");
+        goto cleanup;
+    }
 
     /* 6. Oversized open_how: zeroed trailing bytes succeed; non-zero trailing bytes fail with E2BIG */
     struct {
