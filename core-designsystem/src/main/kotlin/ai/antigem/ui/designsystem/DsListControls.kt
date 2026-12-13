@@ -168,11 +168,24 @@ fun DsSelectionToolbar(
         enter = AppMotion.Transitions.selectionBarEnter(reduced),
         exit = AppMotion.Transitions.selectionBarExit(reduced)
     ) {
+        val isDark = isAppInDarkTheme()
+        val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
+        val baseColor = dsGroupedCardColor()
+        val glass = dsMaterialHasBackdrop()
+        val backdropMod = if (glass) {
+            Modifier.dsMaterialBackdrop(pillShape, baseColor, pressedScale = 1.02f)
+        } else {
+            Modifier.dsSubtleSpecularHighlight(pillShape)
+        }
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(AgclioDesign.radii.pill),
-            color = dsGroupedCardColor(),
-            shadowElevation = AgclioDesign.elevation.floating
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsFloatingControlElevation(shape = pillShape, isDark = isDark)
+                .then(backdropMod),
+            shape = pillShape,
+            color = if (glass) Color.Transparent else dsMaterialCardColor(baseColor),
+            border = dsFloatingControlBorder(),
+            shadowElevation = AgclioDesign.elevation.flat
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),

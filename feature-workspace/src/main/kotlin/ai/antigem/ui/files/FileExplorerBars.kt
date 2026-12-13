@@ -21,6 +21,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -834,12 +835,25 @@ internal fun SearchBar(
 
 @Composable
 internal fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled: Boolean, fromLabel: String? = null, onPaste: () -> Unit, onCancel: () -> Unit) {
+    val isDark = ai.antigem.theme.isAppInDarkTheme()
+    val barShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
+    val barBase = dsGroupedCardColor()
+    val barGlass = dsMaterialHasBackdrop()
+    val barBackdropMod = if (barGlass) {
+        Modifier.dsMaterialBackdrop(barShape, barBase, pressedScale = 1.01f)
+    } else {
+        Modifier.dsSubtleSpecularHighlight(barShape)
+    }
     Surface(
-        shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
-        color = dsGroupedCardColor(),
-        border = androidx.compose.foundation.BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        shadowElevation = 4.dp,
-        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 6.dp).fillMaxWidth()
+        shape = barShape,
+        color = if (barGlass) Color.Transparent else dsMaterialCardColor(barBase),
+        border = dsFloatingControlBorder(),
+        shadowElevation = AgclioDesign.elevation.flat,
+        modifier = Modifier
+            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 6.dp)
+            .fillMaxWidth()
+            .dsFloatingControlElevation(shape = barShape, isDark = isDark)
+            .then(barBackdropMod)
     ) {
         Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (move) DsRoundedIcons.Cut else DsRoundedIcons.Copy, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
@@ -1136,12 +1150,14 @@ internal fun FileExplorerFloatingBottomDock(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        DsFloatingPopover(
+        val dockBase = dsGroupedCardColor()
+        DsTopBarCapsuleSurface(
+            color = dsMaterialCardColor(dockBase),
+            border = dsFloatingControlBorder(),
+            backdropBase = dockBase,
             modifier = Modifier.height(dockHeight),
-            cornerRadius = 999.dp,
-            contentPadding = PaddingValues(4.dp),
-            backdrop = true
         ) {
+            Box(Modifier.padding(4.dp)) {
             if (state.phoneTab) {
                 val bridgeIcon = if (state.isRemote) DsRoundedIcons.Monitor else DsRoundedIcons.Terminal
                 val options = listOf(
@@ -1237,13 +1253,14 @@ internal fun FileExplorerFloatingBottomDock(
                     )
                 }
             }
+            }
         }
         val searchInteraction = remember { MutableInteractionSource() }
-        DsFloatingPopover(
+        DsTopBarCapsuleSurface(
+            color = dsMaterialCardColor(dockBase),
+            border = dsFloatingControlBorder(),
+            backdropBase = dockBase,
             modifier = Modifier.size(dockHeight).pressScaleFeedback(searchInteraction),
-            cornerRadius = 999.dp,
-            contentPadding = PaddingValues(0.dp),
-            backdrop = true
         ) {
             Box(
                 modifier = Modifier

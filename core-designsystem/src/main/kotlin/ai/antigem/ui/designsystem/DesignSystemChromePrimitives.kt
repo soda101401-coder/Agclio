@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -68,11 +69,24 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import androidx.compose.foundation.LocalIndication
 
-/** Shared hairline for floating round and capsule controls. */
+/** Shared GPT-style ultra-fine hairline border for floating circular and capsule controls. */
 @Composable
 fun dsFloatingControlBorder(): BorderStroke = BorderStroke(
-    AgclioDesign.borders.hairline,
-    MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.085f),
+    0.5.dp,
+    MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.10f else 0.06f),
+)
+
+/** Native GPU micro-elevation (2dp, ~5% feather) for floating circular and capsule controls; zero banding. */
+fun Modifier.dsFloatingControlElevation(
+    shape: Shape = CircleShape,
+    isDark: Boolean = false,
+    enabled: Boolean = true,
+): Modifier = if (!enabled) this else shadow(
+    elevation = 2.dp,
+    shape = shape,
+    clip = false,
+    ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.24f),
+    spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.30f),
 )
 
 /** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
@@ -98,7 +112,13 @@ fun DsCircleIconButton(
     val glass = separatedSurface && dsMaterialHasBackdrop() && containerColor.alpha > 0f
     val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
     val surfaceColor = if (glass) Color.Transparent else fill
+    val isDark = isAppInDarkTheme()
     val useLiquidCapsulePress = separatedSurface && containerColor.alpha > 0f
+    val elevationMod = Modifier.dsFloatingControlElevation(
+        shape = CircleShape,
+        isDark = isDark,
+        enabled = useLiquidCapsulePress,
+    )
     val backdropMod = when {
         glass -> Modifier.dsMaterialBackdrop(CircleShape, containerColor, pressedScale = if (animatePress) 1.10f else 1f)
         useLiquidCapsulePress -> Modifier.dsSubtleSpecularHighlight(CircleShape)
@@ -109,7 +129,7 @@ fun DsCircleIconButton(
     if (onLongClick != null) {
         Surface(
             shape = CircleShape, color = surfaceColor, shadowElevation = 0.dp, border = border,
-            modifier = modifier.size(size).then(pressModifier).then(backdropMod)
+            modifier = modifier.size(size).then(pressModifier).then(elevationMod).then(backdropMod)
         ) {
             Box(Modifier.fillMaxSize().combinedClickable(
                 interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
@@ -125,7 +145,7 @@ fun DsCircleIconButton(
         color = surfaceColor,
         shadowElevation = 0.dp,
         border = border,
-        modifier = modifier.size(size).then(pressModifier).then(backdropMod)
+        modifier = modifier.size(size).then(pressModifier).then(elevationMod).then(backdropMod)
     ) {
         Box(
             modifier = Modifier
@@ -178,15 +198,21 @@ fun DsTopBarCapsuleSurface(
     backdropBase: Color? = null,
     content: @Composable () -> Unit = {},
 ) {
+    val isDark = isAppInDarkTheme()
     val hasFloatingSurface = backdropBase != null && backdropBase.alpha > 0f
     val glass = hasFloatingSurface && dsMaterialHasBackdrop()
+    val elevationMod = Modifier.dsFloatingControlElevation(
+        shape = CircleShape,
+        isDark = isDark,
+        enabled = hasFloatingSurface,
+    )
     val backdropMod = when {
         glass && backdropBase != null -> Modifier.dsMaterialBackdrop(CircleShape, backdropBase, pressedScale = 1.06f)
         hasFloatingSurface -> Modifier.dsSubtleSpecularHighlight(CircleShape)
         else -> Modifier
     }
     Surface(
-        modifier = modifier.then(backdropMod),
+        modifier = modifier.then(elevationMod).then(backdropMod),
         shape = CircleShape,
         color = if (glass) Color.Transparent else color,
         border = border,

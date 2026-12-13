@@ -22,6 +22,7 @@ import ai.antigem.ui.designsystem.DsPillSearchField
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -200,7 +201,7 @@ internal fun ChatHistoryDrawerTopBar(
                         ),
                     ),
                     height = AgclioDesign.sizes.topBarCircleButton,
-                    containerColor = card,
+                    containerColor = dsMaterialCardColor(card),
                     backdropBase = card,
                 )
             }
