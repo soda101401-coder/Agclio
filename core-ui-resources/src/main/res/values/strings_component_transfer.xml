@@ -10,4 +10,10 @@
     <string name="component_transfer_adb">Installing Android platform tools…</string>
     <string name="component_transfer_gh">Installing GitHub CLI…</string>
     <string name="component_transfer_gh_processing">Verifying and installing GitHub CLI…</string>
+    <string name="acp_install_preparing">Preparing to install…</string>
+    <string name="acp_install_extracting">Unpacking…</string>
+    <string name="acp_install_downloading">Downloading…</string>
+    <string name="acp_install_npm">Downloading %1$s via npm…</string>
+    <string name="acp_install_uv">Installing %1$s via uv…</string>
+    <string name="acp_install_percent">Downloading · %1$d%%</string>
 </resources>

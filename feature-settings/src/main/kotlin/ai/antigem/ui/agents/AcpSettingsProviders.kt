@@ -276,9 +276,13 @@ internal fun AcpInstalledProvidersSection(
                                 cachedProbe?.authState.equals("unauthenticated", ignoreCase = true) -> "未登录"
                                 else -> null
                             }
+                            val installPhase = if (busy) {
+                                installState?.phase?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.claude_settings_screen_installing)
+                            } else null
                             val subtitle = buildList {
-                                if (busy) {
-                                    add(installState?.phase?.ifBlank { "处理中…" } ?: "处理中…")
+                                if (installPhase != null) {
+                                    add(installPhase)
                                 } else {
                                     if (authTag != null) add(authTag)
                                     when {

@@ -258,10 +258,11 @@ internal fun AcpOfficialCatalogSection(
                         entry.uvx == null
 
                     val metaLine = when {
-                        busy && extracting -> "解压中…"
-                        busy && downloadFraction != null -> "下载中 ${(downloadFraction * 100).toInt()}%"
-                        busy && downloadedBytes != null -> "已下载 ${Formatter.formatFileSize(context, downloadedBytes)}"
-                        busy -> installState?.phase?.ifBlank { "安装中…" } ?: "安装中…"
+                        busy && extracting -> stringResource(R.string.acp_install_extracting)
+                        busy && downloadFraction != null -> stringResource(R.string.acp_install_percent, (downloadFraction * 100).toInt())
+                        busy && downloadedBytes != null -> stringResource(R.string.component_transfer_received, Formatter.formatFileSize(context, downloadedBytes))
+                        busy -> installState?.phase?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.claude_settings_screen_installing)
                         installedProvider != null && hasUpdate -> "v${installedProvider.version} → v${entry.version} · ${entry.primaryDistributionLabel}"
                         installedProvider != null -> buildList {
                             if (entry.version.isNotBlank()) add("v${entry.version}")

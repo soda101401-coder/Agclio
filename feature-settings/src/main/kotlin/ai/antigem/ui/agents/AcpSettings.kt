@@ -571,7 +571,11 @@ internal fun AcpInstallProgressBar(state: AcpInstallState?) {
     if (fraction != null) {
         DsProgress(progress = fraction, modifier = Modifier.fillMaxWidth())
     } else {
-        DsIndeterminateProgress(label = state?.phase?.ifBlank { "正在安装…" } ?: "正在安装…", modifier = Modifier.fillMaxWidth())
+        DsIndeterminateProgress(
+            label = state?.phase?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.claude_settings_screen_installing),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

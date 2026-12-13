@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.acp
 
 import android.content.Context
+import ai.antigem.core.resources.R
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.GitHubNetworkHelper
 import ai.antigem.data.local.RuntimeEnvironment
@@ -60,7 +61,7 @@ object AcpAgentInstaller {
             updateState(entry.id) { prev ->
                 AcpInstallState(
                     running = true,
-                    phase = "准备安装…",
+                    phase = app.getString(R.string.acp_install_preparing),
                     revision = prev.revision,
                 )
             }
@@ -69,7 +70,7 @@ object AcpAgentInstaller {
                 updateState(entry.id) { prev ->
                     AcpInstallState(
                         running = false,
-                        phase = "已安装",
+                        phase = app.getString(R.string.claude_settings_screen_installed),
                         revision = prev.revision + 1,
                     )
                 }
@@ -227,10 +228,10 @@ object AcpAgentInstaller {
         val guestArchive = "$guestVersionDir/$archiveName"
 
         try {
-            downloadWithProgress(entry.id, archiveUrl, hostArchive, dist.sha256)
+            downloadWithProgress(app, entry.id, archiveUrl, hostArchive, dist.sha256)
 
             updateState(entry.id) { prev ->
-                prev.copy(phase = "解压中…", extracting = true)
+                prev.copy(phase = app.getString(R.string.acp_install_extracting), extracting = true)
             }
 
             when (ext) {
@@ -293,7 +294,7 @@ object AcpAgentInstaller {
         runtime.executeArgv(listOf("mkdir", "-p", guestVersionDir), timeoutSeconds = 20)
 
         updateState(entry.id) { prev ->
-            prev.copy(phase = "正在通过 npm 下载 ${dist.packageSpec}…", extracting = false)
+            prev.copy(phase = app.getString(R.string.acp_install_npm, dist.packageSpec), extracting = false)
         }
 
         val result = runtime.executeArgvLive(
@@ -350,7 +351,7 @@ object AcpAgentInstaller {
 
         if (uvBin != null) {
             updateState(entry.id) { prev ->
-                prev.copy(phase = "正在通过 uv 安装 ${dist.packageSpec}…")
+                prev.copy(phase = app.getString(R.string.acp_install_uv, dist.packageSpec))
             }
             val uvEnv = dist.env + mapOf(
                 "UV_TOOL_DIR" to guestToolsDir,
@@ -384,6 +385,7 @@ object AcpAgentInstaller {
     }
 
     private suspend fun downloadWithProgress(
+        app: Context,
         registryId: String,
         url: String,
         target: File,
@@ -406,7 +408,7 @@ object AcpAgentInstaller {
             var lastEmit = 0L
 
             updateState(registryId) { prev ->
-                prev.copy(phase = "下载中…", downloadedBytes = 0L, totalBytes = total, extracting = false)
+                prev.copy(phase = app.getString(R.string.acp_install_downloading), downloadedBytes = 0L, totalBytes = total, extracting = false)
             }
 
             body.byteStream().use { input ->

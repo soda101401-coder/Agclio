@@ -10,4 +10,10 @@
     <string name="component_transfer_adb">正在安装 Android 平台工具…</string>
     <string name="component_transfer_gh">正在安装 GitHub CLI…</string>
     <string name="component_transfer_gh_processing">正在校验并安装 GitHub CLI…</string>
+    <string name="acp_install_preparing">准备安装…</string>
+    <string name="acp_install_extracting">解压中…</string>
+    <string name="acp_install_downloading">下载中…</string>
+    <string name="acp_install_npm">正在通过 npm 下载 %1$s…</string>
+    <string name="acp_install_uv">正在通过 uv 安装 %1$s…</string>
+    <string name="acp_install_percent">下载中 %1$d%%</string>
 </resources>
