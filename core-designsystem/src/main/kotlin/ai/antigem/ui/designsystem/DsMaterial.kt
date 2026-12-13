@@ -266,7 +266,7 @@ fun Modifier.dsMaterialBackdrop(
             interaction = interaction,
             reducedMotion = reducedMotion,
             pressedScale = pressedScale,
-        )
+        ).dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
     val radius = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT

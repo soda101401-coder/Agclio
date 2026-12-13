@@ -310,7 +310,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
     interaction: DsGlassInteraction?,
     reducedMotion: Boolean = false,
     pressedScale: Float = 1.07f,
-    highlight: Highlight = Highlight.Default,
+    highlight: Highlight? = null,
     blurScale: Float = 1f,
     minScrim: Float = 0.12f,
     maxScrim: Float = 0.50f,
@@ -325,7 +325,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             shape = { shape },
             shadow = null,
             innerShadow = innerShadow?.let { edge -> { edge } },
-            highlight = { highlight },
+            highlight = highlight?.let { rim -> { rim } },
             effects = {
                 if (size.width >= 1f && size.height >= 1f) {
                     val l = (luminance() * 2f - 1f).let { sign(it) * it * it }

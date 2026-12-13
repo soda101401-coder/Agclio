@@ -425,6 +425,7 @@ private fun DsTopBarLayout(
             }
             if (onTitleClick != null) {
                 val titleInteraction = remember { MutableInteractionSource() }
+                val glassTitleCapsule = dsMaterialHasBackdrop()
                 DsTopBarCapsuleSurface(
                     color = buttonFill,
                     border = buttonBorder,
@@ -432,7 +433,10 @@ private fun DsTopBarLayout(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = titleHorizontalPadding)
-                        .animateContentSize(AppMotion.Springs.snappy(reduced))
+                        .then(
+                            if (glassTitleCapsule) Modifier
+                            else Modifier.animateContentSize(AppMotion.Springs.snappy(reduced))
+                        )
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = titleInteraction,
