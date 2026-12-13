@@ -114,7 +114,7 @@ internal fun rememberChatPullUpNewChatState(
     onTrigger: () -> Unit,
 ): ChatPullUpNewChatState {
     val density = LocalDensity.current
-    val thresholdPx = with(density) { 78.dp.toPx() }
+    val thresholdPx = with(density) { 108.dp.toPx() }
     val latestOnTrigger by rememberUpdatedState(onTrigger)
     return remember(thresholdPx) {
         ChatPullUpNewChatState(
