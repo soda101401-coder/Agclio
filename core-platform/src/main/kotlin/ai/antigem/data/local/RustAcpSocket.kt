@@ -139,6 +139,7 @@ class RustAcpSocket private constructor(
                     throw failure
                 }
                 try {
+                    ticket.onExecutorSwitch { connection.close(force = false) }
                     withTimeout(12_000) { connection.opened.await() }
                     connection
                 } catch (failure: Exception) {

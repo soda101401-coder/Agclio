@@ -9,6 +9,45 @@ import org.junit.rules.TemporaryFolder
 class LinuxEnvironmentAdmissionTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun switchRequestsOnlyTargetTransportsAndStillRequiresCleanup() {
+        val target = temporary.newFolder("ubuntu")
+        val other = temporary.newFolder("debian")
+        val closing = mutableListOf<String>()
+        LinuxEnvironmentLease.useDirectory(other).use { keep ->
+            keep.onExecutorSwitch { closing += "other" }
+            LinuxEnvironmentLease.useDirectory(target).use { gone ->
+                gone.onExecutorSwitch { closing += "gone" }
+            }
+            LinuxEnvironmentLease.useDirectory(target).use { live ->
+                live.arm("stdio", "9".repeat(32), "proot")
+                live.onExecutorSwitch { closing += "live" }
+                LinuxEnvironmentLease.beginExecutorSwitchDirectory(target).use {
+                    assertEquals(listOf("live"), closing)
+                    assertThrows(LinuxEnvironmentBusyException::class.java) {
+                        LinuxEnvironmentLease.maintenanceDirectory(target).close()
+                    }
+                    assertTrue(File(target, live.ticket).exists())
+                    live.complete(true)
+                    LinuxEnvironmentLease.maintenanceDirectory(target).close()
+                }
+            }
+            assertEquals("IN_USE", LinuxEnvironmentLease.admissionDirectory(other).state)
+        }
+    }
+
+    @Test fun transportFinishingSetupDuringSwitchIsNotMissed() {
+        val dir = temporary.newFolder("ubuntu")
+        val pending = LinuxEnvironmentLease.useDirectory(dir)
+        var stopped = 0
+        LinuxEnvironmentLease.beginExecutorSwitchDirectory(dir).use {
+            pending.onExecutorSwitch { stopped++; pending.close() }
+            assertEquals(1, stopped)
+            LinuxEnvironmentLease.maintenanceDirectory(dir).close()
+        }
+        LinuxEnvironmentLease.beginExecutorSwitchDirectory(dir).close()
+        assertEquals(1, stopped)
+    }
+
     @Test fun executorSwitchDrainsOnlyTargetEnvironment() {
         val ubuntu = temporary.newFolder("ubuntu")
         val debian = temporary.newFolder("debian")

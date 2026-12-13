@@ -327,7 +327,12 @@ internal fun AcpChatBackend.executionUnavailable(runtime: RuntimeEnvironment, re
 }
 
 internal fun AcpChatBackend.runtimeForSession(id: String): RuntimeEnvironment? {
-    executors[id]?.runtime?.let { return it }
+    val executor = executors[id]
+    executor?.runtime?.let { bound ->
+        // A live transport owns its launch plan. Reconnect to the same distro with its new executor.
+        return if (bound.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && executor.client?.isOpen != true)
+            RuntimeEnvironments.byId(app, bound.id) else bound
+    }
     val record = stateOrNull(id)?.transcript ?: return null
     val owner = record.runtimeId ?: return RuntimeEnvironments.appRuntime(app)
     val current = RuntimeEnvironments.current(app)

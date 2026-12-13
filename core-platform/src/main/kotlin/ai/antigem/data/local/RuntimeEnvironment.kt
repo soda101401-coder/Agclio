@@ -581,6 +581,8 @@ object RuntimeEnvironments {
         @Volatile private var armed = false
         @Volatile private var released = false
 
+        internal fun onExecutorSwitch(stop: () -> Unit) = lease.onExecutorSwitch(stop)
+
         fun arm() {
             if (armed) return
             check(!released) { "Execution ticket already released" }

@@ -36,7 +36,9 @@ internal object LinuxEnvironmentLease {
     private val liveTickets = mutableMapOf<java.nio.file.Path, Ticket>()
 
     private class Holder(val use: HeldLock, val owner: HeldLock?, val exclusive: Boolean,
-        val tickets: MutableSet<String> = mutableSetOf(), var refs: Int = 1)
+        val tickets: MutableSet<String> = mutableSetOf(), var refs: Int = 1) {
+        val switchStops = mutableMapOf<String, () -> Unit>()
+    }
 
     private class HeldLock(val channel: FileChannel, val lock: FileLock) : Closeable {
         override fun close() { try { lock.release() } finally { channel.close() } }
@@ -150,6 +152,18 @@ internal object LinuxEnvironmentLease {
             check(!closed)
             File(directory, "use.lock").canonicalFile
         }
+        /** A transport may finish connecting after the drain has already started. */
+        internal fun onExecutorSwitch(stop: () -> Unit) {
+            synchronized(lock) {
+                if (closed) return
+                if (directory !in draining) {
+                    checkNotNull(holders[directory]).switchStops[ticket] = stop
+                    return
+                }
+            }
+            stop()
+        }
+
         /** Record before the supervisor startup handoff. Do not erase on uncertainty. */
         fun arm(transport: String, recordId: String, executor: String) = synchronized(useLock) {
             synchronized(lock) {
@@ -259,6 +273,7 @@ internal object LinuxEnvironmentLease {
             if (closed) return
             closed = true
             val holder = checkNotNull(holders[directory])
+            holder.switchStops.remove(ticket)
             holder.tickets.remove(ticket)
             liveTickets.remove(File(directory, ticket).toPath())
             try { ticketLock?.close() } finally {
@@ -295,10 +310,20 @@ internal object LinuxEnvironmentLease {
     internal fun beginExecutorSwitch(context: Context, distro: LinuxTerminalRuntime): Closeable =
         beginExecutorSwitchDirectory(directory(context, distro))
 
-    internal fun beginExecutorSwitchDirectory(dir: File): Closeable = synchronized(lock) {
-        if (!draining.add(dir)) throw LinuxEnvironmentBusyException("Executor change already in progress")
+    internal fun beginExecutorSwitchDirectory(dir: File): Closeable {
+        val stops = synchronized(lock) {
+            if (!draining.add(dir)) throw LinuxEnvironmentBusyException("Executor change already in progress")
+            holders[dir]?.switchStops?.values?.toList().orEmpty()
+        }
+        // Never close a socket under the lease lock. Only native receipts release armed tickets.
+        try {
+            stops.forEach { it() }
+        } catch (failure: Throwable) {
+            synchronized(lock) { draining.remove(dir) }
+            throw failure
+        }
         var closed = false
-        Closeable { synchronized(lock) {
+        return Closeable { synchronized(lock) {
             if (!closed) { closed = true; draining.remove(dir) }
         } }
     }
