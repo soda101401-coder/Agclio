@@ -13,7 +13,6 @@ import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsEdgeMaterial
@@ -499,7 +498,8 @@ fun ChatHistoryDrawer(
             DsMaterialHost(enabled = isOpen) {
                 Box(Modifier.fillMaxSize().imePadding()) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                    val topEdgeHeight = statusBarTop + 10.dp
+                    val topBarClearance = statusBarTop + 58.dp
+                    val topEdgeHeight = statusBarTop + 72.dp
                     val bottomFadeHeight = 84.dp
                     val isEngineConnecting = agyEnabled && (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.STARTING ||
                             systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF ||
@@ -519,47 +519,13 @@ fun ChatHistoryDrawer(
                     }
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = statusBarTop, bottom = bottomFadeHeight),
+                        contentPadding = PaddingValues(top = topBarClearance, bottom = bottomFadeHeight),
                         modifier = Modifier.fillMaxSize().dsMaterialSource(isOpen).padding(horizontal = 16.dp)
                     ) {
                         item("history-intro") {
-                            DsClearMaterialBackdrop {
-                            ChatHistoryDrawerIntro(
-                                isOpen = isOpen,
-                                searchActive = searchActive,
-                                searchQuery = searchQuery,
-                                searchFocusRequester = searchFocusRequester,
-                                card = card,
-                                colors = colors,
+                            ChatHistoryDrawerShortcuts(
                                 paseoEnabled = paseoEnabled,
                                 teamsOnly = teamsOnly,
-                                onSearchQueryChange = {
-                                    searchQuery = it
-                                    onSearchQueryChange(it)
-                                },
-                                onSearchFocusChange = { searchFocused = it },
-                                onSubmitSearch = {
-                                    focusManager.clearFocus(force = true)
-                                    keyboard?.hide()
-                                    searchActive = false
-                                    if (!teamsOnly) advancedQuery = searchQuery
-                                },
-                                onClearSearch = {
-                                    focusManager.clearFocus(force = true)
-                                    keyboard?.hide()
-                                    searchQuery = ""
-                                    onSearchQueryChange("")
-                                    searchActive = false
-                                },
-                                onOpenSearch = { if (isOpen) searchActive = true },
-                                onAccounts = {
-                                    dismissKeyboard()
-                                    onAccounts()
-                                },
-                                onClose = {
-                                    dismissKeyboard()
-                                    onClose()
-                                },
                                 onProjects = {
                                     dismissKeyboard()
                                     searchActive = false
@@ -588,10 +554,8 @@ fun ChatHistoryDrawer(
                                         dismissKeyboard()
                                         openUnified()
                                     }
-                                },
-                                onRequestKeyboardShow = { keyboard?.show() }
+                                }
                             )
-                            }
                         }
                         stickyHeader(key = "history-filters") {
                             ChatHistoryDrawerStickyHeader(
@@ -748,7 +712,7 @@ fun ChatHistoryDrawer(
                             }
                         }
                     }
-                    // Top status-bar progressive blur ends above the intro row; bottom floating capsules use a light veil.
+                    // Pinned top progressive blur & floating chrome bar (stays fixed while list scrolls beneath).
                     Box(
                         Modifier.align(Alignment.TopCenter)
                             .fillMaxWidth()
@@ -757,8 +721,47 @@ fun ChatHistoryDrawer(
                                 base = canvas,
                                 edge = DsEdge.Top,
                                 backdrop = isOpen,
-                                solidFraction = 0f
+                                solidFraction = 0.28f
                             )
+                    )
+                    ChatHistoryDrawerTopBar(
+                        isOpen = isOpen,
+                        searchActive = searchActive,
+                        searchQuery = searchQuery,
+                        searchFocusRequester = searchFocusRequester,
+                        card = card,
+                        colors = colors,
+                        onSearchQueryChange = {
+                            searchQuery = it
+                            onSearchQueryChange(it)
+                        },
+                        onSearchFocusChange = { searchFocused = it },
+                        onSubmitSearch = {
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            searchActive = false
+                            if (!teamsOnly) advancedQuery = searchQuery
+                        },
+                        onClearSearch = {
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            searchQuery = ""
+                            onSearchQueryChange("")
+                            searchActive = false
+                        },
+                        onOpenSearch = { if (isOpen) searchActive = true },
+                        onAccounts = {
+                            dismissKeyboard()
+                            onAccounts()
+                        },
+                        onClose = {
+                            dismissKeyboard()
+                            onClose()
+                        },
+                        onRequestKeyboardShow = { keyboard?.show() },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = statusBarTop + 12.dp, start = 16.dp, end = 16.dp)
                     )
                     Box(
                         Modifier.align(Alignment.BottomCenter)

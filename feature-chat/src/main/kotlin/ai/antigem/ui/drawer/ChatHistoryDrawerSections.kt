@@ -109,15 +109,13 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ChatHistoryDrawerIntro(
+internal fun ChatHistoryDrawerTopBar(
     isOpen: Boolean,
     searchActive: Boolean,
     searchQuery: String,
     searchFocusRequester: FocusRequester,
     card: Color,
     colors: ColorScheme,
-    paseoEnabled: Boolean,
-    teamsOnly: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onSearchFocusChange: (Boolean) -> Unit,
     onSubmitSearch: () -> Unit,
@@ -125,113 +123,119 @@ internal fun ChatHistoryDrawerIntro(
     onOpenSearch: () -> Unit,
     onAccounts: () -> Unit,
     onClose: () -> Unit,
+    onRequestKeyboardShow: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = AgclioDesign.reducedMotion
+    AnimatedContent(
+        targetState = searchActive && isOpen,
+        modifier = modifier.fillMaxWidth(),
+        transitionSpec = {
+            AppMotion.Transitions.searchBarSwitch(
+                toSearch = targetState,
+                reducedMotion = reducedMotion
+            ) using SizeTransform(clip = false)
+        },
+        contentAlignment = Alignment.Center,
+        label = "drawer_search_bar_switch"
+    ) { showSearch ->
+        if (showSearch) {
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HistorySearch(
+                        searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        hint = stringResource(R.string.browser_screen_search),
+                        modifier = Modifier.weight(1f).focusRequester(searchFocusRequester)
+                            .onFocusChanged { onSearchFocusChange(it.hasFocus) },
+                        onSearch = onSubmitSearch
+                    )
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.Close,
+                        contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                        containerColor = card,
+                        separatedSurface = true,
+                        contentColor = colors.onSurface,
+                        onClick = onClearSearch
+                    )
+                }
+                LaunchedEffect(Unit) {
+                    searchFocusRequester.requestFocus()
+                    onRequestKeyboardShow()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Account,
+                    contentDescription = stringResource(R.string.accounts_ui_accounts),
+                    containerColor = card,
+                    separatedSurface = true,
+                    contentColor = colors.onSurface,
+                    onClick = onAccounts
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.app_name), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                DsTopBarActionCapsule(
+                    actions = listOf(
+                        DsTopBarCapsuleAction(
+                            icon = DsRoundedIcons.Search,
+                            contentDescription = stringResource(R.string.browser_screen_search),
+                            tint = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
+                            onClick = onOpenSearch,
+                        ),
+                        DsTopBarCapsuleAction(
+                            icon = DsRoundedIcons.SidebarCollapsed,
+                            contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
+                            tint = colors.onSurface,
+                            onClick = onClose,
+                        ),
+                    ),
+                    height = AgclioDesign.sizes.topBarCircleButton,
+                    containerColor = card,
+                    backdropBase = card,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ChatHistoryDrawerShortcuts(
+    paseoEnabled: Boolean,
+    teamsOnly: Boolean,
     onProjects: () -> Unit,
     onToggleTeams: () -> Unit,
     onTerminal: () -> Unit,
     onFiles: (() -> Unit)?,
-    onOpenUnifiedHistory: (() -> Unit)?,
-    onRequestKeyboardShow: () -> Unit
+    onOpenUnifiedHistory: (() -> Unit)?
 ) {
-    val reducedMotion = AgclioDesign.reducedMotion
-    Column(Modifier.padding(top = 12.dp)) {
-        AnimatedContent(
-            targetState = searchActive && isOpen,
-            transitionSpec = {
-                AppMotion.Transitions.searchBarSwitch(
-                    toSearch = targetState,
-                    reducedMotion = reducedMotion
-                ) using SizeTransform(clip = false)
-            },
-            contentAlignment = Alignment.Center,
-            label = "drawer_search_bar_switch"
-        ) { showSearch ->
-            if (showSearch) {
-                Column(Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HistorySearch(
-                            searchQuery,
-                            onQueryChange = onSearchQueryChange,
-                            hint = stringResource(R.string.browser_screen_search),
-                            modifier = Modifier.weight(1f).focusRequester(searchFocusRequester)
-                                .onFocusChanged { onSearchFocusChange(it.hasFocus) },
-                            onSearch = onSubmitSearch
-                        )
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.Close,
-                            contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                            containerColor = card,
-                            separatedSurface = true,
-                            contentColor = colors.onSurface,
-                            onClick = onClearSearch
-                        )
-                    }
-                    LaunchedEffect(Unit) {
-                        searchFocusRequester.requestFocus()
-                        onRequestKeyboardShow()
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsCircleIconButton(
-                        icon = DsRoundedIcons.Account,
-                        contentDescription = stringResource(R.string.accounts_ui_accounts),
-                        containerColor = card,
-                        separatedSurface = true,
-                        contentColor = colors.onSurface,
-                        onClick = onAccounts
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.app_name), Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    DsTopBarActionCapsule(
-                        actions = listOf(
-                            DsTopBarCapsuleAction(
-                                icon = DsRoundedIcons.Search,
-                                contentDescription = stringResource(R.string.browser_screen_search),
-                                tint = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
-                                onClick = onOpenSearch,
-                            ),
-                            DsTopBarCapsuleAction(
-                                icon = DsRoundedIcons.SidebarCollapsed,
-                                contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
-                                tint = colors.onSurface,
-                                onClick = onClose,
-                            ),
-                        ),
-                        height = AgclioDesign.sizes.topBarCircleButton,
-                        containerColor = card,
-                        backdropBase = null,
-                    )
-                }
-            }
+    Column(
+        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        val shortcutCount = 2 + (if (paseoEnabled) 1 else 0) + (if (onFiles != null) 1 else 0) + (if (onOpenUnifiedHistory != null) 1 else 0)
+        var shortcutIndex = 0
+        DrawerShortcut(DsRoundedIcons.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
+            shortcutIndex++, shortcutCount, onClick = onProjects)
+        if (paseoEnabled) {
+            DrawerShortcut(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team),
+                shortcutIndex++, shortcutCount, selected = teamsOnly, onClick = onToggleTeams)
         }
-
-        Column(
-            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            val shortcutCount = 2 + (if (paseoEnabled) 1 else 0) + (if (onFiles != null) 1 else 0) + (if (onOpenUnifiedHistory != null) 1 else 0)
-            var shortcutIndex = 0
-            DrawerShortcut(DsRoundedIcons.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
-                shortcutIndex++, shortcutCount, onClick = onProjects)
-            if (paseoEnabled) {
-                DrawerShortcut(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team),
-                    shortcutIndex++, shortcutCount, selected = teamsOnly, onClick = onToggleTeams)
-            }
-            DrawerShortcut(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title),
-                shortcutIndex++, shortcutCount, onClick = onTerminal)
-            onFiles?.let { DrawerShortcut(DsRoundedIcons.Folder, stringResource(R.string.chat_history_drawer_files),
-                shortcutIndex++, shortcutCount, onClick = it) }
-            onOpenUnifiedHistory?.let { DrawerShortcut(DsRoundedIcons.History, stringResource(R.string.thread_history_title),
-                shortcutIndex++, shortcutCount, onClick = it) }
-        }
+        DrawerShortcut(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title),
+            shortcutIndex++, shortcutCount, onClick = onTerminal)
+        onFiles?.let { DrawerShortcut(DsRoundedIcons.Folder, stringResource(R.string.chat_history_drawer_files),
+            shortcutIndex++, shortcutCount, onClick = it) }
+        onOpenUnifiedHistory?.let { DrawerShortcut(DsRoundedIcons.History, stringResource(R.string.thread_history_title),
+            shortcutIndex++, shortcutCount, onClick = it) }
     }
 }
 
