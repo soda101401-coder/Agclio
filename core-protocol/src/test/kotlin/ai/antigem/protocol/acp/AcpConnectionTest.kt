@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -630,7 +631,7 @@ class AcpConnectionTest {
                 esac
             done
         """)
-        val connection = connectionFor(process)
+        val connection = connect(process, {}, { error("Unexpected permission request") }, {})
         try {
             val client = AcpClient.initialize(connection, supportsTerminalAuth = true)
             val methods = client.initialization["authMethods"] as? JsonArray
@@ -652,7 +653,7 @@ class AcpConnectionTest {
                 esac
             done
         """)
-        val connection = connectionFor(process)
+        val connection = connect(process, {}, { error("Unexpected permission request") }, {})
         try {
             val client = AcpClient.initialize(connection, supportsTerminalAuth = true)
             val err1 = runCatching { client.authenticate("term-meta") }.exceptionOrNull()

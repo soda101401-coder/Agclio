@@ -414,7 +414,7 @@ internal fun AcpChatBackend.launchConfig(
         else -> commandForRuntime
     }
     val environment = buildMap {
-        if (provider.id == "codex") {
+        if (provider.id == "codex" && "CODEX_PATH" !in provider.environment) {
             find("codex")?.let { put("CODEX_PATH", it) }
         }
         if (provider.id == "opencode") {
