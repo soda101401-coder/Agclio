@@ -92,7 +92,7 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
             )
         }
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.claude_providers_page_display_name_optional), modifier = Modifier.fillMaxWidth(), placeholder = "留空则显示模型 ID", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             DsTextField(
                 value = ctx,
@@ -325,7 +325,7 @@ internal fun ModelsMappingDialog(
         onConfirm = { onApply(m) },
         onDismiss = onDismiss
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 if (raw == null || lists.isEmpty()) stringResource(R.string.claude_providers_page_fetch_once_to_get_suggestions_from_the)
                 else stringResource(R.string.claude_providers_page_suggestions_come_from_the_last_answer_leave),

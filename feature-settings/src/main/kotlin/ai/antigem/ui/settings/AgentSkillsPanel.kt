@@ -27,10 +27,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -547,7 +545,7 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
         onDismiss = { if (!installing) onDismiss() },
         confirmEnabled = finished || (source.isNotBlank() && !installing)
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column {
             PanelHint("Antigravity 或 Claude Code 插件（或 Claude Code 市场，会安装其中全部插件）：owner/repo 或 github.com 链接。由 agy 自带的安装器添加，等同于 `agy plugin install`。")
             Spacer(Modifier.height(AgclioDesign.spacing.md))
             DsTextField(
