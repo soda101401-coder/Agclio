@@ -50,6 +50,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +65,7 @@ import kotlin.math.abs
  *
  * Compares the incoming [text] with the previous value, keeps the longest common prefix and suffix
  * stationary, and vertically rolls only the changed middle segment using [AppMotion.Transitions.tickerSlide].
+ * For fixed two-state labels, [alternateText] reserves the same middle width from the first frame.
  */
 @Composable
 fun DsRollingText(
@@ -75,6 +77,7 @@ fun DsRollingText(
     maxLines: Int = 1,
     overflow: TextOverflow = TextOverflow.Ellipsis,
     direction: Int = 1,
+    alternateText: String? = null,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     if (reducedMotion) {
@@ -97,8 +100,15 @@ fun DsRollingText(
         affixMemo.prefixLen = pLen
         affixMemo.suffixLen = sLen
     }
-    val prefixLen = affixMemo.prefixLen.coerceAtMost(text.length)
-    val suffixLen = affixMemo.suffixLen.coerceAtMost((text.length - prefixLen).coerceAtLeast(0))
+    val stableAffixes = alternateText?.let { computeCommonAffixLengths(text, it) }
+    val prefixLen = (stableAffixes?.first ?: affixMemo.prefixLen).coerceAtMost(text.length)
+    val suffixLen = (stableAffixes?.second ?: affixMemo.suffixLen)
+        .coerceAtMost((text.length - prefixLen).coerceAtLeast(0))
+    fun middleOf(label: String): String {
+        val start = prefixLen.coerceAtMost(label.length)
+        val end = (label.length - suffixLen).coerceIn(start, label.length)
+        return label.substring(start, end)
+    }
 
     val prefix = text.substring(0, prefixLen)
     val suffix = if (suffixLen > 0) text.substring(text.length - suffixLen) else ""
@@ -117,31 +127,51 @@ fun DsRollingText(
                 softWrap = false,
             )
         }
-        AnimatedContent(
-            targetState = text,
-            modifier = Modifier.clipToBounds(),
-            transitionSpec = {
-                AppMotion.Transitions.tickerSlide(
-                    horizontal = false,
-                    direction = direction,
-                    reducedMotion = false,
-                ) using SizeTransform(clip = true)
-            },
-            label = "ds_rolling_text",
-        ) { target ->
-            val start = prefixLen.coerceAtMost(target.length)
-            val end = (target.length - suffixLen).coerceIn(start, target.length)
-            val middle = target.substring(start, end)
-            if (middle.isNotEmpty()) {
-                Text(
-                    text = middle,
-                    style = style,
-                    color = color,
-                    fontWeight = fontWeight,
-                    maxLines = maxLines,
-                    overflow = overflow,
-                    softWrap = maxLines > 1,
-                )
+        val rollingMiddle: @Composable (Modifier) -> Unit = { middleModifier ->
+            AnimatedContent(
+                targetState = text,
+                modifier = middleModifier.clipToBounds(),
+                transitionSpec = {
+                    AppMotion.Transitions.tickerSlide(
+                        horizontal = false,
+                        direction = direction,
+                        reducedMotion = false,
+                    ) using (if (alternateText == null) SizeTransform(clip = true) else null)
+                },
+                contentAlignment = if (alternateText == null) Alignment.TopStart else Alignment.CenterStart,
+                label = "ds_rolling_text",
+            ) { target ->
+                val middle = middleOf(target)
+                if (middle.isNotEmpty()) {
+                    Text(
+                        text = middle,
+                        style = style,
+                        color = color,
+                        fontWeight = fontWeight,
+                        maxLines = maxLines,
+                        overflow = overflow,
+                        softWrap = maxLines > 1,
+                    )
+                }
+            }
+        }
+        if (alternateText == null) {
+            rollingMiddle(Modifier)
+        } else {
+            Box(contentAlignment = Alignment.CenterStart) {
+                // Measure both terms without drawing or exposing extra accessibility nodes.
+                listOf(text, alternateText).forEach { label ->
+                    Text(
+                        text = middleOf(label),
+                        modifier = Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {},
+                        style = style,
+                        fontWeight = fontWeight,
+                        maxLines = maxLines,
+                        overflow = overflow,
+                        softWrap = maxLines > 1,
+                    )
+                }
+                rollingMiddle(Modifier.matchParentSize())
             }
         }
         if (suffix.isNotEmpty()) {

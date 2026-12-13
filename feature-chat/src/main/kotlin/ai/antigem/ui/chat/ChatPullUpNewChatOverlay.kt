@@ -241,9 +241,12 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
             }
         }
 
-        // Single clean bottom hint rolling smoothly between idle and armed states
+        val idleHint = stringResource(R.string.chat_screen_pull_new_chat)
+        val armedHint = stringResource(R.string.chat_screen_pull_new_chat_release)
         DsRollingText(
-            text = stringResource(if (armed) R.string.chat_screen_pull_new_chat_release else R.string.chat_screen_pull_new_chat),
+            text = if (armed) armedHint else idleHint,
+            alternateText = if (armed) idleHint else armedHint,
+            direction = if (armed) 1 else -1,
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
             fontWeight = FontWeight.Medium,
             color = if (armed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
