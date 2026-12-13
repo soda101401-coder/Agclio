@@ -293,9 +293,12 @@ internal fun rememberChatListScrollState(
         }
     }
     LaunchedEffect(listState.isScrollInProgress, isUserDragging, showScrollButton) {
-        if (!listState.isScrollInProgress && !isUserDragging && showScrollButton) {
-            delay(4000)
-            showScrollButton = false
+        if (!listState.isScrollInProgress && showScrollButton) {
+            delay(2200)
+            if (!listState.isScrollInProgress) {
+                isUserDragging = false
+                showScrollButton = false
+            }
         }
     }
     DisposableEffect(convKey, listState, hasFeedItems) {

@@ -677,42 +677,6 @@ internal fun ChatTimeline(
                         )
                     }
 
-                    // Floating Scroll-to-Bottom Button (Instant Movement)
-                    val isVisible = showScrollButton && !isAtBottom && messages.isNotEmpty() && feedItems.size > 2
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isVisible,
-                        enter = androidx.compose.animation.fadeIn(
-                            AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)
-                        ) + androidx.compose.animation.scaleIn(
-                            initialScale = 0.78f,
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
-                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                        ) + androidx.compose.animation.slideInVertically(
-                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                        ) { it / 2 },
-                        exit = androidx.compose.animation.fadeOut(
-                            AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)
-                        ) + androidx.compose.animation.scaleOut(
-                            targetScale = 0.78f,
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
-                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                        ) + androidx.compose.animation.slideOutVertically(
-                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                        ) { it / 2 },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 24.dp + bottomOverlayPadding)
-                    ) {
-                        ai.antigem.ui.designsystem.DsCircleIconButton(
-                            icon = DsRoundedIcons.ArrowDown,
-                            contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
-                            onClick = {
-                                callbacks.onResumeFollowTail()
-                            }
-                        )
-                    }
-
                     TimelineSlashSuggestions(
                         viewModel = viewModel,
                         inputState = inputState,

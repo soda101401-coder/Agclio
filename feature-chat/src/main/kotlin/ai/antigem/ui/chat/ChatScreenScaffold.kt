@@ -13,7 +13,20 @@ import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
+import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.DrawerState
@@ -194,6 +207,20 @@ internal fun ChatScreenScaffold(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     val overlayPadding = with(density) { bottomDockHeight.toDp() }
+                    val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
+                    val hasSeparateWorkspaceRow = composerUiState.navStyle.usesBottomWorkspace &&
+                        !isReadOnlyChat &&
+                        workspaceLayout == ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE
+                    val scrollButtonBottomTarget = if (hasSeparateWorkspaceRow && !scrollState.showWorkspaceCapsule) {
+                        (overlayPadding - 26.dp).coerceAtLeast(12.dp)
+                    } else {
+                        overlayPadding + 10.dp
+                    }
+                    val scrollButtonBottom by animateDpAsState(
+                        targetValue = scrollButtonBottomTarget,
+                        animationSpec = AppMotion.Springs.snappy(reduced),
+                        label = "scroll_to_bottom_offset"
+                    )
                     val capsuleDragFraction = (abs(smoothTopCapsuleDragPx) / with(density) { 84.dp.toPx() }).coerceIn(0f, 1f)
                     Box(
                         Modifier
@@ -227,6 +254,41 @@ internal fun ChatScreenScaffold(
                                 viewModel.startNewChat()
                             }
                         )
+                        val showScrollToBottom = scrollState.showScrollButton &&
+                            !scrollState.isAtBottom &&
+                            messages.isNotEmpty() &&
+                            timelineUiState.feedItems.size > 2
+                        AnimatedVisibility(
+                            visible = showScrollToBottom,
+                            enter = fadeIn(
+                                AppMotion.standardTween(AppMotion.Durations.FAST, reduced)
+                            ) + scaleIn(
+                                initialScale = 0.78f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                                animationSpec = AppMotion.Springs.snappy(reduced)
+                            ) + slideInVertically(
+                                animationSpec = AppMotion.Springs.snappy(reduced)
+                            ) { it / 2 },
+                            exit = fadeOut(
+                                AppMotion.standardTween(AppMotion.Durations.FAST, reduced)
+                            ) + scaleOut(
+                                targetScale = 0.78f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                                animationSpec = AppMotion.Springs.snappy(reduced)
+                            ) + slideOutVertically(
+                                animationSpec = AppMotion.Springs.snappy(reduced)
+                            ) { it / 2 },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .zIndex(2f)
+                                .padding(bottom = scrollButtonBottom)
+                        ) {
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.ArrowDown,
+                                contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
+                                onClick = { timelineCallbacks.onResumeFollowTail() }
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
