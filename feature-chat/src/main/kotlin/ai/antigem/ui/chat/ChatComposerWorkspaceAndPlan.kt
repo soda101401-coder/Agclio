@@ -16,7 +16,6 @@ import ai.antigem.ui.components.displayExecutionPlanTitle
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.dsFloatingControlHalo
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
@@ -174,7 +173,6 @@ internal fun ChatComposerWorkspaceControl(
         Surface(
             modifier = Modifier
                 .dsReportButtonAnchor { onAnchorChange(it) }
-                .dsFloatingControlHalo(cornerRadius = 999.dp, isDark = isAppInDarkTheme())
                 .then(
                     if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase, pressedScale = 1.05f)
                     else Modifier.pressScaleFeedback(pressed = capsulePressed).dsSubtleSpecularHighlight(wsShape)
@@ -183,7 +181,7 @@ internal fun ChatComposerWorkspaceControl(
             color = if (wsGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(wsBase),
             border = BorderStroke(
                 AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.085f)
             ),
         ) {
             Row(
@@ -357,11 +355,10 @@ private fun ExecutionPlanCapsule(
         color = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase),
         border = BorderStroke(
             AgclioDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.085f)
         ),
         modifier = modifier
             .widthIn(max = 204.dp)
-            .dsFloatingControlHalo(cornerRadius = 999.dp, isDark = isAppInDarkTheme())
             .then(
                 if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase, pressedScale = 1.05f)
                 else Modifier.pressScaleFeedback(interactionSource).dsSubtleSpecularHighlight(pillShape)

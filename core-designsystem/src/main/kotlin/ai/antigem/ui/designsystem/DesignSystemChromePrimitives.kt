@@ -83,7 +83,7 @@ fun DsCircleIconButton(
     @Suppress("UNUSED_PARAMETER") shadowElevation: Dp = 0.dp,
     border: BorderStroke? = BorderStroke(
         AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.09f else 0.055f)
+        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.085f)
     ),
     onLongClick: (() -> Unit)? = null,
     longClickLabel: String? = null,
@@ -94,13 +94,7 @@ fun DsCircleIconButton(
     val glass = separatedSurface && dsMaterialHasBackdrop() && containerColor.alpha > 0f
     val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
     val surfaceColor = if (glass) Color.Transparent else fill
-    val isDark = isAppInDarkTheme()
     val useLiquidCapsulePress = separatedSurface && containerColor.alpha > 0f
-    val haloMod = Modifier.dsFloatingControlHalo(
-        cornerRadius = 999.dp,
-        isDark = isDark,
-        enabled = useLiquidCapsulePress
-    )
     val backdropMod = when {
         glass -> Modifier.dsMaterialBackdrop(CircleShape, containerColor, pressedScale = if (animatePress) 1.10f else 1f)
         useLiquidCapsulePress -> Modifier.dsSubtleSpecularHighlight(CircleShape)
@@ -111,7 +105,7 @@ fun DsCircleIconButton(
     if (onLongClick != null) {
         Surface(
             shape = CircleShape, color = surfaceColor, shadowElevation = 0.dp, border = border,
-            modifier = modifier.size(size).then(pressModifier).then(haloMod).then(backdropMod)
+            modifier = modifier.size(size).then(pressModifier).then(backdropMod)
         ) {
             Box(Modifier.fillMaxSize().combinedClickable(
                 interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
@@ -127,7 +121,7 @@ fun DsCircleIconButton(
         color = surfaceColor,
         shadowElevation = 0.dp,
         border = border,
-        modifier = modifier.size(size).then(pressModifier).then(haloMod).then(backdropMod)
+        modifier = modifier.size(size).then(pressModifier).then(backdropMod)
     ) {
         Box(
             modifier = Modifier
@@ -180,21 +174,15 @@ fun DsTopBarCapsuleSurface(
     backdropBase: Color? = null,
     content: @Composable () -> Unit = {},
 ) {
-    val isDark = isAppInDarkTheme()
     val hasFloatingSurface = backdropBase != null && backdropBase.alpha > 0f
     val glass = hasFloatingSurface && dsMaterialHasBackdrop()
-    val haloMod = Modifier.dsFloatingControlHalo(
-        cornerRadius = 999.dp,
-        isDark = isDark,
-        enabled = hasFloatingSurface
-    )
     val backdropMod = when {
         glass && backdropBase != null -> Modifier.dsMaterialBackdrop(CircleShape, backdropBase, pressedScale = 1.06f)
         hasFloatingSurface -> Modifier.dsSubtleSpecularHighlight(CircleShape)
         else -> Modifier
     }
     Surface(
-        modifier = modifier.then(haloMod).then(backdropMod),
+        modifier = modifier.then(backdropMod),
         shape = CircleShape,
         color = if (glass) Color.Transparent else color,
         border = border,
@@ -229,7 +217,7 @@ fun DsTopBarActionCapsule(
     backdropBase: Color? = dsGroupedCardColor(),
     border: BorderStroke = BorderStroke(
         AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.09f else 0.055f),
+        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.085f),
     ),
     shadowElevation: Dp = AgclioDesign.elevation.flat,
 ) {
@@ -383,7 +371,7 @@ private fun DsTopBarLayout(
     val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
     val buttonBorder = BorderStroke(
         AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.085f)
     )
     // 顶部用共享 Telegram 式渐进模糊与柔边渐隐代替实色分隔；当由 DsPageFrame(overlayHeader=true) 统一承载时不再重复叠加。
     val scrimModifier = if (applyEdgeMaterial && !hostProvidedScrim) {
@@ -516,64 +504,6 @@ private fun DsTopBarLayout(
  * Uses two lightweight stacked rounded rects with no BlurMaskFilter and no clipOutPath,
  * eliminating offscreen Skia blur passes during 120Hz expand, drag, and fade animations.
  */
-/**
- * 悬浮圆形/胶囊控件的柔和羽化外阴影（类似 iOS / Telegram 悬浮按钮的光晕质感）。
- * 使用零 BlurMaskFilter、零 ClipOp.Difference 的多层外描边（Stroke）实现，
- * 既避免尺寸/按压动画期间每帧触发 Skia 离屏高斯模糊，也保证液态玻璃半透明内部零发灰。
- */
-fun Modifier.dsFloatingControlHalo(
-    cornerRadius: Dp = 999.dp,
-    isDark: Boolean = false,
-    enabled: Boolean = true,
-): Modifier = if (!enabled) this else drawWithCache {
-    if (size.width <= 0f || size.height <= 0f) {
-        onDrawBehind {}
-    } else {
-        val radiusPx = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
-        val contactWidth = 1.5.dp.toPx()
-        val contactHalf = contactWidth * 0.5f
-        val contactOffsetY = 0.5.dp.toPx()
-        val contactColor = Color.Black.copy(alpha = if (isDark) 0.16f else 0.055f)
-        val contactStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = contactWidth)
-
-        val midWidth = 3.5.dp.toPx()
-        val midHalf = midWidth * 0.5f
-        val midOffsetY = 1.25.dp.toPx()
-        val midColor = Color.Black.copy(alpha = if (isDark) 0.10f else 0.032f)
-        val midStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = midWidth)
-
-        val ambientWidth = 6.5.dp.toPx()
-        val ambientHalf = ambientWidth * 0.5f
-        val ambientOffsetY = 2.dp.toPx()
-        val ambientColor = Color.Black.copy(alpha = if (isDark) 0.05f else 0.016f)
-        val ambientStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = ambientWidth)
-
-        onDrawBehind {
-            drawRoundRect(
-                color = ambientColor,
-                topLeft = Offset(-ambientHalf, ambientOffsetY - ambientHalf),
-                size = Size(size.width + ambientWidth, size.height + ambientWidth),
-                cornerRadius = CornerRadius(radiusPx + ambientHalf, radiusPx + ambientHalf),
-                style = ambientStroke
-            )
-            drawRoundRect(
-                color = midColor,
-                topLeft = Offset(-midHalf, midOffsetY - midHalf),
-                size = Size(size.width + midWidth, size.height + midWidth),
-                cornerRadius = CornerRadius(radiusPx + midHalf, radiusPx + midHalf),
-                style = midStroke
-            )
-            drawRoundRect(
-                color = contactColor,
-                topLeft = Offset(-contactHalf, contactOffsetY - contactHalf),
-                size = Size(size.width + contactWidth, size.height + contactWidth),
-                cornerRadius = CornerRadius(radiusPx + contactHalf, radiusPx + contactHalf),
-                style = contactStroke
-            )
-        }
-    }
-}
-
 private fun Modifier.dsSoftPopoverShadow(
     elevation: Dp,
     cornerRadius: Dp,
