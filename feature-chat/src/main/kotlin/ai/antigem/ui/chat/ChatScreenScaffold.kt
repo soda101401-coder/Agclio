@@ -7,7 +7,6 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -41,6 +40,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -295,8 +296,14 @@ internal fun ChatScreenScaffold(
                                 .padding(end = 16.dp, bottom = scrollButtonBottom.coerceAtLeast(0.dp))
                         ) {
                             Box {
+                                val runningLabel = if (isActivelyRunning) {
+                                    stringResource(R.string.agclio_execution_state_running)
+                                } else null
                                 DsCircleIconButton(
                                     icon = DsRoundedIcons.ArrowDown,
+                                    modifier = if (runningLabel == null) Modifier else Modifier.semantics {
+                                        stateDescription = runningLabel
+                                    },
                                     contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
                                     onClick = { timelineCallbacks.onResumeFollowTail() },
                                     size = 36.dp,
@@ -309,7 +316,7 @@ internal fun ChatScreenScaffold(
                                             .align(Alignment.TopEnd)
                                             .padding(top = 1.dp, end = 1.dp)
                                             .size(8.dp)
-                                            .background(AppColors.success, CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary, CircleShape)
                                             .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
                                     )
                                 }

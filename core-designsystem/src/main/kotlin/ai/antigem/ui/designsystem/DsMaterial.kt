@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -56,6 +57,8 @@ private const val MIN_LIQUID_GLASS_TINT_ALPHA_LIGHT = 0.44f
 private const val MAX_LIQUID_GLASS_TINT_ALPHA_DARK = 0.90f
 private const val MAX_LIQUID_GLASS_TINT_ALPHA_LIGHT = 0.92f
 private const val MIN_SURFACE_ALPHA = 0.40f
+
+private fun frostedBackdropRadius(): Dp = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
 
 /**
  * One capture coordinator per host. Required for progressive edge blur and glass controls.
@@ -268,7 +271,7 @@ fun Modifier.dsMaterialBackdrop(
             pressedScale = pressedScale,
         ).dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
-    val radius = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
+    val radius = frostedBackdropRadius()
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
     val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
     val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
@@ -341,7 +344,7 @@ fun Modifier.dsEdgeMaterial(
         return dsDrawProgressiveEdgeBackdrop(
             backdrop = liquidBackdrop,
             edge = edge,
-            blurRadius = 12.dp,
+            blurRadius = if (isLiquidGlass) 12.dp else frostedBackdropRadius(),
             fadeBrush = fade,
         )
     }
