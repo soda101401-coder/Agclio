@@ -12,7 +12,12 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Embedded Local Bridge Server providing JSON-RPC 2.0 MCP and REST APIs
@@ -31,8 +36,12 @@ class AndroidLocalBridgeServer private constructor() {
         const val THEME_MCP_NAME = "theme_mcp"
         private const val TAG = "AndroidBridgeServer"
         private const val MAX_HEADER_BYTES = 64 * 1024
-        /** Uploads arrive as base64 in JSON: allow large bodies, but not unbounded ones. */
-        private const val MAX_BODY_BYTES = 512L * 1024 * 1024
+        /** All bridge routes decode JSON/UTF-8 text in memory; cap at 16 MiB to prevent OOM. */
+        private const val MAX_JSON_BODY_BYTES = 16L * 1024 * 1024
+        private const val CLIENT_POOL_CORE_SIZE = 2
+        private const val CLIENT_POOL_MAX_SIZE = 16
+        private const val CLIENT_POOL_KEEP_ALIVE_SECONDS = 60L
+        private const val CLIENT_POOL_QUEUE_CAPACITY = 64
         /** Differs from the old com.termux build's port so both apps can run together. */
         val DEFAULT_PORT = ai.antigem.data.preferences.AppBuildConfig.browserMcpPort
         val instance: AndroidLocalBridgeServer by lazy { AndroidLocalBridgeServer() }
@@ -41,7 +50,8 @@ class AndroidLocalBridgeServer private constructor() {
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val clientThreadPool = Executors.newCachedThreadPool()
+    @Volatile
+    private var clientThreadPool: ThreadPoolExecutor? = null
     private var appContext: Context? = null
     @Volatile
     private var cachedDeviceId: String = ""
@@ -58,6 +68,9 @@ class AndroidLocalBridgeServer private constructor() {
         } catch (_: Exception) { "" }
         LocalTerminalBridge.instance.init(context)
         CustomSlashCommands.init(context)
+
+        val pool = clientThreadPool?.takeUnless { it.isShutdown || it.isTerminated }
+            ?: createClientThreadPool().also { clientThreadPool = it }
 
         val job = serverScope.launch(start = CoroutineStart.LAZY) {
             val owner = coroutineContext[Job]
@@ -88,8 +101,24 @@ class AndroidLocalBridgeServer private constructor() {
 
                 while (isActive && !socket.isClosed) {
                     val client = socket.accept()
-                    clientThreadPool.execute {
-                        handleClient(client)
+                    try {
+                        pool.execute {
+                            handleClient(client)
+                        }
+                    } catch (e: RejectedExecutionException) {
+                        Log.w(TAG, "Client connection rejected (pool saturated or shutting down)", e)
+                        if (!pool.isShutdown) {
+                            runCatching {
+                                client.soTimeout = 1000
+                                sendResponse(
+                                    client.getOutputStream(),
+                                    503,
+                                    "application/json",
+                                    "{\"error\": \"Server busy\"}"
+                                )
+                            }
+                        }
+                        runCatching { client.close() }
                     }
                 }
             } catch (e: Exception) {
@@ -100,6 +129,10 @@ class AndroidLocalBridgeServer private constructor() {
                     if (serverJob === owner) {
                         serverSocket = null
                         serverJob = null
+                        if (clientThreadPool === pool) {
+                            pool.shutdownNow()
+                            clientThreadPool = null
+                        }
                     }
                 }
             }
@@ -108,17 +141,41 @@ class AndroidLocalBridgeServer private constructor() {
         job.start()
     }
 
+    private fun createClientThreadPool(): ThreadPoolExecutor {
+        val threadCounter = AtomicInteger(1)
+        return ThreadPoolExecutor(
+            CLIENT_POOL_CORE_SIZE,
+            CLIENT_POOL_MAX_SIZE,
+            CLIENT_POOL_KEEP_ALIVE_SECONDS,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(CLIENT_POOL_QUEUE_CAPACITY),
+            ThreadFactory { runnable ->
+                Thread(runnable, "AndroidBridgeClient-${threadCounter.getAndIncrement()}").apply {
+                    isDaemon = true
+                }
+            },
+            ThreadPoolExecutor.AbortPolicy()
+        ).apply {
+            allowCoreThreadTimeOut(true)
+        }
+    }
+
     @Synchronized
     fun stop() {
         serverJob?.cancel()
         serverJob = null
         runCatching { serverSocket?.close() }
         serverSocket = null
+        clientThreadPool?.shutdownNow()
+        clientThreadPool = null
         Log.i(TAG, "Bridge Server stopped")
     }
 
     /** One HTTP/1.1 request; [body] is the raw body bytes decoded as UTF-8. */
     private class HttpRequest(val method: String, val rawPath: String, val headers: Map<String, String>, val body: String)
+
+    /** Protocol-level client error mapped directly to an HTTP status response. */
+    private class HttpProtocolException(val statusCode: Int, message: String) : java.io.IOException(message)
 
     /** Remembers whether anything was written, so a failure after a response never writes a second one. */
     private class TrackingOutputStream(private val out: OutputStream) : OutputStream() {
@@ -135,7 +192,7 @@ class AndroidLocalBridgeServer private constructor() {
             val b = input.read()
             if (b == -1) return null
             head.write(b)
-            if (head.size() > MAX_HEADER_BYTES) throw java.io.IOException("request headers too large")
+            if (head.size() > MAX_HEADER_BYTES) throw HttpProtocolException(431, "Request headers too large")
             val bytes = head.size()
             if (b == '\n'.code) {
                 val arr = head.toByteArray()
@@ -155,8 +212,19 @@ class AndroidLocalBridgeServer private constructor() {
         val bodyBytes = when {
             headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true -> readChunked(input)
             else -> {
-                val length = headers["content-length"]?.toLongOrNull() ?: 0L
-                if (length > MAX_BODY_BYTES) throw java.io.IOException("request body too large ($length bytes)")
+                val contentLengthHeader = headers["content-length"]
+                val length = if (contentLengthHeader == null) {
+                    0L
+                } else {
+                    val parsed = contentLengthHeader.toLongOrNull()
+                    if (parsed == null || parsed < 0L) {
+                        throw HttpProtocolException(400, "Invalid Content-Length: $contentLengthHeader")
+                    }
+                    parsed
+                }
+                if (length > MAX_JSON_BODY_BYTES) {
+                    throw HttpProtocolException(413, "Request body too large ($length bytes; max $MAX_JSON_BODY_BYTES bytes)")
+                }
                 readExactly(input, length.toInt())
             }
         }
@@ -164,6 +232,8 @@ class AndroidLocalBridgeServer private constructor() {
     }
 
     private fun readExactly(input: InputStream, length: Int): ByteArray {
+        if (length < 0) throw HttpProtocolException(400, "Invalid Content-Length: $length")
+        if (length == 0) return ByteArray(0)
         val buf = ByteArray(length)
         var read = 0
         while (read < length) {
@@ -180,7 +250,7 @@ class AndroidLocalBridgeServer private constructor() {
             val b = input.read()
             if (b == -1 || b == '\n'.code) break
             if (b != '\r'.code) line.write(b)
-            if (line.size() > MAX_HEADER_BYTES) throw java.io.IOException("chunk header too large")
+            if (line.size() > MAX_HEADER_BYTES) throw HttpProtocolException(400, "Chunk header too large")
         }
         return line.toString(Charsets.US_ASCII.name())
     }
@@ -189,12 +259,15 @@ class AndroidLocalBridgeServer private constructor() {
         val body = ByteArrayOutputStream()
         while (true) {
             val size = readAsciiLine(input).substringBefore(';').trim().toLongOrNull(16)
-                ?: throw java.io.IOException("invalid chunk size")
+                ?: throw HttpProtocolException(400, "Invalid chunk size")
+            if (size < 0L) throw HttpProtocolException(400, "Invalid chunk size")
             if (size == 0L) {
                 while (readAsciiLine(input).isNotEmpty()) Unit
                 break
             }
-            if (body.size() + size > MAX_BODY_BYTES) throw java.io.IOException("request body too large")
+            if (size > MAX_JSON_BODY_BYTES || body.size().toLong() + size > MAX_JSON_BODY_BYTES) {
+                throw HttpProtocolException(413, "Request body too large (max $MAX_JSON_BODY_BYTES bytes)")
+            }
             body.write(readExactly(input, size.toInt()))
             readAsciiLine(input)
         }
@@ -256,6 +329,19 @@ class AndroidLocalBridgeServer private constructor() {
                     else -> {
                         sendResponse(out, 404, "application/json", "{\"error\": \"Not Found\"}")
                     }
+                }
+            }
+        } catch (e: HttpProtocolException) {
+            Log.w(TAG, "Protocol error handling client request ${request?.method} ${request?.rawPath}: ${e.message}")
+            val out = output
+            if (out != null && !out.used) {
+                runCatching {
+                    sendResponse(
+                        out,
+                        e.statusCode,
+                        "application/json",
+                        JSONObject().put("error", e.message ?: "Bad Request").toString()
+                    )
                 }
             }
         } catch (t: Throwable) {
@@ -350,7 +436,10 @@ class AndroidLocalBridgeServer private constructor() {
             401 -> "Unauthorized"
             404 -> "Not Found"
             405 -> "Method Not Allowed"
+            413 -> "Payload Too Large"
+            431 -> "Request Header Fields Too Large"
             500 -> "Internal Server Error"
+            503 -> "Service Unavailable"
             else -> "OK"
         }
         val header = "HTTP/1.1 $statusCode $statusText\r\n" +

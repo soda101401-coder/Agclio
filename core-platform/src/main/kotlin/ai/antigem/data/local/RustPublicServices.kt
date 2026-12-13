@@ -7,12 +7,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
+import okio.BufferedSink
+import okio.buffer
+import okio.sink
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 
@@ -97,6 +104,7 @@ object RustPublicServices {
         return root + "/.antigem/uploads/" + id
     }
 
+    private val JSON_MEDIA_TYPE = "application/json".toMediaType()
     private val reads = setOf("/api/health", "/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse", "/api/search")
     private val writes = setOf("/api/projects/add", "/api/projects/remove", "/api/projects/create",
         "/api/file/save", "/api/file/patch", "/api/file/create", "/api/file/delete", "/api/file/rename", "/api/file/copy", "/api/fs/mkdir")
@@ -332,41 +340,57 @@ object RustPublicServices {
             target.removeAllQueryParameters("project")
         } else {
             val body = request.body ?: throw IOException("缺少请求参数。")
-            val maxBody = if (path in setOf("/api/file/save", "/api/file/patch")) 32L * 1024 * 1024 else 2L * 1024 * 1024
-            if (body.contentLength() > maxBody) throw IOException("请求内容过大。")
-            val buffer = Buffer()
-            body.writeTo(buffer)
-            val payload = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {
-                throw IOException("无效请求参数。", e)
-            }
-            if (path == "/api/projects/create") {
-                val template = payload.optString("template")
-                if (template !in setOf("", "empty", "blank", "python", "node", "web", "cpp", "kotlin"))
-                    throw IOException("不支持的项目模板。")
-                val parent = payload.optString("path")
-                val mapped = if (parent.isBlank()) root else projectPath(context, parent, true)
-                payload.put("path", mapped)
-                val name = payload.optString("name").trim()
-                if (name.isEmpty() || name == "." || name == ".." || '/' in name || '\\' in name)
-                    throw IOException("无效项目名称。")
-                val targetDir = if (File(mapped).name == name && mapped != root) File(mapped) else File(mapped, name)
-                projectPath(context, targetDir.absolutePath, false)
+            if (path in setOf("/api/file/save", "/api/file/patch")) {
+                val rewritten = rewriteLargeJsonBody(
+                    body = body,
+                    maxBytes = 32L * 1024 * 1024,
+                    tooLargeMessage = "请求内容过大。",
+                    invalidMessage = "无效请求参数。",
+                    pathKeys = setOf("path"),
+                    requiredPathKeys = setOf("path"),
+                    removeKeys = setOf("project", "paths"),
+                    allowRoot = false,
+                    context = context,
+                )
+                builder.method(request.method, rewritten)
             } else {
-                val keys = when (path) {
-                    "/api/file/rename" -> listOf("path", "newPath")
-                    "/api/file/copy" -> listOf("sourcePath", "targetPath")
-                    else -> listOf("path")
+                val maxBody = 2L * 1024 * 1024
+                if (body.contentLength() > maxBody) throw IOException("请求内容过大。")
+                val buffer = Buffer()
+                body.writeTo(buffer)
+                if (buffer.size > maxBody) throw IOException("请求内容过大。")
+                val payload = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {
+                    throw IOException("无效请求参数。", e)
                 }
-                for (key in keys) {
-                    val value = payload.optString(key)
-                    if (value.isBlank()) throw IOException("缺少路径参数。")
-                    payload.put(key, projectPath(context, value, false))
+                if (path == "/api/projects/create") {
+                    val template = payload.optString("template")
+                    if (template !in setOf("", "empty", "blank", "python", "node", "web", "cpp", "kotlin"))
+                        throw IOException("不支持的项目模板。")
+                    val parent = payload.optString("path")
+                    val mapped = if (parent.isBlank()) root else projectPath(context, parent, true)
+                    payload.put("path", mapped)
+                    val name = payload.optString("name").trim()
+                    if (name.isEmpty() || name == "." || name == ".." || '/' in name || '\\' in name)
+                        throw IOException("无效项目名称。")
+                    val targetDir = if (File(mapped).name == name && mapped != root) File(mapped) else File(mapped, name)
+                    projectPath(context, targetDir.absolutePath, false)
+                } else {
+                    val keys = when (path) {
+                        "/api/file/rename" -> listOf("path", "newPath")
+                        "/api/file/copy" -> listOf("sourcePath", "targetPath")
+                        else -> listOf("path")
+                    }
+                    for (key in keys) {
+                        val value = payload.optString(key)
+                        if (value.isBlank()) throw IOException("缺少路径参数。")
+                        payload.put(key, projectPath(context, value, false))
+                    }
+                    payload.remove("project")
+                    // These are single-file IDE operations, not a bulk explorer API.
+                    payload.remove("paths")
                 }
-                payload.remove("project")
-                // These are single-file IDE operations, not a bulk explorer API.
-                payload.remove("paths")
+                builder.method(request.method, payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             }
-            builder.method(request.method, payload.toString().toRequestBody("application/json".toMediaType()))
         }
         val session = host(context)
         validateEditorConnection(request)
@@ -382,15 +406,18 @@ object RustPublicServices {
         val builder = request.newBuilder()
         if (request.method == "POST" && path == "/api/upload") {
             val body = request.body ?: throw IOException("缺少附件请求。")
-            if (body.contentLength() > 24L * 1024 * 1024) throw IOException("附件过大。")
-            val buffer = Buffer()
-            body.writeTo(buffer)
-            val payload = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {
-                throw IOException("无效附件请求。", e)
-            }
-            val project = payload.optString("projectPath")
-            if (project.isNotBlank()) payload.put("projectPath", projectPath(context, project, true))
-            builder.post(payload.toString().toRequestBody("application/json".toMediaType()))
+            val rewritten = rewriteLargeJsonBody(
+                body = body,
+                maxBytes = 24L * 1024 * 1024,
+                tooLargeMessage = "附件过大。",
+                invalidMessage = "无效附件请求。",
+                pathKeys = setOf("projectPath"),
+                requiredPathKeys = emptySet(),
+                removeKeys = emptySet(),
+                allowRoot = true,
+                context = context,
+            )
+            builder.post(rewritten)
         } else if (request.method !in setOf("GET", "HEAD") ||
             !(path.startsWith("/attachments/project/") || path.startsWith("/artifacts/"))) return null
         val session = host(context)
@@ -414,10 +441,290 @@ object RustPublicServices {
     /** Explicit local-only request marker, captured before dispatch. */
     fun homeMutationMarker(paths: List<String>): String? = homeMutationMarkerImpl(paths)
 
-    internal fun host(context: Context): RustLocalBridge.Session = try {
-        runBlocking { LocalServerManager.ensureRustHost(context) }
-    } catch (e: CancellationException) { throw e }
-      catch (e: Exception) { throw IOException(e.message ?: "Rust 公共服务不可用", e) }
+    internal fun host(context: Context): RustLocalBridge.Session {
+        if (!LocalServerManager.rustHostPaused) {
+            LocalServerManager.activeRustHost()?.let { return it }
+        }
+        return try {
+            runBlocking { LocalServerManager.ensureRustHost(context) }
+        } catch (e: CancellationException) { throw e }
+          catch (e: Exception) { throw IOException(e.message ?: "Rust 公共服务不可用", e) }
+    }
+
+    /**
+     * Bounded ByteArrayOutputStream that enforces [maxBytes] before growing and exposes
+     * the backing array directly to avoid a second full-payload copy via `toByteArray()`.
+     */
+    private class DirectByteArrayOutputStream(
+        initialCapacity: Int,
+        private val maxBytes: Long,
+        private val tooLargeMessage: String,
+    ) : ByteArrayOutputStream(initialCapacity) {
+        override fun write(b: Int) {
+            if (count.toLong() + 1L > maxBytes) throw IOException(tooLargeMessage)
+            super.write(b)
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (len < 0) throw IndexOutOfBoundsException()
+            if (count.toLong() + len.toLong() > maxBytes) throw IOException(tooLargeMessage)
+            super.write(b, off, len)
+        }
+
+        fun backingArray(): ByteArray = buf
+        fun length(): Int = count
+    }
+
+    private data class JsonTopLevelEntry(
+        val key: String,
+        val entryStart: Int,
+        val valueStart: Int,
+        val valueEnd: Int,
+    )
+
+    private sealed class BodyChunk {
+        abstract val length: Int
+        abstract fun writeTo(sink: BufferedSink)
+
+        class Slice(private val bytes: ByteArray, private val offset: Int, override val length: Int) : BodyChunk() {
+            override fun writeTo(sink: BufferedSink) {
+                sink.write(bytes, offset, length)
+            }
+        }
+
+        class Raw(private val bytes: ByteArray) : BodyChunk() {
+            override val length: Int get() = bytes.size
+            override fun writeTo(sink: BufferedSink) {
+                sink.write(bytes)
+            }
+        }
+    }
+
+    /**
+     * Single-pass UTF-8 JSON object rewriter for large payloads (`/api/file/save`, `/api/file/patch`,
+     * `/api/upload`). Validates and rewrites only small target path fields and drops disallowed
+     * top-level keys without decoding/re-encoding multi-megabyte `content` or `base64Data` fields.
+     */
+    private fun rewriteLargeJsonBody(
+        body: RequestBody,
+        maxBytes: Long,
+        tooLargeMessage: String,
+        invalidMessage: String,
+        pathKeys: Set<String>,
+        requiredPathKeys: Set<String>,
+        removeKeys: Set<String>,
+        allowRoot: Boolean,
+        context: Context,
+    ): RequestBody {
+        val declaredLen = body.contentLength()
+        if (declaredLen > maxBytes) throw IOException(tooLargeMessage)
+        val initialCap = if (declaredLen in 1L..maxBytes) declaredLen.toInt() else 8192
+        val out = DirectByteArrayOutputStream(initialCap, maxBytes, tooLargeMessage)
+        val sink = out.sink().buffer()
+        body.writeTo(sink)
+        sink.flush()
+
+        val bytes = out.backingArray()
+        val len = out.length()
+        val entries = scanTopLevelJsonObject(bytes, len, invalidMessage)
+
+        val seenRequired = mutableSetOf<String>()
+        val replacements = arrayOfNulls<ByteArray>(entries.size)
+        val removed = BooleanArray(entries.size)
+        var mutated = false
+
+        for (i in entries.indices) {
+            val entry = entries[i]
+            if (entry.key in removeKeys) {
+                removed[i] = true
+                mutated = true
+                continue
+            }
+            if (entry.key in pathKeys) {
+                val isNull = entry.valueEnd - entry.valueStart == 4 &&
+                    bytes[entry.valueStart] == 'n'.code.toByte() &&
+                    bytes[entry.valueStart + 1] == 'u'.code.toByte() &&
+                    bytes[entry.valueStart + 2] == 'l'.code.toByte() &&
+                    bytes[entry.valueStart + 3] == 'l'.code.toByte()
+                val rawValue = when {
+                    bytes[entry.valueStart] == '"'.code.toByte() ->
+                        decodeJsonString(bytes, entry.valueStart, entry.valueEnd, invalidMessage)
+                    isNull -> ""
+                    else -> {
+                        if (entry.key in requiredPathKeys) throw IOException("缺少路径参数。")
+                        throw IOException(invalidMessage)
+                    }
+                }
+                if (entry.key in requiredPathKeys) {
+                    if (rawValue.isBlank()) throw IOException("缺少路径参数。")
+                    seenRequired.add(entry.key)
+                }
+                if (rawValue.isNotBlank()) {
+                    val mapped = projectPath(context, rawValue, allowRoot)
+                    if (mapped != rawValue) {
+                        replacements[i] = JSONObject.quote(mapped).toByteArray(Charsets.UTF_8)
+                        mutated = true
+                    }
+                }
+            }
+        }
+        if (seenRequired.size < requiredPathKeys.size) {
+            throw IOException("缺少路径参数。")
+        }
+        if (!mutated) {
+            return bytes.toRequestBody(JSON_MEDIA_TYPE, 0, len)
+        }
+
+        val chunks = ArrayList<BodyChunk>(entries.size * 3 + 2)
+        val openBrace = byteArrayOf('{'.code.toByte())
+        val closeBrace = byteArrayOf('}'.code.toByte())
+        val comma = byteArrayOf(','.code.toByte())
+        chunks.add(BodyChunk.Raw(openBrace))
+        var firstKept = true
+        for (i in entries.indices) {
+            if (removed[i]) continue
+            if (!firstKept) chunks.add(BodyChunk.Raw(comma))
+            firstKept = false
+            val entry = entries[i]
+            val replacement = replacements[i]
+            if (replacement == null) {
+                chunks.add(BodyChunk.Slice(bytes, entry.entryStart, entry.valueEnd - entry.entryStart))
+            } else {
+                chunks.add(BodyChunk.Slice(bytes, entry.entryStart, entry.valueStart - entry.entryStart))
+                chunks.add(BodyChunk.Raw(replacement))
+            }
+        }
+        chunks.add(BodyChunk.Raw(closeBrace))
+
+        var totalLength = 0L
+        for (chunk in chunks) totalLength += chunk.length
+        return object : RequestBody() {
+            override fun contentType(): MediaType = JSON_MEDIA_TYPE
+            override fun contentLength(): Long = totalLength
+            override fun writeTo(sink: BufferedSink) {
+                for (chunk in chunks) chunk.writeTo(sink)
+            }
+        }
+    }
+
+    private fun isJsonWhitespace(b: Int): Boolean =
+        b == ' '.code || b == '\t'.code || b == '\r'.code || b == '\n'.code
+
+    private fun skipJsonWhitespace(bytes: ByteArray, len: Int, start: Int): Int {
+        var p = start
+        while (p < len && isJsonWhitespace(bytes[p].toInt())) p++
+        return p
+    }
+
+    private fun scanJsonString(bytes: ByteArray, len: Int, start: Int, invalidMessage: String): Int {
+        if (start >= len || bytes[start] != '"'.code.toByte()) throw IOException(invalidMessage)
+        var p = start + 1
+        while (p < len) {
+            val b = bytes[p].toInt()
+            when {
+                b == '"'.code -> return p + 1
+                b == '\\'.code -> {
+                    if (p + 1 >= len) throw IOException(invalidMessage)
+                    p += 2
+                }
+                b in 0..0x1F -> throw IOException(invalidMessage)
+                else -> p++
+            }
+        }
+        throw IOException(invalidMessage)
+    }
+
+    private fun scanJsonValue(bytes: ByteArray, len: Int, start: Int, invalidMessage: String): Int {
+        if (start >= len) throw IOException(invalidMessage)
+        return when (bytes[start].toInt()) {
+            '"'.code -> scanJsonString(bytes, len, start, invalidMessage)
+            '{'.code, '['.code -> {
+                var p = start
+                var depth = 0
+                while (p < len) {
+                    when (bytes[p].toInt()) {
+                        '"'.code -> p = scanJsonString(bytes, len, p, invalidMessage)
+                        '{'.code, '['.code -> { depth++; p++ }
+                        '}'.code, ']'.code -> {
+                            depth--
+                            p++
+                            if (depth == 0) return p
+                        }
+                        else -> p++
+                    }
+                }
+                throw IOException(invalidMessage)
+            }
+            else -> {
+                var p = start
+                while (p < len) {
+                    val b = bytes[p].toInt()
+                    if (b == ','.code || b == '}'.code || b == ']'.code || isJsonWhitespace(b)) break
+                    p++
+                }
+                if (p == start) throw IOException(invalidMessage)
+                p
+            }
+        }
+    }
+
+    private fun decodeJsonString(bytes: ByteArray, start: Int, end: Int, invalidMessage: String): String {
+        var hasEscape = false
+        for (i in (start + 1) until (end - 1)) {
+            if (bytes[i] == '\\'.code.toByte()) {
+                hasEscape = true
+                break
+            }
+        }
+        if (!hasEscape) {
+            return String(bytes, start + 1, end - start - 2, Charsets.UTF_8)
+        }
+        val literal = String(bytes, start, end - start, Charsets.UTF_8)
+        return try {
+            JSONTokener(literal).nextValue() as? String ?: throw IOException(invalidMessage)
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            throw IOException(invalidMessage, e)
+        }
+    }
+
+    private fun scanTopLevelJsonObject(bytes: ByteArray, len: Int, invalidMessage: String): List<JsonTopLevelEntry> {
+        var p = skipJsonWhitespace(bytes, len, 0)
+        if (p >= len || bytes[p] != '{'.code.toByte()) throw IOException(invalidMessage)
+        p = skipJsonWhitespace(bytes, len, p + 1)
+        if (p >= len) throw IOException(invalidMessage)
+        if (bytes[p] == '}'.code.toByte()) {
+            p = skipJsonWhitespace(bytes, len, p + 1)
+            if (p != len) throw IOException(invalidMessage)
+            return emptyList()
+        }
+        val entries = ArrayList<JsonTopLevelEntry>(8)
+        while (true) {
+            val entryStart = p
+            val keyEnd = scanJsonString(bytes, len, entryStart, invalidMessage)
+            val key = decodeJsonString(bytes, entryStart, keyEnd, invalidMessage)
+            p = skipJsonWhitespace(bytes, len, keyEnd)
+            if (p >= len || bytes[p] != ':'.code.toByte()) throw IOException(invalidMessage)
+            val valueStart = skipJsonWhitespace(bytes, len, p + 1)
+            val valueEnd = scanJsonValue(bytes, len, valueStart, invalidMessage)
+            entries.add(JsonTopLevelEntry(key, entryStart, valueStart, valueEnd))
+            p = skipJsonWhitespace(bytes, len, valueEnd)
+            if (p >= len) throw IOException(invalidMessage)
+            when (bytes[p].toInt()) {
+                ','.code -> {
+                    p = skipJsonWhitespace(bytes, len, p + 1)
+                    if (p >= len || bytes[p] == '}'.code.toByte()) throw IOException(invalidMessage)
+                }
+                '}'.code -> {
+                    p = skipJsonWhitespace(bytes, len, p + 1)
+                    if (p != len) throw IOException(invalidMessage)
+                    return entries
+                }
+                else -> throw IOException(invalidMessage)
+            }
+        }
+    }
 
     private val gitReads = setOf("status", "config", "branches", "diff", "log",
         "commit/details", "commit/diff", "commit/content")
