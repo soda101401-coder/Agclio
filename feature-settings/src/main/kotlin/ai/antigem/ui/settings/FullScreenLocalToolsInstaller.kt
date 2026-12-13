@@ -250,7 +250,10 @@ fun FullScreenLocalToolsInstaller(
                         icon = DsRoundedIcons.Runtime,
                         title = debian.title,
                         leading = { LinuxDistroBrandLogo(debian.name) },
-                        tag = "${stringResource(R.string.linux_independent_no_root)} · 默认推荐",
+                        tag = stringResource(
+                            R.string.linux_independent_recommended_tag,
+                            stringResource(R.string.linux_independent_no_root)
+                        ),
                         description = when (debianStatus?.phase) {
                             LinuxInstallPhase.DOWNLOADING -> linuxInstallLabel(debianStatus, fallback = "")
                             LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
