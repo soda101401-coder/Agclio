@@ -202,11 +202,14 @@ private fun FileExplorerBody(
         val (key, target) = navRequest ?: return@LaunchedEffect
         if (key != stateKey) return@LaunchedEffect
         ExplorerNav.consume()
-        // "Show in Files" points at the bridge's machine: a tab on it (with tabs), or the bridge side
-        if (state.side != ExplorerSide.BRIDGE) {
-            val t = state.tabs.indexOfFirst { it.side == ExplorerSide.BRIDGE }
+        val targetSide = if (
+            !ai.antigem.data.local.RustPublicServices.isManagedFilePath(target) &&
+            (target.startsWith("/storage/") || target.startsWith("/sdcard/"))
+        ) ExplorerSide.PHONE else ExplorerSide.BRIDGE
+        if (state.side != targetSide) {
+            val t = state.tabs.indexOfFirst { it.side == targetSide }
             if (state.multiTab && t >= 0) { state.activeTab = t; state.saveTabs() }
-            state.side = ExplorerSide.BRIDGE; state.history.clear(); state.loaded = false
+            state.side = targetSide; state.history.clear(); state.loaded = false
         }
         if (!state.loaded) state.path = target
         val from = if (state.loaded) state.path else null
