@@ -318,6 +318,8 @@ internal fun ChatTopBar(
                     contextHudState.modelId = activeModelId
                     contextHudState.projectName = displayedProjectName
                     contextHudState.contextState = contextState
+                    contextHudState.sessionUsage = sessionUsage
+                    contextHudState.agentStatus = agentEntries.firstOrNull { it.agent == activeAgent }
                     contextHudState.canCompact = canCompactContext
                     contextHudState.onCompact = { viewModel.sendMessage("/compact") }
                     contextHudState.onOpenModelPicker = {
@@ -325,6 +327,9 @@ internal fun ChatTopBar(
                         onOpenModelPicker()
                     }
                     contextHudState.onOpenTelemetry = onOpenChatTelemetry
+                    contextHudState.onOpenNativeReview = onOpenNativeReview
+                    contextHudState.onOpenNativeTerminals = onOpenNativeTerminals
+                    contextHudState.onOpenLocalServerOutput = onOpenLocalServerOutput
                 }
                 if (sessionStatsOpen) {
                     ChatTopBarSessionStatsSheet(

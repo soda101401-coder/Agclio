@@ -3,11 +3,13 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ContextWindowState
+import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.ui.agents.AgentStatusEntry
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRollingText
@@ -59,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,7 +83,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.pow
 
 /**
- * Shared state driving the 1:1 continuous finger-morphing top-bar capsule <-> Context HUD card.
+ * Shared state driving the 1:1 continuous finger-morphing top-bar capsule <-> Agent Runtime HUD card.
  */
 internal class TopBarContextHudState(
     val progress: Animatable<Float, AnimationVector1D> = Animatable(0f),
@@ -93,16 +96,21 @@ internal class TopBarContextHudState(
     var modelId by mutableStateOf<String?>(null)
     var projectName by mutableStateOf("")
     var contextState by mutableStateOf(ContextWindowState.EMPTY)
+    var sessionUsage by mutableStateOf(SessionUsageSummary.EMPTY)
+    var agentStatus by mutableStateOf<AgentStatusEntry?>(null)
     var canCompact by mutableStateOf(false)
     var collapsedWidthDp by mutableStateOf(128.dp)
     var onCompact: () -> Unit = {}
     var onOpenModelPicker: () -> Unit = {}
     var onOpenTelemetry: () -> Unit = {}
+    var onOpenNativeReview by mutableStateOf<(() -> Unit)?>(null)
+    var onOpenNativeTerminals by mutableStateOf<(() -> Unit)?>(null)
+    var onOpenLocalServerOutput: () -> Unit = {}
 }
 
 /**
  * 1:1 finger-tracking downward drag on the center top-bar capsule/title that continuously morphs
- * it into the elevated Context HUD card.
+ * it into the elevated Agent Runtime HUD card.
  * Coexists cleanly with horizontal swipe and tap/long-press gestures on the capsule.
  */
 internal fun Modifier.topBarPullDownContextHud(
@@ -172,8 +180,9 @@ internal fun Modifier.topBarPullDownContextHud(
 
 /**
  * Full-screen overlay hosted inside ChatScreenScaffold's DsMaterialHost so the morphing capsule
- * continuously interpolates width, content-hugging height, corner radius, unified sheet scrim,
- * and grouped Agclio V1 body content 1:1 with the user's finger.
+ * continuously interpolates width, content-hugging height, corner radius, unified sheet scrim
+ * (exact AppMotion.Sheet.scrimAlpha draw-phase curve), and non-redundant Agent Runtime HUD body
+ * 1:1 with the user's finger.
  */
 @Composable
 internal fun TopBarMorphingContextHudOverlay(
@@ -208,7 +217,7 @@ internal fun TopBarMorphingContextHudOverlay(
         val targetExpandedH = if (measuredExpandedHeightPx > 0) {
             with(density) { measuredExpandedHeightPx.toDp() }.coerceAtLeast(168.dp)
         } else {
-            212.dp
+            218.dp
         }
         val cardH = lerp(40.dp, targetExpandedH, t) + (over * 18f).dp
         val corner = lerp(20.dp, AgclioDesign.radii.sheet, t)
@@ -219,11 +228,16 @@ internal fun TopBarMorphingContextHudOverlay(
         val bodyShiftPx = with(density) { (-6).dp.toPx() } * (1f - bodyAlpha)
         val dragRangePx = with(density) { 170.dp.toPx() }
 
-        // Unified ease-out scrim curve matching DsBottomSheet
+        // Draw-phase unified scrim matching DsBottomSheet (AppMotion.Sheet.scrimAlpha)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = AppMotion.Sheet.scrimAlpha(t, isDark)))
+                .drawBehind {
+                    val alpha = AppMotion.Sheet.scrimAlpha(t, isDark)
+                    if (alpha > 0.002f) {
+                        drawRect(Color.Black.copy(alpha = alpha))
+                    }
+                }
                 .then(
                     if (t > 0.35f) {
                         Modifier.clickable(
@@ -235,7 +249,7 @@ internal fun TopBarMorphingContextHudOverlay(
                 )
         )
 
-        // Elevated Context HUD Card (opaque elevated surface with subtle specular rim & hairline)
+        // Elevated Agent Runtime HUD Card
         val tintedCard = dsMaterialCardColor(cardBase)
         val cardFill = tintedCard.copy(alpha = tintedCard.alpha.coerceAtLeast(if (isDark) 0.95f else 0.98f))
         val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f)
@@ -306,7 +320,7 @@ internal fun TopBarMorphingContextHudOverlay(
                     }
                     .padding(horizontal = 14.dp),
             ) {
-                // Anchored 40dp capsule header row matching the resting pill pixel-for-pixel
+                // Anchored 40dp capsule header row: Agent identity on left, live health pill on right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -350,10 +364,35 @@ internal fun TopBarMorphingContextHudOverlay(
                     }
                     if (t >= 0.22f) {
                         Spacer(Modifier.weight(1f))
-                        if (!state.modelId.isNullOrBlank()) {
+                        val statusEntry = state.agentStatus
+                        if (statusEntry != null) {
+                            Row(
+                                modifier = Modifier
+                                    .graphicsLayer { alpha = bodyAlpha }
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
+                                    .background(dsSoftSelectedFill())
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.5.dp)
+                                        .clip(CircleShape)
+                                        .background(statusEntry.color)
+                                )
+                                Text(
+                                    text = statusEntry.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else if (!state.modelId.isNullOrBlank()) {
                             Box(
                                 modifier = Modifier
-                                    .padding(start = 8.dp, end = 6.dp)
                                     .graphicsLayer { alpha = bodyAlpha }
                                     .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(dsSoftSelectedFill())
@@ -369,36 +408,10 @@ internal fun TopBarMorphingContextHudOverlay(
                                 )
                             }
                         }
-                        if (t > 0.45f) {
-                            val collapseInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .graphicsLayer { alpha = bodyAlpha }
-                                    .size(28.dp)
-                                    .pressScaleFeedback(collapseInteraction)
-                                    .clip(CircleShape)
-                                    .background(dsSoftSelectedFill())
-                                    .clickable(
-                                        interactionSource = collapseInteraction,
-                                        indication = LocalIndication.current,
-                                        enabled = bodyInteractive,
-                                        role = Role.Button,
-                                        onClick = dismissHud,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Up,
-                                    contentDescription = stringResource(R.string.agent_tool_call_card_collapse),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                        }
                     }
                 }
 
-                // Smoothly revealed grouped Context HUD body
+                // Smoothly revealed Agent Runtime HUD body
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -409,7 +422,7 @@ internal fun TopBarMorphingContextHudOverlay(
                         .padding(top = 6.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // 1. Unified inset info group: Context meter + Active workspace
+                    // 1. Unified inset card: Context window (clickable -> Telemetry) + Live telemetry / engine detail
                     val ctx = state.contextState
                     val fraction = ctx.usageFraction
                     val used = ctx.currentTokens.value
@@ -423,10 +436,11 @@ internal fun TopBarMorphingContextHudOverlay(
                     val metricText = when {
                         ctx.isCompacting -> stringResource(R.string.agclio_context_compacting)
                         used != null && max != null && fraction != null ->
-                            "${formatHudTokens(used)} / ${formatHudTokens(max)} · ${(fraction * 100f).toInt()}%"
-                        used != null -> formatHudTokens(used)
+                            "${formatHudTokens(used.toLong())} / ${formatHudTokens(max.toLong())} · ${(fraction * 100f).toInt()}%"
+                        used != null -> formatHudTokens(used.toLong())
                         else -> "0%"
                     }
+                    val contextRowInteraction = remember { MutableInteractionSource() }
 
                     Column(
                         modifier = Modifier
@@ -434,10 +448,19 @@ internal fun TopBarMorphingContextHudOverlay(
                             .clip(insetGroupShape)
                             .background(insetGroupBg),
                     ) {
-                        // Context window section
+                        // Context meter section (tap opens full telemetry sheet)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = contextRowInteraction,
+                                    indication = LocalIndication.current,
+                                    enabled = bodyInteractive,
+                                    role = Role.Button,
+                                ) {
+                                    dismissHud()
+                                    state.onOpenTelemetry()
+                                }
                                 .padding(horizontal = 13.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -499,6 +522,13 @@ internal fun TopBarMorphingContextHudOverlay(
                                             color = dsOnHighContrastFill(),
                                         )
                                     }
+                                } else {
+                                    Icon(
+                                        imageVector = DsRoundedIcons.Right,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(13.dp),
+                                    )
                                 }
                             }
                             DsProgress(
@@ -510,56 +540,153 @@ internal fun TopBarMorphingContextHudOverlay(
 
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = 13.dp))
 
-                        // Active workspace row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 13.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Folder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            DsRollingText(
-                                text = state.projectName,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        // Live session telemetry summary OR engine health detail & quick action
+                        val usage = state.sessionUsage
+                        val totalSessionTokens = usage.totalInputTokens + usage.totalOutputTokens
+                        val hasUsage = usage.totalRequests > 0 || totalSessionTokens > 0L
+                        val statusEntry = state.agentStatus
+
+                        if (hasUsage) {
+                            val thirdLabel = when {
+                                usage.totalCostUsd != null -> "估算费用"
+                                !usage.quotaDeltaLabel.isNullOrBlank() -> "额度变动"
+                                else -> "累计耗时"
+                            }
+                            val thirdValue = when {
+                                usage.totalCostUsd != null -> String.format("$%.2f", usage.totalCostUsd)
+                                !usage.quotaDeltaLabel.isNullOrBlank() -> usage.quotaDeltaLabel.orEmpty()
+                                usage.totalDurationMs > 0L -> formatHudDuration(usage.totalDurationMs)
+                                else -> "--"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                HudTelemetryCell(
+                                    label = "请求轮次",
+                                    value = if (usage.totalRequests > 0) "${usage.totalRequests} 轮" else "--",
+                                    modifier = Modifier.weight(1f),
+                                )
+                                HudTelemetryCell(
+                                    label = "会话消耗",
+                                    value = if (totalSessionTokens > 0L) formatHudTokens(totalSessionTokens) else "--",
+                                    modifier = Modifier.weight(1f),
+                                )
+                                HudTelemetryCell(
+                                    label = thirdLabel,
+                                    value = thirdValue,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        } else {
+                            val detailText = statusEntry?.detail?.takeIf { it.isNotBlank() }
+                                ?: if (statusEntry?.isReady == true) {
+                                    "${state.agentLabel} 运行时已就绪"
+                                } else {
+                                    statusEntry?.label ?: state.agentLabel
+                                }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = detailText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                val quickAction = statusEntry?.action
+                                if (quickAction != null) {
+                                    val actionInteraction = remember { MutableInteractionSource() }
+                                    Box(
+                                        modifier = Modifier
+                                            .pressScaleFeedback(actionInteraction)
+                                            .clip(RoundedCornerShape(AgclioDesign.radii.pill))
+                                            .background(dsHighContrastFill())
+                                            .clickable(
+                                                interactionSource = actionInteraction,
+                                                indication = LocalIndication.current,
+                                                enabled = bodyInteractive,
+                                                role = Role.Button,
+                                            ) {
+                                                dismissHud()
+                                                quickAction.onClick()
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = quickAction.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = dsOnHighContrastFill(),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    // 2. Primary + Secondary pill action pair
+                    // 2. Exclusive workbench dock (zero overlap with bottom composer)
+                    val reviewAction = state.onOpenNativeReview
+                    val terminalAction = state.onOpenNativeTerminals
+                    val hasNativeWorkbench = reviewAction != null || terminalAction != null
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        HudActionPill(
-                            label = stringResource(R.string.agclio_capsule_action_model),
-                            icon = DsRoundedIcons.Model,
-                            primary = true,
+                        if (reviewAction != null) {
+                            HudWorkbenchTile(
+                                label = "变更 Diff",
+                                icon = DsRoundedIcons.Diff,
+                                enabled = bodyInteractive,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    dismissHud()
+                                    reviewAction()
+                                },
+                            )
+                        }
+                        if (terminalAction != null) {
+                            HudWorkbenchTile(
+                                label = "本地终端",
+                                icon = DsRoundedIcons.Terminal,
+                                enabled = bodyInteractive,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    dismissHud()
+                                    terminalAction()
+                                },
+                            )
+                        }
+                        if (!hasNativeWorkbench) {
+                            HudWorkbenchTile(
+                                label = "遥测详情",
+                                icon = DsRoundedIcons.Context,
+                                enabled = bodyInteractive,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    dismissHud()
+                                    state.onOpenTelemetry()
+                                },
+                            )
+                        }
+                        HudWorkbenchTile(
+                            label = "服务日志",
+                            icon = DsRoundedIcons.Server,
                             enabled = bodyInteractive,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 dismissHud()
-                                state.onOpenModelPicker()
-                            },
-                        )
-                        HudActionPill(
-                            label = stringResource(R.string.agclio_context_long_press),
-                            icon = DsRoundedIcons.Context,
-                            primary = false,
-                            enabled = bodyInteractive,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                dismissHud()
-                                state.onOpenTelemetry()
+                                state.onOpenLocalServerOutput()
                             },
                         )
                     }
@@ -590,54 +717,92 @@ internal fun TopBarMorphingContextHudOverlay(
 }
 
 @Composable
-private fun HudActionPill(
+private fun HudTelemetryCell(
     label: String,
-    icon: ImageVector,
-    primary: Boolean,
-    onClick: () -> Unit,
+    value: String,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
 ) {
-    val bg = if (primary) dsHighContrastFill() else dsSoftSelectedFill()
-    val fg = if (primary) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
-    val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
-    val chipInteraction = remember { MutableInteractionSource() }
-    Row(
-        modifier = modifier
-            .height(40.dp)
-            .pressScaleFeedback(chipInteraction)
-            .clip(pillShape)
-            .background(bg)
-            .clickable(
-                interactionSource = chipInteraction,
-                indication = LocalIndication.current,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(16.dp),
-        )
         Text(
             text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        DsRollingText(
+            text = value,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
-            color = fg,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-private fun formatHudTokens(tokens: Int): String = when {
-    tokens >= 1_000_000 -> String.format("%.1fM", tokens / 1_000_000f)
-    tokens >= 1_000 -> String.format("%.1fk", tokens / 1_000f)
+@Composable
+private fun HudWorkbenchTile(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val isDark = isAppInDarkTheme()
+    val tileBg = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.075f else 0.05f)
+    val tileShape = RoundedCornerShape(AgclioDesign.radii.md)
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .pressScaleFeedback(interaction)
+            .clip(tileShape)
+            .background(tileBg)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun formatHudTokens(tokens: Long): String = when {
+    tokens >= 1_000_000L -> String.format("%.1fM", tokens / 1_000_000f)
+    tokens >= 1_000L -> String.format("%.1fk", tokens / 1_000f)
     else -> tokens.toString()
+}
+
+private fun formatHudDuration(durationMs: Long): String {
+    if (durationMs < 1_000L) return "${durationMs}ms"
+    val seconds = durationMs / 1000.0
+    return if (seconds < 60.0) {
+        String.format("%.1fs", seconds)
+    } else {
+        val mins = (seconds / 60).toInt()
+        val remSec = (seconds % 60).toInt()
+        "${mins}m${remSec}s"
+    }
 }
