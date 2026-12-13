@@ -77,6 +77,8 @@
     <string name="file_details_dialog_parent_directory">"上级目录"</string>
     <string name="file_details_dialog_size">"大小"</string>
     <string name="file_details_dialog_last_modified">"最后修改时间"</string>
+    <string name="chat_file_choose_again">找不到文件或没有读取权限。请在系统文件选择器中重新选择要打开的文件。</string>
+    <string name="chat_file_select_document">选择文件</string>
     <string name="file_link_handler_file">"。%1$s 文件"</string>
     <string name="file_link_handler_loading_details">正在读取文件详情…</string>
     <string name="file_link_handler_metadata_unavailable">无法获取</string>

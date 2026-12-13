@@ -56,7 +56,6 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -248,119 +247,6 @@ internal fun EntryActionsSheet(
             SheetRow(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_duplicate), onClick = onDuplicate)
             SheetRow(DsRoundedIcons.Link, stringResource(R.string.explorer_dialogs_copy_path), entry.path, onClick = onCopyPath)
             SheetRow(DsRoundedIcons.About, stringResource(R.string.explorer_dialogs_details), onClick = onDetails)
-        }
-    }
-}
-
-// ---------------- open with ----------------
-
-internal data class OpenOption(val choice: OpenChoice, val icon: ImageVector, val title: String, val subtitle: String, val recommended: Boolean, val warn: Boolean = false)
-
-/** [contentIsText]: what the file's bytes say, when known; otherwise the extension decides. */
-@Composable
-private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentIsText: Boolean? = null, allowPreview: Boolean = true, nativeDocumentPreview: Boolean = false): List<OpenOption> {
-    val k = entry.kind
-    val textual = contentIsText ?: k.isTextual
-    val ide = if (!ideAvailable) null else when {
-        textual -> OpenOption(OpenChoice.IDE, DsRoundedIcons.Code, stringResource(R.string.workspace_file_editor), stringResource(R.string.workspace_file_edit_in_ide), recommended = true)
-        // pictures and videos have AntiGem's own viewer and player
-        k == FileKind.IMAGE || k == FileKind.VIDEO || k == FileKind.APK || k == FileKind.PDF -> null
-        else -> OpenOption(OpenChoice.IDE, DsRoundedIcons.Code, stringResource(R.string.workspace_file_editor), stringResource(R.string.workspace_file_non_text_warning), recommended = false, warn = true)
-    }
-    val external = OpenOption(
-        OpenChoice.EXTERNAL,
-        when (k) {
-            FileKind.VIDEO -> DsRoundedIcons.Play
-            FileKind.AUDIO -> DsRoundedIcons.AudioWave
-            FileKind.IMAGE -> DsRoundedIcons.Image
-            FileKind.PDF -> DsRoundedIcons.File
-            FileKind.APK -> DsRoundedIcons.Package
-            else -> DsRoundedIcons.External
-        },
-        when (k) {
-            FileKind.VIDEO -> stringResource(R.string.workspace_file_video_player)
-            FileKind.AUDIO -> stringResource(R.string.workspace_file_music_player)
-            FileKind.IMAGE -> stringResource(R.string.workspace_file_gallery)
-            FileKind.PDF -> stringResource(R.string.workspace_file_pdf_reader)
-            FileKind.APK -> stringResource(R.string.workspace_file_install_app)
-            FileKind.DOCUMENT -> stringResource(R.string.workspace_file_document_app)
-            else -> stringResource(R.string.workspace_file_another_app)
-        },
-        stringResource(R.string.workspace_file_pick_app),
-        recommended = !textual
-    )
-    val preview = when {
-        !allowPreview -> null
-        nativeDocumentPreview && (k == FileKind.PDF || FileKinds.extOf(entry.name) == "apk") -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Eye, stringResource(R.string.workspace_file_preview), stringResource(R.string.agclio_artifact_native_preview), recommended = true)
-        k == FileKind.MARKDOWN -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Eye, stringResource(R.string.workspace_file_preview), stringResource(R.string.workspace_file_rendered_markdown), recommended = false)
-        k == FileKind.VIDEO -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Play, stringResource(R.string.workspace_file_play_agclio), stringResource(R.string.workspace_file_player_features), recommended = true)
-        k == FileKind.IMAGE && !textual -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Image, stringResource(R.string.workspace_file_view_agclio), stringResource(R.string.workspace_file_viewer_features), recommended = true)
-        FileKinds.isBrowsableArchive(entry.name) -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Package, stringResource(R.string.workspace_file_view_contents), stringResource(R.string.workspace_file_preview_archive), recommended = k == FileKind.ARCHIVE)
-        else -> null
-    }
-    // sending the file to another app is always offered, last
-    val share = OpenOption(OpenChoice.SHARE, DsRoundedIcons.Share, stringResource(R.string.workspace_file_share), stringResource(R.string.workspace_file_share_app), recommended = false)
-    val list = listOfNotNull(ide, preview, external, share)
-    // exactly one recommendation, and it goes first
-    val rec = list.firstOrNull { it.recommended } ?: list.first()
-    return listOf(rec.copy(recommended = true)) + list.filter { it !== rec }.map { it.copy(recommended = false) }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun OpenWithSheet(
-    entry: ExplorerEntry,
-    ideAvailable: Boolean,
-    onChoose: (OpenChoice, Boolean) -> Unit,
-    onDismiss: () -> Unit,
-    contentIsText: Boolean? = null,
-    allowPreview: Boolean = true,
-    nativeDocumentPreview: Boolean = false
-) {
-    val options = openOptionsFor(entry, ideAvailable, contentIsText, allowPreview, nativeDocumentPreview)
-    val ext = FileKinds.extOf(entry.name)
-    var remember by remember { mutableStateOf(false) }
-    val canRemember = ext.isNotBlank() && entry.kind != FileKind.APK
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = AgclioDesign.spacing.lg).padding(bottom = AgclioDesign.spacing.xl)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                EntryIcon(entry, 44.dp, thumbnails = true)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.explorer_dialogs_open_with), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(entry.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            DsSettingsGroup(options.size) { index ->
-                val o = options[index]
-                DsSettingsRow(
-                    title = o.title,
-                    subtitle = o.subtitle,
-                    leading = {
-                        Icon(o.icon, null,
-                            tint = if (o.warn) MaterialTheme.colorScheme.error else DsRoundedIcons.foreground(),
-                            modifier = Modifier.size(DsRoundedIcons.settingsSize))
-                    },
-                    trailingText = if (o.recommended) stringResource(R.string.explorer_dialogs_recommended) else null,
-                    onClick = { onChoose(o.choice, remember && canRemember && o.choice != OpenChoice.SHARE) }
-                )
-            }
-            if (canRemember) {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                        .padding(vertical = AgclioDesign.spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsCheckbox(checked = remember, onCheckedChange = { remember = it })
-                    Text(stringResource(R.string.explorer_dialogs_always_open_files_this_way, ext.toString()),
-                        style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f).clickable { remember = !remember })
-                }
-            }
         }
     }
 }

@@ -366,26 +366,6 @@ internal fun rememberChatLinkHandlers(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-    val fileLinkOpener = ai.antigem.ui.files.rememberFileLinkOpener(
-        onOpenedInIde = onNavigateToIde,
-        onPreviewMarkdown = { mdPath ->
-            scope.launch {
-                val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val f = File(mdPath)
-                    if (f.isFile && f.canRead()) runCatching { f.readText() }.getOrNull()
-                    else IdeApiClient.readFile(mdPath)
-                }
-                if (content != null) onPreviewMarkdown(mdPath to content)
-                else AppToastHelper.showToast(context.getString(R.string.workspace_file_cannot_read, File(mdPath).name), ChatToastType.ERROR)
-            }
-        },
-        onShowFolder = onNavigateToFiles?.let { showFiles ->
-            { folder: String ->
-                ai.antigem.data.files.ExplorerNav.open("screen", folder)
-                showFiles()
-            }
-        }
-    )
     val linkWorkspace = currentConv?.workingDirectory?.takeIf { it.isNotBlank() } ?: currentConv?.workspaceUri
     val activeIdeProject by IdeDaemonManager.activeProject.collectAsState()
     val cloudProjectsForLinks by ai.antigem.data.agent.agy.AgyCloud.projects.collectAsState()
@@ -395,132 +375,109 @@ internal fun rememberChatLinkHandlers(
     }
     val localFileLinks = currentConv?.let { !it.isCloud && (!it.paseo || linkRuntimeId != null) } == true &&
         !AuthPreferences.isRemoteEndpoint()
-    // 当模型只输出文件名或相对子路径（如 ChatStyle.kt、ui/chat/ChatScreen.kt）时，
-    // 先检查直接拼接路径；若不存在则在当前工作区中按路径后缀/文件名自动定位真实文件。
-    suspend fun resolveRelativeFallback(rawPath: String, directPath: String, searchRoot: String?): String {
-        val trimmed = rawPath.trim()
-        if (trimmed.isEmpty() || trimmed.startsWith("/") || trimmed.startsWith("~")) return directPath
-        if (ai.antigem.data.files.FileProbe.probe(directPath) !is ai.antigem.data.files.FileProbe.Result.Unavailable) {
-            return directPath
+    val fileConnection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+    val remoteFiles = AuthPreferences.isRemoteEndpoint()
+    val currentOwner by rememberUpdatedState(Triple(currentConv?.id, linkWorkspace, linkRuntimeId))
+    val owner = currentOwner
+    val openDocument = key(owner, fileConnection) {
+        rememberChatDocumentAccess {
+            owner == currentOwner && fileConnection == ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         }
-        val rootDir = searchRoot?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return directPath
-        val wantDir = trimmed.endsWith("/")
-        val normalized = trimmed.removePrefix("./").trimEnd('/')
-        if (normalized.isEmpty()) return directPath
-        val rootName = rootDir.substringAfterLast('/')
-        if (rootName.isNotEmpty() && normalized.startsWith("$rootName/", ignoreCase = true)) {
-            val stripped = "$rootDir/${normalized.substring(rootName.length + 1)}"
-            if (ai.antigem.data.files.FileProbe.probe(stripped) !is ai.antigem.data.files.FileProbe.Result.Unavailable) {
-                return stripped
-            }
-        }
-        val candidates = ai.antigem.data.files.FileExplorerApi.searchFileNames(
-            dir = rootDir,
-            query = normalized,
-            limit = 50,
-            filesOnly = !wantDir
-        )
-        val suffix = "/$normalized"
-        val best = candidates
-            .filter { if (wantDir) it.isDir else !it.isDir }
-            .mapNotNull { entry ->
-                val clean = entry.path.trimEnd('/')
-                val score = when {
-                    clean.endsWith(suffix, ignoreCase = false) -> 0
-                    clean.endsWith(suffix, ignoreCase = true) -> 1
-                    !normalized.contains('/') && entry.name.equals(normalized, ignoreCase = false) -> 2
-                    !normalized.contains('/') && entry.name.equals(normalized, ignoreCase = true) -> 3
-                    else -> return@mapNotNull null
+    }
+    val fileLinkOpener = key(owner, fileConnection) {
+        val previewScope = rememberCoroutineScope()
+        ai.antigem.ui.files.rememberFileLinkOpener(
+            onOpenedInIde = onNavigateToIde,
+            onPreviewMarkdown = { mdPath ->
+                val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+                previewScope.launch {
+                    val content = try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            if (connection != ai.antigem.data.local.RustPublicServices.editorConnectionScope()) return@withContext null
+                            if (!AuthPreferences.isRemoteEndpoint() && !ai.antigem.data.local.RustPublicServices.isManagedFilePath(mdPath))
+                                File(mdPath).readText()
+                            else IdeApiClient.readFile(mdPath)
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) { null }
+                    if (connection != ai.antigem.data.local.RustPublicServices.editorConnectionScope()) return@launch
+                    if (content != null) onPreviewMarkdown(mdPath to content)
+                    else AppToastHelper.showToast(context.getString(R.string.workspace_file_cannot_read, File(mdPath).name), ChatToastType.ERROR)
                 }
-                Triple(score, clean.length, entry.path)
+            },
+            onShowFolder = onNavigateToFiles?.let { showFiles ->
+                { folder: String ->
+                    ai.antigem.data.files.ExplorerNav.open("screen", folder)
+                    showFiles()
+                }
             }
-            .minWithOrNull(compareBy<Triple<Int, Int, String>>({ it.first }, { it.second }))
-        return best?.third ?: directPath
+        )
     }
-
-    fun localDirExists(rawDir: String?, runtime: ai.antigem.data.local.RuntimeEnvironment?): Boolean {
-        val clean = rawDir?.removePrefix("file://")?.trim()?.takeIf { it.isNotBlank() } ?: return false
-        val hostMapped = ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, clean)
-        if (File(hostMapped).isDirectory) return true
-        if (runtime != null) {
-            val guestHost = ai.antigem.data.local.RuntimeEnvironments.guestHostFile(context, runtime, clean)
-            if (guestHost?.isDirectory == true) return true
-        }
-        return false
+    fun validateOwner() {
+        if (owner != currentOwner || fileConnection != ai.antigem.data.local.RustPublicServices.editorConnectionScope())
+            throw java.io.IOException("会话或连接已切换，请重新打开文件。")
     }
-
-    fun rebaseStaleProjectPath(rawAbsPath: String, activeProjectPath: String?): String? {
-        val activeClean = activeProjectPath?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return null
-        val hostDirect = ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, rawAbsPath)
-        if (File(hostDirect).exists()) return null
-        val hostRoot = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context).absolutePath.trimEnd('/') + "/"
-        if (!hostDirect.startsWith(hostRoot)) return null
-        val relAfterRoot = hostDirect.removePrefix(hostRoot)
-        val slash = relAfterRoot.indexOf('/')
-        if (slash <= 0 || slash >= relAfterRoot.length - 1) return null
-        val relInsideProject = relAfterRoot.substring(slash + 1)
-        val rebased = "$activeClean/$relInsideProject"
-        val rebasedHost = ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, rebased)
-        return if (File(rebasedHost).exists()) rebased else null
-    }
-
-    // All file-reference actions use the same session directory and runtime binding.
     suspend fun resolveFileReference(reference: ChatSourceReference, directoryHint: String? = null): String =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            if (!localFileLinks) {
-                val direct = resolveChatFileLink(reference.path, linkWorkspace)
-                val root = linkWorkspace?.removePrefix("file://")?.takeIf { it.isNotBlank() }
-                return@withContext resolveRelativeFallback(reference.path, direct, root)
-            }
-            val runtimeId = linkRuntimeId
-                ?: ai.antigem.data.local.RuntimeEnvironments.current(context).takeIf { it.isInstalled }?.id
-            val runtime = runtimeId?.let { ai.antigem.data.local.RuntimeEnvironments.byId(context, it) }
+            validateOwner()
+            if (!localFileLinks && (!remoteFiles || currentConv?.isCloud == true || currentConv?.paseo == true))
+                throw java.io.IOException("此文件属于其他主机，请从原会话的文件或下载入口打开。")
+            val runtime = if (localFileLinks) linkRuntimeId?.let {
+                ai.antigem.data.local.RuntimeEnvironments.byId(context, it)
+            } else null
             val home = runtime?.homePath
-            val activeProjectPath = activeIdeProject?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }
-            val sessionWorkspace = linkWorkspace?.takeIf { it.isNotBlank() }
-            val baseDir = when {
-                sessionWorkspace != null && localDirExists(sessionWorkspace, runtime) -> sessionWorkspace
-                activeProjectPath != null && localDirExists(activeProjectPath, runtime) -> activeProjectPath
-                sessionWorkspace != null -> sessionWorkspace
-                !home.isNullOrBlank() -> home
-                else -> ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context).absolutePath
-            }
-            if (home == null && (reference.path == "~" || reference.path.startsWith("~/"))) {
-                throw java.io.IOException("无法确认主目录所属的运行环境。")
-            }
-            // An unbound chat may list the children of a project explicitly named in this paragraph.
-            if (directoryHint != null && (baseDir.isBlank() || baseDir.removePrefix("file://").trimEnd('/') == home) &&
-                reference.path.isNotBlank() && '/' !in reference.path && reference.path !in setOf(".", "..", "~")
-            ) {
-                val hinted = resolveChatFileLink(reference.path, directoryHint, home)
-                val host = ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, hinted)
-                if (host != hinted && File(host).exists()) {
-                    return@withContext ai.antigem.data.local.RustPublicServices.chatFilePath(context, hinted, runtimeId)
+            val directory = chatBaseDirectory(linkWorkspace) ?: home
+            // ACP binds /workspace only for an untranslated host directory. Match its saved
+            // session identity and runtime, not a generic project or a newly selected IDE tab.
+            val binding by lazy {
+                val session = currentConv?.id?.let { viewModel.acpBackend.sessions.value[it]?.transcript }
+                directory?.takeIf { dir ->
+                    currentConv?.acpProvider != null && session != null && session.runtimeId == linkRuntimeId &&
+                        session.nativeSessionDirectory == dir && dir.startsWith("/") &&
+                        runtime != null && ai.antigem.data.local.RuntimeEnvironments.independentDistro(runtime) != null &&
+                        ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(context, runtime, dir) == dir &&
+                        File(dir).let { it.isDirectory && it.canExecute() && it.canonicalPath == dir }
                 }
             }
-            val rebasedAbs = if (reference.path.startsWith("/")) rebaseStaleProjectPath(reference.path, activeProjectPath) else null
-            val resolved = rebasedAbs ?: resolveChatFileLink(reference.path, baseDir, home)
-            val mapped = ai.antigem.data.local.RustPublicServices.chatFilePath(context, resolved, runtimeId)
-            val searchRoot = runCatching {
-                ai.antigem.data.local.RustPublicServices.chatFilePath(context, baseDir.removePrefix("file://"), runtimeId)
-            }.getOrNull()
-            val primary = resolveRelativeFallback(reference.path, mapped, searchRoot)
-            if (primary != mapped || activeProjectPath == null) return@withContext primary
-            val activeRoot = runCatching {
-                ai.antigem.data.local.RustPublicServices.chatFilePath(context, activeProjectPath, runtimeId)
-            }.getOrNull()
-            if (activeRoot != null && activeRoot != searchRoot &&
-                ai.antigem.data.files.FileProbe.probe(primary) is ai.antigem.data.files.FileProbe.Result.Unavailable
-            ) {
-                val altDirect = runCatching {
-                    ai.antigem.data.local.RustPublicServices.chatFilePath(
-                        context,
-                        resolveChatFileLink(reference.path, activeProjectPath, home),
-                        runtimeId
-                    )
-                }.getOrNull() ?: primary
-                resolveRelativeFallback(reference.path, altDirect, activeRoot)
-            } else primary
+            fun route(path: String): String {
+                if (!localFileLinks) return path
+                return ai.antigem.data.local.RustPublicServices.chatFilePath(
+                    context, if (path == "/workspace" || path.startsWith("/workspace/")) mapChatWorkspace(path, binding) else path, linkRuntimeId
+                )
+            }
+            val raw = reference.path
+            if (raw.isBlank()) throw java.io.IOException("没有文件路径，请使用完整路径。")
+            if (directoryHint != null && localFileLinks && directory == home &&
+                '/' !in raw && raw !in setOf(".", "..", "~")) {
+                val hinted = resolveChatFileLink(raw, directoryHint, home)
+                if (ai.antigem.data.local.RustPublicServices.sharedReadableFile(hinted) != null)
+                    return@withContext route(hinted)
+            }
+            val direct = route(resolveChatFileLink(raw, directory, home))
+            if (raw.startsWith("/") || raw.startsWith("~") || ".." in raw.split('/') || directory == null)
+                return@withContext direct
+            if (localFileLinks && !ai.antigem.data.local.RustPublicServices.isManagedFilePath(direct))
+                return@withContext direct
+            val root = route(directory).trimEnd('/')
+            if (root.isBlank() || !direct.startsWith("$root/") ||
+                localFileLinks && !ai.antigem.data.local.RustPublicServices.isManagedFilePath(root))
+                return@withContext direct
+            if (ai.antigem.data.files.FileProbe.probe(direct) !is ai.antigem.data.files.FileProbe.Result.Unavailable)
+                return@withContext direct
+            val query = raw.removePrefix("./").trimEnd('/')
+            if (query.isBlank()) return@withContext direct
+            val rootName = root.substringAfterLast('/')
+            if (query.startsWith("$rootName/")) {
+                val stripped = route("$root/" + query.substringAfter('/'))
+                if (ai.antigem.data.files.FileProbe.probe(stripped) !is ai.antigem.data.files.FileProbe.Result.Unavailable)
+                    return@withContext stripped
+            }
+            val wantDir = raw.endsWith("/")
+            val results = ai.antigem.data.files.FileExplorerApi.searchFileNames(root, query.substringAfterLast('/'), 50, !wantDir)
+            if (results.size >= 50) throw java.io.IOException("匹配结果太多，请使用包含目录的完整路径。")
+            val paths = results.filter { it.isDir == wantDir }.map { it.path }
+            uniqueChatMatch(root, query, paths)?.let(::route) ?: direct
         }
 
     fun withChatFile(rawUrl: String, directoryHint: String? = null, action: (String, ChatSourceReference) -> Unit) {
@@ -528,11 +485,14 @@ internal fun rememberChatLinkHandlers(
             try {
                 val reference = parseChatSourceReference(rawUrl)
                 val path = resolveFileReference(reference, directoryHint)
+                validateOwner()
                 if (path.isNotBlank()) action(path, reference)
+            } catch (e: ai.antigem.data.local.ChatDocumentRequired) {
+                if (owner == currentOwner && fileConnection == ai.antigem.data.local.RustPublicServices.editorConnectionScope())
+                    openDocument(null, e.displayName)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("ChatScreen", "Unable to resolve chat file link", e)
                 val fallback = context.getString(R.string.workspace_file_cannot_read, rawUrl)
                 AppToastHelper.showToast(ai.antigem.data.files.FileExplorerApi.localizeError(e.message, fallback), ChatToastType.ERROR)
             }
@@ -573,7 +533,7 @@ internal fun rememberChatLinkHandlers(
         }
     }
     val gitLinkScope = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
-    val fileLinkHandler = remember(scope, conversations, currentConv?.id, currentConv?.isCloud, linkWorkspace, linkRuntimeId, localFileLinks, activeIdeProject?.path, commitWorkspace, cloudCommitBaseUrl, gitLinkScope, listState, feedSize, isAtBottom) {
+    val fileLinkHandler = remember(scope, fileLinkOpener, fileConnection, currentConv?.acpProvider, conversations, currentConv?.id, currentConv?.isCloud, linkWorkspace, linkRuntimeId, localFileLinks, activeIdeProject?.path, commitWorkspace, cloudCommitBaseUrl, gitLinkScope, listState, feedSize, isAtBottom) {
         FileLinkHandler(
             previewWorkspace = if (localFileLinks) linkWorkspace else null,
             resolveMediaPath = if (localFileLinks) { raw -> resolveFileReference(parseChatSourceReference(raw)) } else null,
@@ -594,13 +554,15 @@ internal fun rememberChatLinkHandlers(
             },
             onOpenFile = { rawUrl ->
                 try {
-                    if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true) || rawUrl.startsWith("content://", true)) {
+                    if (rawUrl.startsWith("content://", true)) {
+                        openDocument(Uri.parse(rawUrl), "")
+                    } else if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true)) {
                         currentUriHandler.openUri(rawUrl)
                     } else {
                         withChatFile(rawUrl) { path, reference -> fileLinkOpener.open(path, reference.line, reference.column) }
                     }
                 } catch (e: Exception) {
-                    Log.e("ChatScreen", "Error opening file link $rawUrl", e)
+                    AppToastHelper.showToast("无法打开链接，请检查文件或网址。", ChatToastType.ERROR)
                 }
             },
             onOpenFileInDirectory = { rawUrl, directory ->
@@ -643,7 +605,7 @@ internal fun rememberChatLinkHandlers(
     val safeUriHandler = remember(currentUriHandler, fileLinkHandler) {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) {
-                if (uri.startsWith("file://", ignoreCase = true) || uri.startsWith("/")) {
+                if (uri.startsWith("file://", true) || uri.startsWith("content://", true) || uri.startsWith("/")) {
                     fileLinkHandler.onOpenFile(uri)
                 } else if (uri.startsWith("conversation://", ignoreCase = true)) {
                     val convId = uri.removePrefix("conversation://").substringBefore("#").substringBefore("/").trim()

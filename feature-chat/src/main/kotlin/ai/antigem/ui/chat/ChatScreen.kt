@@ -699,39 +699,3 @@ internal fun findSlashTrigger(text: CharSequence): SlashTrigger? {
 
 /** An `@file` mention being typed (no space after it yet): where its `@` is and the text after it. */
 internal data class MentionTrigger(val index: Int, val query: String)
-
-/**
- * A file link from a chat as a full path: a relative one ([Foo.kt](src/Foo.kt), as VS Code chats write them) is a file
- * in the chat's project folder (on the phone, or on the PC / server the bridge runs on).
- */
-internal data class ChatSourceReference(val path: String, val line: Int? = null, val column: Int = 1)
-
-private val SOURCE_LINE_FRAGMENT = Regex("""#L(\d+)(?:-L\d+)?$""", RegexOption.IGNORE_CASE)
-private val SOURCE_LINE_SUFFIX = Regex(""":(\d+)(?::(\d+))?$""")
-
-internal fun parseChatSourceReference(raw: String): ChatSourceReference {
-    val fileUri = raw.startsWith("file://", true)
-    val value = if (fileUri) raw.substring(7) else raw
-    val match = SOURCE_LINE_FRAGMENT.find(value) ?: SOURCE_LINE_SUFFIX.find(value)
-    val path = match?.let { value.substring(0, it.range.first) } ?: value
-    val line = match?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 }
-    val column = match?.groupValues?.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-    return ChatSourceReference(android.net.Uri.decode(path), line, column)
-}
-
-internal fun resolveChatFileLink(path: String, workspaceUri: String?, home: String? = null): String {
-    if (path.startsWith("/") || path.isBlank()) return path
-    if (path == "~" && home != null) return home
-    val homeRelative = home != null && path.startsWith("~/")
-    val base = (if (homeRelative) home else workspaceUri)?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return path
-    val relative = if (homeRelative) path.removePrefix("~/") else path
-    val parts = ArrayDeque(base.split('/').filter { it.isNotEmpty() })
-    for (seg in relative.split('/')) {
-        when (seg) {
-            "", "." -> {}
-            ".." -> if (parts.isNotEmpty()) parts.removeLast()
-            else -> parts.addLast(seg)
-        }
-    }
-    return "/" + parts.joinToString("/")
-}

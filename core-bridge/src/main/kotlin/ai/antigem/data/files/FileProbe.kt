@@ -28,7 +28,8 @@ object FileProbe {
         val file = File(path)
         // Managed files must use the Rust read/save contract (hash and environment markers).
         // Only external/cache files use direct Android access.
-        val managed = ai.antigem.data.local.RustPublicServices.isManagedFilePath(path)
+        val managed = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
+            ai.antigem.data.local.RustPublicServices.isManagedFilePath(path)
         if (!managed && runCatching { file.isDirectory && file.canRead() }.getOrDefault(false)) {
             return@withContext Result.Folder(path)
         }

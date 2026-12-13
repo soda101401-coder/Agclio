@@ -25,7 +25,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -202,7 +201,7 @@ internal fun UserMessageDocumentItem(
             .clickable {
                 if (attachment.reference && attachment.path.isNotBlank()) {
                     // a file on the agent's machine (sent by path): opened like any file link (encoded, the handler decodes)
-                    fileLinkHandler.onOpenFile(java.net.URLEncoder.encode(attachment.path, "UTF-8"))
+                    fileLinkHandler.onOpenFile(if (attachment.path.contains("://")) attachment.path else Uri.encode(attachment.path, "/"))
                     return@clickable
                 }
                 if (!attachment.localUri.isNullOrBlank() || !attachment.base64.isNullOrBlank()) {
@@ -218,8 +217,8 @@ internal fun UserMessageDocumentItem(
                         val file = HubMediaResolver.downloadBridgeFile(context, bridgeUrl, attachment.name)
                         if (file == null) {
                             AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, attachment.name), ChatToastType.ERROR)
-                        } else if (isText) {
-                            fileLinkHandler.onOpenFile(file.absolutePath)
+                        } else if (isText && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+                            fileLinkHandler.onOpenFile(Uri.encode(file.absolutePath, "/"))
                         } else {
                             try {
                                 val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -235,40 +234,12 @@ internal fun UserMessageDocumentItem(
                     }
                     return@clickable
                 }
-                if (isText) {
-                    val targetPath = when {
-                        attachment.path.isNotBlank() -> attachment.path
-                        !attachment.localUri.isNullOrBlank() -> attachment.localUri.orEmpty()
-                        else -> ""
-                    }
-                    if (targetPath.isNotBlank()) fileLinkHandler.onOpenFile(targetPath)
-                    else AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, attachment.name), ChatToastType.ERROR)
+                // A path-only binary has the same runtime ownership as a source link.
+                if (attachment.path.isNotBlank()) {
+                    val path = attachment.path
+                    fileLinkHandler.onOpenFile(if (path.contains("://")) path else Uri.encode(path, "/"))
                 } else {
-                    try {
-                        val uri = when {
-                            !attachment.localUri.isNullOrBlank() -> Uri.parse(attachment.localUri)
-                            attachment.path.isNotBlank() && File(attachment.path).exists() -> {
-                                val file = File(attachment.path)
-                                androidx.core.content.FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    file
-                                )
-                            }
-                            else -> null
-                        }
-                        if (uri != null) {
-                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(uri, attachment.mimeType ?: "*/*")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(intent, attachment.name))
-                        } else {
-                            AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, attachment.name), ChatToastType.ERROR)
-                        }
-                    } catch (e: Exception) {
-                        AppToastHelper.showToast(context.getString(R.string.message_bubble_cannot_open, e.message.orEmpty()), ChatToastType.ERROR)
-                    }
+                    AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, attachment.name), ChatToastType.ERROR)
                 }
             }
     ) {

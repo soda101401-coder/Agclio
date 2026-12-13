@@ -5,9 +5,10 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsFullScreenDialog
-import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.ui.text.style.TextOverflow
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.theme.AgclioDesign
@@ -46,7 +47,7 @@ data class FileDetailsInfo(
 )
 
 private fun fileDetailsReference(rawPath: String): FileDetailsInfo {
-    val cleanPath = rawPath.removePrefix("file://").substringBefore("#")
+    val cleanPath = rawPath.removePrefix("file://")
     val file = File(cleanPath)
     val ext = file.extension.lowercase(Locale.ROOT)
     return FileDetailsInfo(
@@ -88,10 +89,13 @@ fun FileDetailsDialog(
 ) {
     val context = LocalContext.current
     val reference = remember(filePath) { fileDetailsReference(filePath) }
-    val loaded = key(filePath) {
+    var expanded by rememberSaveable(filePath) { mutableStateOf(false) }
+    val loaded = if (!expanded) null else key(filePath) {
         produceState<FileDetailsInfo?>(initialValue = null) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val local = extractFileDetails(reference.fullPath)
+                val local = if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
+                    ai.antigem.data.local.RustPublicServices.isManagedFilePath(reference.fullPath)) reference
+                    else extractFileDetails(reference.fullPath)
                 if (local.exists) local
                 else ai.antigem.data.files.FileExplorerApi.stat(reference.fullPath).getOrNull()?.let { stat ->
                     local.copy(
@@ -111,11 +115,12 @@ fun FileDetailsDialog(
     // only text belongs in the editor; videos, PDFs, archives… get the app chooser
     val opensInIde = kind.isTextual
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+    DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.md),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
@@ -129,44 +134,31 @@ fun FileDetailsDialog(
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(AgclioDesign.iconSizes.lg),
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = details.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = if (details.extension.isNotBlank()) {
-                            stringResource(R.string.file_link_handler_file, details.extension)
-                        } else stringResource(R.string.file_link_handler_file_reference),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+                    Text(details.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                    SelectionContainer {
+                        Text(
+                            details.fullPath,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (expanded) Int.MAX_VALUE else 1,
+                            overflow = TextOverflow.MiddleEllipsis
+                        )
+                    }
                 }
+                DsIconButton(
+                    icon = if (expanded) DsRoundedIcons.Up else DsRoundedIcons.More,
+                    label = stringResource(if (expanded) R.string.agent_tool_call_card_collapse else R.string.text_selection_more),
+                    onClick = { expanded = !expanded }
+                )
             }
-
-            DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.file_link_handler_full_path),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(details.fullPath, style = AgclioDesign.typography.codeInline)
-                }
-            }
-
-            DsMorphingContent(
-                targetState = loaded == null,
-                modifier = Modifier.fillMaxWidth(),
-                label = "file_details_metadata"
-            ) { isLoading ->
-                if (isLoading) {
+            if (expanded) {
+                if (loaded == null) {
                     DsLoadingRow(stringResource(R.string.file_link_handler_loading_details))
                 } else {
                     val sizeText = details.sizeBytes?.let { android.text.format.Formatter.formatFileSize(context, it) }
                     val missing = stringResource(R.string.file_link_handler_metadata_unavailable)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                         FileLinkMetadataRow(stringResource(R.string.file_details_dialog_size), sizeText ?: missing)
                         details.lineCount?.let {
                             FileLinkMetadataRow(stringResource(R.string.file_link_handler_lines), it.toString())

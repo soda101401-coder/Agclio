@@ -77,6 +77,8 @@
     <string name="file_details_dialog_parent_directory">"Parent Directory"</string>
     <string name="file_details_dialog_size">"Size"</string>
     <string name="file_details_dialog_last_modified">"Last Modified"</string>
+    <string name="chat_file_choose_again">This file is missing or access has expired. Select the file on your device to open it.</string>
+    <string name="chat_file_select_document">Select file</string>
     <string name="file_link_handler_file">".%1$s file"</string>
     <string name="file_link_handler_loading_details">Reading file details…</string>
     <string name="file_link_handler_metadata_unavailable">Unavailable</string>

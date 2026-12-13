@@ -203,6 +203,7 @@ private fun FileExplorerBody(
         if (key != stateKey) return@LaunchedEffect
         ExplorerNav.consume()
         val targetSide = if (
+            !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
             !ai.antigem.data.local.RustPublicServices.isManagedFilePath(target) &&
             (target.startsWith("/storage/") || target.startsWith("/sdcard/"))
         ) ExplorerSide.PHONE else ExplorerSide.BRIDGE
