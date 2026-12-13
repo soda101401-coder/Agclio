@@ -378,12 +378,6 @@ internal fun MessageAnchorScrubber(
         val panelY = (20.dp + travel * (panelSelection.toFloat() / anchors.lastIndex.coerceAtLeast(1)) -
             panelHeight / 2).coerceIn(0.dp, (railHeight - panelHeight).coerceAtLeast(0.dp))
         val previewWidth = minOf(320.dp, screenWidth * .80f, (maxWidth - railWidth - 12.dp).coerceAtLeast(1.dp))
-        var dragHitTop by remember(listState) { mutableStateOf(0.dp) }
-        val idleHitHeight = minOf(64.dp, railHeight)
-        val restingHitTop = (thumbY - idleHitHeight / 2).coerceIn(0.dp, (railHeight - idleHitHeight).coerceAtLeast(0.dp))
-        val hitTop = if (dragging) dragHitTop else restingHitTop
-        val hitHeight = idleHitHeight
-        val latestHitTop by rememberUpdatedState(hitTop)
         val latestTravel by rememberUpdatedState(travel)
         Box(Modifier.height(railHeight).width(railWidth)) {
             val accessible = Modifier.semantics {
@@ -428,11 +422,12 @@ internal fun MessageAnchorScrubber(
                     tick(position, 3.5f, 28f, .52f * (1f - tickAlpha))
                 }
             }
-            // Keep the hit box anchored to the thumb (never a full-rail wall) and ignore plain taps.
-            Box(Modifier.offset(y = hitTop).fillMaxWidth().height(hitHeight).then(accessible)
+            // Cover the full scrubber rail so vertical drag or long-press works anywhere on the track,
+            // while still ignoring plain taps.
+            Box(Modifier.fillMaxSize().then(accessible)
                 .pointerInput(listState) {
                     fun indexAt(y: Float): Int {
-                        val fraction = ((y + latestHitTop.toPx() - 20.dp.toPx()) /
+                        val fraction = ((y - 20.dp.toPx()) /
                             latestTravel.toPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
                         return (fraction * latestAnchors.lastIndex.coerceAtLeast(0)).roundToInt()
                     }
@@ -443,9 +438,8 @@ internal fun MessageAnchorScrubber(
                 .pointerInput(listState) {
                     detectVerticalDragGestures(
                         onDragStart = { offset ->
-                            dragHitTop = latestHitTop
                             dragAnchors = latestAnchors
-                            val fraction = ((offset.y + latestHitTop.toPx() - 20.dp.toPx()) /
+                            val fraction = ((offset.y - 20.dp.toPx()) /
                                 latestTravel.toPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
                             dragPosition = fraction * dragAnchors.lastIndex.coerceAtLeast(0)
                             dragging = dragAnchors.isNotEmpty()

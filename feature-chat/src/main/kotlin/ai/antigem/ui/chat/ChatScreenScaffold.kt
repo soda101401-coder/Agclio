@@ -7,7 +7,10 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
@@ -209,8 +212,11 @@ internal fun ChatScreenScaffold(
                     val overlayPadding = with(density) { bottomDockHeight.toDp() }
                     val hasSeparateWorkspaceRow = composerUiState.navStyle.usesBottomWorkspace &&
                         !isReadOnlyChat
-                    val scrollButtonBottomTarget = if (hasSeparateWorkspaceRow && !scrollState.showWorkspaceCapsule) {
-                        (overlayPadding - 26.dp).coerceAtLeast(12.dp)
+                    val hasActiveExecutionPlan = remember(currentConv?.id, messages) {
+                        currentConv != null && activeSessionPlan(messages) != null
+                    }
+                    val scrollButtonBottomTarget = if (hasSeparateWorkspaceRow && !hasActiveExecutionPlan) {
+                        (overlayPadding - 38.dp).coerceAtLeast(12.dp)
                     } else {
                         overlayPadding + 10.dp
                     }
@@ -284,15 +290,30 @@ internal fun ChatScreenScaffold(
                                 animationSpec = AppMotion.Springs.snappy(reduced)
                             ) { it / 2 },
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
+                                .align(Alignment.BottomEnd)
                                 .zIndex(2f)
-                                .padding(bottom = scrollButtonBottom.coerceAtLeast(0.dp))
+                                .padding(end = 16.dp, bottom = scrollButtonBottom.coerceAtLeast(0.dp))
                         ) {
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.ArrowDown,
-                                contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
-                                onClick = { timelineCallbacks.onResumeFollowTail() }
-                            )
+                            Box {
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.ArrowDown,
+                                    contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
+                                    onClick = { timelineCallbacks.onResumeFollowTail() },
+                                    size = 36.dp,
+                                    iconSize = 18.dp,
+                                    separatedSurface = true
+                                )
+                                if (isActivelyRunning) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 1.dp, end = 1.dp)
+                                            .size(8.dp)
+                                            .background(AppColors.success, CircleShape)
+                                            .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                    )
+                                }
+                            }
                         }
                         Box(
                             modifier = Modifier

@@ -205,13 +205,25 @@ internal fun rememberChatListScrollState(
             firstVisibleItemScrollOffset = initialSavedPos?.offset?.coerceAtLeast(0) ?: 0
         )
     }
+    val density = LocalDensity.current
+    val scrollAwayThresholdPx = remember(density) { with(density) { 120.dp.toPx() } }
     val isAtBottom by remember(listState) {
         computedStateOf { listState.layoutInfo.totalItemsCount > 0 && !listState.canScrollForward }
     }
-    var showScrollButton by remember(convKey) { mutableStateOf(false) }
+    val isAwayFromBottom by remember(listState, scrollAwayThresholdPx) {
+        computedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            if (total <= 0 || !listState.canScrollForward) return@computedStateOf false
+            val lastVisible = info.visibleItemsInfo.lastOrNull() ?: return@computedStateOf false
+            if (lastVisible.index < total - 2) return@computedStateOf true
+            val contentEnd = info.viewportEndOffset - info.afterContentPadding
+            val overflowPx = (lastVisible.offset + lastVisible.size) - contentEnd
+            overflowPx > scrollAwayThresholdPx
+        }
+    }
     var showWorkspaceCapsule by remember(convKey) { mutableStateOf(true) }
     var shouldAutoScroll by remember(convKey) { mutableStateOf(initialSavedPos?.isNearBottom ?: true) }
-    val density = LocalDensity.current
     val hideWorkspaceThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
     val showWorkspaceThresholdPx = remember(density) { with(density) { 36.dp.toPx() } }
     var isUserDragging by remember(convKey) { mutableStateOf(false) }
@@ -243,7 +255,6 @@ internal fun rememberChatListScrollState(
                     isUserDragging = true
                     shouldAutoScroll = false
                     pendingSendFeed = null
-                    showScrollButton = true
                 }
                 is DragInteraction.Stop, is DragInteraction.Cancel -> isUserDragging = false
             }
@@ -288,17 +299,12 @@ internal fun rememberChatListScrollState(
     LaunchedEffect(isAtBottom, isUserDragging, listState.isScrollInProgress) {
         if (isAtBottom && !isUserDragging && !listState.isScrollInProgress) {
             shouldAutoScroll = true
-            showScrollButton = false
             showWorkspaceCapsule = true
         }
     }
-    LaunchedEffect(listState.isScrollInProgress, isUserDragging, showScrollButton) {
-        if (!listState.isScrollInProgress && showScrollButton) {
-            delay(2200)
-            if (!listState.isScrollInProgress) {
-                isUserDragging = false
-                showScrollButton = false
-            }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (!listState.isScrollInProgress) {
+            isUserDragging = false
         }
     }
     DisposableEffect(convKey, listState, hasFeedItems) {
@@ -311,27 +317,24 @@ internal fun rememberChatListScrollState(
         emptyScrollState = emptyScrollState,
         chatInputFocusRequester = chatInputFocusRequester,
         isAtBottom = isAtBottom,
-        showScrollButton = showScrollButton,
+        showScrollButton = isAwayFromBottom && !shouldAutoScroll,
         showWorkspaceCapsule = showWorkspaceCapsule,
         shouldAutoScroll = shouldAutoScroll && pendingSendFeed !== feedItems,
         isUserDragging = isUserDragging,
         onResumeFollowTail = {
             pendingSendFeed = null
             shouldAutoScroll = true
-            showScrollButton = false
             showWorkspaceCapsule = true
         },
         onPauseFollowTail = {
             pendingSendFeed = null
             shouldAutoScroll = false
-            showScrollButton = false
         },
         // When sending from history, wait for the projected message rather than jumping
         // to the old tail first. Already-following and empty chats need no extra request.
         onUserSentMessage = {
             if (!shouldAutoScroll && latestFeed.isNotEmpty()) pendingSendFeed = latestFeed
             shouldAutoScroll = true
-            showScrollButton = false
             showWorkspaceCapsule = true
         },
     )

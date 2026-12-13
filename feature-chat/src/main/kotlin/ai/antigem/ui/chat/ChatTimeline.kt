@@ -673,7 +673,12 @@ internal fun ChatTimeline(
                                     scope.launch { listState.scrollToItem(index) }
                                 }
                             },
-                            modifier = Modifier.align(Alignment.CenterEnd)
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(
+                                    top = topOverlayPadding + 8.dp,
+                                    bottom = bottomOverlayPadding + 52.dp
+                                )
                         )
                     }
 
