@@ -236,7 +236,9 @@ internal object AgentLiveUpdateNotification {
                     layout.addFocusExtras(notification, focus, rawTitle,
                         rawContent, chipText, actionIconOf(singlePhase),
                         badgeColor, lightBadgeColor, darkPalette.apple, startedAt,
-                        !primary.phase.needsAttention, postedGeneration != token, openPendingIntent)
+                        !primary.phase.needsAttention, postedGeneration != token, openPendingIntent,
+                        statusTag = if (primary.phase.needsAttention) primary.phase.compactLabel() else null,
+                        statusTagColor = badgeColor)
                 }.onFailure { Log.w(TAG, "Focus payload unavailable; native notification retained", it) }
                     .getOrDefault(false)
             } else true
@@ -311,7 +313,23 @@ internal object AgentLiveUpdateNotification {
                         }
                     }
                 }
-            manager.notify(NOTIFICATION_ID, builder.build())
+            val notification = builder.build()
+            val focus = finLayout.focusPresentation()
+            if (focus.allowed) {
+                runCatching {
+                    finLayout.addFocusExtras(
+                        notification, focus, phaseLabel, finishedText, phaseLabel,
+                        actionIconOf(phase), finColor,
+                        badgeColorOf(resolveIslandPalette(app, dark = false), phase),
+                        resolveIslandPalette(app).apple,
+                        taskStartedAtMs?.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                        animate = false, firstPost = false,
+                        openIntent = notification.contentIntent,
+                        statusTag = phaseLabel, statusTagColor = finColor, frozenChronometer = true
+                    )
+                }.onFailure { Log.w(TAG, "Finished focus payload skipped", it) }
+            }
+            manager.notify(NOTIFICATION_ID, notification)
         }.onFailure { Log.w(TAG, "Could not show finished agent notification", it) }
     }
 

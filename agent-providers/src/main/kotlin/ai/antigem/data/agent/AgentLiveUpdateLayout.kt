@@ -29,9 +29,10 @@ import android.util.Log
 /**
  * Approved single-run live card design: 654 x 164 reference units.
  * Horizontal slots: 29 + 106 + 30 + 348 + 22 + 90 + 29.
- * Status glyph: visible outline fits 80 x 80 within the 106 x 106 slot, without a badge.
- * Android promoted layouts are OEM-owned; the width budget is conservative on that path.
- * Optional focus extras never replace the promoted notification or bypass system permission.
+ * Uses a transparent root so HyperOS 4 SystemUI's native liquid-glass container shines through.
+ * Left slot renders two-tone living semantic icons while active and crisp static semantic glyphs
+ * on attention/terminal states; right slot stacks the harmonized motion wave (or compact status
+ * tag when paused/finished) symmetrically above the tabular chronometer.
  */
 internal class AgentLiveUpdateLayout(private val context: Context) {
     private val resources = context.resources
@@ -106,7 +107,10 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
         startedAt: Long,
         animate: Boolean,
         firstPost: Boolean,
-        openIntent: PendingIntent?
+        openIntent: PendingIntent?,
+        statusTag: String? = null,
+        statusTagColor: Int = accent,
+        frozenChronometer: Boolean = false
     ): Boolean {
         if (!presentation.allowed) return true
 
@@ -130,9 +134,20 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
 
         return runCatching {
             val moving = animate && presentation.animatorsEnabled
-            // The DIY surface is always opaque near-black; use its dark-surface
-            // foreground palette for both day and night. Native fallback keeps both glyphs.
-            val card = view(title, detail, darkGlyph, appleStyle, startedAt, moving, openIntent)
+            val card = view(
+                title = title,
+                detail = detail,
+                iconRes = iconRes,
+                glyph = darkGlyph,
+                accent = accent,
+                appleStyle = appleStyle,
+                startedAt = startedAt,
+                moving = moving,
+                openIntent = openIntent,
+                statusTag = statusTag,
+                statusTagColor = statusTagColor,
+                frozenChronometer = frozenChronometer
+            )
             notification.extras.putAll(Bundle().apply {
                 putString(AgentLiveUpdateFocusParams.CUSTOM_KEY, params.custom)
                 putParcelable("miui.focus.rv", card)
@@ -144,17 +159,46 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
             .getOrDefault(false)
     }
 
+    private fun livingIconAnimViewId(iconRes: Int): Int? = when (iconRes) {
+        R.drawable.ic_live_update_working -> R.id.live_ratio_icon_anim_cmd
+        R.drawable.ic_live_update_thinking -> R.id.live_ratio_icon_anim_thinking
+        R.drawable.ic_live_update_editing -> R.id.live_ratio_icon_anim_editing
+        R.drawable.ic_live_update_search -> R.id.live_ratio_icon_anim_search
+        else -> null
+    }
+
     private fun view(
-        title: String, detail: String, glyph: Bitmap, appleStyle: Boolean, startedAt: Long,
-        moving: Boolean, openIntent: PendingIntent?
+        title: String,
+        detail: String,
+        iconRes: Int,
+        glyph: Bitmap,
+        accent: Int,
+        appleStyle: Boolean,
+        startedAt: Long,
+        moving: Boolean,
+        openIntent: PendingIntent?,
+        statusTag: String?,
+        statusTagColor: Int,
+        frozenChronometer: Boolean
     ): RemoteViews {
         val unit = cardWidthDp / 654f
         val apple = AppleChatPalette.colors(dark = true).takeIf { appleStyle }
         val foreground = apple?.activity?.toInt() ?: Color.WHITE
-        val secondary = apple?.secondary?.toInt() ?: 0xFFD0D0D0.toInt()
+        val secondary = apple?.secondary?.toInt() ?: 0xB8FFFFFF.toInt()
+        val waveTint = if (appleStyle) secondary else accent
         val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        val activeAnimIconId = if (moving) livingIconAnimViewId(iconRes) else null
+        val allAnimIconIds = listOf(
+            R.id.live_ratio_icon_anim_cmd,
+            R.id.live_ratio_icon_anim_thinking,
+            R.id.live_ratio_icon_anim_editing,
+            R.id.live_ratio_icon_anim_search
+        )
+        val showStatusTag = !moving && !statusTag.isNullOrBlank()
+
         return RemoteViews(context.packageName, R.layout.agent_live_update_ratio).apply {
-            setInt(R.id.live_ratio_root, "setBackgroundColor", 0xFF121212.toInt())
+            // Transparent root lets HyperOS 4's native frosted liquid-glass shell & specular rim shine through.
+            setInt(R.id.live_ratio_root, "setBackgroundColor", Color.TRANSPARENT)
             setViewLayoutHeight(R.id.live_ratio_root, 164 * unit, TypedValue.COMPLEX_UNIT_DIP)
             setViewLayoutHeight(R.id.live_ratio_text_gap, 22 * unit, TypedValue.COMPLEX_UNIT_DIP)
             setViewLayoutHeight(R.id.live_ratio_wave_box, 42 * unit, TypedValue.COMPLEX_UNIT_DIP)
@@ -163,19 +207,42 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
                 setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, 30 * unit)
                 setViewLayoutHeight(id, 36 * unit, TypedValue.COMPLEX_UNIT_DIP)
             }
+            setTextViewTextSize(R.id.live_ratio_status_tag, TypedValue.COMPLEX_UNIT_SP, 23 * unit)
             setTextViewText(R.id.live_ratio_title, fitText(title))
             setTextViewText(R.id.live_ratio_model, fitText(detail))
             setTextColor(R.id.live_ratio_title, foreground)
             setTextColor(R.id.live_ratio_model, secondary)
             setTextColor(R.id.live_ratio_clock, foreground)
+
+            // Left slot: living two-tone animated icon when active, static semantic glyph otherwise.
             setImageViewBitmap(R.id.live_ratio_icon, glyph)
-            if (appleStyle) {
-                setColorStateList(R.id.live_ratio_wave, "setIndeterminateTintList", ColorStateList.valueOf(secondary))
-                setInt(R.id.live_ratio_wave_static, "setColorFilter", secondary)
+            setViewVisibility(R.id.live_ratio_icon, if (activeAnimIconId == null) View.VISIBLE else View.GONE)
+            for (animId in allAnimIconIds) {
+                setViewVisibility(animId, if (animId == activeAnimIconId) View.VISIBLE else View.GONE)
             }
+
+            // Right top slot: harmonized motion wave while active, compact status tag when paused/finished.
+            setColorStateList(R.id.live_ratio_wave, "setIndeterminateTintList", ColorStateList.valueOf(waveTint))
+            setInt(R.id.live_ratio_wave_static, "setColorFilter", waveTint)
             setViewVisibility(R.id.live_ratio_wave, if (moving) View.VISIBLE else View.GONE)
-            setViewVisibility(R.id.live_ratio_wave_static, if (moving) View.GONE else View.VISIBLE)
-            setChronometer(R.id.live_ratio_clock, SystemClock.elapsedRealtime() - elapsed, null, true)
+            setViewVisibility(
+                R.id.live_ratio_wave_static,
+                if (!moving && !showStatusTag) View.VISIBLE else View.GONE
+            )
+            if (showStatusTag) {
+                setTextViewText(R.id.live_ratio_status_tag, statusTag)
+                setTextColor(R.id.live_ratio_status_tag, statusTagColor)
+                setViewVisibility(R.id.live_ratio_status_tag, View.VISIBLE)
+            } else {
+                setViewVisibility(R.id.live_ratio_status_tag, View.GONE)
+            }
+
+            setChronometer(
+                R.id.live_ratio_clock,
+                SystemClock.elapsedRealtime() - elapsed,
+                null,
+                !frozenChronometer
+            )
             openIntent?.let { setOnClickPendingIntent(R.id.live_ratio_root, it) }
         }
     }

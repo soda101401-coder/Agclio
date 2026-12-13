@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animation-list xmlns:android="http://schemas.android.com/apk/res/android" android:oneshot="false">
+    <item android:drawable="@drawable/live_icon_editing_0" android:duration="260" />
+    <item android:drawable="@drawable/live_icon_editing_1" android:duration="260" />
+    <item android:drawable="@drawable/live_icon_editing_2" android:duration="320" />
+    <item android:drawable="@drawable/live_icon_editing_3" android:duration="260" />
+</animation-list>
