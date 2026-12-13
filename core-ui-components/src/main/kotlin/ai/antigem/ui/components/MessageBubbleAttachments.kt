@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun UserMessageImageItem(
@@ -64,28 +66,39 @@ private fun UserMessageImageItem(
 
     // a bridge file needs the authenticated fetch above; Coil alone would be refused
     val finalUri = resolvedUri.ifBlank { if (HubMediaResolver.isBridgeFileUrl(rawUri)) "" else rawUri }
-    val coilData: Any? = remember(finalUri, attachment.base64, memKey) {
-        val cachedBytes = HubMediaResolver.getImageBytes(memKey)
+    val cachedBytes = remember(memKey) { HubMediaResolver.getImageBytes(memKey) }
+    val base64Payload = remember(cachedBytes, finalUri, attachment.base64) {
         when {
-            cachedBytes != null -> cachedBytes
-            finalUri.startsWith("data:image/") -> {
-                try {
-                    val b64 = finalUri.substringAfter("base64,")
-                    android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                } catch (e: Exception) {
-                    finalUri
-                }
-            }
-            !attachment.base64.isNullOrBlank() -> {
-                try {
-                    android.util.Base64.decode(attachment.base64, android.util.Base64.DEFAULT)
-                } catch (e: Exception) {
-                    finalUri
-                }
-            }
-            finalUri.isNotBlank() -> finalUri
+            cachedBytes != null -> null
+            finalUri.startsWith("data:image/") -> finalUri.substringAfter("base64,")
+            !attachment.base64.isNullOrBlank() -> attachment.base64
             else -> null
         }
+    }
+    var decodeFailed by remember(base64Payload) { mutableStateOf(false) }
+    val decodedEntry by produceState<Pair<String, ByteArray>?>(null, base64Payload) {
+        value = null
+        decodeFailed = false
+        if (base64Payload.isNullOrBlank()) return@produceState
+        val bytes = withContext(Dispatchers.Default) {
+            try {
+                android.util.Base64.decode(base64Payload, android.util.Base64.DEFAULT)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        if (bytes != null) {
+            value = base64Payload to bytes
+        } else {
+            decodeFailed = true
+        }
+    }
+    val decodedBytes = decodedEntry?.takeIf { it.first === base64Payload }?.second
+    val coilData: Any? = when {
+        cachedBytes != null -> cachedBytes
+        base64Payload != null -> decodedBytes ?: if (decodeFailed && finalUri.isNotBlank()) finalUri else null
+        finalUri.isNotBlank() -> finalUri
+        else -> null
     }
 
     val thumbShape = RoundedCornerShape(16.dp)

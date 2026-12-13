@@ -50,7 +50,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import ai.antigem.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Checks whether a code block is runnable / previewable as an interactive Web/HTML/SVG Artifact.
@@ -187,7 +192,35 @@ fun CodeBlock(
             summarizeCode(formatted).copy(lineCount = rawSummary.lineCount, isLongCode = rawSummary.isLongCode)
         }
     } else {
-        remember(code, language, palette) { CodeBlockCache.getOrCompute(code, language, palette) }
+        val syncHit = remember(code, language, palette) { CodeBlockCache.peek(code, language, palette) }
+        val latestCode by rememberUpdatedState(code)
+        val asyncCode by produceState(
+            syncHit ?: remember { summarizeCode(AnnotatedString(code)) },
+            language,
+            palette
+        ) {
+            var cacheJob: Job? = null
+            snapshotFlow { latestCode }
+                .conflate()
+                .collect { targetCode ->
+                    cacheJob?.cancel()
+                    val hit = CodeBlockCache.peek(targetCode, language, palette)
+                    if (hit != null) {
+                        value = hit
+                    } else {
+                        val computed = withContext(Dispatchers.Default) {
+                            summarizeCode(highlightSourceCode(targetCode, language, palette))
+                        }
+                        value = computed
+                        // Persist only after streaming stabilizes to avoid thrashing the LRU cache.
+                        cacheJob = launch {
+                            delay(250L)
+                            CodeBlockCache.put(targetCode, language, palette, computed)
+                        }
+                    }
+                }
+        }
+        syncHit ?: asyncCode
     }
     val lineCount = cachedCode.lineCount
     val isLongCode = cachedCode.isLongCode
@@ -639,6 +672,14 @@ object CodeBlockCache {
 
     fun prewarm(code: String, language: String) {
         getOrCompute(code, language)
+    }
+
+    fun peek(code: String, language: String, palette: SyntaxPalette = SyntaxPalette.current()): CachedCodeBlock? {
+        return cache.get(CacheKey(code, CodeSyntax.normalize(language), palette))
+    }
+
+    fun put(code: String, language: String, palette: SyntaxPalette = SyntaxPalette.current(), value: CachedCodeBlock) {
+        cache.put(CacheKey(code, CodeSyntax.normalize(language), palette), value)
     }
 
     fun getOrCompute(code: String, language: String, palette: SyntaxPalette = SyntaxPalette.current()): CachedCodeBlock {
