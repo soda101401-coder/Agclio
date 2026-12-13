@@ -2,12 +2,12 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
@@ -61,6 +61,9 @@ private val LocalActionSurfaceInteractive = compositionLocalOf { true }
 internal val LocalActionSurfaceDismiss = compositionLocalOf<(() -> Unit)?> { null }
 /** Shadow headroom reserved inside popup motion layers so offscreen alpha/scale layers never clip 2D shadows. */
 private val LocalPopoverShadowInset = compositionLocalOf { 0.dp }
+private val LocalButtonPopupOrigin = staticCompositionLocalOf<State<TransformOrigin?>> {
+    error("DsAnchoredPopupMotion requires a DsButtonAnchoredPopup host")
+}
 
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
@@ -209,6 +212,7 @@ fun DsButtonAnchoredPopup(
     onDismissRequest: () -> Unit,
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     focusable: Boolean = true,
+    motionAnchor: IntRect = anchor,
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
@@ -216,7 +220,8 @@ fun DsButtonAnchoredPopup(
     val edge = with(density) { inset.roundToPx() }
     val topSafe = WindowInsets.statusBars.getTop(density)
     val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
-    val provider = remember(anchor, edge, horizontalAlignment) {
+    val origin = remember { mutableStateOf<TransformOrigin?>(null) }
+    val provider = remember(anchor, motionAnchor, edge, horizontalAlignment) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -228,10 +233,12 @@ fun DsButtonAnchoredPopup(
                 val height = popupContentSize.height
                 val cardWidth = (width - 2 * edge).coerceAtLeast(0)
                 val x = anchor.left + horizontalAlignment.align(cardWidth, anchor.width, layoutDirection) - edge
-                return IntOffset(
+                val offset = IntOffset(
                     x.coerceIn(0, (windowSize.width - width).coerceAtLeast(0)),
                     (anchor.top - height + edge).coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
                 )
+                origin.value = popupAnchorOrigin(motionAnchor, offset, popupContentSize)
+                return offset
             }
         }
     }
@@ -242,7 +249,10 @@ fun DsButtonAnchoredPopup(
     ) {
         DsClearMaterialBackdrop {
             Box(Modifier.heightIn(max = available)) {
-                CompositionLocalProvider(LocalPopoverShadowInset provides inset) {
+                CompositionLocalProvider(
+                    LocalPopoverShadowInset provides inset,
+                    LocalButtonPopupOrigin provides origin
+                ) {
                     content()
                 }
             }
@@ -297,21 +307,29 @@ fun DsCompactPopoverMotion(
 @Composable
 fun DsAnchoredPopupMotion(
     visibleState: MutableTransitionState<Boolean>,
-    origin: TransformOrigin,
     content: @Composable () -> Unit
 ) {
+    val origin = LocalButtonPopupOrigin.current
     val shadowInset = LocalPopoverShadowInset.current
     val reduced = AgclioDesign.reducedMotion
-    AnimatedVisibility(
-        visibleState = visibleState,
-        enter = AppMotion.Transitions.popoverEnter(reduced, origin),
-        exit = AppMotion.Transitions.popoverExit(reduced, origin)
-    ) {
-        Box(Modifier.padding(shadowInset)) {
-            CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) {
-                content()
-            }
-        }
+    val transition = rememberTransition(visibleState, label = "anchored_popup")
+    val scale = transition.animateFloat(
+        transitionSpec = { AppMotion.Transitions.popoverScale(targetState, reduced) },
+        label = "popover_scale"
+    ) { if (it || reduced) 1f else AppMotion.Transitions.PopoverClosedScale }
+    val opacity = transition.animateFloat(
+        transitionSpec = { AppMotion.Transitions.popoverAlpha(targetState, reduced) },
+        label = "popover_opacity"
+    ) { if (it) 1f else 0f }
+    // Read placement at draw time: never animate the pivot itself from an initial guess.
+    Box(Modifier.graphicsLayer {
+        val pivot = origin.value
+        if (pivot != null) transformOrigin = pivot
+        alpha = if (pivot == null) 0f else opacity.value
+        scaleX = scale.value
+        scaleY = scale.value
+    }.padding(shadowInset)) {
+        CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) { content() }
     }
 }
 
@@ -334,17 +352,18 @@ fun DsAnchoredPopup(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val reduced = AgclioDesign.reducedMotion
-    val originRef = remember { arrayOf(TransformOrigin.Center) }
+    val origin = remember { mutableStateOf<TransformOrigin?>(null) }
     var positionReady by remember { mutableStateOf(false) }
     var mounted by remember { mutableStateOf(false) }
-    val scaleAnim = remember { Animatable(0.82f) }
+    val scaleAnim = remember { Animatable(AppMotion.Transitions.PopoverClosedScale) }
     val alphaAnim = remember { Animatable(0f) }
     val currentOnClosed by rememberUpdatedState(onClosed)
 
     LaunchedEffect(expanded) {
         if (expanded && !mounted) {
             positionReady = false
-            scaleAnim.snapTo(if (reduced) 1f else 0.82f)
+            origin.value = null
+            scaleAnim.snapTo(if (reduced) 1f else AppMotion.Transitions.PopoverClosedScale)
             alphaAnim.snapTo(0f)
             mounted = true
         }
@@ -358,28 +377,28 @@ fun DsAnchoredPopup(
                 alphaAnim.snapTo(1f)
             } else {
                 coroutineScope {
-                    launch { scaleAnim.animateTo(1f, AppMotion.Springs.snappy()) }
+                    launch { scaleAnim.animateTo(1f, AppMotion.Transitions.popoverScale(true)) }
                     launch {
                         alphaAnim.animateTo(
                             1f,
-                            tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.EmphasizedDecelerate)
+                            AppMotion.Transitions.popoverAlpha(true)
                         )
                     }
                 }
             }
         } else if (mounted) {
             if (!positionReady || reduced) {
-                scaleAnim.snapTo(0.82f)
+                scaleAnim.snapTo(AppMotion.Transitions.PopoverClosedScale)
                 alphaAnim.snapTo(0f)
             } else {
                 coroutineScope {
                     launch {
                         scaleAnim.animateTo(
-                            0.82f,
-                            tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.EmphasizedAccelerate)
+                            AppMotion.Transitions.PopoverClosedScale,
+                            AppMotion.Transitions.popoverScale(false)
                         )
                     }
-                    launch { alphaAnim.animateTo(0f, AppMotion.standardTween(AppMotion.Durations.MICRO)) }
+                    launch { alphaAnim.animateTo(0f, AppMotion.Transitions.popoverAlpha(false)) }
                 }
             }
             mounted = false
@@ -416,14 +435,11 @@ fun DsAnchoredPopup(
                     if (aboveAnchor >= minY) aboveAnchor else anchorBounds.bottom - edge
                 } else if (below + height - edge <= windowSize.height - bottomInset) below else above)
                     .coerceIn(minY, maxY)
-                // Compute exact anchor pivot before starting enter animation so left/right/top/bottom
-                // triggers always expand directly from the pressed control.
-                originRef[0] = TransformOrigin(
-                    ((anchorBounds.center.x - x).toFloat() / width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                    ((anchorBounds.center.y - y).toFloat() / height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                )
-                if (!positionReady) positionReady = true
-                return IntOffset(x, y)
+                val offset = IntOffset(x, y)
+                val pivot = popupAnchorOrigin(anchorBounds, offset, popupContentSize)
+                origin.value = pivot
+                if (pivot != null && !positionReady) positionReady = true
+                return offset
             }
         }
     }
@@ -438,8 +454,9 @@ fun DsAnchoredPopup(
                         val s = scaleAnim.value
                         scaleX = s
                         scaleY = s
-                        alpha = alphaAnim.value
-                        transformOrigin = originRef[0]
+                        val pivot = origin.value
+                        if (pivot != null) transformOrigin = pivot
+                        alpha = if (pivot == null) 0f else alphaAnim.value
                     }
                     .padding(padding)
             ) {

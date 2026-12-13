@@ -101,10 +101,7 @@ internal fun ChatComposerExecutionPlanSlot(
                 onDismissRequest = { processExpanded = false },
                 horizontalAlignment = Alignment.End
             ) {
-                DsAnchoredPopupMotion(
-                    visibleState = processTransition,
-                    origin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 1f)
-                ) {
+                DsAnchoredPopupMotion(visibleState = processTransition) {
                     ai.antigem.ui.designsystem.DsFloatingPopover(
                         modifier = Modifier
                             .widthIn(min = 280.dp, max = 356.dp)
@@ -152,6 +149,9 @@ internal fun ChatComposerWorkspaceControl(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    var dotBounds by remember { mutableStateOf<IntRect?>(null) }
+    var nameBounds by remember { mutableStateOf<IntRect?>(null) }
+    var openedFromDot by remember { mutableStateOf(false) }
     val workspaceDotInteraction = remember { MutableInteractionSource() }
     val workspaceNameInteraction = remember { MutableInteractionSource() }
     val dotPressed by workspaceDotInteraction.collectIsPressedAsState()
@@ -199,8 +199,10 @@ internal fun ChatComposerWorkspaceControl(
                 if (showLocalRuntime) {
                     WorkspaceRuntimeDot(
                         runtimeId = workspaceRuntimeId,
-                        interactionSource = workspaceDotInteraction
+                        interactionSource = workspaceDotInteraction,
+                        modifier = Modifier.dsReportButtonAnchor { dotBounds = it }
                     ) {
+                        openedFromDot = true
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
                         onExpandedChange(!workspaceExpanded || !workspaceRuntimeTab)
@@ -210,6 +212,7 @@ internal fun ChatComposerWorkspaceControl(
                 Row(
                     Modifier
                         .weight(1f, fill = false)
+                        .dsReportButtonAnchor { nameBounds = it }
                         .heightIn(min = 32.dp)
                         .clickable(
                             interactionSource = workspaceNameInteraction,
@@ -217,6 +220,7 @@ internal fun ChatComposerWorkspaceControl(
                         ) {
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
+                            openedFromDot = false
                             onExpandedChange(!workspaceExpanded || workspaceRuntimeTab)
                             onRuntimeTabChange(false)
                         }
@@ -253,12 +257,10 @@ internal fun ChatComposerWorkspaceControl(
             DsButtonAnchoredPopup(
                 anchor = anchor,
                 onDismissRequest = { onExpandedChange(false) },
-                horizontalAlignment = Alignment.End
+                horizontalAlignment = Alignment.Start,
+                motionAnchor = (if (showLocalRuntime && openedFromDot) dotBounds else nameBounds) ?: anchor
             ) {
-                DsAnchoredPopupMotion(
-                    visibleState = workspaceTransition,
-                    origin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                ) {
+                DsAnchoredPopupMotion(visibleState = workspaceTransition) {
                     ai.antigem.ui.designsystem.DsFloatingPopover(
                         modifier = Modifier
                             .width(panelWidth)

@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 internal fun WorkspaceRuntimeDot(
     runtimeId: String?,
     interactionSource: MutableInteractionSource? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val rust by LocalServerManager.rustHostStatus.collectAsState()
@@ -64,7 +65,7 @@ internal fun WorkspaceRuntimeDot(
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
-        Modifier.size(32.dp).clip(CircleShape)
+        modifier.size(32.dp).clip(CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,

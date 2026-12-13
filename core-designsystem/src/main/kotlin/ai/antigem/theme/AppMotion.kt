@@ -582,18 +582,18 @@ object AppMotion {
             if (reducedMotion) ExitTransition.None
             else fadeOut(standardTween(Durations.MICRO)) + scaleOut(targetScale = 0.97f, animationSpec = standardTween(Durations.MICRO))
 
-        fun popoverEnter(reducedMotion: Boolean = false, origin: TransformOrigin = TransformOrigin.Center): EnterTransition =
-            if (reducedMotion) EnterTransition.None
-            else fadeIn(tween(Durations.FAST, easing = Easings.EmphasizedDecelerate)) +
-                scaleIn(
-                    initialScale = 0.82f,
-                    transformOrigin = origin,
-                    animationSpec = Springs.snappy()
-                )
+        const val PopoverClosedScale = 0.82f
+        fun popoverScale(open: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> = when {
+            reducedMotion -> snap()
+            open -> Springs.snappy()
+            else -> tween(Durations.FAST, easing = Easings.EmphasizedAccelerate)
+        }
 
-        fun popoverExit(reducedMotion: Boolean = false, origin: TransformOrigin = TransformOrigin.Center): ExitTransition =
-            if (reducedMotion) ExitTransition.None
-            else fadeOut(standardTween(Durations.MICRO)) + scaleOut(targetScale = 0.82f, transformOrigin = origin, animationSpec = tween(Durations.FAST, easing = Easings.EmphasizedAccelerate))
+        fun popoverAlpha(open: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> = when {
+            reducedMotion -> snap()
+            open -> tween(Durations.FAST, easing = Easings.EmphasizedDecelerate)
+            else -> standardTween(Durations.MICRO)
+        }
 
         /** Standard content swap for selection/state toggles. */
         fun selectionSwap(reducedMotion: Boolean = false): ContentTransform =
