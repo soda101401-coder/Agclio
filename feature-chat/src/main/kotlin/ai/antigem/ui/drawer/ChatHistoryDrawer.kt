@@ -63,7 +63,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DrawerDefaults
@@ -102,13 +101,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 internal const val PINNED_GROUP = "\u0000pinned"
 internal const val NO_WORKSPACE_GROUP = "\u0000no_workspace"
 private const val HISTORY_PREVIEW_LIMIT = 3
+private const val DETAIL_ENTRY_ROWS = 6
 
 internal fun historyWorkspaceKey(conv: Conversation, pinnedIds: Set<String>): String = when {
     conv.id in pinnedIds -> PINNED_GROUP
@@ -841,11 +840,12 @@ fun ChatHistoryDrawer(
                                 buildVisibleChatTree(detailChats, subagentsByParent, visibleExpandedParents)
                             }
                             val detailEnterKey = "${activeDetail.first}:$detailEnterGeneration"
+                            val detailRowMotion = rememberDetailRowMotion(detailEnterKey, detailTree, reducedMotion)
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        translationX = (1f - detailProgress.value) * size.width
+                                        translationX = if (reducedMotion) 0f else (1f - detailProgress.value) * size.width
                                     }
                                     .background(canvas)
                                     .drawWithContent {
@@ -860,7 +860,7 @@ fun ChatHistoryDrawer(
                                             )
                                         }
                                     }
-                                    .pointerInput(activeDetail.first, drawerWidthPx, systemEdgeGuardPx, swipePopVelocityPx) {
+                                    .pointerInput(activeDetail.first, drawerWidthPx, systemEdgeGuardPx, swipePopVelocityPx, reducedMotion) {
                                         val velocityTracker = VelocityTracker()
                                         var trackingBack = false
                                         var dragPx = 0f
@@ -876,10 +876,12 @@ fun ChatHistoryDrawer(
                                                     change.consume()
                                                     dragPx = (dragPx + dragAmount).coerceAtLeast(0f)
                                                     velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                                    val width = drawerWidthPx.toFloat().coerceAtLeast(1f)
-                                                    val nextProgress = (1f - dragPx / width).coerceIn(0f, 1f)
-                                                    drawerCoroutineScope.launch {
-                                                        detailProgress.snapTo(nextProgress)
+                                                    if (!reducedMotion) {
+                                                        val width = drawerWidthPx.toFloat().coerceAtLeast(1f)
+                                                        val nextProgress = (1f - dragPx / width).coerceIn(0f, 1f)
+                                                        drawerCoroutineScope.launch {
+                                                            detailProgress.snapTo(nextProgress)
+                                                        }
                                                     }
                                                 }
                                             },
@@ -901,7 +903,7 @@ fun ChatHistoryDrawer(
                                                         } else {
                                                             val remainingMs = (AppMotion.Durations.EMPHASIZED * detailProgress.value)
                                                                 .toInt()
-                                                                .coerceIn(110, AppMotion.Durations.EMPHASIZED)
+                                                                .coerceIn(AppMotion.Durations.MICRO, AppMotion.Durations.EMPHASIZED)
                                                             detailProgress.animateTo(
                                                                 targetValue = 0f,
                                                                 animationSpec = tween(
@@ -912,7 +914,7 @@ fun ChatHistoryDrawer(
                                                         }
                                                         workspaceHistory = null
                                                         renderedWorkspaceHistory = null
-                                                    } else {
+                                                    } else if (!reducedMotion) {
                                                         detailProgress.animateTo(
                                                             targetValue = 1f,
                                                             animationSpec = AppMotion.Springs.snappy(reducedMotion)
@@ -921,7 +923,7 @@ fun ChatHistoryDrawer(
                                                 }
                                             },
                                             onDragCancel = {
-                                                if (trackingBack && dragPx > 0f) {
+                                                if (!reducedMotion && trackingBack && dragPx > 0f) {
                                                     drawerCoroutineScope.launch {
                                                         detailProgress.animateTo(
                                                             targetValue = 1f,
@@ -980,15 +982,10 @@ fun ChatHistoryDrawer(
                                             }
                                         }
                                     } else {
-                                        itemsIndexed(detailTree, key = { _, item -> "detail-${item.conv.id}" }) { index, item ->
-                                            StaggeredDetailRow(
-                                                index = index,
-                                                enterKey = detailEnterKey,
-                                                reducedMotion = reducedMotion
-                                            ) {
-                                                Box(dsObjectItemMotion().fillMaxWidth()) {
-                                                    historyRow(item)
-                                                }
+                                        items(detailTree, key = { "detail-${it.conv.id}" }) { item ->
+                                            val entry = detailRowMotion[item.conv.id] ?: Modifier
+                                            Box(dsObjectItemMotion().fillMaxWidth().then(entry)) {
+                                                historyRow(item)
                                             }
                                         }
                                     }
@@ -1151,39 +1148,40 @@ class ClaudeDrawerActions(
     val markUnread: ((String) -> Unit)? = null
 )
 
+/** Own the opening stagger at page level, so reordering or recycling rows never restarts it. */
 @Composable
-private fun StaggeredDetailRow(
-    index: Int,
+private fun rememberDetailRowMotion(
     enterKey: String,
-    reducedMotion: Boolean,
-    content: @Composable () -> Unit
-) {
-    if (reducedMotion || index >= 6) {
-        content()
-        return
+    rows: List<VisibleChatTreeItem>,
+    reducedMotion: Boolean
+): Map<String, Modifier> {
+    val progressById = remember(enterKey) {
+        rows.take(DETAIL_ENTRY_ROWS).associate { it.conv.id to Animatable(if (reducedMotion) 1f else 0f) }
     }
-    val density = LocalDensity.current
-    val slideOffsetPx = remember(density) { with(density) { 8.dp.toPx() } }
-    val progress = remember(enterKey, index) { Animatable(0f) }
-    LaunchedEffect(enterKey, index) {
-        if (index > 0) delay(index * 18L)
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = AppMotion.Durations.FAST,
-                easing = AppMotion.Easings.PagePush
-            )
-        )
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                val p = progress.value
-                alpha = p
-                translationY = (1f - p) * slideOffsetPx
+    LaunchedEffect(enterKey, reducedMotion) {
+        progressById.values.forEachIndexed { index, progress ->
+            if (reducedMotion) {
+                progress.snapTo(1f)
+            } else if (progress.value < 1f) {
+                launch {
+                    progress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = AppMotion.Durations.FAST,
+                            delayMillis = index * (AppMotion.Durations.MICRO / DETAIL_ENTRY_ROWS),
+                            easing = AppMotion.Easings.PagePush
+                        )
+                    )
+                }
             }
-    ) {
-        content()
+        }
+    }
+    return remember(progressById, reducedMotion) {
+        if (reducedMotion) emptyMap() else progressById.mapValues { (_, progress) ->
+            Modifier.graphicsLayer {
+                alpha = progress.value
+                translationY = (1f - progress.value) * 8.dp.toPx()
+            }
+        }
     }
 }
