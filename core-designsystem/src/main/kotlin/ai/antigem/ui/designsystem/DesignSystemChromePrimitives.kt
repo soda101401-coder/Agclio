@@ -72,26 +72,20 @@ fun DsCircleIconButton(
     iconSize: Dp = 20.dp,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    shadowElevation: Dp = if (isAppInDarkTheme()) 0.dp else 1.dp,
-    border: BorderStroke? = if (isAppInDarkTheme()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null,
+    @Suppress("UNUSED_PARAMETER") shadowElevation: Dp = 0.dp,
+    border: BorderStroke? = BorderStroke(
+        AgclioDesign.borders.hairline,
+        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.09f else 0.055f)
+    ),
     onLongClick: (() -> Unit)? = null,
     longClickLabel: String? = null,
     separatedSurface: Boolean = false,
     animatePress: Boolean = true
 ) {
-    val isDark = isAppInDarkTheme()
     val foreground = dsReadableForeground(containerColor, contentColor, 3f)
     val glass = separatedSurface && dsMaterialHasBackdrop() && containerColor.alpha > 0f
     val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
     val surfaceColor = if (glass) Color.Transparent else fill
-    val resolvedShadow = if (glass || fill.alpha >= 0.85f) shadowElevation else 0.dp
-    val shadowMod = if (resolvedShadow > 0.dp) {
-        Modifier.dsSoftPopoverShadow(
-            elevation = resolvedShadow,
-            cornerRadius = 999.dp,
-            isDark = isDark
-        )
-    } else Modifier
     val useLiquidCapsulePress = separatedSurface && containerColor.alpha > 0f
     val backdropMod = when {
         glass -> Modifier.dsMaterialBackdrop(CircleShape, containerColor, pressedScale = if (animatePress) 1.10f else 1f)
@@ -103,7 +97,7 @@ fun DsCircleIconButton(
     if (onLongClick != null) {
         Surface(
             shape = CircleShape, color = surfaceColor, shadowElevation = 0.dp, border = border,
-            modifier = modifier.size(size).then(pressModifier).then(shadowMod).then(backdropMod)
+            modifier = modifier.size(size).then(pressModifier).then(backdropMod)
         ) {
             Box(Modifier.fillMaxSize().combinedClickable(
                 interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
@@ -119,7 +113,7 @@ fun DsCircleIconButton(
         color = surfaceColor,
         shadowElevation = 0.dp,
         border = border,
-        modifier = modifier.size(size).then(pressModifier).then(shadowMod).then(backdropMod)
+        modifier = modifier.size(size).then(pressModifier).then(backdropMod)
     ) {
         Box(
             modifier = Modifier
@@ -168,26 +162,18 @@ fun DsTopBarCapsuleSurface(
     color: Color,
     border: BorderStroke,
     modifier: Modifier = Modifier,
-    shadowElevation: Dp = AgclioDesign.elevation.flat,
+    @Suppress("UNUSED_PARAMETER") shadowElevation: Dp = AgclioDesign.elevation.flat,
     backdropBase: Color? = null,
     content: @Composable () -> Unit = {},
 ) {
-    val isDark = isAppInDarkTheme()
     val glass = backdropBase != null && dsMaterialHasBackdrop() && backdropBase.alpha > 0f
-    val shadowMod = if (shadowElevation > 0.dp && (glass || color.alpha >= 0.85f)) {
-        Modifier.dsSoftPopoverShadow(
-            elevation = shadowElevation,
-            cornerRadius = 999.dp,
-            isDark = isDark
-        )
-    } else Modifier
     val backdropMod = when {
         glass && backdropBase != null -> Modifier.dsMaterialBackdrop(CircleShape, backdropBase, pressedScale = 1.06f)
         backdropBase != null && backdropBase.alpha > 0f -> Modifier.dsSubtleSpecularHighlight(CircleShape)
         else -> Modifier
     }
     Surface(
-        modifier = modifier.then(shadowMod).then(backdropMod),
+        modifier = modifier.then(backdropMod),
         shape = CircleShape,
         color = if (glass) Color.Transparent else color,
         border = border,
@@ -222,7 +208,7 @@ fun DsTopBarActionCapsule(
     backdropBase: Color? = dsGroupedCardColor(),
     border: BorderStroke = BorderStroke(
         AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.09f else 0.055f),
     ),
     shadowElevation: Dp = AgclioDesign.elevation.flat,
 ) {
