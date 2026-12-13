@@ -179,8 +179,12 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
                 val files = (data["files"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, el ->
                     val fObj = el as? JsonObject ?: return@mapIndexedNotNull null
                     val rawPath = fObj.str("path")?.trim()?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                    val resolvedPath = if (rawPath.startsWith("/") || sessionCwd.isNullOrBlank()) rawPath
-                        else "${sessionCwd.trimEnd('/')}/$rawPath"
+                    // Leave absolute file URIs and home references for the chat's scoped resolver.
+                    val resolvedPath = when {
+                        sessionCwd.isNullOrBlank() || rawPath.startsWith("/") -> rawPath
+                        rawPath.startsWith("file:///", ignoreCase = true) || rawPath == "~" || rawPath.startsWith("~/") -> rawPath
+                        else -> "${sessionCwd.trimEnd('/')}/$rawPath"
+                    }
                     val fileName = resolvedPath.substringAfterLast('/').ifBlank { rawPath }
                     val desc = fObj.str("description")?.trim().orEmpty()
                     StructuredBlock.ArtifactDelivery(

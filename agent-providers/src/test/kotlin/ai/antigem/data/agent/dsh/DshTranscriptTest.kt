@@ -301,6 +301,25 @@ class DshTranscriptTest {
     }
 
     @Test
+    fun deliveryDoesNotRebaseFileUrisOrHomeOntoProject() {
+        val cwd = "/opt/agclio/projects/demo"
+        val thread = DshTranscript("delivery", sessionCwd = cwd)
+        thread.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+            "type":"snapshot","events":[
+                {"seq":1,"type":"deliverables/presented","data":{"files":[
+                    {"path":"file:///opt/agclio/projects/demo/a%20b.md"},
+                    {"path":"~/notes.md"},{"path":"/root/report.md"},{"path":"docs/log.md"}
+                ]}}
+            ]
+        }"""))
+        val files = thread.toChatMessages().single().structuredBlocks.filterIsInstance<StructuredBlock.ArtifactDelivery>()
+        assertEquals(
+            listOf("file://$cwd/a%20b.md", "~/notes.md", "/root/report.md", "$cwd/docs/log.md"),
+            files.map { it.uri }
+        )
+    }
+
+    @Test
     fun deliveryBeforeFirstAssistantDoesNotRewritePreviousTurn() {
         val thread = DshTranscript("two-turns")
         thread.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
