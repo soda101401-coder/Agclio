@@ -128,7 +128,7 @@ val apkSuffix = if (chrootProp == "true") "-chroot" else ""
 android {
     namespace = "ai.antigem"
     compileSdk = 37
-    compileSdkMinor = 1
+    compileSdkMinor = 2
     defaultConfig {
         applicationId = "ai.antigcn"
         minSdk = 35

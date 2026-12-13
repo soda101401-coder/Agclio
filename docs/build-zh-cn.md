@@ -10,7 +10,7 @@
 ## ARM64 APK 构建
 
 1. 固定并记录 `main` 的完整提交、干净工作区和 `version.json` 的版本号。
-2. Linux x86_64 宿主使用 JDK 21、Gradle Wrapper、SDK 36 和 37.1、Build Tools 36.0.0、NDK 28.2.13676358、仓库锁定 Rust、Python ≥3.12、Git 和 make。设置 `ANDROID_HOME`，复用已校验、与当前锁匹配的 Rust JNI 和原生执行器，不例行清缓存或重编；原生输入也可从[原生组件工作流](../.github/workflows/native-executors.yml)恢复。
+2. Linux x86_64 宿主使用 JDK 21、Gradle Wrapper、SDK 36 和 37.2、Build Tools 36.0.0、NDK 28.2.13676358、仓库锁定 Rust、Python ≥3.12、Git 和 make。设置 `ANDROID_HOME`，复用已校验、与当前锁匹配的 Rust JNI 和原生执行器，不例行清缓存或重编；原生输入也可从[原生组件工作流](../.github/workflows/native-executors.yml)恢复。
 3. 私有交付用以下命令。路径均为绝对路径；缺少匹配缓存时才准备原生输入。
 
 ```bash
