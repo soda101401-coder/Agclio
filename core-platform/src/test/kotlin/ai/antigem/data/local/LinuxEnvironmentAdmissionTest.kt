@@ -184,6 +184,42 @@ class LinuxEnvironmentAdmissionTest {
         assertEquals(listOf(target.name), LinuxEnvironmentLease.admissionDirectory(dir).tickets)
     }
 
+    @Test fun allIndependentExecutorsCanPublishAndRecoverStdioAndPtyTickets() {
+        val dir = temporary.newFolder("executors")
+        val expected = mutableMapOf<String, Boolean>()
+        val ticketFiles = mutableListOf<File>()
+        for (executor in LinuxExecutor.entries) {
+            for (transport in listOf("stdio", "pty")) {
+                val id = "%032x".format(expected.size + 1)
+                LinuxEnvironmentLease.useDirectory(dir).use { lease ->
+                    lease.arm(transport, id, executor.id)
+                    val ticket = File(dir, lease.ticket)
+                    assertEquals(listOf(transport, id, executor.id), ticket.readLines())
+                    ticketFiles += ticket
+                    expected[id] = transport == "stdio"
+                }
+            }
+        }
+
+        val inspected = mutableMapOf<String, Boolean>()
+        assertThrows(LinuxEnvironmentUnconfirmedException::class.java) {
+            LinuxEnvironmentLease.withRecoveredMaintenanceDirectory(dir, { id, stdio ->
+                inspected[id] = stdio
+                false
+            }) { error("Cleanup was not confirmed") }
+        }
+        assertEquals(expected, inspected)
+        assertTrue(ticketFiles.all { it.isFile })
+
+        LinuxEnvironmentLease.withRecoveredMaintenanceDirectory(dir, { id, stdio ->
+            expected[id] == stdio
+        }) {
+            assertEquals("MAINTENANCE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+        }
+        assertTrue(ticketFiles.none { it.exists() })
+        assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+    }
+
     @Test fun confirmedCleanupAllowsNewOwnerAndMaintenance() {
         val dir = temporary.newFolder("lease")
         val lease = LinuxEnvironmentLease.useDirectory(dir)

@@ -29,6 +29,8 @@ class LinuxEnvironmentUnconfirmedException internal constructor() :
 internal object LinuxEnvironmentLease {
     private val lock = Any()
     private val holders = mutableMapOf<File, Holder>()
+    // The writer and recovery reader share the same executor IDs.
+    private val ticketExecutorIds = LinuxExecutor.entries.mapTo(mutableSetOf("termux", "android")) { it.id }
     // Never reopen a ticket inode locked in this JVM. Closing ANY descriptor
     // for it would release its POSIX lock. Read local metadata from this map.
     private val liveTickets = mutableMapOf<java.nio.file.Path, Ticket>()
@@ -155,7 +157,7 @@ internal object LinuxEnvironmentLease {
             }
             require(transport == "stdio" || transport == "pty")
             require(recordId.matches(Regex("[0-9a-f]{32}")))
-            require(executor in setOf("proot", "crest", "termux", "android"))
+            require(executor in ticketExecutorIds)
             val path = File(directory, ticket).toPath()
             val stage = File(directory, ".pending-$ticket").toPath()
             // Perform file creation, locking, fsync and atomic publish outside the
@@ -432,7 +434,7 @@ internal object LinuxEnvironmentLease {
         val lines = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(513).decodeToString().lines() }
             .dropLastWhile { it.isEmpty() }
         require(lines.size == 3 && lines[0] in setOf("stdio", "pty") &&
-            lines[1].matches(Regex("[0-9a-f]{32}")) && lines[2] in setOf("proot", "crest", "termux", "android"))
+            lines[1].matches(Regex("[0-9a-f]{32}")) && lines[2] in ticketExecutorIds)
         return Ticket(lines[0], lines[1], lines[2])
     }
 
