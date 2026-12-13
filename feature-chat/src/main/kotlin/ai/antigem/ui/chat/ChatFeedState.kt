@@ -218,7 +218,8 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
                         expandedKeys = emptySet(),
                         foldMinimum = input.minimum
                     ).let { displayed ->
-                        if (input.planInComposer) withoutCurrentTurnPlans(displayed) else displayed
+                        val visible = if (input.planInComposer) withoutCurrentTurnPlans(displayed) else displayed
+                        inlineTurnFeed(visible, input.messages, input.names)
                     }
                 }
             }
