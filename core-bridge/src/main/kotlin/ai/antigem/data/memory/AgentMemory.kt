@@ -149,16 +149,13 @@ object AgentMemory {
     fun canRecall(agent: AgentKind): Boolean = _enabled.value && agent in _agents.value
 
     private data class RecallKey(val chatId: String, val storage: String)
-    private data class RecallReceipt(val text: String, val at: Long)
-    private val recalled = LinkedHashMap<RecallKey, RecallReceipt>()
+    private val recalled = LinkedHashMap<RecallKey, String>()
 
-    /** Suppress only recently delivered identical context, not all later recall.
-     * A short refresh window deliberately favors recall over token savings. */
+    /** Suppress the last accepted recall for this chat and storage. Compaction clears the receipt. */
     fun recallText(chatId: String?, storage: String, text: String?, force: Boolean = false): String? {
         if (text.isNullOrBlank() || force || chatId.isNullOrBlank()) return text
         return synchronized(recalled) {
-            val receipt = recalled[RecallKey(chatId, storage)]
-            if (receipt != null && receipt.text == text && System.currentTimeMillis() - receipt.at in 0L..120_000L) null else text
+            text.takeUnless { recalled[RecallKey(chatId, storage)] == it }
         }
     }
 
@@ -167,7 +164,7 @@ object AgentMemory {
         synchronized(recalled) {
             val key = RecallKey(chatId, storage)
             recalled.remove(key)
-            recalled[key] = RecallReceipt(text, System.currentTimeMillis())
+            recalled[key] = text
             while (recalled.size > MAX_REMEMBERED_CHATS) recalled.remove(recalled.keys.first())
         }
     }
@@ -185,8 +182,8 @@ object AgentMemory {
     fun writePrompt(agent: AgentKind?): String? {
         if (!_enabled.value || agent == null || !canWrite(agent)) return null
         return """
-            ## Agclio shared memory
-            Save lasting user preferences, corrections, and project rules by adding this block to your reply when relevant:
+            ## Memory
+            Save confirmed, lasting, non-sensitive preferences, corrections and rules in a reply block:
             ```agclio-memory
             file: stable-topic.md
             scope: global
@@ -194,7 +191,7 @@ object AgentMemory {
             ---
             Concise durable fact
             ```
-            Reuse the filename to update; use project scope for project rules. Record only user-confirmed facts, not temporary details or secrets. The app handles saving.
+            Reuse the file for updates. Use scope: project for project rules.
         """.trimIndent()
     }
 

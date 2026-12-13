@@ -20,8 +20,7 @@ import java.util.UUID
  *
  * - The built-in context, written by the app: where the agent runs and how to
  *   show images, videos and files in this chat. Editable template, on by default, can be turned off.
- *   It renders as sub-sections of one “App context” chapter, directly followed by the
- *   user's global entries so the two layers read as one.
+ *   User entries have their own heading.
  * - The user's own entries. Each goes either into the first message of a chat or into every message, and is sent to
  *   every message when requested, otherwise only when a chat's first message is sent.
  *
@@ -33,7 +32,7 @@ import java.util.UUID
  * are no longer injected.
  *
  * The first-message part goes once per chat: the app remembers which version each chat got and sends it again only
- * when it changed (app update, edited entry), after Claude compacted the chat, or when the first message was edited.
+ * when it changed (app update, edited entry), after a reported chat compaction, or when the first message was edited.
  */
 object GlobalContext {
 
@@ -188,23 +187,17 @@ object GlobalContext {
 
     private const val RUNTIME_TOKEN = "{{runtime_notes}}"
 
-    fun defaultBuiltInTemplate(): String = buildString {
-        val h = "##"
-        append(RUNTIME_TOKEN).append("\n\n")
-        append("$h Showing things in this chat (absolute paths, no spaces, one per line)\n")
-        append("- Image: `![caption](/abs/path/pic.png)` · Video: `![caption](/abs/path/clip.mp4)` (plays in the chat)\n")
-        append("- File: `[name](/abs/path/file.ext)` (the user taps to open)\n")
-        append("Use these instead of only naming a path.\n\n")
-        append("$h Asking the user\n")
-        append("Vague or ambiguous request: ask with your question tool, every question at once, with options.\n\n")
-        append("$h Node projects\n")
-        append("New projects: pnpm. Existing npm projects (package-lock.json) stay on npm.")
-    }.trimEnd()
+    fun defaultBuiltInTemplate(): String = """
+        $RUNTIME_TOKEN
+        - Share one absolute path per line (space-free): `![image](/path/pic.png)`, `![video](/path/clip.mp4)`, `[file](/path/file.ext)`.
+        - For ambiguous requests, use the question tool once with all questions and options.
+        - Use pnpm for new Node projects and npm for existing package-lock.json projects.
+    """.trimIndent()
 
     fun renderBuiltInTemplate(template: String): String = renderBuiltInTemplate(template, "##", runtimeFacts)
 
     private fun renderBuiltInTemplate(template: String, h: String, facts: RuntimePromptFacts?): String {
-        val runtime = facts?.executionNotes?.let { "## Where you run\n" + it }.orEmpty()
+        val runtime = facts?.executionNotes.orEmpty()
         val rendered = template.replace(RUNTIME_TOKEN, runtime).trim()
         return if (h == "##") rendered else rendered.lineSequence().joinToString("\n") {
             if (it.startsWith("## ")) h + it.removePrefix("##") else it
@@ -226,17 +219,6 @@ object GlobalContext {
         (if (e.title.isNotBlank()) "### ${e.title.trim()}\n" else "") + e.text.trim()
     }
 
-    private fun appendPrioritizedUserSections(
-        parts: MutableList<String>,
-        list: List<Entry>,
-        includeGlobal: Boolean = true,
-    ) {
-        val global = list.filter { !it.isProjectScoped && !it.isTargetScoped }
-        if (includeGlobal && global.isNotEmpty()) {
-            parts += "## Global user instructions\n" + entriesBlock(global)
-        }
-    }
-
     /** The first-message context of a normal chat, or null when there is nothing to send. */
     fun firstMessageBody(
         includeBuiltIn: Boolean = true,
@@ -256,23 +238,16 @@ object GlobalContext {
     ): String? {
         val parts = mutableListOf<String>()
         val own = active(agent, modelId, workspaceUri).filter { !it.everyMessage }
-        // 应用内置说明与用户自己的全局条目是同一层：内置降为子标题，条目紧随其后，
-        // 只保留一个 “App context” 章节，用户看到的、模型读到的都是同一份结构。
-        val builtIn = if (includeBuiltIn && _builtInEnabled.value) builtInText("###", facts) else null
-        val globalEntries = own.filter { !it.isProjectScoped && !it.isTargetScoped }
-        if (builtIn != null || globalEntries.isNotEmpty()) {
-            parts += buildString {
-                append("## App context")
-                if (builtIn != null) append("\n").append(builtIn)
-                if (globalEntries.isNotEmpty()) append("\n").append(entriesBlock(globalEntries))
-            }
+        if (includeBuiltIn && _builtInEnabled.value) {
+            builtInText("###", facts).takeIf { it.isNotBlank() }?.let { parts += "## Agclio\n$it" }
         }
+        val globalEntries = own.filter { !it.isProjectScoped && !it.isTargetScoped }
+        if (globalEntries.isNotEmpty()) parts += "## User instructions\n" + entriesBlock(globalEntries)
         // Settings → STEM & diagrams: the extra blocks this chat renders.
         if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { parts += it }
         if (includeMemoryWrite) ai.antigem.data.memory.AgentMemory.writePrompt(
             agent?.let { runCatching { ai.antigem.domain.model.AgentKind.valueOf(it) }.getOrNull() }
         )?.let { parts += it }
-        appendPrioritizedUserSections(parts, own, includeGlobal = false)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }
 
@@ -286,11 +261,10 @@ object GlobalContext {
         modelId: String? = null,
         workspaceUri: String? = null
     ): String? {
-        val own = active(agent, modelId, workspaceUri).filter { it.everyMessage }
-        if (own.isEmpty()) return null
-        val parts = mutableListOf<String>()
-        appendPrioritizedUserSections(parts, own)
-        return "[The user's standing instructions, sent with every message]\n" + parts.joinToString("\n\n")
+        val entries = active(agent, modelId, workspaceUri).filter {
+            it.everyMessage && !it.isProjectScoped && !it.isTargetScoped
+        }
+        return entries.takeIf { it.isNotEmpty() }?.let { "## User instructions\n" + entriesBlock(it) }
     }
 
     /** Changes whenever the first-message context changes. */
@@ -372,15 +346,10 @@ object GlobalContext {
         if (!sendFirst && every == null) return text to null
         val note = buildString {
             if (clearFirst) {
-                append("[Agclio app context, updated: the previously supplied first-message App context has been withdrawn. Do not treat that earlier App context as current instructions. Native instructions and the user's actual messages are unchanged.]")
+                append("[Agclio app context cleared. Continue with user and native instructions.]")
             } else if (sendFirst) {
-                append(
-                    when {
-                        !hasEarlierMessages -> "[Agclio context: application-provided instructions and any separately labeled user-owned instructions below. Follow the applicable instructions for this chat; the first-message context is not repeated.]"
-                        known != null -> "[Agclio app context, updated: it replaces the earlier copy in this chat. Follow it from now on.]"
-                        else -> "[Agclio context: application-provided instructions and any separately labeled user-owned instructions below. Follow the applicable instructions from now on in this chat.]"
-                    }
-                ).append("\n\n").append(first)
+                if (hasEarlierMessages && known != null) append("[Agclio context replaces the previous version.]\n")
+                append(first)
             }
             if (every != null) {
                 if (sendFirst) append("\n\n")

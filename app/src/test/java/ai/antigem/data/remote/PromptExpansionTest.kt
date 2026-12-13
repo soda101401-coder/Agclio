@@ -22,6 +22,24 @@ class PromptExpansionTest {
         assertEquals("please /fix the \"login\" <crash>", PromptExpansion.collapse(sent))
     }
 
+    @Test fun compactTemplateKeepsRuntimeAndFileFormats() {
+        val template = ai.antigem.data.context.GlobalContext.defaultBuiltInTemplate()
+        assertTrue(template.length < 400)
+        listOf("{{runtime_notes}}", ".png", ".mp4", "[file]", "question tool", "pnpm", "package-lock.json")
+            .forEach { assertTrue(template.contains(it)) }
+    }
+
+    @Test fun scopedLegacyRulesStayOutOfEveryMessage() {
+        val gc = ai.antigem.data.context.GlobalContext
+        val entry = ai.antigem.data.context.GlobalContext.Entry(
+            title = "legacy", text = "project-only", everyMessage = true, workspaceUri = "/tmp/legacy"
+        )
+        gc.upsert(entry)
+        try {
+            assertEquals(null, gc.everyMessageBody(workspaceUri = entry.workspaceUri))
+        } finally { gc.delete(entry.id) }
+    }
+
     @Test fun contextPreparationDoesNotMarkDeliveryAndKeepsUserText() {
         val gc = ai.antigem.data.context.GlobalContext
         val entry = ai.antigem.data.context.GlobalContext.Entry(title = "test rule", text = "public test instruction")
@@ -33,7 +51,7 @@ class PromptExpansionTest {
             val (prompt, fp) = gc.prepare(key, true, "hello", includeBuiltIn = false)
             assertTrue(prompt.contains(entry.text))
             assertTrue(prompt.contains(every.text))
-            assertTrue(!prompt.contains("Where you run"))
+            assertTrue(!prompt.contains("Share one absolute path"))
             assertEquals("hello", PromptExpansion.collapse(prompt))
             assertEquals(fp, gc.prepare(key, true, "hello", includeBuiltIn = false).second)
             gc.markSent(key, checkNotNull(fp))
@@ -60,7 +78,7 @@ class PromptExpansionTest {
             gc.markAccepted(key, before, includeBuiltIn = false)
             gc.delete(entry.id)
             val withdrawn = gc.prepare(key, true, "next", includeBuiltIn = false)
-            assertTrue(withdrawn.first.contains("has been withdrawn"))
+            assertTrue(withdrawn.first.contains("Agclio app context cleared"))
             assertEquals("next", PromptExpansion.collapse(withdrawn.first))
             assertTrue(!withdrawn.first.contains(entry.text))
             val revision = checkNotNull(withdrawn.second)

@@ -550,6 +550,10 @@ internal suspend fun CodexChatBackend.handleNotification(method: String, p: Json
         client.rememberThreadBinding(tid, binding)
         if (!threadOnBinding(tid, binding)) return
     }
+    if (tid != null && method == "item/completed" && p.o("item").str("type") == "contextCompaction") {
+        ai.antigem.data.context.GlobalContext.forget(tid)
+        ai.antigem.data.memory.AgentMemory.resendAfterCompaction(tid)
+    }
     observeNativeChildEvent(method, p, tid)
     // a hidden thread that only makes a title: its reply is the title, nothing of it shows anywhere
     if (tid != null && titleRuns.containsKey(tid)) {

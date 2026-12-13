@@ -786,9 +786,9 @@ fn recall_context(state: &SharedStoreState, body: &Value) -> Result<Value> {
     }
     let more = pinned.len().saturating_sub(always) + candidates.len().saturating_sub(listed);
     if !out.is_empty() {
-        out.insert_str(0, "[Agclio: relevant saved user context, for reference; follow the current request if it conflicts.]");
+        out.insert_str(0, "[Saved context. Prioritize the current request.]");
         if truncated || more > 0 {
-            out.push_str("\nIf more detail is needed and a memory search/read tool is available, use it.");
+            out.push_str("\nFull notes: memory_read(id) when available.");
         }
     }
     Ok(json!({"success":true, "recall_v1":true, "text":out, "always":always, "listed":listed, "more":more}))
@@ -837,13 +837,13 @@ fn memory_context(state: &SharedStoreState, body: &Value) -> Result<Value> {
     passive_scored.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| b.updated.cmp(&a.updated)));
 
     let mut out = String::new();
-    out.push_str("[Agclio agent memory: from the app, not written by the user. Shared by every agent and chat on this machine.]\n");
+    out.push_str("[Agclio shared memory]\n");
 
     let mut always_count = 0usize;
     let mut always_chars = 0usize;
     const ALWAYS_BUDGET: usize = 6000;
     if !always_items.is_empty() {
-        out.push_str("\n## Always-on memories (follow these in this chat)\n");
+        out.push_str("\n## Pinned\n");
         for m in always_items {
             let section = format!("\n### {} ({})\n{}\n", m.id, one_line(&m.description), m.text.trim());
             if always_chars + section.len() > ALWAYS_BUDGET && always_count > 0 { break; }
@@ -858,19 +858,16 @@ fn memory_context(state: &SharedStoreState, body: &Value) -> Result<Value> {
     let listed_count = listed_items.len();
     let more = total_passive.saturating_sub(listed_count);
     if !listed_items.is_empty() {
-        out.push_str("\n## Available memories (read full file or call memory_read if relevant)\n");
+        out.push_str("\n## Index (memory_read by id)\n");
         for m in &listed_items {
             out.push_str(&format!("- {} · {} · {}\n", m.id, one_line(&m.description), date(m.updated)));
         }
         if more > 0 {
-            out.push_str(&format!("(+{more} more memories in ~/.agclio/memory/INDEX.md — use memory_search or read INDEX.md to find them)\n"));
+            out.push_str(&format!("(+{more} via memory_search)\n"));
         }
     }
 
-    out.push_str("\n## Saving new memories\n");
-    out.push_str("When the user states a lasting preference, corrects your behavior, or establishes a reusable project rule/workflow, save it proactively:\n");
-    out.push_str("- If `memory_save` MCP tool is available, call `memory_save` (updating an existing `id` instead of duplicating).\n");
-    out.push_str("- Otherwise (or when MCP is unavailable), emit a top-level fenced block at the end of your reply (the app extracts and stores it automatically):\n");
+    out.push_str("\nSave confirmed, non-sensitive preferences and rules via memory_save or this reply block. Reuse ids for updates.\n");
     out.push_str("```agclio-memory\nfile: short-topic-name.md\nscope: global\nmode: passive\ndescription: One-line summary\n---\nConcise Markdown note\n```\n");
     out.push_str("Use `scope: project` for repo-specific rules, `mode: always` only for concise rules that must apply to every chat, or `delete: true` with `file:` and `scope:` to remove a memory.\n");
 

@@ -348,30 +348,25 @@ object RenderBundle {
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
         if (RenderComponent.A2UI in on) lines += """
-            - ```a2ui: native cards, JSON `{"title?","subtitle?","blocks":[...]}` (also supports official A2UI v1.0 `Tabs`/form controls).
-              - Blocks:
-                - `metrics`(`items:[{label,value,caption?,tone?}]`), `keyValue`(`items:[{label,value}]`), `progress`(`items:[{label,value,max,displayText?,tone?}]`), `gauge`(`value`,`min?`0,`max?`100,`display?`,`label`,`caption?`,`tone?`)
-                - `status`(`items:[{title,badge?,detail?,status}]`), `callout`(`tone`,`title?`,`text`), `compare`(`items:[{label,before,after,delta?,tone?}]`), `diff`(`items:[{name,added,removed}]`)
-                - `timeline`(`items:[{title,meta?,status?}]`), `steps`(`items:[{label,state:done|current|pending}]`), `heatmap`(`values:[num]`,`columns`7,`rowLabels?`,`colLabels?`,`unit?`,`caption?`)
-                - `table`(`columns`,`rows:[[str|{text?,badge?,tone?,delta?,deltaTone?,progress?,max?,sparkline?,numeric?,align?}]]`,`sortable?`,`caption?`)
-                - `chart`(`chartType:line|area|bar|horizontal_bar|stacked_bar|pie|donut|radar`,`title`,`categories`,`series:[{name,values,tone?}]`; use `null` in `values` for missing slots)
-              - Pick by shape: series/categories -> `chart` (`horizontal_bar` long labels, `stacked_bar` total+breakdown, `radar` multi-axis); before/after -> `compare`; file +/- -> `diff`; chronological events -> `timeline`; workflow stages -> `steps`; single ratio/score -> `gauge`; grid density -> `heatmap`; multi-column or rich rows -> `table` (always emit `table` in its own standalone ```a2ui block—never mix with charts/metrics in one card; put context in Markdown outside); <=3 short pairs -> `keyValue`.
-              - Density & tone: <=2 blocks and <=6 items/card; keep `metrics` value/caption concise (don't truncate units/numbers); chart <=8 categories; prose goes in Markdown outside the card; `tone` (`success|info|warning|error`) only for meaningful status.
-            - ```interactive_ui: inline HTML/JS for interactive prototypes (auto-injected theme vars: `--agclio-bg`, `--agclio-surface`, `--agclio-text`, `--agclio-muted`, `--agclio-border`, `--agclio-accent`, `--agclio-success`, `--agclio-warning`, `--agclio-danger`, plus `window.AGCLIO_THEME` and `html[data-theme]`); ```live_preview with `file: <path>` binds a file instead. For chat previews, use a transparent page background with no outer padding and no decorative outer card; keep only the content surface.
+            - a2ui JSON: {"blocks":[{"type":"metrics","items":[{"label":"…","value":"…"}]}]}. Also supports A2UI v1.0.
+              chart: chartType, categories, series[{name,values}] (null for gaps). table: columns, rows in a separate a2ui fence.
+              Other types: keyValue, progress, gauge, status, callout, compare, diff, timeline, steps, heatmap.
+              Keep prose outside. Up to 2 blocks, 6 items per card, 8 chart categories.
+            - interactive_ui: HTML/JS, transparent body, margin and padding 0, CSS vars --agclio-bg, --agclio-text, --agclio-surface, --agclio-accent. live_preview: file: <absolute path>.
         """.trimIndent()
-        if (RenderComponent.CHEM in on) lines += "- Chemistry: `\\ce{...}` (mhchem syntax) inside `\$...\$` or `\$\$...\$\$`, e.g. `\$\\ce{N2 + 3H2 <=>[Fe][450 °C] 2NH3}\$`, `\$\\ce{SO4^2-}\$`, `\$\\ce{CuSO4*5H2O}\$`; units: `\\pu{25 kJ/mol}`"
-        if (RenderComponent.SMILES in on) lines += "- ```smiles: one molecule per line: a SMILES string, then an optional caption (SmilesDrawer ${RenderComponent.SMILES.version})"
-        if (RenderComponent.FUNCTION_PLOT in on) lines += "- ```functionplot: function-plot ${RenderComponent.FUNCTION_PLOT.version} options as JSON without `target`, e.g. `{\"data\":[{\"fn\":\"x^3-3x\"},{\"fn\":\"3x^2-3\",\"color\":\"red\"}]}`"
-        if (RenderComponent.JSXGRAPH in on) lines += "- ```jsxgraph: JavaScript for JSXGraph ${RenderComponent.JSXGRAPH.version}; `board` is ready (boundingbox [-6,6,6,-6], axes) unless you call `JXG.JSXGraph.initBoard('box', {...})` yourself; first line `// height: 300` sets the height"
-        if (RenderComponent.MATTER in on) lines += "- ```matter: JavaScript for Matter.js ${RenderComponent.MATTER.version}; `Matter`, `engine`, `world`, `render`, `runner`, `width`, `height` are ready and it starts itself (don't call Render.run / Runner.run); touch-drag works"
-        if (RenderComponent.TIKZ in on) lines += "- ```tikz: a `tikzpicture` / `circuitikz` picture, compiled by TeX (TikZJax ${RenderComponent.TIKZ.version}); `\\usepackage` / `\\usetikzlibrary` lines allowed; packages: $TIKZ_EXTRAS"
+        if (RenderComponent.CHEM in on) lines += "- mhchem in math: `\\ce{H2O}`, `\\pu{25 kJ/mol}`."
+        if (RenderComponent.SMILES in on) lines += "- smiles (SmilesDrawer ${RenderComponent.SMILES.version}): one molecule per line, optional caption."
+        if (RenderComponent.FUNCTION_PLOT in on) lines += "- functionplot ${RenderComponent.FUNCTION_PLOT.version}: JSON options, e.g. {\"data\":[{\"fn\":\"x^2\"}]}. App sets target."
+        if (RenderComponent.JSXGRAPH in on) lines += "- jsxgraph ${RenderComponent.JSXGRAPH.version}: JS with board ready (axes, ±6). Optional first line: // height: 300."
+        if (RenderComponent.MATTER in on) lines += "- matter ${RenderComponent.MATTER.version}: JS with Matter, engine, world, render, runner, width, height. App starts render and runner."
+        if (RenderComponent.TIKZ in on) lines += "- tikz (TikZJax ${RenderComponent.TIKZ.version}): tikzpicture or circuitikz. Packages: $TIKZ_EXTRAS."
         // Mermaid always renders (bundled copy, or the same version from the internet)
-        lines += "- ```mermaid: Mermaid ${RenderComponent.MERMAID.version}" + if (RenderComponent.MERMAID in on) " (offline)" else " (loaded from the internet)"
+        lines += "- mermaid ${RenderComponent.MERMAID.version}" + if (RenderComponent.MERMAID in on) " (offline)" else " (online)"
         return buildString {
-            append("## Extra blocks this chat renders (Agclio $BUNDLE_TAG)\n")
+            append("## Chat formats (use fenced blocks for diagrams and UI)\n")
             append(lines.joinToString("\n"))
             if (canReadFiles && guideFile().isFile) {
-                append("\nFull syntax, examples and limits: ${guideFile().absolutePath} (read it before writing a block you are unsure of).")
+                append("\nGuide: ${guideFile().absolutePath}")
             }
         }
     }

@@ -521,19 +521,12 @@ fn mcp_is_read_only(headers: &axum::http::HeaderMap) -> bool {
 
 fn mcp_memory_instructions(read_only: bool) -> &'static str {
     if read_only {
-        concat!(
-            "Agclio shared local Markdown memory is the single agclio-memory entry point across all CLIs. ",
-            "This session has read-only access to shared memory. ",
-            "Use memory_search proactively when starting work that may depend on user preferences, past decisions, or project conventions; ",
-            "use memory_read for the full text of a relevant result. Do not attempt to save or delete memories."
-        )
+        "agclio-memory (read-only): use memory_search and memory_read for missing preferences or project rules."
     } else {
         concat!(
-            "Agclio shared local Markdown memory is the single agclio-memory entry point across all CLIs. ",
-            "Use memory_search proactively when starting work that may depend on user preferences, past decisions, or project conventions; ",
-            "use memory_read for the full text of a relevant result. When the user states a lasting preference, corrects your behavior, ",
-            "or establishes a reusable project rule/workflow, call memory_save proactively and update an existing id instead of duplicating it. ",
-            "Use memory_delete only for an explicit deletion or a clearly obsolete memory."
+            "agclio-memory: use memory_search and memory_read for missing preferences or project rules. ",
+            "Use memory_save for confirmed, non-sensitive lasting preferences and rules when saving by tool. ",
+            "Reuse ids for updates. Use memory_delete for explicit removals or clearly obsolete entries."
         )
     }
 }
@@ -543,7 +536,7 @@ fn mcp_memory_tools_schema(read_only: bool) -> Value {
         "tools": [
             {
                 "name": "memory_search",
-                "description": "Search shared local Markdown memories across all agents. Call this proactively at the start of a new task or whenever user preferences, past decisions, or project conventions may apply. Returns compact index entries; call memory_read with an id to load full text.",
+                "description": "Find preferences, decisions or rules by keyword. Returns ids for memory_read.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -555,7 +548,7 @@ fn mcp_memory_tools_schema(read_only: bool) -> Value {
             },
             {
                 "name": "memory_read",
-                "description": "Read the full Markdown content of one shared memory by its id (e.g. 'global/preferences.md' or 'projects/Agclio/notes.md').",
+                "description": "Read a full Markdown memory by id.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -570,7 +563,7 @@ fn mcp_memory_tools_schema(read_only: bool) -> Value {
         if let Some(tools) = schema.get_mut("tools").and_then(Value::as_array_mut) {
             tools.push(json!({
                 "name": "memory_save",
-                "description": "Proactively create or update a shared Markdown memory in Agclio shared storage so all CLIs remember it across sessions and environments. Save durable user preferences, explicit corrections, recurring workflow rules, or key project facts without waiting to be asked (update existing id instead of duplicating).",
+                "description": "Save a durable preference or project rule. Supply the existing id to update.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
