@@ -28,7 +28,7 @@ object CacheJanitor {
     internal const val ACTIVE_TRANSFER_GRACE_MS = 60_000L
 
     /** Rebuildable on-demand previews, thumbnails, and image decode caches. */
-    val PREVIEW_FOLDERS = listOf("attachment-preview", "image_cache", "shared_open")
+    val PREVIEW_FOLDERS = listOf("attachment-preview", "image_cache", "shared_open", "tikz-cache")
 
     /** Temporary downloads, media transfers, and attachment staging copies. */
     val TRANSFER_FOLDERS = listOf(

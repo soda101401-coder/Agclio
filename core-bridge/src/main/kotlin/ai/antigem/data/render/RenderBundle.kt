@@ -85,8 +85,11 @@ object RenderBundle {
         data class Failed(val message: String) : Status()
     }
 
+    private const val TIKZ_CACHE_DIR_NAME = "tikz-cache"
+
     private var sp: SharedPreferences? = null
     private var filesDir: File? = null
+    private var cacheDir: File? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
@@ -113,13 +116,17 @@ object RenderBundle {
         val app = context.applicationContext
         val p = app.getSharedPreferences("render_bundle", Context.MODE_PRIVATE)
         filesDir = app.filesDir
+        cacheDir = app.cacheDir
         // everything starts off: the user switches on what they want (bundle parts only once it's downloaded)
         _enabled.value = RenderComponent.entries.filter { p.getBoolean("on_${it.id}", false) }.toSet()
         _tellAgents.value = p.getBoolean("tell_agents", true)
         _installed.value = File(bundleDir(), ".complete").isFile
         sp = p
         recompute()
-        scope.launch { runCatching { writeGuide(app) } }
+        scope.launch {
+            runCatching { writeGuide(app) }
+            runCatching { File(root(), "cache").takeIf { it.exists() }?.deleteRecursively() }
+        }
     }
 
     fun isActive(c: RenderComponent): Boolean = c in _active.value
@@ -141,15 +148,19 @@ object RenderBundle {
     }
 
     private fun root(): File = File(filesDir ?: File("/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files"), "render-bundle")
+    private fun tikzCacheRoot(): File = File(cacheDir ?: File("/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/cache"), TIKZ_CACHE_DIR_NAME)
     /** Where the current bundle is extracted. */
     fun bundleDir(): File = File(root(), BUNDLE_TAG)
-    /** Compiled TikZ pictures (SVG), kept across bundle updates until cleared. */
-    fun tikzCacheDir(): File = File(root(), "cache/tikz").also { it.mkdirs() }
+    /** Compiled TikZ pictures (SVG), stored in `cacheDir/tikz-cache` under CacheJanitor's LRU budget. */
+    fun tikzCacheDir(): File = tikzCacheRoot().also { it.mkdirs() }
     /** The full syntax guide agents can read (always available for native blocks even before bundle download). */
     fun guideFile(): File = File(root(), "GUIDE.md")
 
-    fun cacheSizeBytes(): Long = File(root(), "cache").walkBottomUp().filter { it.isFile }.sumOf { it.length() }
-    fun clearCache() { File(root(), "cache").deleteRecursively() }
+    fun cacheSizeBytes(): Long = tikzCacheRoot().walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+    fun clearCache() {
+        tikzCacheRoot().deleteRecursively()
+        File(root(), "cache").deleteRecursively()
+    }
 
     // ------------------------------------------------------------------ install / remove
 
@@ -170,6 +181,7 @@ object RenderBundle {
         _installed.value = false
         recompute()
         root().listFiles()?.filter { it.name != "GUIDE.md" }?.forEach { it.deleteRecursively() }
+        tikzCacheRoot().deleteRecursively()
     }
 
     private val http by lazy {
@@ -235,8 +247,8 @@ object RenderBundle {
             if (!staging.renameTo(target)) throw IOException("无法放置资源包")
             writeGuide(app)
             File(target, ".complete").writeText(BUNDLE_TAG)
-            // older bundles (other tags) go; the TikZ cache stays
-            root.listFiles()?.filter { it.isDirectory && it.name != BUNDLE_TAG && it.name != "cache" }?.forEach { it.deleteRecursively() }
+            // older bundles (other tags) and any legacy cache under filesDir go; cacheDir/tikz-cache stays
+            root.listFiles()?.filter { it.isDirectory && it.name != BUNDLE_TAG }?.forEach { it.deleteRecursively() }
             _installed.value = true
             recompute()
             _status.value = Status.Idle

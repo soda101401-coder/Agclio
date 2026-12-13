@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -23,6 +24,7 @@ internal class AcpTranscriptStore(
     private val legacy = context.getSharedPreferences("acp_transcripts", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val flushNow = Channel<Unit>(Channel.CONFLATED)
     private val snapshots = linkedMapOf<String, AcpChatBackend.Transcript?>()
     private val events = ArrayDeque<Pair<String, JsonObject>>()
     private val lock = Any()
@@ -31,22 +33,40 @@ internal class AcpTranscriptStore(
         scope.launch(Dispatchers.IO) {
             val restored = load()
             kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { onLoad(restored) }
-            for (ignored in wake) {
-                val (records, traceEvents) = synchronized(lock) {
-                    (snapshots.toMap() to events.toList()).also { snapshots.clear(); events.clear() }
-                }
-                for ((id, batch) in traceEvents.groupBy({ it.first }, { it.second })) {
-                    if (id in records && records[id] == null) continue
-                    guarded { appendBatch(id, batch) }
-                }
-                for ((id, record) in records) guarded {
-                    if (record != null) writeSnapshot(record) else {
-                        snapshot(id).delete()
-                        trace(id).delete()
-                        previousTrace(id).delete()
-                        legacy.edit().remove(id).commit()
+            try {
+                for (ignored in wake) {
+                    flushNow.tryReceive()
+                    val (hasWork, immediate) = synchronized(lock) {
+                        val work = snapshots.isNotEmpty() || events.isNotEmpty()
+                        work to (snapshots.isNotEmpty() || events.size >= FLUSH_THRESHOLD)
                     }
+                    if (!hasWork) continue
+                    if (!immediate) {
+                        withTimeoutOrNull(COALESCE_DELAY_MS) { flushNow.receive() }
+                    }
+                    flushPending()
                 }
+            } finally {
+                flushPending()
+            }
+        }
+    }
+
+    private fun flushPending() {
+        val (records, traceEvents) = synchronized(lock) {
+            if (snapshots.isEmpty() && events.isEmpty()) return
+            (snapshots.toMap() to events.toList()).also { snapshots.clear(); events.clear() }
+        }
+        for ((id, batch) in traceEvents.groupBy({ it.first }, { it.second })) {
+            if (id in records && records[id] == null) continue
+            guarded { appendBatch(id, batch) }
+        }
+        for ((id, record) in records) guarded {
+            if (record != null) writeSnapshot(record) else {
+                snapshot(id).delete()
+                trace(id).delete()
+                previousTrace(id).delete()
+                legacy.edit().remove(id).commit()
             }
         }
     }
@@ -58,14 +78,17 @@ internal class AcpTranscriptStore(
             snapshots[id] = record
         }
         wake.trySend(Unit)
+        flushNow.trySend(Unit)
     }
 
     fun append(id: String, event: JsonObject) {
-        synchronized(lock) {
-            if (events.size == 128) events.removeFirst()
+        val shouldFlushNow = synchronized(lock) {
+            if (events.size == MAX_BUFFERED_EVENTS) events.removeFirst()
             events.addLast(id to event)
+            events.size >= FLUSH_THRESHOLD
         }
         wake.trySend(Unit)
+        if (shouldFlushNow) flushNow.trySend(Unit)
     }
 
     fun delete(id: String) {
@@ -74,6 +97,7 @@ internal class AcpTranscriptStore(
             events.removeAll { it.first == id }
         }
         wake.trySend(Unit)
+        flushNow.trySend(Unit)
     }
 
     private fun appendBatch(id: String, batch: List<JsonObject>) {
@@ -168,6 +192,9 @@ internal class AcpTranscriptStore(
     private companion object {
         const val TAG = "AcpTranscriptStore"
         const val TRACE_LIMIT = 2L * 1024 * 1024
+        const val COALESCE_DELAY_MS = 250L
+        const val MAX_BUFFERED_EVENTS = 128
+        const val FLUSH_THRESHOLD = 96
     }
 }
 

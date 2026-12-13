@@ -383,41 +383,21 @@ class AuthPreferences(context: Context) {
     val chatFontScale: Flow<Float> = context.dataStore.data.map { it[CHAT_FONT_SCALE] ?: 1.0f }
 
     val themeMode: Flow<String> = context.dataStore.data.map { prefs ->
-        val mode = prefs[APP_THEME_MODE] ?: "DARK"
-        if (syncPrefs.getString("app_theme_mode", null) != mode) {
-            syncPrefs.edit().putString("app_theme_mode", mode).apply()
-        }
-        mode
+        prefs[APP_THEME_MODE] ?: "DARK"
     }
     fun getTerminalFontSizeSync(): Int = syncPrefs.getInt("terminal_font_size", 14)
 
     val terminalFontSize: Flow<Int> = context.dataStore.data.map { prefs ->
-        val size = prefs[TERMINAL_FONT_SIZE] ?: 14
-        if (syncPrefs.getInt("terminal_font_size", 14) != size) {
-            syncPrefs.edit().putInt("terminal_font_size", size).apply()
-        }
-        size
+        prefs[TERMINAL_FONT_SIZE] ?: 14
     }
     val terminalCursorStyle: Flow<String> = context.dataStore.data.map { prefs ->
-        val style = prefs[TERMINAL_CURSOR_STYLE] ?: "BAR"
-        if (syncPrefs.getString("terminal_cursor_style", null) != style) {
-            syncPrefs.edit().putString("terminal_cursor_style", style).apply()
-        }
-        style
+        prefs[TERMINAL_CURSOR_STYLE] ?: "BAR"
     }
     val terminalBufferSize: Flow<Int> = context.dataStore.data.map { prefs ->
-        val size = prefs[TERMINAL_BUFFER_SIZE] ?: 5000
-        if (syncPrefs.getInt("terminal_buffer_size", 20000) != size) {
-            syncPrefs.edit().putInt("terminal_buffer_size", size).apply()
-        }
-        size
+        prefs[TERMINAL_BUFFER_SIZE] ?: 5000
     }
     val terminalTheme: Flow<String> = context.dataStore.data.map { prefs ->
-        val th = prefs[TERMINAL_THEME] ?: "DEFAULT"
-        if (syncPrefs.getString("terminal_theme", null) != th) {
-            syncPrefs.edit().putString("terminal_theme", th).apply()
-        }
-        th
+        prefs[TERMINAL_THEME] ?: "DEFAULT"
     }
 
     val termuxSshHost: Flow<String> = sshSettings.map { it.host }
