@@ -638,7 +638,7 @@ fun DsFloatingPopover(
         // Animate the measured content inside Surface so its shape, border and shadow resize together.
         val sizeModifier = if (animateSizeChanges) {
             Modifier.animateContentSize(
-                animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
+                animationSpec = AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion),
                 alignment = Alignment.TopStart
             )
         } else Modifier

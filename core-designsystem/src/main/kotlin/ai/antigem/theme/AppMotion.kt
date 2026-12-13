@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -621,6 +622,55 @@ object AppMotion {
                 (slideInVertically(enterSpec) { sign * (it / 2) } + enterFade) togetherWith
                     (slideOutVertically(exitSpec) { -sign * (it / 2) } + exitFade)
             }
+        }
+
+        /**
+         * Telegram-style synchronized container-morph + content transition.
+         *
+         * Outgoing content fades/slides out rapidly (~85 ms) while the container immediately begins
+         * resizing with a critically damped zero-bounce spring ([Springs.disclosureSize]) and
+         * `clip = true`; incoming content fades/slides in after a brief 45 ms handoff so outgoing
+         * and incoming text never clash mid-flight.
+         *
+         * @param direction `> 0` slides forward (right -> left), `< 0` slides backward (left -> right),
+         * `0` performs an in-place crossfade with synchronized container size morphing.
+         */
+        fun morphSwap(
+            direction: Int = 0,
+            reducedMotion: Boolean = false
+        ): ContentTransform {
+            val sizeTransform = SizeTransform(clip = true) { _, _ ->
+                Springs.disclosureSize(reducedMotion)
+            }
+            if (reducedMotion) {
+                return (EnterTransition.None togetherWith ExitTransition.None) using sizeTransform
+            }
+            val exitFade = fadeOut(
+                tween(durationMillis = 85, easing = Easings.EmphasizedAccelerate)
+            )
+            val enterFade = fadeIn(
+                tween(durationMillis = 175, delayMillis = 45, easing = Easings.EmphasizedDecelerate)
+            )
+            val contentTransform = if (direction == 0) {
+                enterFade togetherWith exitFade
+            } else {
+                val sign = if (direction > 0) 1 else -1
+                val enterSlide = slideInHorizontally(
+                    animationSpec = tween(
+                        durationMillis = 210,
+                        delayMillis = 25,
+                        easing = Easings.EmphasizedDecelerate
+                    )
+                ) { sign * (it / 6) }
+                val exitSlide = slideOutHorizontally(
+                    animationSpec = tween(
+                        durationMillis = 115,
+                        easing = Easings.EmphasizedAccelerate
+                    )
+                ) { -sign * (it / 7) }
+                (enterSlide + enterFade) togetherWith (exitSlide + exitFade)
+            }
+            return contentTransform using sizeTransform
         }
     }
 }

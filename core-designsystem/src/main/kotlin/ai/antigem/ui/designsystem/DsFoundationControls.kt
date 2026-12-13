@@ -6,6 +6,7 @@ import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -140,6 +141,7 @@ fun DsModalDialog(
     properties: DialogProperties = DialogProperties(),
     border: BorderStroke? = null,
     useModalWindowMotion: Boolean = true,
+    animateContentSize: Boolean = false,
     content: @Composable () -> Unit
 ) {
     DsModalDialog(
@@ -147,8 +149,16 @@ fun DsModalDialog(
         properties = properties,
         useModalWindowMotion = useModalWindowMotion
     ) {
+        val resolvedModifier = if (animateContentSize) {
+            modifier.animateContentSize(
+                animationSpec = AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion),
+                alignment = Alignment.TopCenter,
+            )
+        } else {
+            modifier
+        }
         Surface(
-            modifier = modifier,
+            modifier = resolvedModifier,
             shape = RoundedCornerShape(AgclioDesign.radii.sheet),
             color = dsGroupedCardColor(),
             tonalElevation = AgclioDesign.elevation.flat,

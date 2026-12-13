@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -54,6 +55,14 @@ fun DsAnchoredChoiceMenu(
     var activeSubmenuId by remember { mutableStateOf<String?>(null) }
     val hasNested = remember(options) { options.any { it.children.isNotEmpty() } }
 
+    val menuPhase = when {
+        loading -> ChoiceMenuPhase.Loading
+        errorText != null -> ChoiceMenuPhase.Error
+        options.isEmpty() -> ChoiceMenuPhase.Empty
+        hasNested && activeSubmenuId != null -> ChoiceMenuPhase.Submenu(activeSubmenuId!!)
+        else -> ChoiceMenuPhase.Root
+    }
+
     DsAnchoredPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -61,72 +70,83 @@ fun DsAnchoredChoiceMenu(
         maxMenuWidth = maxMenuWidth,
         fitContent = errorText == null && !hasNested,
     ) {
-        when {
-            loading -> DsLoadingRow(loadingLabel)
-            errorText != null -> {
-                DsHintBanner(text = errorText, tone = DsStatusTone.DANGER)
-                if (onRetry != null) {
-                    DsActionItem(
-                        text = { Text(retryLabel) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = DsRoundedIcons.Refresh,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        DsMorphingContent(
+            targetState = menuPhase,
+            direction = { from, to ->
+                when {
+                    from is ChoiceMenuPhase.Root && to is ChoiceMenuPhase.Submenu -> 1
+                    from is ChoiceMenuPhase.Submenu && to is ChoiceMenuPhase.Root -> -1
+                    else -> 0
+                }
+            },
+            label = "ds_anchored_choice_menu",
+        ) { phase ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                when (phase) {
+                    ChoiceMenuPhase.Loading -> DsLoadingRow(loadingLabel)
+                    ChoiceMenuPhase.Error -> {
+                        if (errorText != null) {
+                            DsHintBanner(text = errorText, tone = DsStatusTone.DANGER)
+                        }
+                        if (onRetry != null) {
+                            DsActionItem(
+                                text = { Text(retryLabel) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = DsRoundedIcons.Refresh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                onClick = onRetry,
                             )
-                        },
-                        onClick = onRetry,
-                    )
-                }
-            }
-            options.isEmpty() -> {
-                if (!emptyText.isNullOrBlank()) {
-                    Text(
-                        text = emptyText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(
-                            horizontal = AgclioDesign.spacing.md,
-                            vertical = AgclioDesign.spacing.sm,
-                        ),
-                    )
-                }
-            }
-            !hasNested -> {
-                ChoiceMenuOptionList(
-                    options = options,
-                    selectedId = selectedId,
-                    onSelect = onSelect,
-                    onDismissRequest = onDismissRequest,
-                    onOpenSubmenu = {},
-                )
-            }
-            else -> {
-                DsNestedPopupContent(
-                    targetState = activeSubmenuId,
-                    isForward = { from, to -> from == null && to != null },
-                ) { submenuId ->
-                    val parent = submenuId?.let { id -> options.firstOrNull { it.id == id } }
-                    if (parent == null) {
+                        }
+                    }
+                    ChoiceMenuPhase.Empty -> {
+                        if (!emptyText.isNullOrBlank()) {
+                            Text(
+                                text = emptyText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(
+                                    horizontal = AgclioDesign.spacing.md,
+                                    vertical = AgclioDesign.spacing.sm,
+                                ),
+                            )
+                        }
+                    }
+                    ChoiceMenuPhase.Root -> {
                         ChoiceMenuOptionList(
                             options = options,
                             selectedId = selectedId,
                             onSelect = onSelect,
                             onDismissRequest = onDismissRequest,
-                            onOpenSubmenu = { activeSubmenuId = it },
+                            onOpenSubmenu = { if (hasNested) activeSubmenuId = it },
                         )
-                    } else {
-                        DsPopupBackHeader(
-                            title = parent.label,
-                            onBack = { activeSubmenuId = null },
-                        )
-                        ChoiceMenuOptionList(
-                            options = parent.children,
-                            selectedId = selectedId,
-                            onSelect = onSelect,
-                            onDismissRequest = onDismissRequest,
-                            onOpenSubmenu = {},
-                        )
+                    }
+                    is ChoiceMenuPhase.Submenu -> {
+                        val parent = options.firstOrNull { it.id == phase.id }
+                        if (parent == null) {
+                            ChoiceMenuOptionList(
+                                options = options,
+                                selectedId = selectedId,
+                                onSelect = onSelect,
+                                onDismissRequest = onDismissRequest,
+                                onOpenSubmenu = { activeSubmenuId = it },
+                            )
+                        } else {
+                            DsPopupBackHeader(
+                                title = parent.label,
+                                onBack = { activeSubmenuId = null },
+                            )
+                            ChoiceMenuOptionList(
+                                options = parent.children,
+                                selectedId = selectedId,
+                                onSelect = onSelect,
+                                onDismissRequest = onDismissRequest,
+                                onOpenSubmenu = {},
+                            )
+                        }
                     }
                 }
             }
@@ -188,4 +208,12 @@ private fun ChoiceMenuOptionList(
             },
         )
     }
+}
+
+private sealed interface ChoiceMenuPhase {
+    data object Loading : ChoiceMenuPhase
+    data object Error : ChoiceMenuPhase
+    data object Empty : ChoiceMenuPhase
+    data object Root : ChoiceMenuPhase
+    data class Submenu(val id: String) : ChoiceMenuPhase
 }

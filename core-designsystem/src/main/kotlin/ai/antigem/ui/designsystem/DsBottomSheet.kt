@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,7 @@ fun DsBottomSheet(
     contentWindowInsets: (@Composable () -> WindowInsets)? = null,
     imePadding: Boolean = true,
     dismissible: Boolean = true,
+    animateContentSize: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val currentDismissible by rememberUpdatedState(dismissible)
@@ -117,7 +119,20 @@ fun DsBottomSheet(
                 // Disable BouncyOverscroll inside bottom sheets so inner verticalScroll/LazyColumn
                 // never swallow downward drags before ModalBottomSheet's NestedScrollConnection.
                 CompositionLocalProvider(LocalOverscrollFactory provides null) {
-                    content()
+                    if (animateContentSize) {
+                        val reducedMotion = AgclioDesign.reducedMotion
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(
+                                    animationSpec = AppMotion.Springs.disclosureSize(reducedMotion),
+                                    alignment = Alignment.TopCenter,
+                                ),
+                            content = content,
+                        )
+                    } else {
+                        content()
+                    }
                 }
                 DsWindowNotificationOverlay(
                     state = sheetSnackbarState,

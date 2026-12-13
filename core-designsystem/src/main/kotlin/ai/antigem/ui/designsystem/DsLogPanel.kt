@@ -77,7 +77,7 @@ fun DsLogPanel(
         ) {
             items(lines) { line -> lineContent(line) }
         }
-        if (!following) {
+        DsExpandableContent(expanded = !following) {
             DsButton(stringResource(R.string.chat_screen_jump_to_bottom), onClick = { following = true },
                 kind = DsButtonKind.TEXT)
         }
@@ -128,7 +128,7 @@ fun DsTextLogPanel(
                     color = MaterialTheme.colorScheme.onSurface, softWrap = !horizontal)
             }
         }
-        if (!following) {
+        DsExpandableContent(expanded = !following) {
             DsButton(stringResource(R.string.chat_screen_jump_to_bottom), onClick = { following = true },
                 kind = DsButtonKind.TEXT)
         }

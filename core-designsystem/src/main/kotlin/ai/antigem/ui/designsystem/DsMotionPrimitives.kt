@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -429,10 +430,70 @@ private fun DsOverscrollActionBadge(
 }
 
 /**
+ * Telegram-style synchronized container-morphing content host.
+ *
+ * Animates container height/width and content swap in a single critically damped [SizeTransform]
+ * pass (`clip = true`, zero bounce) without stacking a redundant outer [animateContentSize].
+ */
+@Composable
+fun <T> DsMorphingContent(
+    targetState: T,
+    modifier: Modifier = Modifier,
+    direction: (from: T, to: T) -> Int = { _, _ -> 0 },
+    contentKey: (T) -> Any? = { it },
+    contentAlignment: Alignment = Alignment.TopStart,
+    label: String = "ds_morphing_content",
+    content: @Composable AnimatedContentScope.(T) -> Unit,
+) {
+    val reducedMotion = AgclioDesign.reducedMotion
+    AnimatedContent(
+        targetState = targetState,
+        modifier = modifier,
+        transitionSpec = {
+            AppMotion.Transitions.morphSwap(
+                direction = direction(initialState, targetState),
+                reducedMotion = reducedMotion,
+            )
+        },
+        contentAlignment = contentAlignment,
+        label = label,
+        contentKey = contentKey,
+        content = content,
+    )
+}
+
+/**
+ * Companion to [DsSlidingSelector] / [DsAdaptiveSlidingSelector]: automatically derives slide
+ * direction from the selected tab order and morphs container bounds synchronously via
+ * [DsMorphingContent].
+ */
+@Composable
+fun <T> DsSegmentedContent(
+    selected: T,
+    indexOf: (T) -> Int,
+    modifier: Modifier = Modifier,
+    contentKey: (T) -> Any? = { it },
+    contentAlignment: Alignment = Alignment.TopStart,
+    label: String = "ds_segmented_content",
+    content: @Composable AnimatedContentScope.(T) -> Unit,
+) {
+    DsMorphingContent(
+        targetState = selected,
+        modifier = modifier,
+        direction = { from, to -> indexOf(to).compareTo(indexOf(from)) },
+        contentKey = contentKey,
+        contentAlignment = contentAlignment,
+        label = label,
+        content = content,
+    )
+}
+
+/**
  * In-place nested submenu host for [DsAnchoredPopup].
  *
- * Smoothly resizes the same glass popup container via [animateContentSize] and slides horizontally
- * between menu levels without dismissing and re-opening a second popup window.
+ * Smoothly morphs the same glass popup container via [DsMorphingContent]'s single critically damped
+ * [SizeTransform] and slides horizontally between menu levels without dismissing and re-opening a
+ * second popup window.
  */
 @Composable
 fun <T> DsNestedPopupContent(
@@ -441,28 +502,14 @@ fun <T> DsNestedPopupContent(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.(T) -> Unit,
 ) {
-    val reducedMotion = AgclioDesign.reducedMotion
-    Box(
-        modifier = modifier
-            .clipToBounds()
-            .animateContentSize(
-                animationSpec = AppMotion.Springs.disclosureSize(reducedMotion),
-            ),
-    ) {
-        AnimatedContent(
-            targetState = targetState,
-            transitionSpec = {
-                AppMotion.Transitions.tickerSlide(
-                    horizontal = true,
-                    direction = if (isForward(initialState, targetState)) 1 else -1,
-                    reducedMotion = reducedMotion,
-                ) using SizeTransform(clip = true)
-            },
-            label = "ds_nested_popup_content",
-        ) { state ->
-            Column(modifier = Modifier.fillMaxWidth()) {
-                content(state)
-            }
+    DsMorphingContent(
+        targetState = targetState,
+        modifier = modifier,
+        direction = { from, to -> if (isForward(from, to)) 1 else -1 },
+        label = "ds_nested_popup_content",
+    ) { state ->
+        Column(modifier = Modifier.fillMaxWidth()) {
+            content(state)
         }
     }
 }
