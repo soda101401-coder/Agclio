@@ -85,6 +85,10 @@
       {
         "file": "0011-scope-openat2-and-preserve-bind-link-errors.patch",
         "sha256": "116cd2be19f21f202ab4e0e49eb275dc408a18dd018b25da3594d017ed00af39"
+      },
+      {
+        "file": "0012-open-scoped-hardlink-members.patch",
+        "sha256": "fc8a45a1a70042f2a1ba225f7fe47f680228403a0a07d29d2360b8a7455b4f1b"
       }
     ]
   },

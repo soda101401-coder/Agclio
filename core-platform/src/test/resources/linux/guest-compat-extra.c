@@ -79,6 +79,74 @@ static int read_first_byte(int fd, char *out) {
     return n == 1 ? 0 : -1;
 }
 
+static void probe_scoped_hardlink(const char *base_dir) {
+#ifndef SYS_openat2
+    (void)base_dir;
+    report_str("openat2-hardlink", "enosys");
+#else
+    const char *result = "failed:setup";
+    int dir = open(base_dir, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+    if (dir < 0) {
+        report_str("openat2-hardlink", result);
+        return;
+    }
+    struct stat original;
+    if (create_file(dir, "one", "H", 1) ||
+        fstatat(dir, "one", &original, 0) ||
+        linkat(dir, "one", dir, "two", 0) ||
+        symlinkat("one", dir, "real-link")) goto done;
+
+    const uint64_t scopes[] = {RESOLVE_NO_SYMLINKS, RESOLVE_BENEATH,
+                               RESOLVE_IN_ROOT, RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS};
+    for (int count = 2; count >= 1; --count) {
+        if (count == 1 && unlinkat(dir, "two", 0)) goto done;
+        for (size_t i = 0; i < sizeof(scopes) / sizeof(scopes[0]); ++i) {
+            struct open_how how = {.flags = O_RDONLY | O_CLOEXEC, .resolve = scopes[i]};
+            const char *name = count == 2 ? "two" : "one";
+            int fd = (int)syscall(SYS_openat2, dir, name, &how, sizeof(how));
+            if (fd < 0) {
+                result = errno == ENOSYS ? "enosys" : "failed:scoped_open";
+                goto done;
+            }
+            struct stat st;
+            char byte;
+            int ok = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_ino == original.st_ino &&
+                     st.st_dev == original.st_dev && st.st_nlink == (nlink_t)count &&
+                     !read_first_byte(fd, &byte) && byte == 'H';
+            close(fd);
+            if (!ok) {
+                result = "failed:identity";
+                goto done;
+            }
+        }
+    }
+    struct open_how how = {.flags = O_PATH | O_NOFOLLOW | O_CLOEXEC, .resolve = RESOLVE_NO_SYMLINKS};
+    int fd = (int)syscall(SYS_openat2, dir, "one", &how, sizeof(how));
+    struct stat pinned;
+    int ok = fd >= 0 && !fstat(fd, &pinned) && S_ISREG(pinned.st_mode) && pinned.st_ino == original.st_ino;
+    if (fd >= 0) close(fd);
+    result = "failed:path_fd";
+    if (!ok) goto done;
+    how.flags = O_RDONLY;
+    fd = (int)syscall(SYS_openat2, dir, "real-link", &how, sizeof(how));
+    result = "failed:real_symlink";
+    if (fd >= 0 || errno != ELOOP) {
+        if (fd >= 0) close(fd);
+        goto done;
+    }
+    how.flags = O_CREAT | O_EXCL | O_WRONLY;
+    fd = (int)syscall(SYS_openat2, dir, "one", &how, sizeof(how));
+    result = fd < 0 && errno == EEXIST ? "available" : "failed:exclusive";
+    if (fd >= 0) close(fd);
+done:
+    unlinkat(dir, "real-link", 0);
+    unlinkat(dir, "two", 0);
+    unlinkat(dir, "one", 0);
+    close(dir);
+    report_str("openat2-hardlink", result);
+#endif
+}
+
 static void probe_openat2(const char *base_dir) {
 #ifndef SYS_openat2
     (void)base_dir;
@@ -655,6 +723,7 @@ int main(int argc, char **argv) {
     }
 
     probe_openat2(base_dir);
+    probe_scoped_hardlink(base_dir);
     probe_ro_mount(ro_dir);
     probe_sysv_sem();
     probe_page_16k_extra(base_dir);

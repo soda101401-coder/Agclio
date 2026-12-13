@@ -330,6 +330,7 @@ fi
 PAGE_SIZE_VAL=""
 if [ ! -f "$SCRIPT_DIR/guest-compat-extra.c" ] || [ "$HAS_CC" -ne 1 ]; then
     emit_check "compat" "openat2" "missing"
+    emit_check "compat" "openat2-hardlink" "missing"
     emit_check "compat" "openat2-tmpfile" "missing"
     emit_check "compat" "ro-mount" "missing"
     emit_check "compat" "sysv-sem" "missing"
@@ -354,6 +355,7 @@ elif compile_c "$SCRIPT_DIR/guest-compat-extra.c" "$BIN_DIR/guest-compat-extra" 
     done <"$LOG_DIR/compat-extra.log"
 else
     emit_check "compat" "openat2" "fail"
+    emit_check "compat" "openat2-hardlink" "fail"
     emit_check "compat" "openat2-tmpfile" "fail"
     emit_check "compat" "ro-mount" "fail"
     emit_check "compat" "sysv-sem" "fail"

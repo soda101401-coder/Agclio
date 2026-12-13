@@ -1,0 +1,170 @@
+diff --git a/src/burrow.h b/src/burrow.h
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -333,6 +333,7 @@
+ void l2s_fstatx(long fd, struct kstatx* stx);
+ void l2s_stat_final(const char* host, struct kstat* st);
+ void l2s_statx_final(const char* host, struct kstatx* stx);
++long l2s_scoped_open(long base, const char* path, struct open_how how);
+ long l2s_link(const char* old, const char* new);
+ long l2s_unlink(const char* host, long flags);
+ long l2s_rename(const char* from, const char* to, long flags);
+diff --git a/src/l2s.c b/src/l2s.c
+--- a/src/l2s.c
++++ b/src/l2s.c
+@@ -126,6 +126,122 @@
+ int l2s_file(const char* host, char* final) {
+     char intermediate[PATH_MAX];
+     return resolve_link(host, intermediate, final);
++}
++
++/* Only Burrow's own store is eligible. Never follow a path supplied by a
++ * symlink: the two link texts are metadata, not kernel lookup targets. */
++static int four_digits(const char* s) {
++    int nonzero = 0;
++    for (int i = 0; i < 4; i++) {
++        if (s[i] < '0' || s[i] > '9') return 0;
++        nonzero |= s[i] != '0';
++    }
++    return nonzero && !s[4];
++}
++
++static const char* store_member(const char* text) {
++    const char* p;
++    if (starts_with(text, cfg.root)) p = text + cfg.root_length;
++    else if (cfg.root_alias_length && starts_with(text, cfg.root_alias)) p = text + cfg.root_alias_length;
++    else return 0;
++    if (!starts_with(p, "/" STORE "/" PREFIX)) return 0;
++    p += sizeof("/" STORE "/") - 1;
++    const char* digits = p + sizeof(PREFIX) - 1;
++    long n = length_of(digits);
++    if (n < 5 || n > 24 || !four_digits(digits + n - 4)) return 0;
++    for (long i = 0; i < n - 4; i++)
++        if (digits[i] < '0' || digits[i] > '9') return 0;
++    return p;
++}
++
++/* The count suffix changes on link/unlink. Pin the regular file before any
++ * side effects and verify the inode encoded by new_chain(). */
++static long pin_member(long store, const char* text, long n, const char* member) {
++    char target[PATH_MAX];
++    struct open_how pin = {O_PATH | O_CLOEXEC, 0, RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | 1 /* NO_XDEV */};
++    if (n + 5 >= PATH_MAX) return -ELOOP;
++    for (int attempt = 0; attempt < 3; attempt++) {
++        long len = sys(NR_readlinkat, store, member, target, PATH_MAX);
++        if (len < 0) return len;
++        if (len != n + 5 || memcmp(target, text, n) || target[n] != '.') return -ELOOP;
++        target[len] = 0;
++        if (!four_digits(target + n + 1)) return -ELOOP;
++        long fd = sys(NR_openat2, store, target + (member - text), &pin, sizeof(pin));
++        if (fd == -ENOENT) continue;
++        if (fd < 0) return fd;
++        struct kstat st;
++        char ino[24];
++        if (sys(NR_fstat, fd, &st, 0, 0) == 0 && (st.mode & S_IFMT) == S_IFREG) {
++            format_unsigned(ino, st.ino);
++            const char* digits = member + sizeof(PREFIX) - 1;
++            if (length_of(digits) == length_of(ino) + 4 && starts_with(digits, ino)) return fd;
++        }
++        sys(NR_close, fd, 0, 0, 0);
++        return -ELOOP;
++    }
++    return -11 /* EAGAIN */;
++}
++
++static long scoped_member(long leaf, struct open_how how, int* recognized) {
++    char text[PATH_MAX];
++    long n = sys(NR_readlinkat, leaf, "", text, PATH_MAX);
++    if (n <= 0 || n >= PATH_MAX) return -ELOOP;
++    text[n] = 0;
++    const char* member = store_member(text);
++    if (!member) return -ELOOP;
++    *recognized = 1;
++    struct open_how anchor = {O_PATH | O_DIRECTORY | O_CLOEXEC, 0, RESOLVE_NO_SYMLINKS};
++    long root = sys(NR_openat2, AT_FDCWD, cfg.root, &anchor, sizeof(anchor));
++    if (root < 0) return root;
++    struct open_how dir = {O_PATH | O_DIRECTORY | O_CLOEXEC, 0, RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | 1};
++    long store = sys(NR_openat2, root, STORE, &dir, sizeof(dir));
++    sys(NR_close, root, 0, 0, 0);
++    if (store < 0) return store;
++    long fd = pin_member(store, text, n, member);
++    sys(NR_close, store, 0, 0, 0);
++    if (fd < 0) return fd;
++    if ((how.flags & (O_PATH | O_CLOEXEC)) == (O_PATH | O_CLOEXEC)) return fd;
++
++    /* Reopen the pinned inode, never the guest path or a mutable store name.
++     * O_CREAT cannot recreate a removed backing. O_EXCL was handled upstream. */
++    char link[32] = "/proc/self/fd/";
++    format_unsigned(link + 14, (unsigned long) fd);
++    long r = sys(NR_openat, AT_FDCWD, link, how.flags & ~(O_NOFOLLOW | O_CREAT), 0);
++    sys(NR_close, fd, 0, 0, 0);
++    return r;
++}
++
++/* Caller has excluded binds. Keep the kernel's original scope on the entire
++ * guest walk, including the lookup pinning the final component itself. */
++long l2s_scoped_open(long base, const char* path, struct open_how how) {
++    if ((how.resolve & 0x20 /* CACHED */) || (how.flags & O_DIRECTORY) ||
++        (how.flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL))
++        return sys(NR_openat2, base, path, &how, sizeof(how));
++
++    /* IN_ROOT would rebase an absolute metadata link under the caller's
++     * directory. Stop at the leaf first, even for a potentially creating open. */
++    struct open_how first = how;
++    if ((how.resolve & RESOLVE_IN_ROOT) && !(how.flags & O_NOFOLLOW))
++        first.resolve |= RESOLVE_NO_SYMLINKS;
++    int retry = first.resolve != how.resolve;
++    long r = sys(NR_openat2, base, path, &first, sizeof(first));
++    long leaf = r;
++    if (r == -ELOOP || r == -EXDEV) {
++        struct open_how probe = {O_PATH | O_NOFOLLOW | O_CLOEXEC, 0, how.resolve};
++        leaf = sys(NR_openat2, base, path, &probe, sizeof(probe));
++        if (leaf < 0) {
++            if (retry && leaf == -ENOENT) return sys(NR_openat2, base, path, &how, sizeof(how));
++            return retry ? leaf : r;
++        }
++    } else if (r < 0 || (first.flags & (O_PATH | O_NOFOLLOW)) != (O_PATH | O_NOFOLLOW)) {
++        return r;
++    }
++    int recognized = 0;
++    long result = scoped_member(leaf, how, &recognized);
++    if (recognized || r < 0 || retry) sys(NR_close, leaf, 0, 0, 0);
++    if (recognized) return result;
++    if (retry) return sys(NR_openat2, base, path, &how, sizeof(how));
++    return r;
+ }
+
+ static int is_root(long dirfd) {
+diff --git a/src/path.c b/src/path.c
+--- a/src/path.c
++++ b/src/path.c
+@@ -669,7 +669,8 @@
+     /* A single kernel lookup cannot model nested guest mounts or synthetic
+      * proc files. Let callers use their existing component-wise fallback. */
+     if (n <= 1 || binds_below(guest, n) || same(host, "/proc") || is_proc_candidate(host)) return -ENOSYS;
+-    int readonly = is_readonly_guest(guest);
++    const struct bind* binding = binding_of(guest, n);
++    int readonly = binding && binding->readonly;
+     int create = readonly && (how.flags & O_CREAT);
+     if (readonly && ((how.flags & (3 | 01000 /* O_TRUNC */)) || (create && (how.flags & O_EXCL))))
+         return -EROFS;
+@@ -681,7 +682,9 @@
+      * to leave the translated subtree and resolve in the Android namespace. */
+     int implicit = !(how.resolve & (RESOLVE_BENEATH | RESOLVE_IN_ROOT));
+     if (implicit) how.resolve |= RESOLVE_BENEATH;
+-    r = sys(NR_openat2, base, path, &how, sizeof(how));
++    r = !binding
++        ? l2s_scoped_open(base, path, how)
++        : sys(NR_openat2, base, path, &how, sizeof(how));
+     if (implicit && r == -EXDEV && !(how.resolve & 1 /* NO_XDEV */)) return -ENOSYS;
+     if (create && r == -ENOENT) return -EROFS;
+     return r;
+@@ -709,7 +712,7 @@
+         long root = sys(NR_openat, AT_FDCWD, cfg.root, O_PATH | O_DIRECTORY | O_CLOEXEC, 0);
+         if (root < 0) return root;
+         how.resolve |= RESOLVE_IN_ROOT;
+-        long r = sys(NR_openat2, root, path, &how, sizeof(how));
++        long r = l2s_scoped_open(root, path, how);
+         sys(NR_close, root, 0, 0, 0);
+         return r;
+     }
