@@ -1,0 +1,28 @@
+diff --git a/src/sysv.c b/src/sysv.c
+--- a/src/sysv.c
++++ b/src/sysv.c
+@@ -222,18 +222,22 @@
+         uintptr_t s = parse_hex(&p);
+         p++;
+         uintptr_t e = parse_hex(&p);
++        uintptr_t offset = 0;
+         for (int field = 0; field < 4 && *p; field++) {
+             while (*p == ' ') p++;
++            if (field == 1) offset = parse_hex(&p);
+             while (*p && *p != ' ') p++;
+         }
+         while (*p == ' ') p++;
+-        if (!found && s == addr && length_of(p) < PATH_MAX && starts_with(p, cfg.ipc)) {
++        if (!found && s == addr && offset == 0 && length_of(p) < PATH_MAX && starts_with(p, cfg.ipc)) {
+             found = 1;
+             start = s;
+             end = e;
+             copy(file, PATH_MAX, p);
+         } else if (found) {
+-            if (s != end || !same(p, file)) break;
++            /* A second shmat starts at offset zero, even when adjacent.
++             * Only mprotect splits continue the previous file range. */
++            if (s != end || offset != s - start || !same(p, file)) break;
+             end = e;
+         }
+         long next = eol < have ? eol + 1 : have;

@@ -9,6 +9,7 @@
 #include <linux/memfd.h>
 #include <stdatomic.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <signal.h>
 #include <time.h>
 #include <poll.h>
@@ -148,6 +149,13 @@ static int sysv_reattach_probe(void) {
     if (shmctl(id, IPC_STAT, &info) < 0) ok = 0;
     void *late = shmat(id, NULL, SHM_RDONLY);
     if (late == (void *)-1) ok = 0;
+    /* Detach the lower address first. Adjacent mappings of the same
+     * segment are independent, even after IPC_RMID. */
+    if (late != (void *)-1 && (uintptr_t)late < (uintptr_t)p) {
+        void *higher = (void *)p;
+        p = late;
+        late = higher;
+    }
     if (shmdt((void *)p) < 0) ok = 0;
     if (late != (void *)-1) {
         if (*(volatile int *)late != 42 || shmctl(id, IPC_STAT, &info) < 0) ok = 0;

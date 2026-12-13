@@ -77,6 +77,10 @@
       {
         "file": "0009-guard-runtime-syscall-results.patch",
         "sha256": "353e14fb75800e6118baf6beb2104c536334248a9e9cdd3b977d3eb1f4886eea"
+      },
+      {
+        "file": "0010-isolate-adjacent-shm-attachments.patch",
+        "sha256": "755179aeffa51e6f194832a37deb221b457a27bd1303f0a078482fab468a71c7"
       }
     ]
   },
