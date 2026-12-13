@@ -10,6 +10,7 @@ import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.displayExecutionPlanTitle
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
@@ -169,7 +170,7 @@ internal fun ChatComposerWorkspaceControl(
         Surface(
             modifier = Modifier
                 .dsReportButtonAnchor { onAnchorChange(it) }
-                .dsFloatingControlHalo(cornerRadius = 999.dp, isDark = isDark)
+                .dsFloatingControlHalo(cornerRadius = 999.dp, isDark = isAppInDarkTheme())
                 .then(
                     if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase, pressedScale = 1.05f)
                     else Modifier.pressScaleFeedback(pressed = capsulePressed).dsSubtleSpecularHighlight(wsShape)
@@ -350,7 +351,7 @@ private fun ExecutionPlanCapsule(
         ),
         modifier = modifier
             .widthIn(max = 204.dp)
-            .dsFloatingControlHalo(cornerRadius = 999.dp, isDark = isDark)
+            .dsFloatingControlHalo(cornerRadius = 999.dp, isDark = isAppInDarkTheme())
             .then(
                 if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase, pressedScale = 1.05f)
                 else Modifier.pressScaleFeedback(interactionSource).dsSubtleSpecularHighlight(pillShape)
