@@ -151,6 +151,53 @@ object AppMotion {
         // Android / Material 3 predictive back decelerate curve (BackProgressInterpolator).
         val PredictiveBackScale: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
         val PagePush: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+        /** Unified bottom-sheet entrance: effortless fast lift with velvety zero-bounce landing. */
+        val SheetEnter: Easing = CubicBezierEasing(0.18f, 0.96f, 0.28f, 1f)
+        /** Unified bottom-sheet dismissal: crisp accelerated exit. */
+        val SheetExit: Easing = CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
+        /** Continuous progress-coupled scrim curve: soft initial dim, calm plateau, clean release. */
+        val SheetScrim: Easing = CubicBezierEasing(0.22f, 0.88f, 0.32f, 1f)
+    }
+
+    /** Unified bottom-sheet physics, animation curves, and progress-coupled scrim dimming. */
+    object Sheet {
+        const val ENTER_DURATION_MS = 320
+        const val EXIT_DURATION_MS = 230
+        const val EXIT_MIN_DURATION_MS = 130
+        const val SCRIM_MAX_ALPHA_LIGHT = 0.36f
+        const val SCRIM_MAX_ALPHA_DARK = 0.54f
+        const val DISMISS_DISTANCE_FRACTION = 0.26f
+        const val DISMISS_MIN_DP = 96f
+        const val DISMISS_VELOCITY_DP_PER_SEC = 520f
+        const val UPWARD_OVERDRAG_MAX_DP = 14f
+
+        fun scrimAlpha(progress: Float, isDark: Boolean): Float {
+            val p = progress.coerceIn(0f, 1f)
+            if (p <= 0f) return 0f
+            val maxAlpha = if (isDark) SCRIM_MAX_ALPHA_DARK else SCRIM_MAX_ALPHA_LIGHT
+            return maxAlpha * Easings.SheetScrim.transform(p)
+        }
+
+        /** C1-continuous upward rubber-band resistance past the expanded top anchor. */
+        fun upwardOverdrag(rawUpwardPx: Float, maxOverdragPx: Float): Float {
+            if (rawUpwardPx <= 0f || maxOverdragPx <= 0f) return 0f
+            return (rawUpwardPx * maxOverdragPx) / (rawUpwardPx + maxOverdragPx)
+        }
+
+        fun <T> enterSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
+            else tween(durationMillis = ENTER_DURATION_MS, easing = Easings.SheetEnter)
+
+        fun <T> exitSpec(remainingFraction: Float = 1f, reducedMotion: Boolean = false): FiniteAnimationSpec<T> {
+            if (reducedMotion) return snap()
+            val clamped = remainingFraction.coerceIn(0.15f, 1f)
+            val duration = (EXIT_MIN_DURATION_MS + (EXIT_DURATION_MS - EXIT_MIN_DURATION_MS) * clamped).roundToInt()
+            return tween(durationMillis = duration, easing = Easings.SheetExit)
+        }
+
+        fun <T> settleSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = 0.94f, stiffness = 620f)
     }
 
     /** First-use swipe hint: preserve the top-bar capsule's lead, counter-move, and settle. */
