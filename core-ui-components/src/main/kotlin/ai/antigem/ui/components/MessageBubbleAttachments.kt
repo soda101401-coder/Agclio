@@ -201,7 +201,7 @@ internal fun UserMessageDocumentItem(
             .clickable {
                 if (attachment.reference && attachment.path.isNotBlank()) {
                     // a file on the agent's machine (sent by path): opened like any file link (encoded, the handler decodes)
-                    fileLinkHandler.onOpenFile(if (attachment.path.contains("://")) attachment.path else Uri.encode(attachment.path, "/"))
+                    fileLinkHandler.openAttachmentPath(attachment.path)
                     return@clickable
                 }
                 if (!attachment.localUri.isNullOrBlank() || !attachment.base64.isNullOrBlank()) {
@@ -218,7 +218,7 @@ internal fun UserMessageDocumentItem(
                         if (file == null) {
                             AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, attachment.name), ChatToastType.ERROR)
                         } else if (isText && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
-                            fileLinkHandler.onOpenFile(Uri.encode(file.absolutePath, "/"))
+                            fileLinkHandler.openAttachmentPath(file.absolutePath)
                         } else {
                             try {
                                 val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -236,8 +236,7 @@ internal fun UserMessageDocumentItem(
                 }
                 // A path-only binary has the same runtime ownership as a source link.
                 if (attachment.path.isNotBlank()) {
-                    val path = attachment.path
-                    fileLinkHandler.onOpenFile(if (path.contains("://")) path else Uri.encode(path, "/"))
+                    fileLinkHandler.openAttachmentPath(attachment.path)
                 } else {
                     AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, attachment.name), ChatToastType.ERROR)
                 }

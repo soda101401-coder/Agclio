@@ -13,7 +13,6 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -81,7 +80,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import android.net.Uri
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextStyle
@@ -97,7 +95,6 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.theme.*
-import java.io.File
 
 /** Measured composer surface width, provided to the chat's modal model picker. */
 val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
@@ -401,61 +398,17 @@ fun ChatInputBar(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(AgclioDesign.radii.md))
                                                 .clickable {
-                                                    if (att.reference && !isImg) {
-                                                        // a file on the agent's machine: opened like any file link (encoded, the handler decodes);
-                                                        // still copying: nothing to open yet
-                                                        if (att.path.isNotBlank()) fileLinkHandler.onOpenFile(java.net.URLEncoder.encode(att.path, "UTF-8"))
-                                                        return@clickable
-                                                    }
-                                                    if (!isImg && (!att.localUri.isNullOrBlank() || !att.base64.isNullOrBlank())) {
-                                                        attachmentScope.launch { openChatLocalAttachment(context, att) }
-                                                        return@clickable
-                                                    }
-                                                    val ext = (att.name.ifBlank { att.path }).substringAfterLast('.', "").lowercase()
-                                                    val isText = att.mimeType?.startsWith("text/") == true ||
-                                                            att.mimeType?.contains("json") == true ||
-                                                            att.mimeType?.contains("javascript") == true ||
-                                                            att.mimeType?.contains("xml") == true ||
-                                                            att.mimeType?.contains("yaml") == true ||
-                                                            att.mimeType?.contains("toml") == true ||
-                                                            ext in listOf("txt", "md", "markdown", "kt", "kts", "java", "py", "js", "ts", "jsx", "tsx", "html", "css", "json", "xml", "yaml", "yml", "toml", "sh", "bash", "c", "cpp", "h", "hpp", "rs", "go", "sql", "gradle", "properties", "conf", "ini", "log", "env")
-                                                    if (isImg && imgSource != null) {
-                                                        previewImageUrl = imgSource
-                                                    } else if (isText) {
-                                                        val targetPath = when {
-                                                            att.path.isNotBlank() -> att.path
-                                                            !att.localUri.isNullOrBlank() -> att.localUri.orEmpty()
-                                                            else -> att.name
-                                                        }
-                                                        fileLinkHandler.onOpenFile(targetPath)
-                                                    } else {
-                                                        try {
-                                                            val attUrl = att.url
-                                                            val uri = when {
-                                                                !attUrl.isNullOrBlank() && (attUrl.startsWith("content://") || attUrl.startsWith("file://")) -> Uri.parse(attUrl)
-                                                                att.path.isNotBlank() && File(att.path).exists() -> {
-                                                                    val file = File(att.path)
-                                                                    androidx.core.content.FileProvider.getUriForFile(
-                                                                        context,
-                                                                        "${context.packageName}.fileprovider",
-                                                                        file
-                                                                    )
-                                                                }
-                                                                !att.url.isNullOrBlank() -> Uri.parse(att.url)
-                                                                else -> null
-                                                            }
-                                                            if (uri != null) {
-                                                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                                    setDataAndType(uri, att.mimeType ?: "*/*")
-                                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                                }
-                                                                context.startActivity(Intent.createChooser(intent, context.getString(R.string.main_ui_open, att.name)))
-                                                            } else {
-                                                                AppToastHelper.showToast(att.name)
-                                                            }
-                                                        } catch (e: Exception) {
-                                                            AppToastHelper.showToast(context.getString(R.string.main_ui_cannot_open, e.message), ChatToastType.ERROR)
-                                                        }
+                                                    when {
+                                                        isImg && imgSource != null -> previewImageUrl = imgSource
+                                                        att.reference && att.path.isNotBlank() -> fileLinkHandler.openAttachmentPath(att.path)
+                                                        !att.localUri.isNullOrBlank() || !att.base64.isNullOrBlank() ->
+                                                            attachmentScope.launch { openChatLocalAttachment(context, att) }
+                                                        att.path.isNotBlank() -> fileLinkHandler.openAttachmentPath(att.path)
+                                                        !att.url.isNullOrBlank() -> fileLinkHandler.openAttachmentPath(att.url.orEmpty())
+                                                        else -> AppToastHelper.showToast(
+                                                            context.getString(R.string.message_bubble_attachment_unavailable, att.name),
+                                                            ChatToastType.ERROR
+                                                        )
                                                     }
                                                 }
                                                 .padding(start = 5.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),

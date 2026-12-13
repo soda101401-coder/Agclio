@@ -15,6 +15,13 @@ data class FileLinkHandler(
     val resolveMediaPath: (suspend (path: String) -> String)? = null
 )
 
+/** Preserve literal spaces, '+', '%' and source-looking suffixes in file names across draft and sent attachments. */
+internal fun FileLinkHandler.openAttachmentPath(path: String) {
+    val isUri = path.startsWith("file://", true) || path.startsWith("content://", true) ||
+        path.startsWith("https://", true) || path.startsWith("http://", true)
+    onOpenFile(if (isUri) path else android.net.Uri.encode(path, "/"))
+}
+
 object ActiveFileLinkHandlerHolder {
     @Volatile
     var current: FileLinkHandler? = null
