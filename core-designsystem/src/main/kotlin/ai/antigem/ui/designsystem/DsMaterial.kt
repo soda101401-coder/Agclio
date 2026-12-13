@@ -10,7 +10,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -73,21 +77,32 @@ fun DsMaterialHost(
 ) {
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     val pageActive = enabled && LocalMaterialPageActive.current != false
-    val active = pageActive && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
-    val state = if (active) rememberHazeState() else null
-    val useLiquidBackdrop = active && isLiquidGlass
-    val backdropFill = MaterialTheme.colorScheme.background
-    val liquidBackdrop = if (useLiquidBackdrop) {
+    val useLiquidBackdrop = pageActive && isLiquidGlass
+    val useHazeBackdrop = pageActive && !isLiquidGlass && ThemeManager.frostedGlassEnabled
+
+    // Keep each engine's capture state alive for the lifetime of this host once allocated so
+    // toggling LIQUID_GLASS <-> FROSTED or dragging overlays never disposes a GraphicsLayer
+    // mid-frame while RenderThread is still draining backdrop shader commands.
+    var hazeAllocated by remember { mutableStateOf(false) }
+    if (useHazeBackdrop) hazeAllocated = true
+    val cachedHazeState = if (hazeAllocated) rememberHazeState() else null
+
+    var liquidAllocated by remember { mutableStateOf(false) }
+    if (useLiquidBackdrop) liquidAllocated = true
+    val currentBackdropFill by rememberUpdatedState(MaterialTheme.colorScheme.background)
+    val cachedLiquidBackdrop = if (liquidAllocated) {
         rememberLayerBackdrop {
-            drawRect(backdropFill)
+            drawRect(currentBackdropFill)
             drawContent()
         }
     } else {
         null
     }
+
+    // Strictly mutually exclusive: never stack Haze and Kyant LayerBackdrop on the same source.
     CompositionLocalProvider(
-        LocalMaterialBackdrop provides state,
-        LocalLiquidBackdrop provides liquidBackdrop,
+        LocalMaterialBackdrop provides if (useHazeBackdrop) cachedHazeState else null,
+        LocalLiquidBackdrop provides if (useLiquidBackdrop) cachedLiquidBackdrop else null,
         content = content
     )
 }
@@ -112,13 +127,15 @@ fun DsClearMaterialBackdrop(content: @Composable () -> Unit) {
  */
 @Composable
 fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
-    if (!visible || LocalMaterialPageActive.current == false || (ThemeManager.glassMaterialStyle != GlassMaterialStyle.LIQUID_GLASS && !ThemeManager.frostedGlassEnabled)) return this
+    if (!visible || LocalMaterialPageActive.current == false) return this
+    val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    if (isLiquidGlass) {
+        val liquidBackdrop = LocalLiquidBackdrop.current
+        return if (liquidBackdrop != null) layerBackdrop(liquidBackdrop) else this
+    }
+    if (!ThemeManager.frostedGlassEnabled) return this
     val state = LocalMaterialBackdrop.current
-    val liquidBackdrop = LocalLiquidBackdrop.current
-    var result = this
-    if (state != null) result = result.hazeSource(state)
-    if (liquidBackdrop != null) result = result.layerBackdrop(liquidBackdrop)
-    return result
+    return if (state != null) hazeSource(state) else this
 }
 
 @Composable
@@ -316,7 +333,7 @@ fun Modifier.dsEdgeMaterial(
     val state = LocalMaterialBackdrop.current
     val isDark = isAppInDarkTheme()
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    val useBlur = backdrop && (isLiquidGlass || ThemeManager.frostedGlassEnabled) && state != null
+    val useBlur = backdrop && !isLiquidGlass && ThemeManager.frostedGlassEnabled && state != null
     val clampedSolid = solidFraction.coerceIn(0f, 0.85f)
     val transparencyRatio = if (isLiquidGlass) 0f else (ThemeManager.cardTransparency / 100f).coerceIn(0f, 0.60f)
 

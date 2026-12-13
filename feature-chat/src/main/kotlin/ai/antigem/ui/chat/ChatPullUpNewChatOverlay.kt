@@ -142,7 +142,7 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
     val isDark = isAppInDarkTheme()
     val bounce = state.activeBounce
     val pullUpPx = (-(bounce?.offsetY ?: 0f)).coerceAtLeast(0f)
-    val clampedProgress = (pullUpPx / state.thresholdPx).coerceIn(0f, 1f)
+    val clampedProgress = (pullUpPx / state.thresholdPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
     val isPulling = bounce?.isUserPulling == true
     val armed = isPulling && pullUpPx >= state.thresholdPx
 
@@ -162,10 +162,10 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
     )
 
     val containerAlpha = (clampedProgress * 1.8f).coerceIn(0f, 1f)
-    val circleSize = lerp(34.dp, 42.dp, clampedProgress) + (4.dp * armedProgress)
+    val circleSize = (lerp(34.dp, 42.dp, clampedProgress) + (4.dp * armedProgress)).coerceAtLeast(1.dp)
     val pillWidth = lerp(40.dp, 46.dp, clampedProgress)
     val stretchedHeight = lerp(40.dp, 80.dp, clampedProgress)
-    val pillHeight = lerp(stretchedHeight, 46.dp, armedProgress)
+    val pillHeight = lerp(stretchedHeight, 46.dp, armedProgress).coerceAtLeast(1.dp)
     // Keep the spring overshoot for the morph, but padding cannot go below zero.
     val circleBottomPadding = lerp(3.dp, 0.dp, armedProgress.coerceIn(0f, 1f))
     val iconSize = lerp(18.dp, 22.dp, (clampedProgress * 0.6f + armedProgress * 0.4f).coerceIn(0f, 1f))
@@ -183,7 +183,7 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
     val badgeContentColor = lerpColor(
         if (isDark) Color.White.copy(alpha = 0.90f) else Color.White,
         MaterialTheme.colorScheme.onPrimary,
-        armedProgress,
+        armedProgress.coerceIn(0f, 1f),
     )
 
     Column(

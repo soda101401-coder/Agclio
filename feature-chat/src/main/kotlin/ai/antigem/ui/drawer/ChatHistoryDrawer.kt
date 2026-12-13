@@ -513,19 +513,29 @@ fun ChatHistoryDrawer(
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val reducedMotion = AgclioDesign.reducedMotion
                     val density = LocalDensity.current
-                    val topBarRetractOffsetPx = remember(density) { with(density) { 60.dp.toPx() } }
-                    val showTopBar by remember(listState, topBarRetractOffsetPx) {
+                    val topBarHideOffsetPx = remember(density) { with(density) { 54.dp.toPx() } }
+                    val topBarShowOffsetPx = remember(density) { with(density) { 68.dp.toPx() } }
+                    val showTopBar by remember(listState, topBarHideOffsetPx, topBarShowOffsetPx) {
+                        var visible = true
                         derivedStateOf {
-                            if (listState.firstVisibleItemIndex >= 1) return@derivedStateOf false
-                            val filtersItem = listState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.key == "history-filters" }
-                            filtersItem == null || filtersItem.offset > topBarRetractOffsetPx
+                            if (listState.firstVisibleItemIndex >= 1) {
+                                visible = false
+                            } else {
+                                val filtersItem = listState.layoutInfo.visibleItemsInfo
+                                    .firstOrNull { it.key == "history-filters" }
+                                visible = when {
+                                    filtersItem == null -> true
+                                    visible -> filtersItem.offset > topBarHideOffsetPx
+                                    else -> filtersItem.offset > topBarShowOffsetPx
+                                }
+                            }
+                            visible
                         }
                     }
                     val topBarVisible = (searchActive && isOpen) || showTopBar
                     val topEdgeHeight by animateDpAsState(
                         targetValue = if (topBarVisible) statusBarTop + 72.dp else statusBarTop + 10.dp,
-                        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
                         label = "drawer_top_edge_height"
                     )
                     val bottomFadeHeight = 84.dp
@@ -747,7 +757,7 @@ fun ChatHistoryDrawer(
                     Box(
                         Modifier.align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .height(topEdgeHeight)
+                            .height(topEdgeHeight.coerceAtLeast(0.dp))
                             .dsEdgeMaterial(
                                 base = canvas,
                                 edge = DsEdge.Top,

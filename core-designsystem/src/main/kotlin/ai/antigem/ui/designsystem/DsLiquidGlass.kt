@@ -283,55 +283,67 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             innerShadow = innerShadow?.let { edge -> { edge } },
             highlight = { highlight },
             effects = {
-                val l = (luminance() * 2f - 1f).let { sign(it) * it * it }
-                val press = activeInteraction?.pressProgress ?: 0f
-                vibrancy()
-                colorControls(
-                    brightness = 0.05f,
-                    contrast = 1f,
-                    saturation = 1.5f,
-                )
-                blur(
-                    (
-                        if (l > 0f) {
-                            lerp(8f.dp.toPx(), 16f.dp.toPx(), l)
-                        } else {
-                            lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
-                        }
-                    ) * blurScale + 2f.dp.toPx() * press,
-                )
-                // Keep refractionHeight <= minDimension / 4 so opposite edges never meet at the
-                // medial axis and form a dark seam on elongated capsules.
-                lens(
-                    lensHeight?.toPx() ?: (size.minDimension / 4f + 2f.dp.toPx() * press),
-                    lensAmount?.toPx() ?: (size.minDimension / 2f),
-                    false,
-                )
+                if (size.width >= 1f && size.height >= 1f) {
+                    val l = (luminance() * 2f - 1f).let { sign(it) * it * it }
+                    val press = activeInteraction?.pressProgress ?: 0f
+                    vibrancy()
+                    colorControls(
+                        brightness = 0.05f,
+                        contrast = 1f,
+                        saturation = 1.5f,
+                    )
+                    val blurRadiusPx = (
+                        (
+                            if (l > 0f) {
+                                lerp(8f.dp.toPx(), 16f.dp.toPx(), l)
+                            } else {
+                                lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
+                            }
+                        ) * blurScale + 2f.dp.toPx() * press
+                    ).coerceAtLeast(0.5f)
+                    blur(blurRadiusPx)
+                    // Keep refractionHeight <= minDimension / 4 so opposite edges never meet at the
+                    // medial axis and skip lens refraction when the surface shrinks below 4px.
+                    if (size.minDimension >= 4f) {
+                        val maxLens = (size.minDimension / 2f).coerceAtLeast(1f)
+                        val resolvedLensHeight = (
+                            lensHeight?.toPx() ?: (size.minDimension / 4f + 2f.dp.toPx() * press)
+                        ).coerceIn(1f, maxLens)
+                        val resolvedLensAmount = (
+                            lensAmount?.toPx() ?: (size.minDimension / 2f)
+                        ).coerceAtLeast(1f)
+                        lens(resolvedLensHeight, resolvedLensAmount, false)
+                    }
+                }
             },
             onDrawBackdrop = { drawBackdrop ->
-                drawBackdrop()
-                layer?.record { drawBackdrop() }
+                if (size.width > 0f && size.height > 0f) {
+                    drawBackdrop()
+                    layer?.record { drawBackdrop() }
+                }
             },
             onDrawSurface = {
-                // Native SimpMusic veil: adapts to sampled backdrop luminance (0.12..0.50)
-                // so glass stays rich over bright content without washing out.
-                val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
-                val veilColor = if (isDark) Color.Black else Color.White
-                drawRect(veilColor.copy(alpha = lerp(minScrim, maxScrim, lumNorm)))
-                val press = activeInteraction?.pressProgress ?: 0f
-                if (press > 0f) {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = (if (isDark) 0.20f else 0.42f) * press),
-                                Color.Transparent,
+                if (size.width > 0f && size.height > 0f) {
+                    // Native SimpMusic veil: adapts to sampled backdrop luminance (0.12..0.50)
+                    // so glass stays rich over bright content without washing out.
+                    val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
+                    val veilColor = if (isDark) Color.Black else Color.White
+                    drawRect(veilColor.copy(alpha = lerp(minScrim, maxScrim, lumNorm)))
+                    val press = activeInteraction?.pressProgress ?: 0f
+                    if (press > 0f) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = (if (isDark) 0.20f else 0.42f) * press),
+                                    Color.Transparent,
+                                ),
+                                center = activeInteraction?.touchPosition
+                                    ?: Offset(size.width / 2f, size.height / 2f),
+                                radius = (size.minDimension * 1.25f).coerceAtLeast(1f),
                             ),
-                            center = activeInteraction?.touchPosition
-                                ?: Offset(size.width / 2f, size.height / 2f),
-                            radius = size.minDimension * 1.25f,
-                        ),
-                        blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver,
-                    )
+                            blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver,
+                        )
+                    }
                 }
             },
             layerBlock = if (activeInteraction != null) {

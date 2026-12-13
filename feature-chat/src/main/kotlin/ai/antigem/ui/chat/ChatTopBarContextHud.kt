@@ -123,7 +123,7 @@ internal fun Modifier.topBarPullDownContextHud(
     val haptic = LocalHapticFeedback.current
     val reducedMotion = AgclioDesign.reducedMotion
     val scope = rememberCoroutineScope()
-    val dragRangePx = with(density) { 170.dp.toPx() }
+    val dragRangePx = with(density) { 170.dp.toPx() }.coerceAtLeast(1f)
     val latestOnStart by rememberUpdatedState(onDragStarted)
     pointerInput(enabled, hudState, dragRangePx, reducedMotion) {
         var startP = 0f
@@ -142,8 +142,13 @@ internal fun Modifier.topBarPullDownContextHud(
             onDragCancel = {
                 val p = hudState.progress.value
                 val target = if (p > 0.36f) 1f else 0f
+                val spec = if (target == 0f) {
+                    AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
+                } else {
+                    AppMotion.Springs.snappy<Float>(reducedMotion)
+                }
                 scope.launch {
-                    hudState.progress.animateTo(target, AppMotion.Springs.snappy(reducedMotion))
+                    hudState.progress.animateTo(target, spec)
                 }
             },
             onDragEnd = {
@@ -154,8 +159,13 @@ internal fun Modifier.topBarPullDownContextHud(
                     p > 0.36f -> 1f
                     else -> 0f
                 }
+                val spec = if (target == 0f) {
+                    AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
+                } else {
+                    AppMotion.Springs.snappy<Float>(reducedMotion)
+                }
                 scope.launch {
-                    hudState.progress.animateTo(target, AppMotion.Springs.snappy(reducedMotion))
+                    hudState.progress.animateTo(target, spec)
                 }
             },
             onVerticalDrag = { change, dragAmount ->
@@ -199,7 +209,7 @@ internal fun TopBarMorphingContextHudOverlay(
     val isDark = isAppInDarkTheme()
     val dismissHud: () -> Unit = {
         scope.launch {
-            state.progress.animateTo(0f, AppMotion.Springs.snappy(reducedMotion))
+            state.progress.animateTo(0f, AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion))
         }
     }
     BackHandler(enabled = t > 0.35f) { dismissHud() }
@@ -226,7 +236,7 @@ internal fun TopBarMorphingContextHudOverlay(
         val bodyAlpha = ((t - 0.24f) / 0.56f).coerceIn(0f, 1f)
         val bodyInteractive = bodyAlpha >= 0.55f
         val bodyShiftPx = with(density) { (-6).dp.toPx() } * (1f - bodyAlpha)
-        val dragRangePx = with(density) { 170.dp.toPx() }
+        val dragRangePx = with(density) { 170.dp.toPx() }.coerceAtLeast(1f)
 
         // Draw-phase unified scrim matching DsBottomSheet (AppMotion.Sheet.scrimAlpha)
         Box(
@@ -280,8 +290,13 @@ internal fun TopBarMorphingContextHudOverlay(
                         },
                         onDragCancel = {
                             val target = if (state.progress.value > 0.45f) 1f else 0f
+                            val spec = if (target == 0f) {
+                                AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
+                            } else {
+                                AppMotion.Springs.snappy<Float>(reducedMotion)
+                            }
                             scope.launch {
-                                state.progress.animateTo(target, AppMotion.Springs.snappy(reducedMotion))
+                                state.progress.animateTo(target, spec)
                             }
                         },
                         onDragEnd = {
@@ -292,8 +307,13 @@ internal fun TopBarMorphingContextHudOverlay(
                                 curP > 0.45f -> 1f
                                 else -> 0f
                             }
+                            val spec = if (target == 0f) {
+                                AppMotion.standardTween<Float>(AppMotion.Durations.FAST, reducedMotion)
+                            } else {
+                                AppMotion.Springs.snappy<Float>(reducedMotion)
+                            }
                             scope.launch {
-                                state.progress.animateTo(target, AppMotion.Springs.snappy(reducedMotion))
+                                state.progress.animateTo(target, spec)
                             }
                         },
                         onVerticalDrag = { change, dragAmount ->
