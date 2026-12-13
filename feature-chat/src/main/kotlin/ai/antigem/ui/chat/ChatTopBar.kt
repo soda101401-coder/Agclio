@@ -188,7 +188,6 @@ internal fun ChatTopBar(
             var statusMenuOpen by remember { mutableStateOf(false) }
 
             remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
-            val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
             val allAcpProviders by viewModel.acpProviders.collectAsState()
             val dshAcpProvider = remember(allAcpProviders) {
                 allAcpProviders.firstOrNull {
@@ -268,116 +267,41 @@ internal fun ChatTopBar(
                 }
             }
 
-            // A stable shared anchor for every session-statistics entry and navigation style.
+            // A stable shared anchor for every session-statistics entry and the unified gesture-swipe capsule.
             Box(Modifier.fillMaxWidth().graphicsLayer { alpha = capsuleVisualAlpha }, contentAlignment = Alignment.Center) {
-                if (navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE) {
-                    ChatTopBarCollapsibleCapsule(
-                        currentConv = currentConv,
-                        isPaseoChat = isPaseoChat,
-                        orderedAgents = orderedAgents,
-                        activeAgent = activeAgent,
-                        activeKey = activeKey,
-                        activeAgentLabel = activeAgentLabel,
-                        enabledCustomAcp = enabledCustomAcp,
-                        activeCustomAcp = activeCustomAcp,
-                        showAgentDropdown = showAgentDropdown,
-                        onShowAgentDropdownChange = { showAgentDropdown = it },
-                        showStatusDot = showStatusDot,
-                        onOpenStatusMenu = { statusMenuOpen = true },
-                        showTopContext = showTopContext,
-                        longPressOpensModel = longPressOpensModel,
-                        contextState = contextState,
-                        topControlBase = topControlBase,
-                        topControlFill = topControlFill,
-                        topControlBorder = topControlBorder,
-                        topControlShadow = topControlShadow,
-                        onPickAgent = handlePickAgent,
-                        onPickCustomAcp = handlePickCustomAcp,
-                        onOpenAcpSettings = onOpenAcpSettings,
-                        onOpenChatTelemetry = onOpenChatTelemetry,
-                        onDismissSessionStats = onDismissSessionStats,
-                        onOpenModelPicker = onOpenModelPicker,
-                        onCapsuleExpandedChange = { centerCapsuleExpanded = it },
-                        contextHudState = contextHudState,
-                        onPullDownContextHudStart = {
-                            showAgentDropdown = false
-                            showWorkspaceDropdown = false
-                        },
-                    )
-                } else if (navStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE) {
-                    ChatTopBarGestureSwipeCapsule(
-                        currentConv = currentConv,
-                        isPaseoChat = isPaseoChat,
-                        isDark = isDark,
-                        orderedAgents = orderedAgents,
-                        activeAgent = activeAgent,
-                        activeAgentLabel = activeAgentLabel,
-                        enabledCustomAcp = enabledCustomAcp,
-                        activeCustomAcp = activeCustomAcp,
-                        showAgentDropdown = showAgentDropdown,
-                        onShowAgentDropdownChange = { showAgentDropdown = it },
-                        showStatusDot = showStatusDot,
-                        onOpenStatusMenu = { statusMenuOpen = true },
-                        showTopContext = showTopContext,
-                        longPressOpensModel = longPressOpensModel,
-                        contextState = contextState,
-                        topControlBase = topControlBase,
-                        topControlFill = topControlFill,
-                        topControlBorder = topControlBorder,
-                        topControlShadow = topControlShadow,
-                        onPickAgent = handlePickAgent,
-                        onPickCustomAcp = handlePickCustomAcp,
-                        onOpenAcpSettings = onOpenAcpSettings,
-                        onOpenChatTelemetry = onOpenChatTelemetry,
-                        onDismissSessionStats = onDismissSessionStats,
-                        onOpenModelPicker = onOpenModelPicker,
-                        onCapsuleDragOffsetChange = onCapsuleDragOffsetChange,
-                        contextHudState = contextHudState,
-                        onPullDownContextHudStart = {
-                            showAgentDropdown = false
-                            showWorkspaceDropdown = false
-                        },
-                    )
-                } else {
-                    ChatTopBarFloatingTitle(
-                        context = context,
-                        viewModel = viewModel,
-                        currentConv = currentConv,
-                        isPaseoChat = isPaseoChat,
-                        paseoDraft = paseoDraft,
-                        displayedProjectName = displayedProjectName,
-                        orderedAgents = orderedAgents,
-                        activeAgent = activeAgent,
-                        activeAgentLabel = activeAgentLabel,
-                        enabledCustomAcp = enabledCustomAcp,
-                        activeCustomAcp = activeCustomAcp,
-                        recentWorkspaces = recentWorkspaces,
-                        currentWorkspacePath = currentWorkspacePath,
-                        agentEntries = agentEntries,
-                        showAgentDropdown = showAgentDropdown,
-                        onShowAgentDropdownChange = { showAgentDropdown = it },
-                        showWorkspaceDropdown = showWorkspaceDropdown,
-                        onShowWorkspaceDropdownChange = { showWorkspaceDropdown = it },
-                        showStatusDot = showStatusDot,
-                        statusMenuOpen = statusMenuOpen,
-                        onStatusMenuOpenChange = { statusMenuOpen = it },
-                        longPressOpensModel = longPressOpensModel,
-                        onPickAgent = handlePickAgent,
-                        onPickCustomAcp = handlePickCustomAcp,
-                        onOpenAcpSettings = onOpenAcpSettings,
-                        onOpenProjectPicker = onOpenProjectPicker,
-                        onOpenPaseoWorkspaceDialog = onOpenPaseoWorkspaceDialog,
-                        onOpenChatTelemetry = onOpenChatTelemetry,
-                        onDismissSessionStats = onDismissSessionStats,
-                        onOpenModelPicker = onOpenModelPicker,
-                        onOpenLocalServerOutput = onOpenLocalServerOutput,
-                        contextHudState = contextHudState,
-                        onPullDownContextHudStart = {
-                            showAgentDropdown = false
-                            showWorkspaceDropdown = false
-                        },
-                    )
-                }
+                ChatTopBarGestureSwipeCapsule(
+                    currentConv = currentConv,
+                    isPaseoChat = isPaseoChat,
+                    isDark = isDark,
+                    orderedAgents = orderedAgents,
+                    activeAgent = activeAgent,
+                    activeAgentLabel = activeAgentLabel,
+                    enabledCustomAcp = enabledCustomAcp,
+                    activeCustomAcp = activeCustomAcp,
+                    showAgentDropdown = showAgentDropdown,
+                    onShowAgentDropdownChange = { showAgentDropdown = it },
+                    showStatusDot = showStatusDot,
+                    onOpenStatusMenu = { statusMenuOpen = true },
+                    showTopContext = showTopContext,
+                    longPressOpensModel = longPressOpensModel,
+                    contextState = contextState,
+                    topControlBase = topControlBase,
+                    topControlFill = topControlFill,
+                    topControlBorder = topControlBorder,
+                    topControlShadow = topControlShadow,
+                    onPickAgent = handlePickAgent,
+                    onPickCustomAcp = handlePickCustomAcp,
+                    onOpenAcpSettings = onOpenAcpSettings,
+                    onOpenChatTelemetry = onOpenChatTelemetry,
+                    onDismissSessionStats = onDismissSessionStats,
+                    onOpenModelPicker = onOpenModelPicker,
+                    onCapsuleDragOffsetChange = onCapsuleDragOffsetChange,
+                    contextHudState = contextHudState,
+                    onPullDownContextHudStart = {
+                        showAgentDropdown = false
+                        showWorkspaceDropdown = false
+                    },
+                )
                 val canCompactContext = currentConv != null && messages.isNotEmpty() &&
                     !currentConv.readOnly && !isPaseoChat &&
                     (currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX ||

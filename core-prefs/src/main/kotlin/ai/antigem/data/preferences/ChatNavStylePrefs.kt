@@ -6,19 +6,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class ChatNavStyle {
-    /** 方案一：单行悬浮导航（顶部居中 Agent/CLI 下拉 + 工作区下拉） */
-    FLOATING_DROPDOWN,
-    /** 方案二：原地折叠胶囊导航 + 底部输入框上方工作区与上下文条 */
-    COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
-    /** 方案三：手势滑动胶囊导航 + 顶部品牌氛围光晕 + 页面视差联动 */
+    /** 手势滑动胶囊导航 + 顶部品牌氛围光晕 + 页面视差联动 */
     GESTURE_SWIPE_CAPSULE;
 
     val usesBottomWorkspace: Boolean
-        get() = this != FLOATING_DROPDOWN
+        get() = true
 }
 
 /**
- * Persistent preference for choosing between the two Grok-inspired chat navigation layouts.
+ * Persistent preferences for the chat navigation capsule (context indicator & long-press action).
  */
 enum class ContextIndicatorPosition { TOP_CAPSULE, COMPOSER_TOP, COMPOSER_BOTTOM }
 
@@ -34,7 +30,7 @@ object ChatNavStylePrefs {
     @Volatile
     private var prefs: android.content.SharedPreferences? = null
 
-    private val _style = MutableStateFlow(ChatNavStyle.FLOATING_DROPDOWN)
+    private val _style = MutableStateFlow(ChatNavStyle.GESTURE_SWIPE_CAPSULE)
     val style: StateFlow<ChatNavStyle> = _style.asStateFlow()
     private val _contextPosition = MutableStateFlow(ContextIndicatorPosition.TOP_CAPSULE)
     val contextPosition: StateFlow<ContextIndicatorPosition> = _contextPosition.asStateFlow()
@@ -46,9 +42,11 @@ object ChatNavStylePrefs {
         if (prefs != null) return
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
-        val saved = sp.getString(KEY_STYLE, ChatNavStyle.FLOATING_DROPDOWN.name)
-        _style.value = ChatNavStyle.entries.firstOrNull { it.name == saved }
-            ?: ChatNavStyle.FLOATING_DROPDOWN
+        // Lock to GESTURE_SWIPE_CAPSULE as the single unified top navigation bar.
+        _style.value = ChatNavStyle.GESTURE_SWIPE_CAPSULE
+        if (sp.getString(KEY_STYLE, null) != ChatNavStyle.GESTURE_SWIPE_CAPSULE.name) {
+            sp.edit().putString(KEY_STYLE, ChatNavStyle.GESTURE_SWIPE_CAPSULE.name).apply()
+        }
         val legacyPosition = if (sp.getBoolean(KEY_CONTEXT_ON_CAPSULE, true)) ContextIndicatorPosition.TOP_CAPSULE else ContextIndicatorPosition.COMPOSER_BOTTOM
         _contextPosition.value = ContextIndicatorPosition.entries.firstOrNull { it.name == sp.getString(KEY_CONTEXT_POSITION, null) } ?: legacyPosition
         _longPressAction.value = CapsuleLongPressAction.entries.firstOrNull { it.name == sp.getString(KEY_LONG_PRESS, null) } ?: CapsuleLongPressAction.CONTEXT
@@ -66,9 +64,9 @@ object ChatNavStylePrefs {
         prefs?.edit()?.putString(KEY_LONG_PRESS, action.name)?.apply()
     }
 
-    fun setStyle(context: Context, style: ChatNavStyle) {
+    fun setStyle(context: Context, @Suppress("UNUSED_PARAMETER") style: ChatNavStyle) {
         ensureInit(context)
-        _style.value = style
-        prefs?.edit()?.putString(KEY_STYLE, style.name)?.apply()
+        _style.value = ChatNavStyle.GESTURE_SWIPE_CAPSULE
+        prefs?.edit()?.putString(KEY_STYLE, ChatNavStyle.GESTURE_SWIPE_CAPSULE.name)?.apply()
     }
 }

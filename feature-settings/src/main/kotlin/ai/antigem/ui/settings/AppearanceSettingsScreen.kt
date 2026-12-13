@@ -163,7 +163,6 @@ private fun AppearanceSubScreen(
     LaunchedEffect(navCtx) {
         ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx)
     }
-    val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsStateWithLifecycle()
     val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
@@ -280,45 +279,24 @@ private fun AppearanceSubScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_top_navigation)) {
-                    val navStyleOptions = listOf(
-                            ai.antigem.ui.designsystem.DsSegmentOption(
-                                ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN,
-                                stringResource(R.string.agclio_ui_nav_single)
-                            ),
-                            ai.antigem.ui.designsystem.DsSegmentOption(
-                                ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
-                                stringResource(R.string.agclio_ui_nav_capsule)
-                            ),
-                            ai.antigem.ui.designsystem.DsSegmentOption(
-                                ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE,
-                                stringResource(R.string.agclio_ui_nav_swipe_capsule)
-                            )
-                        )
-                    SettingsSegments(navStyleOptions.map { it.value to it.label }, navStyle, { style -> ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style) })
-                    val capsuleAvailable = navStyle.usesBottomWorkspace
-                    val positions = buildList {
-                        if (capsuleAvailable) add(ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE to stringResource(R.string.agclio_context_position_capsule))
-                        add(ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP to stringResource(R.string.agclio_context_position_upper))
-                        add(ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM to stringResource(R.string.agclio_context_position_bottom))
-                    }
-                    val effectivePosition = if (!capsuleAvailable && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE)
-                        ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM else contextPosition
-                    Text(stringResource(R.string.agclio_context_position), style = AgclioDesign.typography.rowTitle)
-                    SettingsSegments(positions, effectivePosition, { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(navCtx, it) })
-                    if (capsuleAvailable) {
-                        Text(stringResource(R.string.agclio_capsule_long_press), style = AgclioDesign.typography.rowTitle)
-                        SettingsSegments(
-                            listOf(
-                                ai.antigem.data.preferences.CapsuleLongPressAction.CONTEXT to stringResource(R.string.agclio_capsule_action_context),
-                                ai.antigem.data.preferences.CapsuleLongPressAction.MODEL to stringResource(R.string.agclio_capsule_action_model)
-                            ),
-                            capsuleLongPress,
-                            { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(navCtx, it) }
-                        )
-                        if (capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && effectivePosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE) {
-                            Text(stringResource(R.string.agclio_capsule_double_tap_hint), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                0 -> AppearanceInlineControl(stringResource(R.string.agclio_context_position)) {
+                    val positions = listOf(
+                        ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE to stringResource(R.string.agclio_context_position_capsule),
+                        ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP to stringResource(R.string.agclio_context_position_upper),
+                        ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM to stringResource(R.string.agclio_context_position_bottom)
+                    )
+                    SettingsSegments(positions, contextPosition, { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(navCtx, it) })
+                    Text(stringResource(R.string.agclio_capsule_long_press), style = AgclioDesign.typography.rowTitle)
+                    SettingsSegments(
+                        listOf(
+                            ai.antigem.data.preferences.CapsuleLongPressAction.CONTEXT to stringResource(R.string.agclio_capsule_action_context),
+                            ai.antigem.data.preferences.CapsuleLongPressAction.MODEL to stringResource(R.string.agclio_capsule_action_model)
+                        ),
+                        capsuleLongPress,
+                        { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(navCtx, it) }
+                    )
+                    if (capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE) {
+                        Text(stringResource(R.string.agclio_capsule_double_tap_hint), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
