@@ -72,9 +72,8 @@ internal fun GitConfigDialog(
         onDismiss = onDismiss
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            // DsConfirmDialog already scrolls its content vertically.
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (configPromptReason != null) {
