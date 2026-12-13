@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,15 +61,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -76,12 +82,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp as lerpFloat
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * Shared state driving the 1:1 continuous finger-morphing top-bar capsule <-> Agent Runtime HUD card.
@@ -116,20 +128,21 @@ internal class TopBarContextHudState(
  * it into the elevated Agent Runtime HUD card.
  * Coexists cleanly with horizontal swipe and tap/long-press gestures on the capsule.
  */
+@Composable
 internal fun Modifier.topBarPullDownContextHud(
     enabled: Boolean,
     hudState: TopBarContextHudState?,
     onDragStarted: () -> Unit = {},
-): Modifier = composed {
-    if (hudState == null) return@composed this
+): Modifier {
+    if (hudState == null) return this
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val reducedMotion = AgclioDesign.reducedMotion
     val scope = rememberCoroutineScope()
     val dragRangePx = with(density) { 170.dp.toPx() }.coerceAtLeast(1f)
     val latestOnStart by rememberUpdatedState(onDragStarted)
-    if (!enabled) return@composed this
-    pointerInput(enabled, hudState, dragRangePx, reducedMotion) {
+    if (!enabled) return this
+    return this.pointerInput(enabled, hudState, dragRangePx, reducedMotion) {
         var startP = 0f
         var accumulatedY = 0f
         var lastDeltaY = 0f
@@ -213,6 +226,33 @@ internal fun Modifier.topBarPullDownContextHud(
  * (exact AppMotion.Sheet.scrimAlpha draw-phase curve), and non-redundant Agent Runtime HUD body
  * 1:1 with the user's finger.
  */
+private fun hudBodyAlpha(progress: Float): Float =
+    ((progress.coerceIn(0f, 1f) - 0.24f) / 0.56f).coerceIn(0f, 1f)
+
+private class MorphRoundedRectShape(
+    private val startRadiusDp: Dp,
+    private val endRadiusDp: Dp,
+    private val progressProvider: () -> Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val t = progressProvider().coerceIn(0f, 1f)
+        val radiusPx = with(density) { lerp(startRadiusDp, endRadiusDp, t).toPx() }
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                cornerRadius = CornerRadius(radiusPx, radiusPx),
+            )
+        )
+    }
+}
+
 @Composable
 internal fun TopBarMorphingContextHudOverlay(
     state: TopBarContextHudState,
@@ -221,8 +261,24 @@ internal fun TopBarMorphingContextHudOverlay(
     val scope = rememberCoroutineScope()
     val reducedMotion = AgclioDesign.reducedMotion
     var measuredExpandedHeightPx by remember { mutableIntStateOf(0) }
-    val p = state.progress.value
-    val isPartiallyOpen = p > 0.004f && p < 0.999f
+    val isVisible by remember(state) {
+        computedStateOf { state.progress.value > 0.004f || state.isDragging }
+    }
+    val isPartiallyOpen by remember(state) {
+        computedStateOf {
+            val p = state.progress.value
+            p > 0.004f && p < 0.999f
+        }
+    }
+    val isInteractive by remember(state) {
+        computedStateOf { state.progress.value > 0.004f && !state.isDragging }
+    }
+    val isHeaderExpanded by remember(state) {
+        computedStateOf { state.progress.value >= 0.22f }
+    }
+    val bodyInteractive by remember(state) {
+        computedStateOf { state.progress.value >= 0.548f }
+    }
     LaunchedEffect(state.isDragging, isPartiallyOpen, reducedMotion) {
         if (!state.isDragging && isPartiallyOpen && state.settleJob?.isActive != true) {
             val target = if (state.progress.value > 0.36f) 1f else 0f
@@ -235,19 +291,28 @@ internal fun TopBarMorphingContextHudOverlay(
             if (target == 0f) state.progress.snapTo(0f)
         }
     }
-    if (p <= 0.004f && !state.isDragging) return
-    val t = p.coerceIn(0f, 1f)
-    val over = (p - 1f).coerceAtLeast(0f)
+    if (!isVisible) return
     val density = LocalDensity.current
     val isDark = isAppInDarkTheme()
-    val dismissHud: () -> Unit = {
-        state.settleJob?.cancel()
-        state.settleJob = scope.launch {
-            state.progress.animateTo(0f, AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion))
-            state.progress.snapTo(0f)
+    val dismissHud: () -> Unit = remember(state, scope, reducedMotion) {
+        {
+            state.settleJob?.cancel()
+            state.settleJob = scope.launch {
+                state.progress.animateTo(0f, AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion))
+                state.progress.snapTo(0f)
+            }
         }
     }
-    BackHandler(enabled = t > 0.004f && !state.isDragging) { dismissHud() }
+    BackHandler(enabled = isInteractive, onBack = dismissHud)
+
+    val sheetRadius = AgclioDesign.radii.sheet
+    val morphShape = remember(state, sheetRadius) {
+        MorphRoundedRectShape(
+            startRadiusDp = 20.dp,
+            endRadiusDp = sheetRadius,
+            progressProvider = { state.progress.value },
+        )
+    }
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -255,44 +320,38 @@ internal fun TopBarMorphingContextHudOverlay(
     ) {
         val maxCardW = (maxWidth - 32.dp).coerceIn(264.dp, 388.dp)
         val startW = state.collapsedWidthDp.coerceIn(104.dp, maxCardW)
-        val widthFactor = t.toDouble().pow(0.85).toFloat()
-        val cardW = lerp(startW, maxCardW, widthFactor)
-        val targetExpandedH = if (measuredExpandedHeightPx > 0) {
-            with(density) { measuredExpandedHeightPx.toDp() }.coerceAtLeast(168.dp)
-        } else {
-            218.dp
-        }
-        val cardH = lerp(40.dp, targetExpandedH, t) + (over * 18f).dp
-        val corner = lerp(20.dp, AgclioDesign.radii.sheet, t)
-        val shape = RoundedCornerShape(corner)
-        val cardBase = dsElevatedFloatingSurfaceColor()
-        val bodyAlpha = ((t - 0.24f) / 0.56f).coerceIn(0f, 1f)
-        val bodyInteractive = bodyAlpha >= 0.55f
-        val bodyShiftPx = with(density) { (-6).dp.toPx() } * (1f - bodyAlpha)
+        val startWPx = with(density) { startW.toPx() }
+        val maxCardWPx = with(density) { maxCardW.toPx() }
+        val collapsedHPx = with(density) { 40.dp.toPx() }
+        val minExpandedHPx = with(density) { 168.dp.roundToPx() }
+        val fallbackExpandedHPx = with(density) { 218.dp.roundToPx() }
+        val overdragPx = with(density) { 18.dp.toPx() }
+        val shadowElevationPx = with(density) { (if (isDark) 12.dp else 14.dp).toPx() }
+        val bodyMaxShiftPx = with(density) { (-6).dp.toPx() }
         val dragRangePx = with(density) { 170.dp.toPx() }.coerceAtLeast(1f)
+        val cardBase = dsElevatedFloatingSurfaceColor()
+        val scrimInteraction = remember { MutableInteractionSource() }
 
         // Draw-phase unified scrim matching DsBottomSheet (AppMotion.Sheet.scrimAlpha)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
+                    val t = state.progress.value.coerceIn(0f, 1f)
                     val alpha = AppMotion.Sheet.scrimAlpha(t, isDark)
                     if (alpha > 0.002f) {
                         drawRect(Color.Black.copy(alpha = alpha))
                     }
                 }
-                .then(
-                    if (t > 0.004f && !state.isDragging) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = dismissHud,
-                        )
-                    } else Modifier
+                .clickable(
+                    interactionSource = scrimInteraction,
+                    indication = null,
+                    enabled = isInteractive,
+                    onClick = dismissHud,
                 )
         )
 
-        // Elevated Agent Runtime HUD Card
+        // Elevated Agent Runtime HUD Card (Layout + GraphicsLayer + Draw phase morph)
         val tintedCard = dsMaterialCardColor(cardBase)
         val cardFill = tintedCard.copy(alpha = tintedCard.alpha.coerceAtLeast(if (isDark) 0.95f else 0.98f))
         val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f)
@@ -303,13 +362,34 @@ internal fun TopBarMorphingContextHudOverlay(
             modifier = Modifier
                 .statusBarsPadding()
                 .padding(top = 10.dp)
-                .width(cardW)
-                .height(cardH)
-                .shadow(elevation = if (isDark) 12.dp else 14.dp, shape = shape, clip = false)
-                .clip(shape)
-                .background(cardFill, shape)
-                .dsSubtleSpecularHighlight(shape, enabled = true)
-                .border(AgclioDesign.borders.hairline, borderColor, shape)
+                .layout { measurable, _ ->
+                    val p = state.progress.value
+                    val t = p.coerceIn(0f, 1f)
+                    val over = (p - 1f).coerceAtLeast(0f)
+                    val widthFactor = t.toDouble().pow(0.85).toFloat()
+                    val wPx = lerpFloat(startWPx, maxCardWPx, widthFactor).roundToInt().coerceAtLeast(1)
+                    val expandedHPx = if (measuredExpandedHeightPx > 0) {
+                        measuredExpandedHeightPx.coerceAtLeast(minExpandedHPx)
+                    } else {
+                        fallbackExpandedHPx
+                    }
+                    val hPx = (lerpFloat(collapsedHPx, expandedHPx.toFloat(), t) + over * overdragPx)
+                        .roundToInt()
+                        .coerceAtLeast(1)
+                    val placeable = measurable.measure(Constraints.fixed(wPx, hPx))
+                    layout(wPx, hPx) {
+                        placeable.placeRelative(0, 0)
+                    }
+                }
+                .graphicsLayer {
+                    val t = state.progress.value.coerceIn(0f, 1f)
+                    shadowElevation = shadowElevationPx
+                    shape = RoundedCornerShape(lerp(20.dp, sheetRadius, t))
+                    clip = true
+                }
+                .drawBehind { drawRect(cardFill) }
+                .dsSubtleSpecularHighlight(morphShape, enabled = true)
+                .border(AgclioDesign.borders.hairline, borderColor, morphShape)
                 .pointerInput(state, dragRangePx, reducedMotion) {
                     var startP = 1f
                     var accumulatedY = 0f
@@ -393,7 +473,7 @@ internal fun TopBarMorphingContextHudOverlay(
                         .fillMaxWidth()
                         .height(40.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (t < 0.22f) Arrangement.Center else Arrangement.Start,
+                    horizontalArrangement = if (!isHeaderExpanded) Arrangement.Center else Arrangement.Start,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -429,13 +509,13 @@ internal fun TopBarMorphingContextHudOverlay(
                             maxLines = 1,
                         )
                     }
-                    if (t >= 0.22f) {
+                    if (isHeaderExpanded) {
                         Spacer(Modifier.weight(1f))
                         val statusEntry = state.agentStatus
                         if (statusEntry != null) {
                             Row(
                                 modifier = Modifier
-                                    .graphicsLayer { alpha = bodyAlpha }
+                                    .graphicsLayer { alpha = hudBodyAlpha(state.progress.value) }
                                     .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(dsSoftSelectedFill())
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -460,7 +540,7 @@ internal fun TopBarMorphingContextHudOverlay(
                         } else if (!state.modelId.isNullOrBlank()) {
                             Box(
                                 modifier = Modifier
-                                    .graphicsLayer { alpha = bodyAlpha }
+                                    .graphicsLayer { alpha = hudBodyAlpha(state.progress.value) }
                                     .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(dsSoftSelectedFill())
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -483,8 +563,9 @@ internal fun TopBarMorphingContextHudOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
-                            alpha = bodyAlpha
-                            translationY = bodyShiftPx
+                            val a = hudBodyAlpha(state.progress.value)
+                            alpha = a
+                            translationY = bodyMaxShiftPx * (1f - a)
                         }
                         .padding(top = 6.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),

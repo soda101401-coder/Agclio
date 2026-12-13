@@ -38,7 +38,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -49,7 +49,17 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.composed
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -643,45 +653,188 @@ fun rememberReducedMotion(): Boolean {
     return reduced.value
 }
 
-/** 统一的轻触按压缩放与微透明反馈，支持系统减少动态效果降级。 */
+/** 统一的轻触按压缩放与微透明反馈，支持系统减少动态效果降级（Modifier.Node 零重组实现）。 */
 fun Modifier.pressScaleFeedback(
     interactionSource: InteractionSource,
     pressedScale: Float = AppMotion.Press.CONTROL_SCALE,
     pressedAlpha: Float = AppMotion.Press.CONTROL_ALPHA
-): Modifier = composed {
-    val pressed by interactionSource.collectIsPressedAsState()
-    pressScaleFeedback(
-        pressed = pressed,
-        pressedScale = pressedScale,
-        pressedAlpha = pressedAlpha
-    )
-}
+): Modifier = this then PressScaleFeedbackElement(
+    interactionSource = interactionSource,
+    externalPressed = false,
+    pressedScale = pressedScale,
+    pressedAlpha = pressedAlpha
+)
 
-/** 状态驱动的轻触按压缩放与微透明反馈，供自定义手势或复合胶囊复用同一手感。 */
+/** 状态驱动的轻触按压缩放与微透明反馈，供自定义手势或复合胶囊复用同一手感（Modifier.Node 零重组实现）。 */
 fun Modifier.pressScaleFeedback(
     pressed: Boolean,
     pressedScale: Float = AppMotion.Press.CONTROL_SCALE,
     pressedAlpha: Float = AppMotion.Press.CONTROL_ALPHA
-): Modifier = composed {
-    val reduced = LocalReducedMotion.current
-    val targetScale = if (pressed && !reduced) pressedScale else 1f
-    val targetAlpha = if (pressed) pressedAlpha else 1f
-    val scale by animateFloatAsState(
-        targetValue = targetScale,
-        animationSpec = if (reduced) snap() else AppMotion.Springs.pressFeedback(),
-        label = "press_scale"
+): Modifier = this then PressScaleFeedbackElement(
+    interactionSource = null,
+    externalPressed = pressed,
+    pressedScale = pressedScale,
+    pressedAlpha = pressedAlpha
+)
+
+private data class PressScaleFeedbackElement(
+    val interactionSource: InteractionSource?,
+    val externalPressed: Boolean,
+    val pressedScale: Float,
+    val pressedAlpha: Float,
+) : ModifierNodeElement<PressScaleFeedbackNode>() {
+    override fun create() = PressScaleFeedbackNode(
+        interactionSource = interactionSource,
+        externalPressed = externalPressed,
+        pressedScale = pressedScale,
+        pressedAlpha = pressedAlpha,
     )
-    val alpha by animateFloatAsState(
-        targetValue = targetAlpha,
-        animationSpec = if (reduced) snap() else AppMotion.standardTween(
-            durationMs = if (pressed) AppMotion.Durations.PRESS_HIGHLIGHT_IN else AppMotion.Durations.PRESS_HIGHLIGHT_OUT,
-            reducedMotion = false
-        ),
-        label = "press_alpha"
-    )
-    graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-        this.alpha = alpha
+
+    override fun update(node: PressScaleFeedbackNode) {
+        node.update(interactionSource, externalPressed, pressedScale, pressedAlpha)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "pressScaleFeedback"
+        properties["interactionSource"] = interactionSource
+        properties["externalPressed"] = externalPressed
+        properties["pressedScale"] = pressedScale
+        properties["pressedAlpha"] = pressedAlpha
+    }
+}
+
+private class PressScaleFeedbackNode(
+    private var interactionSource: InteractionSource?,
+    private var externalPressed: Boolean,
+    private var pressedScale: Float,
+    private var pressedAlpha: Float,
+) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
+
+    override val shouldAutoInvalidate: Boolean = false
+
+    private val scaleAnim = Animatable(1f)
+    private val alphaAnim = Animatable(1f)
+    private var interactionPressed = false
+    private var collectJob: Job? = null
+    private var scaleJob: Job? = null
+    private var alphaJob: Job? = null
+
+    private val effectivePressed: Boolean
+        get() = if (interactionSource != null) interactionPressed else externalPressed
+
+    override fun onAttach() {
+        startCollectingInteractions()
+        animateToCurrentState(snap = true)
+    }
+
+    override fun onDetach() {
+        collectJob?.cancel()
+        collectJob = null
+        scaleJob?.cancel()
+        alphaJob?.cancel()
+        interactionPressed = false
+    }
+
+    override fun onReset() {
+        interactionPressed = false
+        if (isAttached) {
+            animateToCurrentState(snap = true)
+        }
+    }
+
+    fun update(
+        interactionSource: InteractionSource?,
+        externalPressed: Boolean,
+        pressedScale: Float,
+        pressedAlpha: Float,
+    ) {
+        val sourceChanged = this.interactionSource != interactionSource
+        val stateChanged = this.externalPressed != externalPressed ||
+            this.pressedScale != pressedScale ||
+            this.pressedAlpha != pressedAlpha
+
+        this.interactionSource = interactionSource
+        this.externalPressed = externalPressed
+        this.pressedScale = pressedScale
+        this.pressedAlpha = pressedAlpha
+
+        if (sourceChanged && isAttached) {
+            interactionPressed = false
+            startCollectingInteractions()
+            animateToCurrentState(snap = false)
+        } else if (stateChanged && isAttached) {
+            animateToCurrentState(snap = false)
+        }
+    }
+
+    private fun startCollectingInteractions() {
+        collectJob?.cancel()
+        val source = interactionSource ?: return
+        collectJob = coroutineScope.launch {
+            var pressCount = 0
+            source.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> pressCount++
+                    is PressInteraction.Release,
+                    is PressInteraction.Cancel -> pressCount = (pressCount - 1).coerceAtLeast(0)
+                }
+                val nowPressed = pressCount > 0
+                if (nowPressed != interactionPressed) {
+                    interactionPressed = nowPressed
+                    animateToCurrentState(snap = false)
+                }
+            }
+        }
+    }
+
+    private fun animateToCurrentState(snap: Boolean) {
+        if (!isAttached) return
+        val reduced = currentValueOf(LocalReducedMotion)
+        val pressed = effectivePressed
+        val targetScale = if (pressed && !reduced) pressedScale else 1f
+        val targetAlpha = if (pressed) pressedAlpha else 1f
+
+        scaleJob?.cancel()
+        alphaJob?.cancel()
+
+        scaleJob = coroutineScope.launch {
+            if (snap || reduced) {
+                scaleAnim.snapTo(targetScale)
+            } else {
+                scaleAnim.animateTo(targetScale, AppMotion.Springs.pressFeedback())
+            }
+        }
+        alphaJob = coroutineScope.launch {
+            if (snap || reduced) {
+                alphaAnim.snapTo(targetAlpha)
+            } else {
+                alphaAnim.animateTo(
+                    targetAlpha,
+                    AppMotion.standardTween(
+                        durationMs = if (pressed) {
+                            AppMotion.Durations.PRESS_HIGHLIGHT_IN
+                        } else {
+                            AppMotion.Durations.PRESS_HIGHLIGHT_OUT
+                        },
+                        reducedMotion = false,
+                    ),
+                )
+            }
+        }
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0) {
+                val s = scaleAnim.value
+                scaleX = s
+                scaleY = s
+                alpha = alphaAnim.value
+            }
+        }
     }
 }

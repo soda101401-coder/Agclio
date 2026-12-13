@@ -310,7 +310,7 @@ internal fun MessageAnchorScrubber(
     val latestJump by rememberUpdatedState(onJump)
     val displayedAnchors = dragAnchors.takeIf { dragging && it.isNotEmpty() } ?: anchors
     val current by remember(anchors, listState) {
-        derivedStateOf { anchors.indexOfLast { it.index <= listState.firstVisibleItemIndex }.coerceAtLeast(0) }
+        computedStateOf { anchors.indexOfLast { it.index <= listState.firstVisibleItemIndex }.coerceAtLeast(0) }
     }
     val scrollPosition by remember(anchors, listState) {
         derivedStateOf {
@@ -565,7 +565,7 @@ internal fun SwipeQuoteContent(text: String, onQuote: (String) -> Unit, content:
     var held by remember { mutableStateOf(false) }
     val offsetState = animateFloatAsState(drag,
         animationSpec = AppMotion.Springs.snappy(held || reduced), label = "quote_return")
-    val showReplyIcon by remember { derivedStateOf { offsetState.value > 1f } }
+    val showReplyIcon by remember { computedStateOf { offsetState.value > 1f } }
     Box(Modifier.fillMaxWidth().semantics {
         customActions = listOf(CustomAccessibilityAction(label) { latestQuote(latestText); true })
     }) {

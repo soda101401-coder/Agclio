@@ -4,14 +4,22 @@ import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
+import android.app.ActivityManager
+import android.os.Build
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import java.util.function.Consumer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -55,21 +63,50 @@ private const val MIN_SURFACE_ALPHA = 0.40f
  * The liquid-glass preset owns its effect parameters and enables [LayerBackdrop] only when active.
  */
 @Composable
+private fun rememberSystemBackdropBlurEnabled(): Boolean {
+    val context = LocalContext.current
+    val isLowRam = remember(context) {
+        val am = context.getSystemService(ActivityManager::class.java)
+        am?.isLowRamDevice == true
+    }
+    if (isLowRam) return false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+    val windowManager = remember(context) {
+        context.getSystemService(WindowManager::class.java)
+    } ?: return true
+    var blurAllowed by remember(windowManager) {
+        mutableStateOf(runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(true))
+    }
+    DisposableEffect(windowManager) {
+        val listener = Consumer<Boolean> { enabled -> blurAllowed = enabled }
+        val registered = runCatching {
+            windowManager.addCrossWindowBlurEnabledListener(listener)
+            true
+        }.getOrDefault(false)
+        onDispose {
+            if (registered) {
+                runCatching { windowManager.removeCrossWindowBlurEnabledListener(listener) }
+            }
+        }
+    }
+    return blurAllowed
+}
+
+@Composable
 fun DsMaterialHost(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val systemBlurEnabled = rememberSystemBackdropBlurEnabled()
     val pageActive = enabled && LocalMaterialPageActive.current != false
-    val useBackdrop = pageActive && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
+    val useBackdrop = pageActive && systemBlurEnabled && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
 
     // Both LIQUID_GLASS and FROSTED share the single Kyant LayerBackdrop capture engine so
-    // FROSTED never triggers Haze 2.1.0's unpositioned-source/preDrawListener freeze and
-    // toggling LIQUID_GLASS <-> FROSTED never swaps or disposes capture engines mid-frame.
-    val liquidAllocated = remember { booleanArrayOf(false) }
-    if (useBackdrop) liquidAllocated[0] = true
+    // toggling LIQUID_GLASS <-> FROSTED keeps useBackdrop == true with zero engine swap,
+    // while turning blur off or leaving the route releases the full-screen GraphicsLayer.
     val currentBackdropFill by rememberUpdatedState(MaterialTheme.colorScheme.background)
-    val cachedLiquidBackdrop = if (liquidAllocated[0]) {
+    val cachedLiquidBackdrop = if (useBackdrop) {
         rememberLayerBackdrop {
             drawRect(currentBackdropFill)
             drawContent()
@@ -79,7 +116,7 @@ fun DsMaterialHost(
     }
 
     CompositionLocalProvider(
-        LocalLiquidBackdrop provides if (useBackdrop) cachedLiquidBackdrop else null,
+        LocalLiquidBackdrop provides cachedLiquidBackdrop,
         content = content
     )
 }
@@ -215,8 +252,6 @@ fun Modifier.dsMaterialBackdrop(
             .background(base.copy(alpha = surfaceAlpha))
             .dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
-    val radiusDp = ThemeManager.glassBlurRadius.coerceIn(2, 64)
-    val radius = radiusDp.dp
     if (isLiquidGlass) {
         val sampleLayer = if (adaptiveLuminance) rememberGraphicsLayer() else null
         val luminance = if (sampleLayer != null) rememberDsGlassLuminance(sampleLayer, enabled = true) else null
@@ -233,6 +268,7 @@ fun Modifier.dsMaterialBackdrop(
             pressedScale = pressedScale,
         )
     }
+    val radius = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
     val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
     val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
@@ -247,14 +283,8 @@ fun Modifier.dsMaterialBackdrop(
 enum class DsEdge { Top, Bottom }
 
 /**
- * Shared Telegram-style progressive frosted-glass edge scrim (top or bottom).
- * Keep floating controls outside the captured [dsMaterialSource].
- *
- * When [ThemeManager.frostedGlassEnabled] is true and hosted inside [DsMaterialHost] with [backdrop]
- * enabled, applies hardware-accelerated progressive vertical blur ([HazeProgressive.verticalGradient])
- * scaled by [ThemeManager.glassBlurRadius] and [ThemeManager.cardTransparency].
- * When blur is disabled in Settings, [backdrop] is false, or no [HazeState] is available, skips all
- * blur passes and renders only a lightweight vertical gradient fade.
+ * Lightweight zero-offscreen-layer vertical edge scrim (top or bottom) protecting floating chrome
+ * legibility without stacking a second full-screen RenderEffect on top of [DsMaterialHost].
  */
 @Composable
 fun Modifier.dsEdgeMaterial(

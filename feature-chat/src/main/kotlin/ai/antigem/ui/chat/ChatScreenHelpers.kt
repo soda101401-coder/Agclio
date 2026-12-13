@@ -206,7 +206,7 @@ internal fun rememberChatListScrollState(
         )
     }
     val isAtBottom by remember(listState) {
-        derivedStateOf { listState.layoutInfo.totalItemsCount > 0 && !listState.canScrollForward }
+        computedStateOf { listState.layoutInfo.totalItemsCount > 0 && !listState.canScrollForward }
     }
     var showScrollButton by remember(convKey) { mutableStateOf(false) }
     var showWorkspaceCapsule by remember(convKey) { mutableStateOf(true) }

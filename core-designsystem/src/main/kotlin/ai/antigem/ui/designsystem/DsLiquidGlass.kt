@@ -53,7 +53,6 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import kotlinx.coroutines.CancellationException
@@ -330,11 +329,12 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             effects = {
                 if (size.width >= 1f && size.height >= 1f) {
                     val l = (luminance() * 2f - 1f).let { sign(it) * it * it }
-                    vibrancy()
+                    // Single merged ColorFilter pass (vibrancy() is colorControls(saturation = 1.5f);
+                    // stacking both would allocate two separate RenderEffect ColorFilter passes).
                     colorControls(
                         brightness = 0.05f,
                         contrast = 1f,
-                        saturation = 1.5f,
+                        saturation = 1.65f,
                     )
                     // Keep blur and lens geometry invariant across press animations so the GPU
                     // doesn't rebuild the RenderEffect/AGSL chain every frame; press feedback

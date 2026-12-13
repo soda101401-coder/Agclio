@@ -41,7 +41,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -153,8 +155,9 @@ internal fun ChatComposerWorkspaceControl(
     val dotPressed by workspaceDotInteraction.collectIsPressedAsState()
     val namePressed by workspaceNameInteraction.collectIsPressedAsState()
     val capsulePressed = dotPressed || namePressed
+    val isDark = ai.antigem.theme.isAppInDarkTheme()
     val reducedMotion = AgclioDesign.reducedMotion
-    val capsuleOverlayAlpha by animateFloatAsState(
+    val capsuleOverlayAlphaState = animateFloatAsState(
         targetValue = if (capsulePressed) AppMotion.Press.CAPSULE_HIGHLIGHT_ALPHA else 0f,
         animationSpec = AppMotion.standardTween(
             durationMs = if (capsulePressed) AppMotion.Durations.PRESS_HIGHLIGHT_IN else AppMotion.Durations.PRESS_HIGHLIGHT_OUT,
@@ -162,10 +165,11 @@ internal fun ChatComposerWorkspaceControl(
         ),
         label = "workspace_capsule_highlight"
     )
+    val capsuleOverlayTint = MaterialTheme.colorScheme.onSurface
     Box {
         val wsBase = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
             else MaterialTheme.colorScheme.surfaceVariant
-        val wsShape = RoundedCornerShape(AgclioDesign.radii.pill)
+        val wsShape = CircleShape
         val wsGlass = dsMaterialHasBackdrop()
         Surface(
             modifier = Modifier
@@ -185,7 +189,12 @@ internal fun ChatComposerWorkspaceControl(
             Row(
                 modifier = Modifier
                     .heightIn(min = 32.dp)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = capsuleOverlayAlpha)),
+                    .drawBehind {
+                        val alpha = capsuleOverlayAlphaState.value
+                        if (alpha > 0.001f) {
+                            drawRect(capsuleOverlayTint.copy(alpha = alpha))
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (showLocalRuntime) {
@@ -337,8 +346,9 @@ private fun ExecutionPlanCapsule(
     val dotColor = if (active) MaterialTheme.colorScheme.primary
         else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     val pulseAlpha = AppMotion.statusPulseAlpha(active = active)
+    val isDark = ai.antigem.theme.isAppInDarkTheme()
     val interactionSource = remember { MutableInteractionSource() }
-    val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
+    val pillShape = CircleShape
     val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surfaceVariant
     val pillGlass = dsMaterialHasBackdrop()

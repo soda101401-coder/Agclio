@@ -66,7 +66,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -796,7 +796,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         animationSpec = AppMotion.Springs.snappy(isDragging || reducedMotion),
         label = "ws_swipe_offset"
     )
-    val showSwipeBackdrop by remember(showArchived, groupName) { derivedStateOf { animatedOffsetPxState.value < -2f || committed } }
+    val showSwipeBackdrop by remember(showArchived, groupName) { computedStateOf { animatedOffsetPxState.value < -2f || committed } }
     val commitAlpha by animateFloatAsState(
         targetValue = if (committed) 0f else 1f,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),

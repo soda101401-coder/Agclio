@@ -47,7 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -192,8 +192,8 @@ internal fun ChatTopBarGestureSwipeCapsule(
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "swipe_capsule_right_peek"
     )
-    val showLeftPeek by remember { derivedStateOf { leftPeekProgress.value > 0.01f } }
-    val showRightPeek by remember { derivedStateOf { rightPeekProgress.value > 0.01f } }
+    val showLeftPeek by remember { computedStateOf { leftPeekProgress.value > 0.01f } }
+    val showRightPeek by remember { computedStateOf { rightPeekProgress.value > 0.01f } }
 
     val peekFill = dsMaterialCardColor(topControlBase).copy(alpha = if (isDark) 0.52f else 0.62f)
     val peekBorder = BorderStroke(
