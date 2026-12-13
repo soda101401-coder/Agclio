@@ -27,8 +27,10 @@ import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.activity.compose.BackHandler
 import ai.antigem.ui.designsystem.DsOverlayVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -36,6 +38,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,7 +61,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DrawerDefaults
@@ -71,15 +77,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -88,6 +102,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 internal const val PINNED_GROUP = "\u0000pinned"
@@ -385,9 +401,16 @@ fun ChatHistoryDrawer(
     var workspaceHistory by remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
         mutableStateOf<Pair<String, String>?>(null)
     }
-    var workspaceListPosition by remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
-        mutableStateOf<Pair<Int, Int>?>(null)
+    var renderedWorkspaceHistory by remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
+        mutableStateOf<Pair<String, String>?>(null)
     }
+    var detailEnterGeneration by remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
+        mutableIntStateOf(0)
+    }
+    val detailProgress = remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
+        Animatable(0f)
+    }
+    val drawerCoroutineScope = rememberCoroutineScope()
     LaunchedEffect(currentConversationId, selectedAncestors) {
         expandedParentIds = expandedParentIds + selectedAncestors
     }
@@ -455,21 +478,43 @@ fun ChatHistoryDrawer(
     LaunchedEffect(isOpen, searchQuery, agentFilter, teamsOnly, showArchived, groupByWorkspace) {
         if (isOpen && listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
     }
+    val reducedMotionForTransition = AgclioDesign.reducedMotion
     LaunchedEffect(workspaceHistory) {
-        if (workspaceHistory != null) {
-            // 详情数据首帧还没测量，强滚到 index 1 会让列表用旧高度定位，出现行重叠。
-            // 从顶部进入，等布局稳定后再由用户滚动。
-            listState.scrollToItem(0)
-        } else if (workspaceListPosition != null) {
-            val (index, offset) = workspaceListPosition!!
-            workspaceListPosition = null
-            listState.scrollToItem(index, offset)
+        val target = workspaceHistory
+        if (target != null) {
+            renderedWorkspaceHistory = target
+            detailEnterGeneration += 1
+            if (reducedMotionForTransition) {
+                detailProgress.snapTo(1f)
+            } else {
+                detailProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = AppMotion.Durations.EMPHASIZED,
+                        easing = AppMotion.Easings.PagePush
+                    )
+                )
+            }
+        } else if (renderedWorkspaceHistory != null) {
+            if (detailProgress.value > 0.001f) {
+                if (reducedMotionForTransition) {
+                    detailProgress.snapTo(0f)
+                } else {
+                    detailProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            durationMillis = AppMotion.Durations.EMPHASIZED,
+                            easing = AppMotion.Easings.PagePush
+                        )
+                    )
+                }
+            }
+            renderedWorkspaceHistory = null
         }
     }
     // The existing drawer search remains global, including when opened from a workspace.
     LaunchedEffect(searchActive) {
         if (searchActive && workspaceHistory != null) {
-            workspaceListPosition = null
             workspaceHistory = null
         }
     }
@@ -541,7 +586,7 @@ fun ChatHistoryDrawer(
                             }
                         }
                     }
-                    val topBarVisible = (searchActive && isOpen) || showTopBar
+                    val topBarVisible = (searchActive && isOpen) || (workspaceHistory == null && showTopBar)
                     val topEdgeHeight by animateDpAsState(
                         targetValue = if (topBarVisible) statusBarTop + 72.dp else statusBarTop + 10.dp,
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
@@ -564,165 +609,158 @@ fun ChatHistoryDrawer(
                         filtered.isEmpty() -> "empty"
                         else -> "content"
                     }
-                    val drawerSourceModifier = Modifier.fillMaxSize().dsMaterialSource(isOpen).padding(horizontal = 16.dp)
+                    val drawerSourceModifier = Modifier.fillMaxSize().dsMaterialSource(isOpen)
+                    var drawerWidthPx by remember { mutableIntStateOf(0) }
+                    val systemEdgeGuardPx = remember(density) { with(density) { 24.dp.toPx() } }
+                    val swipePopVelocityPx = remember(density) { with(density) { 720.dp.toPx() } }
                     DsClearMaterialBackdrop {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(top = statusBarTop, bottom = bottomFadeHeight),
-                        modifier = drawerSourceModifier
+                    Box(
+                        modifier = drawerSourceModifier.onSizeChanged { drawerWidthPx = it.width }
                     ) {
-                        item("history-intro") {
-                            Column(Modifier.fillMaxWidth()) {
-                                val titleAlpha by animateFloatAsState(
-                                    targetValue = if (searchActive && isOpen) 0f else 1f,
-                                    animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
-                                    label = "drawer_brand_title_alpha"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 12.dp)
-                                        .defaultMinSize(minHeight = 46.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.app_name),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(top = statusBarTop, bottom = bottomFadeHeight),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val p = detailProgress.value
+                                    if (p > 0.001f && !reducedMotion) {
+                                        translationX = -0.28f * p * size.width
+                                    }
+                                }
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            item("history-intro") {
+                                Column(Modifier.fillMaxWidth()) {
+                                    val titleAlpha by animateFloatAsState(
+                                        targetValue = if (searchActive && isOpen) 0f else 1f,
+                                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+                                        label = "drawer_brand_title_alpha"
+                                    )
+                                    Box(
                                         modifier = Modifier
-                                            .padding(
-                                                start = AgclioDesign.sizes.topBarCircleButton + 8.dp,
-                                                end = AgclioDesign.sizes.topBarCircleButton * 2 + 16.dp
-                                            )
-                                            .graphicsLayer { alpha = titleAlpha }
-                                    )
-                                }
-                                ChatHistoryDrawerShortcuts(
-                                paseoEnabled = paseoEnabled,
-                                teamsOnly = teamsOnly,
-                                onProjects = {
-                                    dismissKeyboard()
-                                    searchActive = false
-                                    onProjects()
-                                },
-                                onToggleTeams = {
-                                    dismissKeyboard()
-                                    agentFilter = null
-                                    teamsOnly = !teamsOnly
-                                    selectedTeamId = null
-                                    if (teamsOnly) onRefreshTeams()
-                                    if (showArchived) onToggleShowArchived(false)
-                                },
-                                onTerminal = {
-                                    dismissKeyboard()
-                                    onTerminal()
-                                },
-                                onFiles = onFiles?.let { openFiles ->
-                                    {
-                                        dismissKeyboard()
-                                        openFiles()
+                                            .fillMaxWidth()
+                                            .padding(top = 12.dp)
+                                            .defaultMinSize(minHeight = 46.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.app_name),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .padding(
+                                                    start = AgclioDesign.sizes.topBarCircleButton + 8.dp,
+                                                    end = AgclioDesign.sizes.topBarCircleButton * 2 + 16.dp
+                                                )
+                                                .graphicsLayer { alpha = titleAlpha }
+                                        )
                                     }
-                                },
-                                onOpenUnifiedHistory = onOpenUnifiedHistory?.let { openUnified ->
-                                    {
+                                    ChatHistoryDrawerShortcuts(
+                                    paseoEnabled = paseoEnabled,
+                                    teamsOnly = teamsOnly,
+                                    onProjects = {
                                         dismissKeyboard()
-                                        openUnified()
-                                    }
-                                }
-                            )
-                            }
-                        }
-                        stickyHeader(key = "history-filters") {
-                            ChatHistoryDrawerStickyHeader(
-                                canvas = canvas,
-                                colors = colors,
-                                teamsOnly = teamsOnly,
-                                selectedTeam = selectedTeam,
-                                workspaceHistory = workspaceHistory,
-                                showArchived = showArchived,
-                                searching = searching,
-                                groupByWorkspace = groupByWorkspace,
-                                expandedParentIds = expandedParentIds,
-                                visibleAgents = visibleAgents,
-                                agentFilter = agentFilter,
-                                grouped = grouped,
-                                openGroups = openGroups,
-                                onBackFromTeams = {
-                                    if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
-                                },
-                                onBackFromWorkspace = { workspaceHistory = null },
-                                onCollapseAllParents = { expandedParentIds = emptySet() },
-                                onToggleShowArchived = {
-                                    workspaceHistory = null
-                                    workspaceListPosition = null
-                                    teamsOnly = false
-                                    onToggleShowArchived(!showArchived)
-                                },
-                                onSelectAgentFilter = { agent ->
-                                    teamsOnly = false
-                                    agentFilter = agent
-                                },
-                                onToggleAllWorkspaces = { anyOpen ->
-                                    manualOpenGroups = if (anyOpen) emptySet() else grouped.keys.toSet()
-                                    if (anyOpen) expandedParentIds = emptySet()
-                                }
-                            )
-                        }
-                        if (teamsOnly) {
-                            chatHistoryTeamsSection(
-                                paseoConnected = paseoConnected,
-                                paseoDirectoryReady = paseoDirectoryReady,
-                                paseoError = paseoError,
-                                teams = teams,
-                                selectedTeam = selectedTeam,
-                                searchQuery = searchQuery,
-                                colors = colors,
-                                onOpenPaseoSettings = {
-                                    dismissKeyboard()
-                                    onOpenPaseoSettings()
-                                },
-                                onNewTeamChat = {
-                                    dismissKeyboard()
-                                    onNewTeamChat()
-                                },
-                                onSelectConversation = { id ->
-                                    dismissKeyboard()
-                                    onSelectConversation(id)
-                                },
-                                onSelectTeam = { selectedTeamId = it }
-                            )
-                        } else if (state != "content") {
-                            item("history-state") {
-                                Box(dsObjectItemMotion().fillMaxWidth()) {
-                                    ChatHistoryDrawerStatusView(
-                                        state = state,
-                                        searchQuery = searchQuery,
-                                        showArchived = showArchived,
-                                        errorMessage = errorMessage,
-                                        onRetry = onRetry
-                                    )
-                                }
-                            }
-                        } else {
-                            if (workspaceHistory != null && groupByWorkspace) {
-                                val detailChats = grouped[workspaceHistory!!.first].orEmpty()
-                                if (detailChats.isEmpty()) {
-                                    item("workspace-history-empty") {
-                                        Box(dsObjectItemMotion().fillMaxWidth()) {
-                                            DsEmptyState(
-                                                icon = DsIconKind.Chat.vector,
-                                                title = stringResource(R.string.chat_history_drawer_no_recent_chats)
-                                            )
+                                        searchActive = false
+                                        onProjects()
+                                    },
+                                    onToggleTeams = {
+                                        dismissKeyboard()
+                                        agentFilter = null
+                                        teamsOnly = !teamsOnly
+                                        selectedTeamId = null
+                                        if (teamsOnly) onRefreshTeams()
+                                        if (showArchived) onToggleShowArchived(false)
+                                    },
+                                    onTerminal = {
+                                        dismissKeyboard()
+                                        onTerminal()
+                                    },
+                                    onFiles = onFiles?.let { openFiles ->
+                                        {
+                                            dismissKeyboard()
+                                            openFiles()
+                                        }
+                                    },
+                                    onOpenUnifiedHistory = onOpenUnifiedHistory?.let { openUnified ->
+                                        {
+                                            dismissKeyboard()
+                                            openUnified()
                                         }
                                     }
-                                } else {
-                                    val detailTree = buildVisibleChatTree(detailChats, subagentsByParent, visibleExpandedParents)
-                                    items(detailTree, key = { "detail-${it.conv.id}" }) { item ->
-                                        Box(dsObjectItemMotion().fillMaxWidth()) {
-                                            historyRow(item)
-                                        }
+                                )
+                                }
+                            }
+                            stickyHeader(key = "history-filters") {
+                                ChatHistoryDrawerStickyHeader(
+                                    canvas = canvas,
+                                    colors = colors,
+                                    teamsOnly = teamsOnly,
+                                    selectedTeam = selectedTeam,
+                                    workspaceHistory = null,
+                                    showArchived = showArchived,
+                                    searching = searching,
+                                    groupByWorkspace = groupByWorkspace,
+                                    expandedParentIds = expandedParentIds,
+                                    visibleAgents = visibleAgents,
+                                    agentFilter = agentFilter,
+                                    grouped = grouped,
+                                    openGroups = openGroups,
+                                    onBackFromTeams = {
+                                        if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
+                                    },
+                                    onBackFromWorkspace = { workspaceHistory = null },
+                                    onCollapseAllParents = { expandedParentIds = emptySet() },
+                                    onToggleShowArchived = {
+                                        workspaceHistory = null
+                                        teamsOnly = false
+                                        onToggleShowArchived(!showArchived)
+                                    },
+                                    onSelectAgentFilter = { agent ->
+                                        teamsOnly = false
+                                        agentFilter = agent
+                                    },
+                                    onToggleAllWorkspaces = { anyOpen ->
+                                        manualOpenGroups = if (anyOpen) emptySet() else grouped.keys.toSet()
+                                        if (anyOpen) expandedParentIds = emptySet()
+                                    }
+                                )
+                            }
+                            if (teamsOnly) {
+                                chatHistoryTeamsSection(
+                                    paseoConnected = paseoConnected,
+                                    paseoDirectoryReady = paseoDirectoryReady,
+                                    paseoError = paseoError,
+                                    teams = teams,
+                                    selectedTeam = selectedTeam,
+                                    searchQuery = searchQuery,
+                                    colors = colors,
+                                    onOpenPaseoSettings = {
+                                        dismissKeyboard()
+                                        onOpenPaseoSettings()
+                                    },
+                                    onNewTeamChat = {
+                                        dismissKeyboard()
+                                        onNewTeamChat()
+                                    },
+                                    onSelectConversation = { id ->
+                                        dismissKeyboard()
+                                        onSelectConversation(id)
+                                    },
+                                    onSelectTeam = { selectedTeamId = it }
+                                )
+                            } else if (state != "content") {
+                                item("history-state") {
+                                    Box(dsObjectItemMotion().fillMaxWidth()) {
+                                        ChatHistoryDrawerStatusView(
+                                            state = state,
+                                            searchQuery = searchQuery,
+                                            showArchived = showArchived,
+                                            errorMessage = errorMessage,
+                                            onRetry = onRetry
+                                        )
                                     }
                                 }
                             } else if (!groupByWorkspace) {
@@ -779,13 +817,182 @@ fun ChatHistoryDrawer(
                                         }
                                     },
                                     onOpenWorkspaceHistory = { groupName, name ->
-                                        workspaceListPosition = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
                                         workspaceHistory = groupName to name
                                     },
                                     card = card,
                                     colors = colors,
                                     historyRow = historyRow
                                 )
+                            }
+                        }
+
+                        val activeDetail = renderedWorkspaceHistory
+                        if (activeDetail != null && groupByWorkspace && !teamsOnly) {
+                            if (detailProgress.value > 0.001f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.10f * detailProgress.value))
+                                )
+                            }
+                            val detailListState = remember(activeDetail.first) { LazyListState() }
+                            val detailChats = grouped[activeDetail.first].orEmpty()
+                            val detailTree = remember(detailChats, subagentsByParent, visibleExpandedParents) {
+                                buildVisibleChatTree(detailChats, subagentsByParent, visibleExpandedParents)
+                            }
+                            val detailEnterKey = "${activeDetail.first}:$detailEnterGeneration"
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        translationX = (1f - detailProgress.value) * size.width
+                                    }
+                                    .background(canvas)
+                                    .drawWithContent {
+                                        drawContent()
+                                        val p = detailProgress.value
+                                        if (p in 0.005f..0.995f) {
+                                            drawLine(
+                                                color = colors.outlineVariant.copy(alpha = 0.48f),
+                                                start = Offset(0f, 0f),
+                                                end = Offset(0f, size.height),
+                                                strokeWidth = 1.dp.toPx()
+                                            )
+                                        }
+                                    }
+                                    .pointerInput(activeDetail.first, drawerWidthPx, systemEdgeGuardPx, swipePopVelocityPx) {
+                                        val velocityTracker = VelocityTracker()
+                                        var trackingBack = false
+                                        var dragPx = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { startOffset ->
+                                                velocityTracker.resetTracking()
+                                                trackingBack = startOffset.x >= systemEdgeGuardPx && drawerWidthPx > 0
+                                                dragPx = 0f
+                                            },
+                                            onHorizontalDrag = { change, dragAmount ->
+                                                if (!trackingBack) return@detectHorizontalDragGestures
+                                                if (dragAmount > 0f || dragPx > 0f) {
+                                                    change.consume()
+                                                    dragPx = (dragPx + dragAmount).coerceAtLeast(0f)
+                                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                                    val width = drawerWidthPx.toFloat().coerceAtLeast(1f)
+                                                    val nextProgress = (1f - dragPx / width).coerceIn(0f, 1f)
+                                                    drawerCoroutineScope.launch {
+                                                        detailProgress.snapTo(nextProgress)
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                if (!trackingBack || dragPx <= 0f) {
+                                                    trackingBack = false
+                                                    dragPx = 0f
+                                                    return@detectHorizontalDragGestures
+                                                }
+                                                val width = drawerWidthPx.toFloat().coerceAtLeast(1f)
+                                                val velocityX = velocityTracker.calculateVelocity().x
+                                                val shouldPop = dragPx > width * 0.32f || velocityX > swipePopVelocityPx
+                                                trackingBack = false
+                                                dragPx = 0f
+                                                drawerCoroutineScope.launch {
+                                                    if (shouldPop) {
+                                                        if (reducedMotion) {
+                                                            detailProgress.snapTo(0f)
+                                                        } else {
+                                                            val remainingMs = (AppMotion.Durations.EMPHASIZED * detailProgress.value)
+                                                                .toInt()
+                                                                .coerceIn(110, AppMotion.Durations.EMPHASIZED)
+                                                            detailProgress.animateTo(
+                                                                targetValue = 0f,
+                                                                animationSpec = tween(
+                                                                    durationMillis = remainingMs,
+                                                                    easing = AppMotion.Easings.PagePush
+                                                                )
+                                                            )
+                                                        }
+                                                        workspaceHistory = null
+                                                        renderedWorkspaceHistory = null
+                                                    } else {
+                                                        detailProgress.animateTo(
+                                                            targetValue = 1f,
+                                                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                if (trackingBack && dragPx > 0f) {
+                                                    drawerCoroutineScope.launch {
+                                                        detailProgress.animateTo(
+                                                            targetValue = 1f,
+                                                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                                                        )
+                                                    }
+                                                }
+                                                trackingBack = false
+                                                dragPx = 0f
+                                            }
+                                        )
+                                    }
+                            ) {
+                                LazyColumn(
+                                    state = detailListState,
+                                    contentPadding = PaddingValues(top = statusBarTop, bottom = bottomFadeHeight),
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
+                                ) {
+                                    stickyHeader(key = "detail-filters") {
+                                        ChatHistoryDrawerStickyHeader(
+                                            canvas = canvas,
+                                            colors = colors,
+                                            teamsOnly = false,
+                                            selectedTeam = null,
+                                            workspaceHistory = activeDetail,
+                                            showArchived = showArchived,
+                                            searching = searching,
+                                            groupByWorkspace = true,
+                                            expandedParentIds = expandedParentIds,
+                                            visibleAgents = visibleAgents,
+                                            agentFilter = agentFilter,
+                                            grouped = grouped,
+                                            openGroups = openGroups,
+                                            onBackFromTeams = {},
+                                            onBackFromWorkspace = { workspaceHistory = null },
+                                            onCollapseAllParents = { expandedParentIds = emptySet() },
+                                            onToggleShowArchived = {
+                                                workspaceHistory = null
+                                                teamsOnly = false
+                                                onToggleShowArchived(!showArchived)
+                                            },
+                                            onSelectAgentFilter = { agent ->
+                                                teamsOnly = false
+                                                agentFilter = agent
+                                            },
+                                            onToggleAllWorkspaces = {}
+                                        )
+                                    }
+                                    if (detailChats.isEmpty()) {
+                                        item("workspace-history-empty") {
+                                            Box(dsObjectItemMotion().fillMaxWidth()) {
+                                                DsEmptyState(
+                                                    icon = DsIconKind.Chat.vector,
+                                                    title = stringResource(R.string.chat_history_drawer_no_recent_chats)
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        itemsIndexed(detailTree, key = { _, item -> "detail-${item.conv.id}" }) { index, item ->
+                                            StaggeredDetailRow(
+                                                index = index,
+                                                enterKey = detailEnterKey,
+                                                reducedMotion = reducedMotion
+                                            ) {
+                                                Box(dsObjectItemMotion().fillMaxWidth()) {
+                                                    historyRow(item)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -943,3 +1150,40 @@ class ClaudeDrawerActions(
     val moveOpenCode: ((String) -> Unit)? = null,
     val markUnread: ((String) -> Unit)? = null
 )
+
+@Composable
+private fun StaggeredDetailRow(
+    index: Int,
+    enterKey: String,
+    reducedMotion: Boolean,
+    content: @Composable () -> Unit
+) {
+    if (reducedMotion || index >= 6) {
+        content()
+        return
+    }
+    val density = LocalDensity.current
+    val slideOffsetPx = remember(density) { with(density) { 8.dp.toPx() } }
+    val progress = remember(enterKey, index) { Animatable(0f) }
+    LaunchedEffect(enterKey, index) {
+        if (index > 0) delay(index * 18L)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = AppMotion.Durations.FAST,
+                easing = AppMotion.Easings.PagePush
+            )
+        )
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val p = progress.value
+                alpha = p
+                translationY = (1f - p) * slideOffsetPx
+            }
+    ) {
+        content()
+    }
+}

@@ -56,6 +56,7 @@
     <string name="chat_history_drawer_conversation_count">%1$d 条对话</string>
     <string name="chat_history_drawer_expand_all">全部展开</string>
     <string name="chat_history_drawer_view_all">查看全部 %1$d 条对话</string>
+    <string name="chat_history_drawer_view_all_short">全部对话</string>
     <string name="chat_history_drawer_archive_short">归档</string>
     <string name="chat_history_drawer_archived_title">已归档</string>
     <string name="chat_history_drawer_back_to_chats">返回对话</string>

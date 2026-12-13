@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.AgentBrandLogo
@@ -89,6 +88,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -108,6 +109,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -708,17 +710,18 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
     }
 }
 
-/** Smooth C1-continuous rubber-band resistance past the left-swipe commit threshold. */
+/** Smooth C1-continuous rubber-band resistance past either horizontal swipe commit threshold. */
 private fun applyWorkspaceSwipeDamping(rawDragPx: Float, thresholdPx: Float, maxExtraPx: Float): Float {
-    if (rawDragPx >= 0f) return 0f
-    val absDrag = -rawDragPx
-    return if (absDrag <= thresholdPx) {
-        -absDrag
+    if (rawDragPx == 0f) return 0f
+    val sign = if (rawDragPx < 0f) -1f else 1f
+    val absDrag = abs(rawDragPx)
+    val dampedAbs = if (absDrag <= thresholdPx) {
+        absDrag
     } else {
         val excess = absDrag - thresholdPx
-        val damped = (excess * maxExtraPx) / (excess + maxExtraPx)
-        -(thresholdPx + damped)
+        thresholdPx + (excess * maxExtraPx) / (excess + maxExtraPx)
     }
+    return sign * dampedAbs
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -747,6 +750,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         if (showArchived) R.string.chat_history_drawer_unarchive_short
         else R.string.chat_history_drawer_archive_short
     )
+    val openAllActionLabel = stringResource(R.string.chat_history_drawer_view_all_short)
     val name = when (groupName) {
         PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
         NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
@@ -756,24 +760,32 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         groupName.removePrefix("path:").takeIf { it.isNotBlank() }
     } else null
     val canSwipeArchive = !searching && onArchiveWorkspace != null && archivableIds.isNotEmpty()
+    val canSwipeOpenHistory = !searching && chatCount > 0
+    val canSwipeAny = canSwipeArchive || canSwipeOpenHistory
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val reducedMotion = AgclioDesign.reducedMotion
     val commitThresholdPx = with(density) { 78.dp.toPx() }
     val maxExtraDragPx = with(density) { 52.dp.toPx() }
+    val systemEdgeGuardPx = with(density) { 24.dp.toPx() }
     var headerWidthPx by remember(showArchived, groupName) { mutableIntStateOf(0) }
     var rawDragPx by remember(showArchived, groupName) { mutableFloatStateOf(0f) }
     var isDragging by remember(showArchived, groupName) { mutableStateOf(false) }
+    var dragDirection by remember(showArchived, groupName) { mutableIntStateOf(0) } // -1 archive, +1 open all
     var armed by remember(showArchived, groupName) { mutableStateOf(false) }
     var committed by remember(showArchived, groupName) { mutableStateOf(false) }
     val latestArchivableIds by rememberUpdatedState(archivableIds)
     val latestShowArchived by rememberUpdatedState(showArchived)
     val latestName by rememberUpdatedState(name)
     val latestOnArchiveWorkspace by rememberUpdatedState(onArchiveWorkspace)
+    val latestOnOpenWorkspaceHistory by rememberUpdatedState(onOpenWorkspaceHistory)
+    val latestCanSwipeArchive by rememberUpdatedState(canSwipeArchive)
+    val latestCanSwipeOpenHistory by rememberUpdatedState(canSwipeOpenHistory)
 
-    LaunchedEffect(canSwipeArchive) {
-        if (!canSwipeArchive && !committed) {
+    LaunchedEffect(canSwipeAny) {
+        if (!canSwipeAny && !committed) {
             isDragging = false
+            dragDirection = 0
             rawDragPx = 0f
             armed = false
         }
@@ -790,6 +802,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         // Safety reset in case the workspace stays composed after archiving.
         delay(450L)
         committed = false
+        dragDirection = 0
         rawDragPx = 0f
         armed = false
     }
@@ -804,32 +817,75 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         animationSpec = AppMotion.Springs.snappy(isDragging || reducedMotion),
         label = "ws_swipe_offset"
     )
-    val showSwipeBackdrop by remember(showArchived, groupName) { computedStateOf { animatedOffsetPxState.value < -2f || committed } }
+    val showArchiveBackdrop by remember(showArchived, groupName) { computedStateOf { animatedOffsetPxState.value < -2f || committed } }
+    val showOpenAllBackdrop by remember(showArchived, groupName) { computedStateOf { animatedOffsetPxState.value > 2f && !committed } }
     val commitAlpha by animateFloatAsState(
         targetValue = if (committed) 0f else 1f,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
         label = "ws_archive_commit_alpha"
     )
-    val accentColor = if (showArchived) AppColors.current.accentTeal else AppColors.current.accentIndigo
-    val bloomProgress by animateFloatAsState(
-        targetValue = if (armed || committed) 1f else 0f,
+    // Monochrome UI-standard swipe fills:
+    // - Open all (primary forward) & Unarchive (restore): high-contrast primary / onPrimary
+    // - Archive (reversible secondary): restrained graphite neutral distinct from pure ink primary
+    val isDark = colors.background.luminance() < 0.5f
+    val archiveBloomColor = if (showArchived) {
+        colors.primary
+    } else if (isDark) {
+        lerp(colors.surfaceVariant, colors.onSurface, 0.18f)
+    } else {
+        lerp(colors.surfaceVariant, colors.onSurface, 0.68f)
+    }
+    val archiveArmedFgColor = if (showArchived) {
+        colors.onPrimary
+    } else if (isDark) {
+        colors.onSurface
+    } else {
+        colors.surface
+    }
+    val openAllBloomColor = colors.primary
+    val openAllArmedFgColor = colors.onPrimary
+
+    val archiveArmed = (armed && dragDirection == -1) || committed
+    val openAllArmed = armed && dragDirection == 1 && !committed
+    val archiveBloomProgress by animateFloatAsState(
+        targetValue = if (archiveArmed) 1f else 0f,
         animationSpec = AppMotion.Springs.gentle(reducedMotion),
         label = "ws_archive_bloom"
     )
-    val swipeForegroundColor by animateColorAsState(
-        targetValue = if (armed || committed) Color.White else colors.onSurfaceVariant,
+    val openAllBloomProgress by animateFloatAsState(
+        targetValue = if (openAllArmed) 1f else 0f,
+        animationSpec = AppMotion.Springs.gentle(reducedMotion),
+        label = "ws_open_all_bloom"
+    )
+    val archiveForegroundColor by animateColorAsState(
+        targetValue = if (archiveArmed) archiveArmedFgColor else colors.onSurfaceVariant,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
         label = "ws_archive_fg"
     )
-    val armedIconScale by animateFloatAsState(
-        targetValue = if (armed || committed) 1.15f else 1f,
+    val openAllForegroundColor by animateColorAsState(
+        targetValue = if (openAllArmed) openAllArmedFgColor else colors.onSurfaceVariant,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+        label = "ws_open_all_fg"
+    )
+    val archiveIconScale by animateFloatAsState(
+        targetValue = if (archiveArmed) 1.15f else 1f,
         animationSpec = AppMotion.Springs.chatPullBadge(reducedMotion),
         label = "ws_archive_icon_scale"
     )
-    val armedIconTilt by animateFloatAsState(
-        targetValue = if (armed || committed) -8f else 0f,
+    val archiveIconTilt by animateFloatAsState(
+        targetValue = if (archiveArmed) -8f else 0f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "ws_archive_icon_tilt"
+    )
+    val openAllIconScale by animateFloatAsState(
+        targetValue = if (openAllArmed) 1.15f else 1f,
+        animationSpec = AppMotion.Springs.chatPullBadge(reducedMotion),
+        label = "ws_open_all_icon_scale"
+    )
+    val openAllIconShiftPx by animateFloatAsState(
+        targetValue = if (openAllArmed) with(density) { 3.dp.toPx() } else 0f,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "ws_open_all_icon_shift"
     )
     val rimCount = when {
         chatCount >= 3 -> 2
@@ -872,21 +928,35 @@ private fun LazyItemScope.WorkspaceGroupHeader(
             .background(card)
             .onSizeChanged { headerWidthPx = it.width }
             .then(
-                if (canSwipeArchive) {
+                if (canSwipeAny) {
                     Modifier.semantics {
-                        customActions = listOf(
-                            CustomAccessibilityAction(archiveActionLabel) {
-                                if (!committed) {
-                                    committed = true
-                                }
-                                true
+                        customActions = buildList {
+                            if (canSwipeOpenHistory) {
+                                add(
+                                    CustomAccessibilityAction(openAllActionLabel) {
+                                        if (!committed) {
+                                            latestOnOpenWorkspaceHistory(groupName, latestName)
+                                        }
+                                        true
+                                    }
+                                )
                             }
-                        )
+                            if (canSwipeArchive) {
+                                add(
+                                    CustomAccessibilityAction(archiveActionLabel) {
+                                        if (!committed) {
+                                            committed = true
+                                        }
+                                        true
+                                    }
+                                )
+                            }
+                        }
                     }
                 } else Modifier
             )
     ) {
-        if (canSwipeArchive && showSwipeBackdrop) {
+        if (canSwipeArchive && showArchiveBackdrop) {
             val baseTrackColor = colors.surfaceVariant
             val pullFraction = ((-animatedOffsetPxState.value) / commitThresholdPx).coerceIn(0f, 1f)
             Box(
@@ -894,13 +964,13 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     .matchParentSize()
                     .drawBehind {
                         drawRect(baseTrackColor)
-                        if (bloomProgress > 0.005f) {
+                        if (archiveBloomProgress > 0.005f) {
                             val anchorX = (size.width - 42.dp.toPx()).coerceAtLeast(size.width * 0.5f)
                             val anchor = Offset(anchorX, size.height * 0.5f)
                             val maxRadius = hypot(size.width, size.height)
                             drawCircle(
-                                color = accentColor,
-                                radius = maxRadius * bloomProgress,
+                                color = archiveBloomColor,
+                                radius = maxRadius * archiveBloomProgress,
                                 center = anchor
                             )
                         }
@@ -913,7 +983,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                     modifier = Modifier.graphicsLayer {
                         val baseScale = if (reducedMotion) 1f else 0.78f + 0.22f * pullFraction
-                        val scale = baseScale * armedIconScale
+                        val scale = baseScale * archiveIconScale
                         scaleX = scale
                         scaleY = scale
                         alpha = if (reducedMotion) 1f else (0.35f + 0.65f * pullFraction).coerceIn(0f, 1f)
@@ -922,18 +992,71 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     Icon(
                         imageVector = if (showArchived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
                         contentDescription = null,
-                        tint = swipeForegroundColor,
+                        tint = archiveForegroundColor,
                         modifier = Modifier
                             .size(AgclioDesign.iconSizes.lg)
                             .graphicsLayer {
-                                rotationZ = if (reducedMotion) 0f else armedIconTilt
+                                rotationZ = if (reducedMotion) 0f else archiveIconTilt
                             }
                     )
                     Text(
                         text = archiveActionLabel,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = swipeForegroundColor,
+                        color = archiveForegroundColor,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        if (canSwipeOpenHistory && showOpenAllBackdrop) {
+            val baseTrackColor = colors.surfaceVariant
+            val pullFraction = (animatedOffsetPxState.value / commitThresholdPx).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawBehind {
+                        drawRect(baseTrackColor)
+                        if (openAllBloomProgress > 0.005f) {
+                            val anchorX = 42.dp.toPx().coerceAtMost(size.width * 0.5f)
+                            val anchor = Offset(anchorX, size.height * 0.5f)
+                            val maxRadius = hypot(size.width, size.height)
+                            drawCircle(
+                                color = openAllBloomColor,
+                                radius = maxRadius * openAllBloomProgress,
+                                center = anchor
+                            )
+                        }
+                    }
+                    .padding(horizontal = AgclioDesign.spacing.lg),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    modifier = Modifier.graphicsLayer {
+                        val baseScale = if (reducedMotion) 1f else 0.78f + 0.22f * pullFraction
+                        val scale = baseScale * openAllIconScale
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = if (reducedMotion) 1f else (0.35f + 0.65f * pullFraction).coerceIn(0f, 1f)
+                    }
+                ) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Forward,
+                        contentDescription = null,
+                        tint = openAllForegroundColor,
+                        modifier = Modifier
+                            .size(AgclioDesign.iconSizes.lg)
+                            .graphicsLayer {
+                                translationX = if (reducedMotion) 0f else openAllIconShiftPx
+                            }
+                    )
+                    Text(
+                        text = openAllActionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = openAllForegroundColor,
                         maxLines = 1
                     )
                 }
@@ -945,45 +1068,76 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                 .offset { IntOffset(animatedOffsetPxState.value.roundToInt(), 0) }
                 .background(card)
                 .then(
-                    if (canSwipeArchive) {
-                        Modifier.pointerInput(showArchived, groupName, commitThresholdPx) {
+                    if (canSwipeAny) {
+                        Modifier.pointerInput(showArchived, groupName, commitThresholdPx, systemEdgeGuardPx) {
+                            var startedInSystemEdge = false
                             try {
                                 detectHorizontalDragGestures(
-                                    onDragStart = {
+                                    onDragStart = { startOffset ->
                                         if (!committed) {
+                                            startedInSystemEdge = startOffset.x < systemEdgeGuardPx
                                             isDragging = true
+                                            dragDirection = 0
                                             rawDragPx = 0f
                                             armed = false
                                         }
                                     },
                                     onHorizontalDrag = { change, dragAmount ->
                                         if (committed) return@detectHorizontalDragGestures
-                                        if (dragAmount < 0f || rawDragPx < 0f) {
-                                            change.consume()
-                                            rawDragPx = (rawDragPx + dragAmount).coerceAtMost(0f)
-                                            val nowArmed = -rawDragPx >= commitThresholdPx
-                                            if (nowArmed != armed) {
-                                                armed = nowArmed
-                                                haptic.performHapticFeedback(
-                                                    if (nowArmed) HapticFeedbackType.LongPress
-                                                    else HapticFeedbackType.TextHandleMove
-                                                )
+                                        if (dragDirection == 0 && dragAmount != 0f) {
+                                            dragDirection = when {
+                                                dragAmount < 0f && latestCanSwipeArchive -> -1
+                                                dragAmount > 0f && latestCanSwipeOpenHistory && !startedInSystemEdge -> 1
+                                                else -> 0
+                                            }
+                                        }
+                                        when (dragDirection) {
+                                            -1 -> {
+                                                change.consume()
+                                                rawDragPx = (rawDragPx + dragAmount).coerceAtMost(0f)
+                                                val nowArmed = -rawDragPx >= commitThresholdPx
+                                                if (nowArmed != armed) {
+                                                    armed = nowArmed
+                                                    haptic.performHapticFeedback(
+                                                        if (nowArmed) HapticFeedbackType.LongPress
+                                                        else HapticFeedbackType.TextHandleMove
+                                                    )
+                                                }
+                                            }
+                                            1 -> {
+                                                change.consume()
+                                                rawDragPx = (rawDragPx + dragAmount).coerceAtLeast(0f)
+                                                val nowArmed = rawDragPx >= commitThresholdPx
+                                                if (nowArmed != armed) {
+                                                    armed = nowArmed
+                                                    haptic.performHapticFeedback(
+                                                        if (nowArmed) HapticFeedbackType.LongPress
+                                                        else HapticFeedbackType.TextHandleMove
+                                                    )
+                                                }
                                             }
                                         }
                                     },
                                     onDragEnd = {
                                         if (committed) return@detectHorizontalDragGestures
+                                        val dir = dragDirection
+                                        val wasArmed = armed
                                         isDragging = false
-                                        if (armed) {
+                                        if (dir == -1 && wasArmed) {
                                             committed = true
                                         } else {
                                             rawDragPx = 0f
                                             armed = false
+                                            dragDirection = 0
+                                            if (dir == 1 && wasArmed) {
+                                                latestOnOpenWorkspaceHistory(groupName, latestName)
+                                            }
                                         }
                                     },
                                     onDragCancel = {
                                         if (!committed) {
                                             isDragging = false
+                                            dragDirection = 0
                                             rawDragPx = 0f
                                             armed = false
                                         }
@@ -992,6 +1146,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                             } finally {
                                 if (!committed) {
                                     isDragging = false
+                                    dragDirection = 0
                                     rawDragPx = 0f
                                     armed = false
                                 }

@@ -56,6 +56,7 @@
     <string name="chat_history_drawer_conversation_count">%1$d conversations</string>
     <string name="chat_history_drawer_expand_all">Expand all</string>
     <string name="chat_history_drawer_view_all">View all %1$d conversations</string>
+    <string name="chat_history_drawer_view_all_short">All chats</string>
     <string name="chat_history_drawer_archive_short">Archive</string>
     <string name="chat_history_drawer_archived_title">Archived</string>
     <string name="chat_history_drawer_back_to_chats">Back to chats</string>
