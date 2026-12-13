@@ -10,12 +10,12 @@ import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.displayExecutionPlanTitle
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
@@ -23,7 +23,6 @@ import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -154,7 +153,6 @@ internal fun ChatComposerWorkspaceControl(
     val dotPressed by workspaceDotInteraction.collectIsPressedAsState()
     val namePressed by workspaceNameInteraction.collectIsPressedAsState()
     val capsulePressed = dotPressed || namePressed
-    val isDark = ai.antigem.theme.isAppInDarkTheme()
     val reducedMotion = AgclioDesign.reducedMotion
     val capsuleOverlayAlphaState = animateFloatAsState(
         targetValue = if (capsulePressed) AppMotion.Press.CAPSULE_HIGHLIGHT_ALPHA else 0f,
@@ -179,10 +177,7 @@ internal fun ChatComposerWorkspaceControl(
                 ),
             shape = wsShape,
             color = if (wsGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(wsBase),
-            border = BorderStroke(
-                AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.085f)
-            ),
+            border = dsFloatingControlBorder(),
         ) {
             Row(
                 modifier = Modifier
@@ -344,7 +339,6 @@ private fun ExecutionPlanCapsule(
     val dotColor = if (active) MaterialTheme.colorScheme.primary
         else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     val pulseAlpha = AppMotion.statusPulseAlpha(active = active)
-    val isDark = ai.antigem.theme.isAppInDarkTheme()
     val interactionSource = remember { MutableInteractionSource() }
     val pillShape = CircleShape
     val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
@@ -353,10 +347,7 @@ private fun ExecutionPlanCapsule(
     Surface(
         shape = pillShape,
         color = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase),
-        border = BorderStroke(
-            AgclioDesign.borders.hairline,
-            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.085f)
-        ),
+        border = dsFloatingControlBorder(),
         modifier = modifier
             .widthIn(max = 204.dp)
             .then(

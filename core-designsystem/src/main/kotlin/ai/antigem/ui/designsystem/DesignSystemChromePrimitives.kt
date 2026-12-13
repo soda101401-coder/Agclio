@@ -68,6 +68,13 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import androidx.compose.foundation.LocalIndication
 
+/** Shared hairline for floating round and capsule controls. */
+@Composable
+fun dsFloatingControlBorder(): BorderStroke = BorderStroke(
+    AgclioDesign.borders.hairline,
+    MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.085f),
+)
+
 /** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -81,10 +88,7 @@ fun DsCircleIconButton(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     @Suppress("UNUSED_PARAMETER") shadowElevation: Dp = 0.dp,
-    border: BorderStroke? = BorderStroke(
-        AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.085f)
-    ),
+    border: BorderStroke? = dsFloatingControlBorder(),
     onLongClick: (() -> Unit)? = null,
     longClickLabel: String? = null,
     separatedSurface: Boolean = false,
@@ -215,10 +219,7 @@ fun DsTopBarActionCapsule(
     height: Dp = 40.dp,
     containerColor: Color = dsMaterialCardColor(dsGroupedCardColor()),
     backdropBase: Color? = dsGroupedCardColor(),
-    border: BorderStroke = BorderStroke(
-        AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.085f),
-    ),
+    border: BorderStroke = dsFloatingControlBorder(),
     shadowElevation: Dp = AgclioDesign.elevation.flat,
 ) {
     if (actions.isEmpty()) return
@@ -369,10 +370,7 @@ private fun DsTopBarLayout(
     val reduced = AgclioDesign.reducedMotion
     val hostProvidedScrim = LocalDsTopBarEdgeMaterialProvided.current
     val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
-    val buttonBorder = BorderStroke(
-        AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.085f)
-    )
+    val buttonBorder = dsFloatingControlBorder()
     // 顶部用共享 Telegram 式渐进模糊与柔边渐隐代替实色分隔；当由 DsPageFrame(overlayHeader=true) 统一承载时不再重复叠加。
     val scrimModifier = if (applyEdgeMaterial && !hostProvidedScrim) {
         Modifier.dsTopEdgeMaterial(base = containerColor, backdrop = true)
