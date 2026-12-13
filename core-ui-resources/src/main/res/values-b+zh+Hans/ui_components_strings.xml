@@ -97,6 +97,7 @@
     <string name="floating_video_player_overlay_10s_2">"+10秒"</string>
     <string name="full_prompt_dialog_full_prompt">"完整提示"</string>
     <string name="full_prompt_dialog_copy_all">"全部复制"</string>
+    <string name="full_screen_image_dialog_title">图片查看器</string>
     <string name="full_screen_image_dialog_reset_zoom">"重置缩放"</string>
     <string name="full_screen_image_dialog_download">"下载"</string>
     <string name="git_clone_dialog_clone_git_repository">"克隆 Git 仓库"</string>

@@ -186,7 +186,7 @@ fun FullScreenImageDialog(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Text(
-                    text = title.ifBlank { "图片查看器" },
+                    text = title.ifBlank { stringResource(R.string.full_screen_image_dialog_title) },
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,

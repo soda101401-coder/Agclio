@@ -97,6 +97,7 @@
     <string name="floating_video_player_overlay_10s_2">"+10s"</string>
     <string name="full_prompt_dialog_full_prompt">"Full prompt"</string>
     <string name="full_prompt_dialog_copy_all">"Copy all"</string>
+    <string name="full_screen_image_dialog_title">Image viewer</string>
     <string name="full_screen_image_dialog_reset_zoom">"Reset Zoom"</string>
     <string name="full_screen_image_dialog_download">"Download"</string>
     <string name="git_clone_dialog_clone_git_repository">"Clone Git Repository"</string>
