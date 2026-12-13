@@ -119,7 +119,7 @@ fun DsCard(
     val isDark = isAppInDarkTheme()
     val cardShape = RoundedCornerShape(cornerRadius)
     Surface(
-        modifier = modifier.fillMaxWidth().dsTouchGlow(shape = cardShape),
+        modifier = modifier.fillMaxWidth(),
         shape = cardShape,
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),

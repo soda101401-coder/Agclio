@@ -12,10 +12,8 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.dsMaterialCardColor
-import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -198,7 +196,6 @@ internal fun TopBarMorphingContextHudOverlay(
         val corner = lerp(20.dp, 26.dp, t)
         val shape = RoundedCornerShape(corner)
         val cardBase = dsElevatedFloatingSurfaceColor()
-        val hasGlass = dsMaterialHasBackdrop()
         val bodyAlpha = ((t - 0.28f) / 0.54f).coerceIn(0f, 1f)
         val bodyShiftPx = with(density) { (-8).dp.toPx() } * (1f - bodyAlpha)
         val dragRangePx = with(density) { 170.dp.toPx() }
@@ -219,8 +216,10 @@ internal fun TopBarMorphingContextHudOverlay(
                 )
         )
 
-        // Morphing frosted-glass Capsule <-> Context HUD Card
-        val cardFill = dsMaterialCardColor(cardBase)
+        // Morphing elevated Context HUD Card (opaque elevated surface so page switches never
+        // corrupt shadow/blur layers and glass stays scoped to buttons & floating capsules).
+        val tintedCard = dsMaterialCardColor(cardBase)
+        val cardFill = tintedCard.copy(alpha = tintedCard.alpha.coerceAtLeast(if (isDark) 0.94f else 0.97f))
         val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.14f else 0.09f)
         val innerTileBg = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.055f else 0.045f)
         val innerTileBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.06f)
@@ -233,10 +232,8 @@ internal fun TopBarMorphingContextHudOverlay(
                 .height(cardH)
                 .shadow(elevation = if (isDark) 10.dp else 12.dp, shape = shape, clip = false)
                 .clip(shape)
-                .then(
-                    if (hasGlass) Modifier.dsMaterialBackdrop(shape, cardBase)
-                    else Modifier.background(cardFill, shape).dsSubtleSpecularHighlight(shape)
-                )
+                .background(cardFill, shape)
+                .dsSubtleSpecularHighlight(shape, enabled = true)
                 .border(AgclioDesign.borders.hairline, borderColor, shape)
                 .pointerInput(state, dragRangePx, reducedMotion) {
                     var startP = 1f

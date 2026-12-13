@@ -567,28 +567,36 @@ fun DsFloatingPopover(
     val shape = RoundedCornerShape(cornerRadius)
     val base = containerColor ?: dsElevatedFloatingSurfaceColor()
     val fixedDark = LocalDarkWorkspaceUi.current
-    val glass = !fixedDark && backdrop && dsMaterialHasBackdrop() && base.alpha > 0f
-    val materialColor = if (fixedDark) base.copy(alpha = 1f) else dsMaterialCardColor(base)
+    // Popovers and floating menus stay on crisp elevated surfaces (no cross-window Haze/Backdrop
+    // sampling) so text underneath never bleeds through and liquid/frosted glass stays scoped to
+    // buttons and floating capsules.
+    val materialColor = if (fixedDark) {
+        base.copy(alpha = 1f)
+    } else {
+        val minReadableAlpha = if (isDark) 0.92f else 0.96f
+        val tinted = dsMaterialCardColor(base)
+        tinted.copy(alpha = tinted.alpha.coerceAtLeast(minReadableAlpha))
+    }
     val resolvedShadow = shadowElevation ?: if (isDark) 14.dp else 16.dp
-    val shadowAlphaScale = if (glass) 1f else materialColor.alpha.coerceIn(0f, 1f)
+    val shadowAlphaScale = materialColor.alpha.coerceIn(0f, 1f)
     val shadowMod = if (resolvedShadow > 0.dp && shadowAlphaScale > 0.001f) {
         Modifier.dsSoftPopoverShadow(
             elevation = resolvedShadow,
             cornerRadius = cornerRadius,
             isDark = isDark,
             alphaScale = shadowAlphaScale,
-            dualPass = glass
+            dualPass = false
         )
     } else Modifier
-    val surfaceModifier = when {
-        glass -> modifier.then(shadowMod).dsMaterialBackdrop(shape, base, pressedScale = 1f)
-        !fixedDark && backdrop && base.alpha > 0f -> modifier.then(shadowMod).dsSubtleSpecularHighlight(shape)
-        else -> modifier.then(shadowMod)
+    val surfaceModifier = if (!fixedDark && backdrop && base.alpha > 0f) {
+        modifier.then(shadowMod).dsSubtleSpecularHighlight(shape, enabled = true)
+    } else {
+        modifier.then(shadowMod)
     }
     Surface(
         modifier = surfaceModifier,
         shape = shape,
-        color = if (glass) Color.Transparent else materialColor,
+        color = materialColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             AgclioDesign.borders.hairline,

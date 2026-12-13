@@ -1,6 +1,5 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
@@ -257,10 +256,8 @@ fun ChatInputBar(
             val showActiveGlow = (isStreaming || isBackgroundActive) && glowConfig.isEnabled
             val composerRadius = AgclioDesign.radii.composer
             val composerShape = RoundedCornerShape(composerRadius)
-            val composerBase = MaterialTheme.colorScheme.surface
-            val hasGlassBackdrop = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
             val readableComposerFill = composerFill.copy(
-                alpha = composerFill.alpha.coerceAtLeast(if (isDark) 0.58f else 0.66f)
+                alpha = composerFill.alpha.coerceAtLeast(if (isDark) 0.90f else 0.95f)
             )
             Surface(
                 modifier = Modifier
@@ -269,11 +266,8 @@ fun ChatInputBar(
                         onComposerWidthChanged(it.width)
                     } else Modifier)
                     .then(
-                        when {
-                            hasGlassBackdrop -> Modifier.dsMaterialBackdrop(composerShape, composerBase, pressedScale = 1f)
-                            !showActiveGlow -> Modifier.dsSubtleSpecularHighlight(composerShape)
-                            else -> Modifier
-                        }
+                        if (!showActiveGlow) Modifier.dsSubtleSpecularHighlight(composerShape, enabled = true)
+                        else Modifier
                     )
                     .then(if (contextState != null) Modifier.composerContextBorder(
                         contextState, composerRadius, contextAtTop, showActiveGlow
@@ -285,8 +279,8 @@ fun ChatInputBar(
                         isDark = isDark
                     ),
                 shape = composerShape,
-                color = if (hasGlassBackdrop) Color.Transparent else readableComposerFill,
-                shadowElevation = if (isDark || hasGlassBackdrop || readableComposerFill.alpha < 1f) 0.dp else 3.dp,
+                color = readableComposerFill,
+                shadowElevation = if (isDark || readableComposerFill.alpha < 1f) 0.dp else 3.dp,
                 tonalElevation = 0.dp,
                 border = if (showActiveGlow) null else BorderStroke(
                     1.dp,
