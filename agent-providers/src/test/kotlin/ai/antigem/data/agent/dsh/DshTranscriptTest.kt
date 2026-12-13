@@ -12,6 +12,19 @@ import org.junit.Test
 
 class DshTranscriptTest {
     @Test
+    fun agentPresetLockIsSnapshotScopedAndIndependentOfPermissions() {
+        val transcript = DshTranscript("session")
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+            "type":"snapshot","projections":{"values":{"agentPreset":"chat","agentPresetSelectable":false,
+            "permissions":{"currentValue":"read-only"}}}
+        }"""))
+        assertEquals(DshAgentPresetLock("session", "chat"), transcript.agentPresetLock)
+        assertEquals("read-only", transcript.currentPermissionPreset)
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{"type":"snapshot","projections":{"agentPreset":"standard"}}"""))
+        assertNull(transcript.agentPresetLock)
+    }
+
+    @Test
     fun completedTurnDurationUsesNativeBoundariesAndTargetsOnlyFinalReply() {
         val transcript = DshTranscript("turn-metrics")
         transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{

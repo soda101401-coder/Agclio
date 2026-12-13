@@ -111,6 +111,9 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
                             ?.get("type")
                             ?.let { (it as? JsonPrimitive)?.contentOrNull }
                         transcript.applyFollowFrame(frame)
+                        if (frameType == "snapshot" && activeTranscript === transcript) {
+                            agentPresetLock.value = transcript.agentPresetLock
+                        }
                         if (frameType == "assistant-stream") {
                             streamPublisher.schedule()
                         } else {

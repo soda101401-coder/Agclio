@@ -4,6 +4,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlCategory
+import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.claude.ClaudeStatus
 import ai.antigem.data.agent.codex.CodexState
@@ -114,6 +116,44 @@ internal fun resolveComposerAvailability(
         offlineMessageOverride = offlineOverride,
     )
 }
+
+internal fun cardCategoryOrder(category: AgentControlCategory): Int = when (category) {
+    AgentControlCategory.MODE -> 0
+    AgentControlCategory.REASONING -> 1
+    AgentControlCategory.PERMISSION -> 2
+    AgentControlCategory.SPEED -> 3
+    AgentControlCategory.REVIEW -> 4
+    AgentControlCategory.MODEL_CONFIG -> 5
+    AgentControlCategory.MODEL -> 6
+    AgentControlCategory.OTHER -> 7
+}
+
+internal data class ComposerControlOption(
+    val id: String,
+    val label: String,
+    val selected: Boolean,
+    val requested: Boolean = false,
+    val confirmedWrite: Boolean = false,
+    val confirming: Boolean = false,
+    val description: String = "",
+    val onSelect: () -> Unit = {},
+)
+
+internal data class ComposerBalanceUi(
+    val totalText: String?,
+    val topUpUrl: String? = null,
+    val usageUrl: String? = null,
+    val isLow: Boolean = false,
+)
+
+internal data class ComposerOptionGroup(
+    val category: AgentControlCategory,
+    val title: String,
+    val options: List<ComposerControlOption>,
+    val advanced: Boolean,
+    val id: String = title,
+    val type: AgentControlType = AgentControlType.SELECT,
+)
 
 /**
  * Projects raw backend [AgentControl]s into [ComposerOptionGroup]s using one shared rule

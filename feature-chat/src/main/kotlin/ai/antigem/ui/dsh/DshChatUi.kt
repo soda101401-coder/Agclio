@@ -99,7 +99,7 @@ internal fun dshApprovalItems(
         val autoTargetPreset = if (hasAutoPreset) "auto" else "danger-full-access"
         val alwaysChoices = if (canOfferAuto) {
             listOf(
-                ApprovalChoice(if (hasAutoPreset) "本次会话自动允许" else "本次会话完全访问") {
+                ApprovalChoice(if (hasAutoPreset) "本次会话自动审查（实验）" else "本次会话完全访问") {
                     backend.approveAndEnableAutoPreset(req.eventId, req.sessionId, preset = autoTargetPreset)
                 }
             )

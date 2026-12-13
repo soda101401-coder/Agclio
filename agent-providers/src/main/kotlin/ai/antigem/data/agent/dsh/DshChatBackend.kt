@@ -415,8 +415,10 @@ class DshChatBackend(
         combine(
             combine(modelCatalog, reasoningEffort) { a, b -> a to b },
             combine(permissionPresets, activePermissionPreset) { a, b -> a to b },
-            combine(agentPresets, activeAgentPreset) { a, b -> a to b }
-        ) { (catalog, selectedEffort), (permPresets, activePerm), (aPresets, activeAgent) ->
+            combine(agentPresets, activeAgentPreset, service.agentPresetLock, currentConversation) { presets, active, lock, chat ->
+                dshAgentPresetControl(presets, active, lock?.forSession(chat?.id))
+            }
+        ) { (catalog, selectedEffort), (permPresets, activePerm), presetControl ->
             val controls = ArrayList<AgentControl>(3)
             val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             val spec = allModels.firstOrNull { it.compositeId.equals(modelId, ignoreCase = true) }
@@ -468,41 +470,16 @@ class DshChatBackend(
                     category = "permission"
                 )
             }
-            if (aPresets.size > 1) {
-                val active = activeAgent.takeIf { id -> aPresets.any { it.id == id } }
-                    ?: aPresets.firstOrNull { it.isDefault }?.id
-                    ?: aPresets.firstOrNull()?.id
-                controls += AgentControl(
-                    id = "agent_preset",
-                    label = "预设",
-                    selectedId = active,
-                    choices = aPresets.map { preset ->
-                        AgentControlChoice(
-                            id = preset.id,
-                            label = agentPresetLabel(preset),
-                            description = preset.description.orEmpty()
-                        )
-                    },
-                    category = "mode"
-                )
-            }
+            presetControl?.let { controls += it }
             controls
         }
 
     private fun permissionPresetLabel(preset: DshPermissionPreset): String = when (preset.id.lowercase()) {
         "read-only" -> "只读"
         "workspace-write" -> "工作区可写"
-        "auto" -> "自动允许"
+        "auto" -> "自动审查（实验）"
         "danger-full-access" -> "完全访问"
         else -> preset.label.ifBlank { preset.id }
-    }
-
-    private fun agentPresetLabel(preset: DshAgentPreset): String = when (preset.id.lowercase()) {
-        "standard" -> "标准"
-        "ptc", "code" -> "PTC"
-        "minimal" -> "极简"
-        "cordis", "creator" -> "创造"
-        else -> preset.name.ifBlank { preset.id }
     }
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
@@ -520,7 +497,7 @@ class DshChatBackend(
                 }
             }
             "agent_preset" -> scope.launch {
-                service.selectAgentPreset(choiceId)
+                service.selectAgentPreset(choiceId, conversationId)
             }
         }
     }

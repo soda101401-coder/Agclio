@@ -94,33 +94,6 @@ import ai.antigem.ui.models.formatCleanCountdown
 import ai.antigem.domain.model.quotaPercentText
 import ai.antigem.ui.models.quotaLeftColor
 
-internal data class ComposerControlOption(
-    val id: String,
-    val label: String,
-    val selected: Boolean,
-    val requested: Boolean = false,
-    val confirmedWrite: Boolean = false,
-    val confirming: Boolean = false,
-    val description: String = "",
-    val onSelect: () -> Unit = {},
-)
-
-internal data class ComposerBalanceUi(
-    val totalText: String?,
-    val topUpUrl: String? = null,
-    val usageUrl: String? = null,
-    val isLow: Boolean = false,
-)
-
-internal data class ComposerOptionGroup(
-    val category: AgentControlCategory,
-    val title: String,
-    val options: List<ComposerControlOption>,
-    val advanced: Boolean,
-    val id: String = title,
-    val type: AgentControlType = AgentControlType.SELECT,
-)
-
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
 @Composable
@@ -245,7 +218,7 @@ internal fun ComposerModelCardPopover(
                             }
                             addAll(
                                 controlGroups
-                                    .filter { it.options.isNotEmpty() && !it.advanced }
+                                    .filter { !it.advanced && (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) }
                                     .sortedBy { cardCategoryOrder(it.category) }
                             )
                         }
@@ -336,20 +309,10 @@ internal fun ComposerModelCardPopover(
     }
 }
 
-private fun cardCategoryOrder(category: AgentControlCategory): Int = when (category) {
-    AgentControlCategory.MODE -> 0
-    AgentControlCategory.REASONING -> 1
-    AgentControlCategory.PERMISSION -> 2
-    AgentControlCategory.SPEED -> 3
-    AgentControlCategory.REVIEW -> 4
-    AgentControlCategory.MODEL_CONFIG -> 5
-    AgentControlCategory.MODEL -> 6
-    AgentControlCategory.OTHER -> 7
-}
-
 @Composable
 private fun unifiedCardTitle(group: ComposerOptionGroup): String {
     val title = group.title.trim()
+    if (group.type == AgentControlType.READ_ONLY) return title
     if (title.contains("·") || title.contains("下一轮") || title.startsWith("Next turn", ignoreCase = true) || title.contains("待同步")) return title
     return when (group.category) {
         AgentControlCategory.MODE -> stringResource(R.string.composer_panel_mode)
@@ -449,6 +412,10 @@ private fun ControlBlock(
 ) {
     val colors = MaterialTheme.colorScheme
     val optionIds = remember(options) { options.map { it.id } }
+    if (type == AgentControlType.READ_ONLY) {
+        Text(title, modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium, color = composerPanelSecondaryTextColor())
+        return
+    }
     val booleanChoice = type.canRenderSwitch(options.firstOrNull { it.selected }?.id, optionIds)
     if (booleanChoice) {
         Row(

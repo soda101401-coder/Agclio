@@ -42,6 +42,7 @@ class DshTranscript(
     internal var title: String? = null
     internal var permissionPreset: String? = null
     internal var agentPreset: String? = null
+    internal var agentPresetLock: DshAgentPresetLock? = null
     internal var planModeActive: Boolean = false
     internal var snapshotTodos: List<PlanStepItem> = emptyList()
     internal val actionCardProposals = LinkedHashMap<String, DshActionCard>()

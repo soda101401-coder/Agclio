@@ -37,6 +37,7 @@ private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
     val rawProjections = snapshot["projections"] as? JsonObject
     val values = (rawProjections?.get("values") as? JsonObject) ?: rawProjections
     values?.str("title")?.takeIf { it.isNotBlank() }?.let { title = it }
+    agentPresetLock = dshAgentPresetLock(conversationId, values)
     values?.str("agentPreset")?.takeIf { it.isNotBlank() }?.let { agentPreset = it }
     permissionPreset = (values?.get("permissions") as? JsonObject)?.str("currentValue")?.takeIf { it.isNotBlank() }
     (values?.get("plan") as? JsonObject)?.let { planObj ->

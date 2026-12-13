@@ -17,6 +17,7 @@ When you are on the Chat screen, you will see:
    - **File and commit references** appear as tappable capsules. Long labels keep their full target. In a chat at the Linux home directory, a filename listed after a shared project path on the same line can open a direct child of that project. Ordinary emphasis remains text.
    - **Agent Selector**: A pill at the top allowing you to switch between **Antigravity**, **Claude Code**, or **OpenCode**.
    - **Model Selector**: Displays the currently selected model. Tapping it opens the Model Selector bottom sheet with live quotas and thinking effort levels.
+   - **DeepSeek Harness**: When the host locks the current chat’s agent preset, the model panel displays it as read-only. Permission controls are separate.
    - **Minimize to Bubble**: Tap the bubble icon in the top bar to shrink Agclio into a floating Android overlay window (`FloatingChatActivity`), letting you chat while using other apps.
    - **Chat Telemetry & Tokens**: Tap the info / telemetry icon to view token usage, latency, and context window limits.
 2. **System Status Banners**:

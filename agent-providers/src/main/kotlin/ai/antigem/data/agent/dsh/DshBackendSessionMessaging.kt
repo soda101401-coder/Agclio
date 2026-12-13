@@ -45,7 +45,7 @@ internal fun DshBackendService.reasoningEffortLabel(effort: String): String = wh
 internal fun DshBackendService.permissionPresetDisplayLabel(id: String): String = when (id.lowercase()) {
     "read-only" -> "只读"
     "workspace-write" -> "工作区可写"
-    "auto" -> "自动允许"
+    "auto" -> "自动审查（实验）"
     "danger-full-access" -> "完全访问"
     else -> _permissionPresets.value.firstOrNull { it.id == id }?.label?.takeIf { it.isNotBlank() } ?: id
 }
@@ -521,10 +521,12 @@ internal suspend fun DshBackendService.setPermissionPresetImpl(preset: String): 
     }
 }
 
-internal suspend fun DshBackendService.selectAgentPresetImpl(presetId: String): Result<Unit> = withRpc { client ->
+internal suspend fun DshBackendService.selectAgentPresetImpl(presetId: String, sessionId: String?): Result<Unit> = withRpc { client ->
     val trimmed = presetId.trim()
     if (trimmed.isEmpty()) return@withRpc
+    if (!canSelectAgentPreset(sessionId)) return@withRpc
     client.selectAgentPreset(trimmed)
+    if (!canSelectAgentPreset(sessionId)) return@withRpc
     _activeAgentPreset.value = trimmed
     refreshPresets()
 }.onFailure { err ->

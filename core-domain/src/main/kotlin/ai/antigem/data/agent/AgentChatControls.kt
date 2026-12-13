@@ -37,7 +37,7 @@ enum class AgentControlCategory {
 }
 
 enum class AgentControlScope { SESSION, WORKSPACE, GLOBAL }
-enum class AgentControlType { SELECT, TOGGLE }
+enum class AgentControlType { SELECT, TOGGLE, READ_ONLY }
 
 /** Both settings and composer use a switch only when the native boolean state is known. */
 fun AgentControlType.canRenderSwitch(selectedId: String?, choiceIds: List<String>): Boolean =
@@ -67,7 +67,8 @@ data class AgentControl(
     val quickChoiceIds: Set<String>? = null,
 ) {
     val semantic: AgentControlCategory get() = AgentControlCategory.fromWire(category)
-    val isChatControl: Boolean get() = placement != AgentControlPlacement.SETTINGS && choices.isNotEmpty()
+    val isChatControl: Boolean get() = placement != AgentControlPlacement.SETTINGS &&
+        (choices.isNotEmpty() || type == AgentControlType.READ_ONLY)
 
     fun composerChoices(vararg pendingIds: String?): List<AgentControlChoice> {
         val preferred = quickChoiceIds ?: return choices

@@ -232,8 +232,14 @@ class DshBackendService(
     @Volatile
     internal var mcpWatchJob: Job? = null
 
+    internal val agentPresetLock = MutableStateFlow<DshAgentPresetLock?>(null)
+
     @Volatile
     internal var activeTranscript: DshTranscript? = null
+        set(value) {
+            field = value
+            agentPresetLock.value = value?.agentPresetLock
+        }
 
     @Volatile
     internal var pendingWorkspaceCwd: String? = null
@@ -400,7 +406,11 @@ class DshBackendService(
     suspend fun deleteQueued(itemId: String): Result<Unit> = deleteQueuedImpl(itemId)
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> = setDefaultPermissionPresetImpl(preset)
     suspend fun setPermissionPreset(preset: String): Result<Unit> = setPermissionPresetImpl(preset)
-    suspend fun selectAgentPreset(presetId: String): Result<Unit> = selectAgentPresetImpl(presetId)
+    internal fun canSelectAgentPreset(sessionId: String?): Boolean =
+        sessionId.orEmpty() == _currentConversation.value?.id.orEmpty() && agentPresetLock.value?.forSession(sessionId) == null
+
+    suspend fun selectAgentPreset(presetId: String, sessionId: String? = currentConversation.value?.id): Result<Unit> =
+        if (canSelectAgentPreset(sessionId)) selectAgentPresetImpl(presetId, sessionId) else Result.success(Unit)
     suspend fun exitPlanMode(): Result<Unit> = exitPlanModeImpl()
     suspend fun actOnActionCard(
         cardId: String,
