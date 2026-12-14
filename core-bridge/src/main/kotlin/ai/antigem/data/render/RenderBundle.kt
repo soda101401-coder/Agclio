@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+private const val MERMAID_VERSION = "10.9.8"
+
 /**
  * Built-in chat rendering capabilities that can be toggled independently in Settings → Chat → Content rendering.
  * Zero external download bundles: A2UI, HTML interactive UI, and chemistry are native/built-in,
@@ -21,7 +23,7 @@ enum class RenderComponent(
     val version: String
 ) {
     A2UI("a2ui", "A2UI v1.0", "```a2ui blocks: native Compose cards, metrics, charts, and tables", "1.0"),
-    MERMAID("mermaid", "Mermaid diagrams", "```mermaid blocks: flowcharts, sequences, architectures, and state diagrams", "10.9.8"),
+    MERMAID("mermaid", "Mermaid diagrams", "```mermaid blocks: flowcharts, sequences, architectures, and state diagrams", MERMAID_VERSION),
     INTERACTIVE_UI("interactive_ui", "HTML interactive UI", "```interactive_ui blocks: interactive HTML/SVG/Canvas widgets, plots, geometry, physics, and live_preview", "built in"),
     CHEM("chem", "Chemical equations", "\\ce{…} reactions and formulas inside \$…\$, drawn natively", "built in");
 }
@@ -30,7 +32,7 @@ enum class RenderComponent(
  * Manages built-in chat rendering toggles and builds the concise format section injected into agent prompts.
  */
 object RenderBundle {
-    const val MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@${RenderComponent.MERMAID.version}/dist/mermaid.min.js"
+    const val MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@${MERMAID_VERSION}/dist/mermaid.min.js"
 
     private var sp: SharedPreferences? = null
 
