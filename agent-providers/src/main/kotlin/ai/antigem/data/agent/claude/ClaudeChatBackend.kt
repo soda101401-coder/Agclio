@@ -357,7 +357,6 @@ class ClaudeChatBackend(
 
     /** Sets the folder of the fresh chat that was just started (nothing sent yet), without changing the active project. */
     fun setWorkspaceOfNewChat(path: String) = setWorkspaceOfNewChatImpl(path)
-    fun setNewChatCloudTarget(targetId: String) = setNewChatCloudTargetImpl(targetId)
 
     override fun selectConversation(id: String) = selectConversationImpl(id)
 

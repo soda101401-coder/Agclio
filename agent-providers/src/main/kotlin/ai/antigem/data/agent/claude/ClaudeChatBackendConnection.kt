@@ -138,15 +138,7 @@ internal fun ClaudeChatBackend.setWorkspaceOfNewChatImpl(path: String) {
     val conv = store.currentConversation.value ?: return
     if (conv.agent != AgentKind.CLAUDE || _messages.value.isNotEmpty()) return
     val uri = ai.antigem.data.agent.appWorkspaceUri(application, path)
-    val updated = conv.copy(workspaceUri = uri, isCloud = false, cloudProjectId = null)
-    store.currentConversation.value = updated
-    upsertLocal(updated)
-}
-
-internal fun ClaudeChatBackend.setNewChatCloudTargetImpl(targetId: String) {
-    val conv = store.currentConversation.value ?: return
-    if (conv.agent != AgentKind.CLAUDE || _messages.value.isNotEmpty()) return
-    val updated = conv.copy(workspaceUri = "", workingDirectory = null, isCloud = true, cloudProjectId = targetId.trim())
+    val updated = conv.copy(workspaceUri = uri)
     store.currentConversation.value = updated
     upsertLocal(updated)
 }
@@ -157,11 +149,6 @@ internal fun ClaudeChatBackend.selectConversationImpl(id: String) {
     _contextUsage.value = null
     _contextState.value = ContextWindowState.EMPTY
     _sessionUsage.value = SessionUsageSummary.EMPTY
-    if (conv.isCloud) {
-        showConversation(conv, loading = false)
-        _messages.value = ClaudeCloudWorkspace.messagesFor(id).orEmpty()
-        return
-    }
     showConversation(conv, loading = true)
     backendScope.launch(worker) {
         detachLocked()

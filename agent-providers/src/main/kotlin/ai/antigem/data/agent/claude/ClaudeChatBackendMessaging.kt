@@ -85,16 +85,6 @@ internal fun ClaudeChatBackend.sendMessageWithReceiptImpl(content: String, onNot
     val conv = store.currentConversation.value ?: return false
     if (conv.agent != AgentKind.CLAUDE) return false
     if (ClaudeTranscript.isSubagentId(conv.id)) { _controlMessages.tryEmit("子智能体聊天只能查看"); return false }
-    if (conv.isCloud) {
-        store.attachments.value = emptyList()
-        return ClaudeCloudWorkspace.submitCloudTurn(
-            backend = this,
-            conv = conv,
-            prompt = content.trim(),
-            modelId = _selectedModelId.value,
-            onAccepted = onAccepted,
-        )
-    }
     store.attachments.value = emptyList()
     sendPrompt(conv, content.trim(), atts, onAccepted, onNotSent)
     return true
@@ -343,9 +333,7 @@ internal fun ClaudeChatBackend.deleteQueuedImpl(id: String) {
 }
 
 internal fun ClaudeChatBackend.stopStreamingImpl() {
-    val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE } ?: return
-    if (conv.isCloud && ClaudeCloudWorkspace.cancel(conv.id)) return
-    val chatId = conv.id
+    val chatId = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }?.id ?: return
     backendScope.launch(worker) {
         if (attachedId == chatId) interruptAttachedTurn()
     }
