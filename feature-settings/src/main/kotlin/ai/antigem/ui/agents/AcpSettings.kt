@@ -19,8 +19,6 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIndeterminateProgress
-import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -564,21 +562,13 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
 
 @Composable
 internal fun AcpInstallProgressBar(state: AcpInstallState?) {
-    val downloaded = state?.downloadedBytes
-    val total = state?.totalBytes
-    val extracting = state?.extracting == true
-    val fraction = if (downloaded != null && total != null && total > 0L && !extracting) {
-        (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-    } else null
-    if (fraction != null) {
-        DsProgress(progress = fraction, modifier = Modifier.fillMaxWidth())
-    } else {
-        DsIndeterminateProgress(
-            label = state?.phase?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.claude_settings_screen_installing),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    ComponentTransferProgress(
+        label = state?.phase?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.claude_settings_screen_installing),
+        downloaded = state?.downloadedBytes,
+        total = state?.totalBytes,
+        processingLabel = if (state?.extracting == true) stringResource(R.string.acp_install_extracting) else null,
+    )
 }
 
 // Advanced AGY ACP startup permission setting.

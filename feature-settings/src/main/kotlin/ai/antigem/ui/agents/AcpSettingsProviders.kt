@@ -278,14 +278,8 @@ internal fun AcpInstalledProvidersSection(
                                 cachedProbe?.authState.equals("unauthenticated", ignoreCase = true) -> "未登录"
                                 else -> null
                             }
-                            val installPhase = if (busy) {
-                                installState?.phase?.takeIf { it.isNotBlank() }
-                                    ?: stringResource(R.string.claude_settings_screen_installing)
-                            } else null
-                            val subtitle = buildList {
-                                if (installPhase != null) {
-                                    add(installPhase)
-                                } else {
+                            if (!busy) {
+                                val subtitle = buildList {
                                     if (authTag != null) add(authTag)
                                     when {
                                         hasUpdate && catalogEntry != null -> add("v${provider.version} → v${catalogEntry.version}")
@@ -294,15 +288,15 @@ internal fun AcpInstalledProvidersSection(
                                     if (running > 0) add("$running 个运行会话")
                                     else if (provider.managedInstallDir != null) add("一键托管")
                                     else add(provider.command.firstOrNull()?.substringAfterLast('/').orEmpty())
-                                }
-                            }.filter { it.isNotBlank() }.joinToString(" · ")
-                            Text(
-                                text = subtitle,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                                }.filter { it.isNotBlank() }.joinToString(" · ")
+                                Text(
+                                    text = subtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         if (hasUpdate && catalogEntry != null && !busy) {
                             DsButton(
