@@ -176,6 +176,17 @@ fun claudeStatusEntry(
     }
 }
 
+internal fun openCodeStatusLabelRes(state: OpenCodeState): Int = when (state) {
+    OpenCodeState.CHECKING -> R.string.bridge_ui_checking
+    OpenCodeState.READY -> R.string.main_ui_ready
+    OpenCodeState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed
+    OpenCodeState.DISABLED -> R.string.main_ui_turned_off_on_the_server
+    OpenCodeState.OUTDATED -> R.string.main_ui_server_update_needed
+    OpenCodeState.INACTIVE -> R.string.main_ui_not_running
+    OpenCodeState.OFFLINE -> R.string.main_ui_server_offline
+    OpenCodeState.ERROR -> R.string.markdown_content_error
+}
+
 @Composable
 fun openCodeStatusEntry(
     state: ai.antigem.data.agent.opencode.OpenCodeState,
@@ -190,23 +201,14 @@ fun openCodeStatusEntry(
     if (serverRestarting) {
         return AgentStatusEntry(AgentKind.OPENCODE, stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
     }
-    val label = stringResource(when (state) {
-            OpenCodeState.CHECKING -> R.string.bridge_ui_checking
-            OpenCodeState.READY -> R.string.main_ui_ready
-            OpenCodeState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed
-            OpenCodeState.DISABLED -> R.string.main_ui_turned_off_on_the_server
-            OpenCodeState.OUTDATED -> R.string.main_ui_server_update_needed
-            OpenCodeState.INACTIVE -> R.string.main_ui_not_running
-            OpenCodeState.OFFLINE -> R.string.main_ui_server_offline
-            OpenCodeState.ERROR -> R.string.markdown_content_error
-        })
+    val label = stringResource(openCodeStatusLabelRes(state))
     fun entry(detail: String? = null, action: AgentStatusAction? = null, secondaryAction: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.OPENCODE, label, color, detail, action,
         pending = state == OpenCodeState.CHECKING,
         isReady = state == OpenCodeState.READY,
         secondaryAction = secondaryAction
     )
-    val settingsAction = onOpenSettings?.let { AgentStatusAction("前往配置", it) }
+    val settingsAction = onOpenSettings?.let { AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), it) }
     return when (state) {
         OpenCodeState.CHECKING -> entry(stringResource(R.string.main_ui_starting_waiting_for_the_server))
         OpenCodeState.READY -> entry(listOfNotNull(status?.version?.let { "OpenCode $it" }, if (status?.running == true) stringResource(R.string.claude_chat_controls_running_2) else stringResource(R.string.main_ui_starts_with_the_first_message)).joinToString(" · "))

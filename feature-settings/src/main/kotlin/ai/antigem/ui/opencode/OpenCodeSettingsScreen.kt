@@ -7,6 +7,7 @@ import ai.antigem.data.agent.opencode.OpenCodeState
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.agents.agentStatusColor
+import ai.antigem.ui.agents.openCodeStatusLabelRes
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoTone
@@ -55,8 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -100,19 +101,21 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, header: (
         header = header,
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
-            "权限与扩展"
+            stringResource(R.string.agclio_opencode_setup_permissions_extensions)
         ),
         groups = listOf(
             listOf(
                 row(OpenCodeSettingsPage.SERVER, DsRoundedIcons.Server,
-                    if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,
+                    if (state == OpenCodeState.READY) status?.version ?: stringResource(openCodeStatusLabelRes(state)) else stringResource(openCodeStatusLabelRes(state)),
                     agentStatusColor(state)),
                 row(OpenCodeSettingsPage.PROVIDERS, DsRoundedIcons.Model,
-                    connected.size.takeIf { it > 0 }?.let { "已连接 $it 个" } ?: endpoints?.takeIf { it > 0 }?.let { "已配置 $it 个自定义服务" } ?: models.size.takeIf { it > 0 }?.let { "$it 个可选模型" })
+                    connected.size.takeIf { it > 0 }?.let { stringResource(R.string.agclio_opencode_setup_connected_count, it) }
+                         ?: endpoints?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agclio_opencode_setup_custom_count, it, it) }
+                         ?: models.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agclio_opencode_setup_model_count, it, it) })
             ),
             listOf(
                 row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
-                row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
+                row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agclio_codex_settings_mcp_count, it, it) }),
                 row(OpenCodeSettingsPage.SKILLS, DsRoundedIcons.Skills),
                 row(OpenCodeSettingsPage.INSTRUCTIONS, DsRoundedIcons.File)
             )
@@ -165,7 +168,7 @@ fun OpenCodeSettingsScreen(
                 OpenCodeSettingsPage.DEFAULTS -> backend.refreshModels()
                 OpenCodeSettingsPage.PROVIDERS -> backend.client.customProviders()
                     .onSuccess { customs = it }
-                    .onFailure { customs = emptyList(); openCodeSettingsToast(it.message ?: "无法读取自定义 Provider", ok = false) }
+                    .onFailure { customs = emptyList(); openCodeSettingsToast(it.message ?: settingsContext.getString(R.string.agclio_opencode_setup_read_custom_failed), ok = false) }
                 else -> Unit
             }
         } finally {
@@ -193,7 +196,7 @@ fun OpenCodeSettingsScreen(
                     agent = ai.antigem.domain.model.AgentKind.OPENCODE,
                     title = "OpenCode",
                     status = listOfNotNull(
-                        if (status?.running == true) stringResource(R.string.agent_secondary_running) else state.label,
+                        if (status?.running == true) stringResource(R.string.agent_secondary_running) else stringResource(openCodeStatusLabelRes(state)),
                         status?.version
                     ).joinToString(" · "),
                     statusColor = agentStatusColor(state)
@@ -248,7 +251,7 @@ fun OpenCodeSettingsScreen(
                             restarting = true
                             backend.restartServer { err ->
                                 restarting = false
-                                if (err == null) openCodeSettingsToast("OpenCode 已重启") else openCodeSettingsToast("无法重启：$err", ok = false)
+                                if (err == null) openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_setup_restarted)) else openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_setup_restart_failed, err), ok = false)
                             }
                             Unit
                         }
@@ -309,20 +312,11 @@ fun OpenCodeSettingsScreen(
                     } else {
                         Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(p.name, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            "${if (p.kind == "anthropic") "Anthropic" else "OpenAI"} 兼容 · ${p.models.size} 个模型" +
-                                (p.api_key_hint?.let { " · 密钥 $it" } ?: if (p.has_api_key) " · 已设密钥" else ""),
-                            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                        Text(p.base_url, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    Text(p.name, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                     Box {
                         DsIconButton(
                             icon = DsRoundedIcons.More,
-                            label = "${p.name} 更多操作",
+                            label = stringResource(R.string.agclio_opencode_setup_actions, p.name),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             onClick = { menuCustomId = p.id }
                         )
@@ -349,12 +343,19 @@ fun OpenCodeSettingsScreen(
                         }
                     }
                 }
+                val details = listOfNotNull(
+                    stringResource(R.string.agclio_opencode_setup_compatible, if (p.kind == "anthropic") "Anthropic" else "OpenAI"),
+                    pluralStringResource(R.plurals.agclio_opencode_setup_model_count, p.models.size, p.models.size),
+                    p.api_key_hint?.let { stringResource(R.string.agclio_opencode_setup_key_hint, it) } ?: stringResource(R.string.agclio_opencode_setup_key_set).takeIf { p.has_api_key },
+                ).joinToString(" · ")
+                Text(details, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(p.base_url, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         pendingDeleteCustom?.let { (id, name) ->
             DsConfirmDialog(
-                title = "移除自定义提供商「$name」？",
-                message = "移除后该提供商的模型将不再可用。",
+                title = stringResource(R.string.agclio_opencode_setup_remove_title, name),
+                message = stringResource(R.string.agclio_opencode_setup_remove_warning),
                 confirmLabel = stringResource(R.string.browser_screen_remove),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 destructive = true,
@@ -363,8 +364,8 @@ fun OpenCodeSettingsScreen(
                     pendingDeleteCustom = null
                     scope.launch {
                         backend.client.deleteCustomProvider(id)
-                            .onSuccess { openCodeSettingsToast("$name 已移除"); backend.refreshModels() }
-                            .onFailure { openCodeSettingsToast("无法移除：${it.message}", ok = false) }
+                            .onSuccess { openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_setup_removed, name)); backend.refreshModels() }
+                            .onFailure { openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_setup_remove_failed, it.message.orEmpty()), ok = false) }
                         reload()
                     }
                 }

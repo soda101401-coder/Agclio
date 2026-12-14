@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_opencode_setup_permissions_extensions">Permissions and extensions</string>
+    <string name="agclio_opencode_setup_connected_count">Connected: %1$d</string>
+    <string name="agclio_opencode_setup_read_custom_failed">Could not read custom providers.</string>
+    <string name="agclio_opencode_setup_restarted">OpenCode restarted</string>
+    <string name="agclio_opencode_setup_restart_failed">Restart failed: %1$s</string>
+    <string name="agclio_opencode_setup_compatible">%1$s-compatible</string>
+    <string name="agclio_opencode_setup_key_hint">Key: %1$s</string>
+    <string name="agclio_opencode_setup_key_set">Key set</string>
+    <string name="agclio_opencode_setup_actions">More actions for %1$s</string>
+    <string name="agclio_opencode_setup_remove_title">Remove %1$s?</string>
+    <string name="agclio_opencode_setup_remove_warning">This provider’s models will no longer be available.</string>
+    <string name="agclio_opencode_setup_removed">Removed %1$s.</string>
+    <string name="agclio_opencode_setup_remove_failed">Could not remove provider: %1$s</string>
+    <plurals name="agclio_opencode_setup_custom_count">
+        <item quantity="one">%1$d custom provider</item>
+        <item quantity="other">%1$d custom providers</item>
+    </plurals>
+    <plurals name="agclio_opencode_setup_model_count">
+        <item quantity="one">%1$d model</item>
+        <item quantity="other">%1$d models</item>
+    </plurals>
+</resources>

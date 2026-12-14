@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_opencode_setup_permissions_extensions">权限与扩展</string>
+    <string name="agclio_opencode_setup_connected_count">已连接 %1$d 个</string>
+    <string name="agclio_opencode_setup_read_custom_failed">无法读取自定义提供方。</string>
+    <string name="agclio_opencode_setup_restarted">OpenCode 已重启</string>
+    <string name="agclio_opencode_setup_restart_failed">重启失败：%1$s</string>
+    <string name="agclio_opencode_setup_compatible">兼容 %1$s</string>
+    <string name="agclio_opencode_setup_key_hint">密钥：%1$s</string>
+    <string name="agclio_opencode_setup_key_set">已设密钥</string>
+    <string name="agclio_opencode_setup_actions">%1$s 更多操作</string>
+    <string name="agclio_opencode_setup_remove_title">移除自定义提供方「%1$s」？</string>
+    <string name="agclio_opencode_setup_remove_warning">移除后将无法使用此提供方的模型。</string>
+    <string name="agclio_opencode_setup_removed">已移除 %1$s。</string>
+    <string name="agclio_opencode_setup_remove_failed">无法移除提供方：%1$s</string>
+    <plurals name="agclio_opencode_setup_custom_count">
+        <item quantity="other">%1$d 个自定义提供方</item>
+    </plurals>
+    <plurals name="agclio_opencode_setup_model_count">
+        <item quantity="other">%1$d 个模型</item>
+    </plurals>
+</resources>
