@@ -25,6 +25,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
@@ -118,7 +119,7 @@ fun GitWorkbenchSheet(
 
     LaunchedEffect(workspacePath) { reload() }
 
-    DsBottomSheet(onDismiss = onDismiss) {
+    DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -207,14 +208,20 @@ fun GitWorkbenchSheet(
                 )
                 snapshot != null -> {
                     val snap = snapshot!!
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 460.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (activeTab == GitWorkbenchTab.CHANGES) {
+                    DsSegmentedContent(
+                        selected = activeTab,
+                        indexOf = { it.ordinal },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "git_workbench_tab",
+                    ) { tab ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 460.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (tab == GitWorkbenchTab.CHANGES) {
                             GitChangesTabContent(
                                 snap = snap,
                                 expandedPath = expandedPath,
@@ -299,6 +306,7 @@ fun GitWorkbenchSheet(
                                     }
                                 },
                             )
+                        }
                         }
                     }
                 }

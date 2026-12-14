@@ -640,7 +640,12 @@ object AppMotion {
             reducedMotion: Boolean = false
         ): ContentTransform {
             val sizeTransform = SizeTransform(clip = true) { _, _ ->
-                Springs.disclosureSize(reducedMotion)
+                if (reducedMotion) snap()
+                else spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = 680f,
+                    visibilityThreshold = androidx.compose.ui.unit.IntSize(1, 1)
+                )
             }
             if (reducedMotion) {
                 return ContentTransform(
@@ -650,10 +655,10 @@ object AppMotion {
                 )
             }
             val exitFade = fadeOut(
-                tween(durationMillis = 85, easing = Easings.EmphasizedAccelerate)
+                tween(durationMillis = 65, easing = Easings.EmphasizedAccelerate)
             )
             val enterFade = fadeIn(
-                tween(durationMillis = 175, delayMillis = 45, easing = Easings.EmphasizedDecelerate)
+                tween(durationMillis = 135, easing = Easings.EmphasizedDecelerate)
             )
             val contentTransform = if (direction == 0) {
                 enterFade togetherWith exitFade
@@ -661,17 +666,16 @@ object AppMotion {
                 val sign = if (direction > 0) 1 else -1
                 val enterSlide = slideInHorizontally(
                     animationSpec = tween(
-                        durationMillis = 210,
-                        delayMillis = 25,
+                        durationMillis = 165,
                         easing = Easings.EmphasizedDecelerate
                     )
-                ) { sign * (it / 6) }
+                ) { sign * (it / 8) }
                 val exitSlide = slideOutHorizontally(
                     animationSpec = tween(
-                        durationMillis = 115,
+                        durationMillis = 85,
                         easing = Easings.EmphasizedAccelerate
                     )
-                ) { -sign * (it / 7) }
+                ) { -sign * (it / 10) }
                 (enterSlide + enterFade) togetherWith (exitSlide + exitFade)
             }
             return ContentTransform(

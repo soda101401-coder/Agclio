@@ -478,7 +478,7 @@ fun <T> DsMorphingContent(
     val reducedMotion = AgclioDesign.reducedMotion
     AnimatedContent(
         targetState = targetState,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer { clip = false },
         transitionSpec = {
             AppMotion.Transitions.morphSwap(
                 direction = direction(initialState, targetState),

@@ -111,7 +111,8 @@ internal fun ChatTopBarSessionStatsSheet(
     ai.antigem.ui.designsystem.DsBottomSheet(
         onDismiss = onDismissSessionStats,
         skipPartiallyExpanded = true,
-        imePadding = false
+        imePadding = false,
+        animateContentSize = true
     ) {
         val scrollState = rememberScrollState()
         Column(
