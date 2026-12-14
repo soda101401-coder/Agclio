@@ -1,5 +1,8 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalResources
+
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshConnectorAccount
 import ai.antigem.protocol.dsh.DshConnectorButton
@@ -60,6 +63,7 @@ import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @Composable
 internal fun DshPluginsPageContent(backend: DshChatBackend) {
+    val resources = LocalResources.current
     val connected by backend.connected.collectAsState()
     val installRequestId by backend.pluginInstallRequestId.collectAsState()
     val scope = rememberCoroutineScope()
@@ -94,7 +98,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
             loading = true
             backend.listPluginBundles()
                 .onSuccess { bundles = it }
-                .onFailure { feedback = (it.message ?: "读取插件列表失败") to false }
+                .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_list_failed)) to false }
             backend.listPluginEntries()
                 .onSuccess { pluginEntries = it }
                 .onFailure { pluginEntries = emptyList() }
@@ -119,7 +123,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             plugin.latestVersion?.takeIf { v -> v.isNotBlank() }?.let { v -> plugin.name to v }
                         }.toMap()
                     }
-                    .onFailure { feedback = (it.message ?: "加载插件市场失败") to false }
+                    .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_market_failed)) to false }
             } else {
                 marketPlugins = emptyList()
             }
@@ -136,7 +140,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
             val target = selectedMarketUrl?.takeIf { u -> indexes.any { it.url == u } } ?: indexes.firstOrNull()?.url
             selectedMarketUrl = target
             if (indexes.isEmpty()) {
-                feedback = "未配置插件市场索引源，无法检查更新" to false
+                feedback = resources.getString(R.string.agclio_dsh_plugins_no_index_for_update) to false
             } else {
                 val aggregatedVersions = linkedMapOf<String, String>()
                 var anySuccess = false
@@ -165,12 +169,12 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                         latest != null && latest != bundle.version
                     }
                     feedback = if (available > 0) {
-                        "发现 $available 个可更新插件" to true
+                        resources.getString(R.string.agclio_dsh_plugins_updates_found, available) to true
                     } else {
-                        "所有插件均为最新版本" to true
+                        resources.getString(R.string.agclio_dsh_plugins_all_latest) to true
                     }
                 } else {
-                    feedback = (firstError ?: "检查更新失败") to false
+                    feedback = (firstError ?: resources.getString(R.string.agclio_dsh_plugins_update_check_failed)) to false
                 }
             }
             marketLoading = false
@@ -196,7 +200,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             }
                         }
                         .onFailure { err ->
-                            feedback = (err.message ?: "启动连接器授权失败") to false
+                            feedback = (err.message ?: resources.getString(R.string.agclio_dsh_plugins_connector_auth_failed)) to false
                         }
                     busyConnectorKey = null
                 }
@@ -212,7 +216,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             }
                         }
                         .onFailure { err ->
-                            feedback = (err.message ?: "取消连接器操作失败") to false
+                            feedback = (err.message ?: resources.getString(R.string.agclio_dsh_plugins_connector_cancel_failed)) to false
                         }
                     busyConnectorKey = null
                 }
@@ -225,7 +229,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                         feedback = err to false
                     }
                 } else {
-                    feedback = "当前没有可打开的授权链接" to false
+                    feedback = resources.getString(R.string.agclio_dsh_plugins_auth_link_unavailable) to false
                 }
             }
         }
@@ -295,8 +299,8 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
 
         DsSlidingSelector(
             options = listOf(
-                DsSegmentOption(0, "已安装 (${bundles.count { it.readOnlyReason == null || it.optional }})"),
-                DsSegmentOption(1, "插件市场")
+                DsSegmentOption(0, resources.getString(R.string.agclio_dsh_plugins_installed_count, bundles.count { it.readOnlyReason == null || it.optional })),
+                DsSegmentOption(1, resources.getString(R.string.agclio_dsh_plugins_market))
             ),
             selected = selectedTab,
             onSelect = { selectedTab = it },
@@ -309,22 +313,22 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 text = msg,
                 icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                actionLabel = "关闭",
+                actionLabel = resources.getString(R.string.agclio_dsh_plugins_close),
                 onAction = { feedback = null }
             )
         }
 
         if (installRequestId != null) {
             DsHintBanner(
-                text = "正在安装插件，可随时取消。",
+                text = resources.getString(R.string.agclio_dsh_plugins_installing_can_cancel),
                 icon = DsRoundedIcons.Warning,
                 tone = DsStatusTone.WARNING,
-                actionLabel = "取消安装",
+                actionLabel = resources.getString(R.string.agclio_dsh_plugins_cancel_install),
                 onAction = {
                     scope.launch {
                         backend.cancelPluginInstall()
-                            .onSuccess { feedback = "已取消插件安装" to true }
-                            .onFailure { feedback = (it.message ?: "取消安装失败") to false }
+                            .onSuccess { feedback = resources.getString(R.string.agclio_dsh_plugins_cancelled_install) to true }
+                            .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_cancel_install_failed)) to false }
                     }
                 }
             )
@@ -346,7 +350,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DsButton(
-                    text = "安装插件",
+                    text = resources.getString(R.string.agclio_dsh_plugins_install_action),
                     leadingIcon = DsRoundedIcons.Download,
                     onClick = { showInstallDialog = true },
                     modifier = Modifier.weight(1f)
@@ -354,12 +358,12 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 Box {
                     DsIconButton(
                         icon = DsRoundedIcons.More,
-                        label = "更多操作",
+                        label = resources.getString(R.string.agclio_dsh_plugins_more),
                         onClick = { overflowOpen = true },
                     )
                     DsAnchoredPopup(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
                         DsActionItem(
-                            text = { Text(if (marketLoading) "检查中…" else "检查更新") },
+                            text = { Text(if (marketLoading) resources.getString(R.string.agclio_dsh_plugins_checking) else resources.getString(R.string.agclio_dsh_plugins_check_updates)) },
                             leadingIcon = { Icon(DsRoundedIcons.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                             enabled = !loading && !marketLoading,
                             onClick = {
@@ -372,12 +376,12 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
             }
 
             if (loading && bundles.isEmpty()) {
-                DsLoadingRow("正在读取已安装插件…")
+                DsLoadingRow(resources.getString(R.string.agclio_dsh_plugins_installed_loading))
             } else if (bundles.isEmpty()) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Extensions,
-                    title = "暂无可管理插件",
-                    subtitle = "点击上方「安装插件」按 npm 包名或 Git 地址安装，或切换到「插件市场」浏览。"
+                    title = resources.getString(R.string.agclio_dsh_plugins_installed_empty),
+                    subtitle = resources.getString(R.string.agclio_dsh_plugins_installed_empty_detail)
                 )
             } else {
                 val installedThirdParty = remember(bundles) { bundles.filter { !it.optional && it.readOnlyReason == null } }
@@ -386,7 +390,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 var showBuiltinBundles by remember { mutableStateOf(false) }
 
                 if (installedThirdParty.isNotEmpty()) {
-                    Text("已安装插件", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(resources.getString(R.string.agclio_dsh_plugins_installed_title), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     installedThirdParty.forEach { bundle ->
                         val connector = connectorAccounts[bundle.name]
                         DshBundleCard(
@@ -400,15 +404,15 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                                     busyName = bundle.name
                                     backend.setPluginBundleEnabled(bundle.name, next)
                                         .onSuccess { res ->
-                                            val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
                                             feedback = if (res.applied) {
-                                                "${if (next) "已启用" else "已停用"} ${bundle.displayTitle}$suffix" to true
+                                                resources.getString(if (next) R.string.agclio_dsh_plugins_now_enabled else R.string.agclio_dsh_plugins_now_disabled, bundle.displayTitle, suffix) to true
                                             } else {
-                                                (res.errorMessage ?: "操作被拒绝") to false
+                                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_operation_denied)) to false
                                             }
                                             reloadInstalled()
                                         }
-                                        .onFailure { feedback = (it.message ?: "切换插件失败") to false }
+                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_toggle_failed)) to false }
                                     busyName = null
                                 }
                             },
@@ -419,15 +423,15 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                                     busyName = bundle.name
                                     backend.updatePluginBundle(bundle.name, version)
                                         .onSuccess { res ->
-                                            val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
                                             feedback = if (res.applied) {
-                                                "已更新 ${bundle.displayTitle} 到 v$version$suffix" to true
+                                                resources.getString(R.string.agclio_dsh_plugins_bundle_updated, bundle.displayTitle, version, suffix) to true
                                             } else {
-                                                (res.errorMessage ?: "更新未生效") to false
+                                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_update_not_applied)) to false
                                             }
                                             reloadInstalled()
                                         }
-                                        .onFailure { feedback = (it.message ?: "更新失败") to false }
+                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_update_failed)) to false }
                                     busyName = null
                                 }
                             }
@@ -436,7 +440,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 }
 
                 if (optionalOfficial.isNotEmpty()) {
-                    Text("官方可选 / 实验性插件", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(resources.getString(R.string.agclio_dsh_plugins_optional), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     optionalOfficial.forEach { bundle ->
                         val connector = connectorAccounts[bundle.name]
                         DshBundleCard(
@@ -450,15 +454,15 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                                     busyName = bundle.name
                                     backend.setPluginBundleEnabled(bundle.name, next)
                                         .onSuccess { res ->
-                                            val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
                                             feedback = if (res.applied) {
-                                                "${if (next) "已启用" else "已停用"} ${bundle.displayTitle}$suffix" to true
+                                                resources.getString(if (next) R.string.agclio_dsh_plugins_now_enabled else R.string.agclio_dsh_plugins_now_disabled, bundle.displayTitle, suffix) to true
                                             } else {
-                                                (res.errorMessage ?: "操作被拒绝") to false
+                                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_operation_denied)) to false
                                             }
                                             reloadInstalled()
                                         }
-                                        .onFailure { feedback = (it.message ?: "切换插件失败") to false }
+                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_toggle_failed)) to false }
                                     busyName = null
                                 }
                             },
@@ -469,15 +473,15 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                                     busyName = bundle.name
                                     backend.updatePluginBundle(bundle.name, version)
                                         .onSuccess { res ->
-                                            val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
                                             feedback = if (res.applied) {
-                                                "已更新 ${bundle.displayTitle} 到 v$version$suffix" to true
+                                                resources.getString(R.string.agclio_dsh_plugins_bundle_updated, bundle.displayTitle, version, suffix) to true
                                             } else {
-                                                (res.errorMessage ?: "更新未生效") to false
+                                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_update_not_applied)) to false
                                             }
                                             reloadInstalled()
                                         }
-                                        .onFailure { feedback = (it.message ?: "更新失败") to false }
+                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_update_failed)) to false }
                                     busyName = null
                                 }
                             }
@@ -489,7 +493,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsGroupedCard {
                             DsDisclosureHeader(
-                                title = "内置核心组件（${builtinReadOnly.size}，只读）",
+                                title = resources.getString(R.string.agclio_dsh_plugins_builtin_count, builtinReadOnly.size),
                                 expanded = showBuiltinBundles,
                                 onToggle = { showBuiltinBundles = !showBuiltinBundles }
                             )
@@ -510,7 +514,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 }
 
                 if (pluginEntries.isNotEmpty()) {
-                    Text("运行时插件条目", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(resources.getString(R.string.agclio_dsh_plugins_runtime_entries), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SettingsContentCard {
                         pluginEntries.forEachIndexed { index, entry ->
                             if (index > 0) DsHairlineDivider()
@@ -559,15 +563,15 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                                             busyEntryId = entry.entryId
                                             backend.setPluginEntryEnabled(entry.entryId, next)
                                                 .onSuccess { res ->
-                                                    val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                                    val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
                                                     feedback = if (res.applied) {
-                                                        "${if (next) "已启用" else "已停用"} ${entry.moduleName ?: entry.entryId}$suffix" to true
+                                                        resources.getString(if (next) R.string.agclio_dsh_plugins_now_enabled else R.string.agclio_dsh_plugins_now_disabled, entry.moduleName ?: entry.entryId, suffix) to true
                                                     } else {
-                                                        (res.errorMessage ?: "操作被拒绝") to false
+                                                        (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_operation_denied)) to false
                                                     }
                                                     reloadInstalled()
                                                 }
-                                                .onFailure { feedback = (it.message ?: "切换插件条目失败") to false }
+                                                .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_entry_toggle_failed)) to false }
                                             busyEntryId = null
                                         }
                                     }
@@ -595,13 +599,13 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                             registry = plugin.installRegistry ?: registries.mirror
                         ).onSuccess { res ->
                             feedback = if (res.applied) {
-                                "已安装并启用 ${plugin.displayTitle}" to true
+                                resources.getString(R.string.agclio_dsh_plugins_installed_enabled, plugin.displayTitle) to true
                             } else {
-                                (res.errorMessage ?: "安装未生效") to false
+                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_install_not_applied)) to false
                             }
                             reloadInstalled()
                             reloadMarket()
-                        }.onFailure { feedback = (it.message ?: "安装失败") to false }
+                        }.onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_install_failed)) to false }
                         busyName = null
                     }
                 },
@@ -610,16 +614,16 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                         busyName = plugin.name
                         backend.updatePluginBundle(plugin.name, updateTarget)
                             .onSuccess { res ->
-                                val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
                                 feedback = if (res.applied) {
-                                    "已更新 ${plugin.displayTitle} 到 v$updateTarget$suffix" to true
+                                    resources.getString(R.string.agclio_dsh_plugins_bundle_updated, plugin.displayTitle, updateTarget, suffix) to true
                                 } else {
-                                    (res.errorMessage ?: "更新未生效") to false
+                                    (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_update_not_applied)) to false
                                 }
                                 reloadInstalled()
                                 reloadMarket()
                             }
-                            .onFailure { feedback = (it.message ?: "更新失败") to false }
+                            .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_update_failed)) to false }
                         busyName = null
                     }
                 }
@@ -637,17 +641,17 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 showInstallDialog = false
                 scope.launch {
                     busyName = spec
-                    feedback = "正在安装 $spec，请稍候…" to true
+                    feedback = resources.getString(R.string.agclio_dsh_plugins_installing_named, spec) to true
                     backend.installPluginBundle(spec = spec, enabled = true, registry = registry)
                         .onSuccess { res ->
                             feedback = if (res.applied) {
-                                "已安装并启用 $spec" to true
+                                resources.getString(R.string.agclio_dsh_plugins_installed_enabled, spec) to true
                             } else {
-                                (res.errorMessage ?: "安装失败") to false
+                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_install_failed)) to false
                             }
                             reloadInstalled()
                         }
-                        .onFailure { feedback = (it.message ?: "安装失败") to false }
+                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_install_failed)) to false }
                     busyName = null
                 }
             }
@@ -656,10 +660,10 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
 
     confirmRemove?.let { target ->
         DsConfirmDialog(
-            title = "卸载插件",
-            message = "确定要卸载「${target.displayTitle}」（${target.name}）吗？",
-            confirmLabel = "卸载",
-            dismissLabel = "取消",
+            title = resources.getString(R.string.agclio_dsh_plugins_uninstall_title),
+            message = resources.getString(R.string.agclio_dsh_plugins_uninstall_warning, target.displayTitle, target.name),
+            confirmLabel = resources.getString(R.string.agclio_dsh_plugins_uninstall),
+            dismissLabel = resources.getString(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
                 confirmRemove = null
@@ -667,11 +671,11 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                     busyName = target.name
                     backend.removePluginBundle(target.name)
                         .onSuccess { res ->
-                            feedback = if (res.applied) "已卸载 ${target.displayTitle}" to true
-                            else (res.errorMessage ?: "卸载失败") to false
+                            feedback = if (res.applied) resources.getString(R.string.agclio_dsh_plugins_uninstalled, target.displayTitle) to true
+                            else (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_uninstall_failed)) to false
                             reloadInstalled()
                         }
-                        .onFailure { feedback = (it.message ?: "卸载失败") to false }
+                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_uninstall_failed)) to false }
                     busyName = null
                 }
             },
@@ -683,8 +687,8 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
         DsConfirmDialog(
             title = button.confirmTitle?.takeIf { it.isNotBlank() } ?: button.label,
             message = button.confirmBody?.takeIf { it.isNotBlank() },
-            confirmLabel = button.confirmLabel?.takeIf { it.isNotBlank() } ?: "确认",
-            dismissLabel = "取消",
+            confirmLabel = button.confirmLabel?.takeIf { it.isNotBlank() } ?: resources.getString(R.string.agclio_dsh_plugins_confirm),
+            dismissLabel = resources.getString(R.string.accounts_ui_cancel),
             onConfirm = {
                 confirmConnectorAction = null
                 runConnectorButton(account, button)
