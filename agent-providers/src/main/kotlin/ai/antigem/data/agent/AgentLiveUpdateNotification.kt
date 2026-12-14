@@ -172,7 +172,13 @@ internal object AgentLiveUpdateNotification {
             // Check OEM capability on existing state events, not on an added polling timer.
             val island = ChatCompletionMonitor.island.value
             val focus = if (island && fixedCard) layout.focusPresentation() else null
-            val promotedAllowed = if (island && Build.VERSION.SDK_INT >= 36) {
+            val useXiaomiFocus = focus?.allowed == true
+            val useNativePromoted = shouldRequestNativePromotion(
+                islandEnabled = island,
+                sdkInt = Build.VERSION.SDK_INT,
+                xiaomiFocusActive = useXiaomiFocus
+            )
+            val promotedAllowed = if (useNativePromoted) {
                 runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
             } else false
             val summaryKey = "$contentKey|$startedAt|$island|$focus|$promotedAllowed"
@@ -206,7 +212,11 @@ internal object AgentLiveUpdateNotification {
                 .setContentTitle(styledTitle)
                 .setContentText(contentText)
                 .apply {
-                    if (island && Build.VERSION.SDK_INT >= 36) {
+                    // HyperOS 3/4 routes PROMOTED_ONGOING notifications through its native Live Update
+                    // FakeBigIsland bridge (miui.focus.pic_liveupdate), overriding miui.focus.param
+                    // and custom DIY island views. Only request native promotion when Xiaomi focus
+                    // payloads are not active (non-Xiaomi, denied/unavailable, plans, or multi-task).
+                    if (useNativePromoted) {
                         setShortCriticalText(chipText)
                         setRequestPromotedOngoing(true)
                     }
@@ -292,14 +302,25 @@ internal object AgentLiveUpdateNotification {
             val finColor = badgeColorOf(resolveIslandPalette(app), phase)
             val island = ChatCompletionMonitor.island.value
             val finLayout = AgentLiveUpdateLayout(app)
+            val focus = if (island) finLayout.focusPresentation() else null
+            val useXiaomiFocus = focus?.allowed == true
+            val useNativePromoted = shouldRequestNativePromotion(
+                islandEnabled = island,
+                sdkInt = Build.VERSION.SDK_INT,
+                xiaomiFocusActive = useXiaomiFocus
+            )
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(actionIconOf(phase))
                 .setColor(finColor)
-                .setLargeIcon(finLayout.brandLargeIcon(actionIconOf(phase), finColor))
+                .apply {
+                    if (focus?.mode != AgentLiveUpdateLayout.FocusMode.CUSTOM) {
+                        setLargeIcon(finLayout.brandLargeIcon(actionIconOf(phase), finColor))
+                    }
+                }
                 .setSubText(listOfNotNull(displayName.ifBlank { agentShortLabel(agent) }, elapsed).joinToString(" · "))
                 .setContentTitle(buildSemanticContent(phase, phaseLabel))
                 .setContentText(finishedText)
-                .apply { if (island && Build.VERSION.SDK_INT >= 36) setShortCriticalText(phaseLabel) }
+                .apply { if (useNativePromoted) setShortCriticalText(phaseLabel) }
                 .setOngoing(false)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
@@ -316,7 +337,6 @@ internal object AgentLiveUpdateNotification {
                     }
                 }
             val notification = builder.build()
-            val focus = if (island) finLayout.focusPresentation() else null
             if (focus?.allowed == true) {
                 runCatching {
                     finLayout.addFocusExtras(
@@ -588,6 +608,12 @@ internal object AgentLiveUpdateNotification {
         AgentKind.CODEX -> "Codex"
         AgentKind.DSH -> "DeepSeek"
     }
+
+    internal fun shouldRequestNativePromotion(
+        islandEnabled: Boolean,
+        sdkInt: Int,
+        xiaomiFocusActive: Boolean
+    ): Boolean = islandEnabled && sdkInt >= 36 && !xiaomiFocusActive
 
     @Synchronized
     fun dismiss(intent: Intent) {

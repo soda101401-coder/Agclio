@@ -69,4 +69,36 @@ class AgentLiveUpdateFocusParamsTest {
         assertEquals(1000L, timer.getValue("timerWhen").jsonPrimitive.long)
         assertEquals(8000L, timer.getValue("timerSystemCurrent").jsonPrimitive.long)
     }
+
+    @Test
+    fun nativePromotionIsSkippedWhenXiaomiFocusPayloadIsActive() {
+        assertFalse(
+            AgentLiveUpdateNotification.shouldRequestNativePromotion(
+                islandEnabled = true,
+                sdkInt = 37,
+                xiaomiFocusActive = true
+            )
+        )
+        assertTrue(
+            AgentLiveUpdateNotification.shouldRequestNativePromotion(
+                islandEnabled = true,
+                sdkInt = 37,
+                xiaomiFocusActive = false
+            )
+        )
+        assertFalse(
+            AgentLiveUpdateNotification.shouldRequestNativePromotion(
+                islandEnabled = false,
+                sdkInt = 37,
+                xiaomiFocusActive = false
+            )
+        )
+        assertFalse(
+            AgentLiveUpdateNotification.shouldRequestNativePromotion(
+                islandEnabled = true,
+                sdkInt = 35,
+                xiaomiFocusActive = false
+            )
+        )
+    }
 }
