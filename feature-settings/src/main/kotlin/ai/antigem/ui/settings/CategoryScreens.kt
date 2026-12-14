@@ -193,6 +193,7 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
     var xiaomiFocusAuthorized by remember {
         mutableStateOf(if (isXiaomi) ChatCompletionMonitor.isXiaomiFocusAuthorized(context) else false)
     }
+    var showXiaomiFocusHint by remember { mutableStateOf(false) }
     var notificationsEnabled by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
@@ -225,9 +226,9 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
                 DsSettingsRow(
                     title = "小米澎湃自定义灵动岛",
                     subtitle = if (xiaomiFocusAuthorized) {
-                        "已授权系统焦点通知，开启后使用自定义液态玻璃卡片（默认走安卓原生）"
+                        "已获得系统焦点权限，开启后使用自定义液态玻璃卡片（默认走安卓原生）"
                     } else {
-                        "需系统焦点通知权限（当前未授权，开启后将自动回退安卓原生）"
+                        "需额外安装并启用焦点通知解锁模块获取系统权限；未授权时自动回退安卓原生"
                     },
                     icon = DsRoundedIcons.Notifications,
                     enabled = island,
@@ -235,7 +236,13 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
                         DsSwitch(
                             checked = xiaomiCustomIsland,
                             enabled = island,
-                            onCheckedChange = ChatCompletionMonitor::setXiaomiCustomIsland,
+                            onCheckedChange = { wantEnable ->
+                                if (wantEnable && !xiaomiFocusAuthorized) {
+                                    showXiaomiFocusHint = true
+                                } else {
+                                    ChatCompletionMonitor.setXiaomiCustomIsland(wantEnable)
+                                }
+                            },
                         )
                     }
                 )
@@ -269,6 +276,20 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
                 )
             }
         }
+    }
+
+    if (showXiaomiFocusHint) {
+        ai.antigem.ui.designsystem.DsConfirmDialog(
+            title = "需要系统焦点通知权限",
+            message = "小米澎湃自定义灵动岛受系统白名单限制，需额外下载并启用对应的焦点通知解锁模块（如 LSPosed 焦点通知模块）授权后才会生效。\n\n当前系统未检测到该权限；即使开启也会自动回退为安卓原生实时通知。",
+            confirmLabel = "仍要开启",
+            dismissLabel = "取消",
+            onDismiss = { showXiaomiFocusHint = false },
+            onConfirm = {
+                showXiaomiFocusHint = false
+                ChatCompletionMonitor.setXiaomiCustomIsland(true)
+            },
+        )
     }
 }
 
