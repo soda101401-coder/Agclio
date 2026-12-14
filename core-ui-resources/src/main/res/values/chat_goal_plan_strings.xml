@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_codex_goal_syncing">Syncing goal…</string>
+    <string name="chat_codex_goal_set">Set goal</string>
+    <string name="chat_codex_goal_edit">Edit goal</string>
+    <string name="chat_codex_goal_objective">Goal</string>
+    <string name="chat_codex_goal_objective_hint">Describe the goal and how to verify it.</string>
+    <string name="chat_codex_goal_budget">Token budget (optional)</string>
+    <string name="chat_codex_goal_budget_hint">Leave blank to keep the current limit, if any.</string>
+    <string name="chat_codex_goal_start">Set and run</string>
+    <string name="chat_codex_goal_save_resume">Save and resume</string>
+    <string name="chat_codex_goal_active">Active</string>
+    <string name="chat_codex_goal_paused">Paused</string>
+    <string name="chat_codex_goal_blocked">Blocked</string>
+    <string name="chat_codex_goal_usage_limited">Usage limit</string>
+    <string name="chat_codex_goal_budget_limited">Budget limit</string>
+    <string name="chat_codex_goal_complete">Complete</string>
+    <string name="chat_codex_goal_unconfirmed">Goal status not confirmed.</string>
+    <string name="chat_codex_goal_no_objective">No goal description</string>
+    <string name="chat_codex_goal_edit_short">Edit</string>
+    <string name="chat_codex_goal_pause">Pause</string>
+    <string name="chat_codex_goal_resume">Resume</string>
+    <string name="chat_codex_goal_clear_action">Clear goal</string>
+    <string name="chat_codex_goal_clear_title">Clear the current goal?</string>
+    <string name="chat_codex_goal_clear_warning">Codex will no longer use this goal.</string>
+    <string name="chat_codex_goal_clear_confirm">Clear</string>
+    <string name="chat_plan_mode_label">Plan mode</string>
+    <string name="chat_plan_mode_exit">Exit</string>
+    <string name="chat_plan_mode_exit_description">Exit plan mode</string>
+</resources>

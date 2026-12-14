@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -299,19 +300,19 @@ private fun PlanModeStatusBar(
                     modifier = Modifier.size(AgclioDesign.iconSizes.xs)
                 )
                 Text(
-                    text = "计划模式",
+                    text = stringResource(R.string.chat_plan_mode_label),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = contentColor
                 )
                 Text(
-                    text = "· 退出",
+                    text = "· ${stringResource(R.string.chat_plan_mode_exit)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText)
                 )
                 Icon(
                     imageVector = DsRoundedIcons.Close,
-                    contentDescription = "退出计划模式",
+                    contentDescription = stringResource(R.string.chat_plan_mode_exit_description),
                     tint = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText),
                     modifier = Modifier.size(AgclioDesign.iconSizes.xs)
                 )

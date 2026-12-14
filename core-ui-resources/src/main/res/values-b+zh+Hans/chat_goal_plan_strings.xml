@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_codex_goal_syncing">正在同步目标…</string>
+    <string name="chat_codex_goal_set">设定目标</string>
+    <string name="chat_codex_goal_edit">编辑目标</string>
+    <string name="chat_codex_goal_objective">执行目标</string>
+    <string name="chat_codex_goal_objective_hint">写下目标和可验证的完成条件。</string>
+    <string name="chat_codex_goal_budget">Token 预算（可选）</string>
+    <string name="chat_codex_goal_budget_hint">留空沿用当前预算；未设预算则不限。</string>
+    <string name="chat_codex_goal_start">设定并执行</string>
+    <string name="chat_codex_goal_save_resume">保存并继续</string>
+    <string name="chat_codex_goal_active">进行中</string>
+    <string name="chat_codex_goal_paused">已暂停</string>
+    <string name="chat_codex_goal_blocked">受阻</string>
+    <string name="chat_codex_goal_usage_limited">额度受限</string>
+    <string name="chat_codex_goal_budget_limited">预算受限</string>
+    <string name="chat_codex_goal_complete">已完成</string>
+    <string name="chat_codex_goal_unconfirmed">目标状态尚未确认。</string>
+    <string name="chat_codex_goal_no_objective">未填写目标描述</string>
+    <string name="chat_codex_goal_edit_short">编辑</string>
+    <string name="chat_codex_goal_pause">暂停</string>
+    <string name="chat_codex_goal_resume">恢复</string>
+    <string name="chat_codex_goal_clear_action">清除目标</string>
+    <string name="chat_codex_goal_clear_title">清除当前目标？</string>
+    <string name="chat_codex_goal_clear_warning">Codex 将不再按此目标执行。</string>
+    <string name="chat_codex_goal_clear_confirm">清除</string>
+    <string name="chat_plan_mode_label">计划模式</string>
+    <string name="chat_plan_mode_exit">退出</string>
+    <string name="chat_plan_mode_exit_description">退出计划模式</string>
+</resources>

@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsActionPair
@@ -19,7 +20,8 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsTextFieldColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -58,6 +61,7 @@ private fun formatTokensCompact(count: Long): String = when {
 /**
  * Native goal management. Checklist progress is reported independently by the agent.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CodexGoalCardContent(
     backend: CodexChatBackend,
@@ -87,7 +91,7 @@ internal fun CodexGoalCardContent(
             .padding(AgclioDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm + 2.dp)
     ) {
-        if (busy) DsLoadingRow(label = "正在同步执行目标…")
+        if (busy) DsLoadingRow(label = stringResource(R.string.chat_codex_goal_syncing))
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
         DsMorphingContent(
@@ -105,19 +109,22 @@ internal fun CodexGoalCardContent(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm + 2.dp)
         ) {
         if (editMode || goal == null) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
                 Text(
-                    if (goal == null) "设定执行目标" else "调整执行目标",
+                    text = if (goal == null) stringResource(R.string.chat_codex_goal_set)
+                    else stringResource(R.string.chat_codex_goal_edit),
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (goal != null) {
                     DsButton(
-                        text = "取消",
+                        text = stringResource(R.string.accounts_ui_cancel),
+                        modifier = Modifier.align(Alignment.CenterVertically),
                         kind = DsButtonKind.TEXT,
                         size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                         onClick = { editing = false }
@@ -127,8 +134,8 @@ internal fun CodexGoalCardContent(
             DsTextField(
                 value = objective,
                 onValueChange = { objective = it },
-                label = "执行目标",
-                placeholder = "描述要解决的问题与可验证的完成条件…",
+                label = stringResource(R.string.chat_codex_goal_objective),
+                placeholder = stringResource(R.string.chat_codex_goal_objective_hint),
                 singleLine = false,
                 minLines = 3,
                 maxLines = 5,
@@ -138,8 +145,8 @@ internal fun CodexGoalCardContent(
             DsTextField(
                 value = budget,
                 onValueChange = { budget = it.filter(Char::isDigit) },
-                label = "Token 预算（可选）",
-                placeholder = "留空表示不限或沿用当前预算",
+                label = stringResource(R.string.chat_codex_goal_budget),
+                supportingText = stringResource(R.string.chat_codex_goal_budget_hint),
                 isError = !validBudget,
                 enabled = !busy,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -148,7 +155,8 @@ internal fun CodexGoalCardContent(
                 colors = dsTextFieldColors(dsGroupedCardColor())
             )
             DsButton(
-                text = if (goal == null) "设定并执行" else "保存并继续",
+                text = if (goal == null) stringResource(R.string.chat_codex_goal_start)
+                    else stringResource(R.string.chat_codex_goal_save_resume),
                 kind = DsButtonKind.PRIMARY,
                 enabled = loaded && !busy && objective.isNotBlank() && validBudget,
                 modifier = Modifier.fillMaxWidth(),
@@ -159,7 +167,7 @@ internal fun CodexGoalCardContent(
             )
         } else {
 
-        // Single-row compact status & telemetry header
+        // Keep status and telemetry readable when they cannot fit side by side.
         val tone = when (goal.status) {
             "active" -> DsStatusTone.NEUTRAL
             "complete" -> DsStatusTone.SUCCESS
@@ -167,29 +175,31 @@ internal fun CodexGoalCardContent(
             else -> DsStatusTone.NEUTRAL
         }
         val statusLabel = when (goal.status) {
-            "active" -> "进行中"
-            "paused" -> "已暂停"
-            "blocked" -> "受阻"
-            "usageLimited" -> "额度受限"
-            "budgetLimited" -> "预算受限"
-            "complete" -> "已完成"
+            "active" -> stringResource(R.string.chat_codex_goal_active)
+            "paused" -> stringResource(R.string.chat_codex_goal_paused)
+            "blocked" -> stringResource(R.string.chat_codex_goal_blocked)
+            "usageLimited" -> stringResource(R.string.chat_codex_goal_usage_limited)
+            "budgetLimited" -> stringResource(R.string.chat_codex_goal_budget_limited)
+            "complete" -> stringResource(R.string.chat_codex_goal_complete)
             else -> goal.status
         }
         val tokText = goal.tokenBudget?.let { "${formatTokensCompact(goal.tokensUsed)} / ${formatTokensCompact(it)}" }
             ?: formatTokensCompact(goal.tokensUsed)
 
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
         ) {
             DsStatusPill(
                 label = statusLabel,
                 tone = tone,
+                modifier = Modifier.align(Alignment.CenterVertically),
                 lifecycleDot = true
             )
             Text(
-                "$tokText · ${formatElapsedCompact(goal.timeUsedSeconds)}",
+                text = "$tokText · ${formatElapsedCompact(goal.timeUsedSeconds)}",
+                modifier = Modifier.align(Alignment.CenterVertically),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -197,15 +207,15 @@ internal fun CodexGoalCardContent(
 
         if (!loaded && !busy && error == null) {
             DsHintBanner(
-                text = "目标状态尚未确认。",
-                actionLabel = "重试",
+                text = stringResource(R.string.chat_codex_goal_unconfirmed),
+                actionLabel = stringResource(R.string.chat_screen_retry),
                 onAction = { backend.goalAction("status", quiet = true) }
             )
         }
 
         // Objective body text
         Text(
-            text = goal.objective.ifBlank { "未填写目标描述" },
+            text = goal.objective.ifBlank { stringResource(R.string.chat_codex_goal_no_objective) },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -223,8 +233,9 @@ internal fun CodexGoalCardContent(
 
         if (goal.status != "complete") {
             DsActionPair(
-                secondaryLabel = "编辑",
-                primaryLabel = if (goal.status == "active") "暂停" else "恢复",
+                secondaryLabel = stringResource(R.string.chat_codex_goal_edit_short),
+                primaryLabel = if (goal.status == "active") stringResource(R.string.chat_codex_goal_pause)
+                    else stringResource(R.string.chat_codex_goal_resume),
                 secondaryEnabled = loaded && !busy,
                 primaryEnabled = loaded && !busy,
                 onSecondary = {
@@ -236,7 +247,7 @@ internal fun CodexGoalCardContent(
             )
         } else {
             DsButton(
-                text = "编辑目标",
+                text = stringResource(R.string.chat_codex_goal_edit),
                 kind = DsButtonKind.SECONDARY,
                 enabled = loaded && !busy,
                 modifier = Modifier.fillMaxWidth(),
@@ -246,8 +257,7 @@ internal fun CodexGoalCardContent(
             )
         }
         DsDangerRow(
-            label = "清除当前目标",
-            detail = "需确认",
+            label = stringResource(R.string.chat_codex_goal_clear_action),
             icon = DsRoundedIcons.Delete,
             enabled = loaded && !busy,
             onClick = onRequestClear
@@ -272,10 +282,10 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
     }
     if (confirmClear) {
         DsConfirmDialog(
-            title = "清除当前目标？",
-            message = "清除后将不再持续对齐此目标。",
-            confirmLabel = "清除",
-            dismissLabel = "取消",
+            title = stringResource(R.string.chat_codex_goal_clear_title),
+            message = stringResource(R.string.chat_codex_goal_clear_warning),
+            confirmLabel = stringResource(R.string.chat_codex_goal_clear_confirm),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { confirmClear = false },
             onConfirm = {
