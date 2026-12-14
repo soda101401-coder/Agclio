@@ -44,6 +44,7 @@ import ai.antigem.data.memory.NativeGlobalContextTarget
 import ai.antigem.data.memory.NativeGlobalContextObservation
 import ai.antigem.data.memory.NativeGlobalContextState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import ai.antigem.theme.AgclioDesign
@@ -98,8 +99,8 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                     subtitle = GlobalContext.runtimeDisplayName.takeIf { it.isNotBlank() },
                     trailing = { DsSwitch(builtInOn, { GlobalContext.setBuiltInEnabled(it) }) }
                 )
-                2 -> DsSettingsRow(title = "应用实际注入预览",
-                    subtitle = "查看新会话拼接的应用与用户指令",
+                2 -> DsSettingsRow(title = stringResource(R.string.agclio_context_ui_injection_title),
+                    subtitle = stringResource(R.string.agclio_context_ui_injection_subtitle),
                     icon = DsRoundedIcons.Context, showChevron = true,
                     onClick = { showDeliveryPreview = true })
                 1 -> Column {
@@ -122,7 +123,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
             )
         }
         Text(
-            "工作区原生指令由各 CLI 自己读取；引擎自己的全局指令在各引擎设置中编辑；这里只维护 App 对所有模型生效的全局上下文。",
+            stringResource(R.string.agclio_context_ui_global_scope),
             style = AgclioDesign.typography.rowSubtitle,
             color = muted
         )
@@ -133,7 +134,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
             DsSettingsGroup(globalEntries.size) { index ->
                 val e = globalEntries[index]
                 val scopeLabel = when {
-                    e.targetModels.isNotEmpty() -> "模型: ${e.targetModels.joinToString(", ")}"
+                    e.targetModels.isNotEmpty() -> stringResource(R.string.agclio_context_ui_model_target, e.targetModels.joinToString(", "))
                     e.targetAgents.isNotEmpty() -> e.targetAgents.joinToString(" / ") { code ->
                         when (code.uppercase()) {
                             "AGY" -> "Antigravity"
@@ -144,7 +145,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                             else -> code
                         }
                     }
-                    else -> "全部通用"
+                    else -> stringResource(R.string.agclio_context_ui_all_agents)
                 }
                 val freqLabel = if (e.everyMessage) stringResource(R.string.agclio_chat_every_message)
                     else stringResource(R.string.agclio_chat_first_message)
@@ -189,8 +190,8 @@ private fun DeliveryContextPreview(onDismiss: () -> Unit) {
     val active by ai.antigem.data.render.RenderBundle.active.collectAsState()
     val tellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
     val preview = remember(runtime, enabled, template, entries, active, tellAgents) { GlobalContext.previewNewChat() }
-    SettingsSubPage(title = "应用实际注入预览", onBack = onDismiss) {
-        if (preview.isBlank()) DsEmptyState(icon = DsRoundedIcons.File, title = "没有应用注入内容")
+    SettingsSubPage(title = stringResource(R.string.agclio_context_ui_injection_title), onBack = onDismiss) {
+        if (preview.isBlank()) DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.agclio_context_ui_injection_empty))
         else SettingsContentCard { SelectionContainer { Text(preview, style = AgclioDesign.typography.rowSubtitle) } }
     }
 }
@@ -210,7 +211,7 @@ private fun BuiltInContextEditor(onDismiss: () -> Unit) {
         canSave = dirty,
         onSave = { GlobalContext.setBuiltInTemplate(draft); onDismiss() }
     ) {
-        SettingsSegments(listOf(true to "预览", false to "编辑"), previewMode) { previewMode = it }
+        SettingsSegments(listOf(true to stringResource(R.string.agclio_context_ui_preview), false to stringResource(R.string.agclio_context_ui_edit)), previewMode) { previewMode = it }
         DsSegmentedContent(
             selected = previewMode,
             indexOf = { if (it) 0 else 1 },
@@ -224,31 +225,31 @@ private fun BuiltInContextEditor(onDismiss: () -> Unit) {
                 if (isPreview) {
                     ContextMarkdownPreview(GlobalContext.renderBuiltInTemplate(draft))
                 } else {
-                    Text("保留 {{runtime_notes}} 可动态填入接收会话的运行环境说明；保存后新消息生效。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.agclio_context_ui_runtime_notes), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     DsTextField(value = draft, onValueChange = { draft = it },
-                        placeholder = "输入全局上下文指令…", singleLine = false,
+                        placeholder = stringResource(R.string.agclio_context_ui_global_instructions_placeholder), singleLine = false,
                         minLines = 10, maxLines = 24, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
         DsSettingsGroup(1) {
-            DsSettingsRow(title = "恢复默认", icon = DsRoundedIcons.Refresh,
+            DsSettingsRow(title = stringResource(R.string.agclio_context_ui_reset), icon = DsRoundedIcons.Refresh,
                 enabled = draft != GlobalContext.defaultBuiltInTemplate(),
                 onClick = { reset = true })
         }
     }
-    if (discard) DsConfirmDialog(title = "放弃未保存修改？", message = "当前编辑尚未保存。",
-        confirmLabel = "放弃", dismissLabel = "继续编辑", onDismiss = { discard = false },
+    if (discard) DsConfirmDialog(title = stringResource(R.string.agclio_context_ui_discard_title), message = stringResource(R.string.agclio_context_ui_unsaved),
+        confirmLabel = stringResource(R.string.agclio_context_ui_discard), dismissLabel = stringResource(R.string.agclio_context_ui_continue), onDismiss = { discard = false },
         onConfirm = { discard = false; onDismiss() })
-    if (reset) DsConfirmDialog(title = "恢复默认指令？", message = "将编辑内容替换为默认模板，保存后生效。",
-        confirmLabel = "恢复", dismissLabel = "取消", onDismiss = { reset = false },
+    if (reset) DsConfirmDialog(title = stringResource(R.string.agclio_context_ui_reset_title), message = stringResource(R.string.agclio_context_ui_reset_detail),
+        confirmLabel = stringResource(R.string.agclio_context_ui_restore), dismissLabel = stringResource(R.string.accounts_ui_cancel), onDismiss = { reset = false },
         onConfirm = { draft = GlobalContext.defaultBuiltInTemplate(); reset = false })
 }
 
 @Composable
 private fun ContextMarkdownPreview(text: String) {
     if (text.isBlank()) {
-        DsEmptyState(icon = DsRoundedIcons.File, title = "暂无内容")
+        DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.agclio_context_ui_preview_empty))
     } else {
         SettingsContentCard {
             SelectionContainer { MarkdownContent(content = text) }
@@ -258,6 +259,7 @@ private fun ContextMarkdownPreview(text: String) {
 
 @Composable
 internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarget, onDismiss: () -> Unit) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
@@ -282,11 +284,11 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
         error = null
         try {
             val result = manager.inspect(target)
-            check(result.runtimeId == initialRuntimeId) { "运行环境已切换，请重新打开文件。" }
+            check(result.runtimeId == initialRuntimeId) { resources.getString(R.string.agclio_context_ui_editor_runtime_changed) }
             snapshot = result
             draft = result.text
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = failure.message ?: "无法读取原生文件。" }
+        catch (failure: Exception) { error = failure.message ?: resources.getString(R.string.agclio_context_ui_native_read_failed) }
         finally { busy = false }
     }
     SettingsEditor(title = label,
@@ -303,21 +305,21 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
                         manager.save(before, text)
                         onDismiss()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (failure: Exception) { error = failure.message ?: "保存失败。" }
+                    catch (failure: Exception) { error = failure.message ?: resources.getString(R.string.agclio_context_ui_save_failed) }
                     finally { busy = false }
                 }
             }
         }) {
-        if (!sameRuntime) DsHintBanner(text = "运行环境已切换，请返回后重新打开文件。", tone = DsStatusTone.WARNING)
+        if (!sameRuntime) DsHintBanner(text = stringResource(R.string.agclio_context_ui_runtime_changed), tone = DsStatusTone.WARNING)
         snapshot?.let { state ->
-            DsSectionHeader(if (state.exists) "原生文件" else "尚无文件 · 保存时创建",
+            DsSectionHeader(if (state.exists) stringResource(R.string.agclio_context_ui_native_file) else stringResource(R.string.agclio_context_ui_file_missing),
                 subtitle = state.path)
-            SettingsSegments(listOf(true to "预览", false to "编辑"), previewMode) { previewMode = it }
+            SettingsSegments(listOf(true to stringResource(R.string.agclio_context_ui_preview), false to stringResource(R.string.agclio_context_ui_edit)), previewMode) { previewMode = it }
             if (!state.kind.markdown) {
                 var showOpenCodeGuide by remember { mutableStateOf(false) }
-                DsDisclosureHeader(title = "OpenCode 配置字段说明", expanded = showOpenCodeGuide, onToggle = { showOpenCodeGuide = !showOpenCodeGuide }, compact = true)
+                DsDisclosureHeader(title = stringResource(R.string.agclio_context_ui_opencode_field_help), expanded = showOpenCodeGuide, onToggle = { showOpenCodeGuide = !showOpenCodeGuide }, compact = true)
                 DsExpandableContent(expanded = showOpenCodeGuide) {
-                    Text("instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为 Agent 提示词；字段编辑保留其他原生设置，原始配置可能含密钥。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.agclio_context_ui_opencode_field_help_detail), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val fields = remember(state.kind, draft) {
                     runCatching { nativeOpenCodeInstructionFields(state.kind, draft) }.getOrNull()
@@ -326,7 +328,7 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
                     DsSettingsGroup(fields.size) { index ->
                         val field = fields[index]
                         DsSettingsRow(title = field.title,
-                            subtitle = if (field.value == null) "继承默认" else "已配置",
+                            subtitle = if (field.value == null) stringResource(R.string.agclio_context_ui_inherited_default) else stringResource(R.string.agclio_context_ui_configured),
                             showChevron = true, enabled = !busy && sameRuntime,
                             onClick = { instructionField = field; instructionText = field.editText() })
                     }
@@ -341,18 +343,18 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
                 if (isPreview) {
                     if (state.kind.markdown) ContextMarkdownPreview(draft)
                 } else DsTextField(value = draft, onValueChange = { draft = it },
-                    placeholder = if (state.kind.markdown) "输入原生指令文件内容…" else "编辑原生 JSON / JSONC 配置…",
+                    placeholder = if (state.kind.markdown) stringResource(R.string.agclio_context_ui_native_markdown_placeholder) else stringResource(R.string.agclio_context_ui_native_json_placeholder),
                     enabled = !busy && sameRuntime, singleLine = false, minLines = 10, maxLines = 24,
                     modifier = Modifier.fillMaxWidth())
             }
         }
-        if (busy) DsLoadingRow("正在处理原生文件…")
+        if (busy) DsLoadingRow(stringResource(R.string.agclio_context_ui_native_working))
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
     }
     instructionField?.let { field ->
-        DsConfirmDialog(title = field.title, message = if (field.array) "输入 JSON 字符串数组，例如 [\"docs/rules.md\"]。" else "编辑原生 Agent 提示词。",
-            confirmLabel = "应用", dismissLabel = "取消", onDismiss = { instructionField = null },
+        DsConfirmDialog(title = field.title, message = if (field.array) stringResource(R.string.agclio_context_ui_opencode_array_hint) else stringResource(R.string.agclio_context_ui_opencode_prompt_edit),
+            confirmLabel = stringResource(R.string.agclio_context_ui_apply), dismissLabel = stringResource(R.string.accounts_ui_cancel), onDismiss = { instructionField = null },
             onConfirm = {
                 val before = snapshot
                 if (before != null && !busy && sameRuntime) {
@@ -360,18 +362,18 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
                         draft = editNativeOpenCodeInstruction(before.kind, draft, field, instructionText)
                         error = null
                         instructionField = null
-                    } catch (failure: Exception) { error = failure.message ?: "无法编辑该字段。" }
+                    } catch (failure: Exception) { error = failure.message ?: resources.getString(R.string.agclio_context_ui_field_failed) }
                 }
             }, content = {
                 DsTextField(value = instructionText, onValueChange = { instructionText = it },
                     singleLine = false, minLines = 4, maxLines = 12, modifier = Modifier.fillMaxWidth())
             })
     }
-    if (discard) DsConfirmDialog(title = "放弃未保存修改？", message = "当前编辑尚未写入原生文件。",
-        confirmLabel = "放弃", dismissLabel = "继续编辑", onDismiss = { discard = false },
+    if (discard) DsConfirmDialog(title = stringResource(R.string.agclio_context_ui_discard_title), message = stringResource(R.string.agclio_context_ui_native_draft),
+        confirmLabel = stringResource(R.string.agclio_context_ui_discard), dismissLabel = stringResource(R.string.agclio_context_ui_continue), onDismiss = { discard = false },
         onConfirm = { discard = false; onDismiss() })
-    if (confirmReload) DsConfirmDialog(title = "重新读取原生文件？", message = "未保存的修改将被丢弃。",
-        confirmLabel = "重新读取", dismissLabel = "取消", onDismiss = { confirmReload = false },
+    if (confirmReload) DsConfirmDialog(title = stringResource(R.string.agclio_context_ui_reload_title), message = stringResource(R.string.agclio_context_ui_reload_warning),
+        confirmLabel = stringResource(R.string.agclio_context_ui_reload), dismissLabel = stringResource(R.string.accounts_ui_cancel), onDismiss = { confirmReload = false },
         onConfirm = { confirmReload = false; reload++ })
 }
 
@@ -390,7 +392,7 @@ internal fun EntryEditor(
     val isProject = entry.isProjectScoped
     SettingsEditor(
         title = if (isProject) {
-            if (isNew) "新建项目上下文" else "编辑项目上下文"
+            if (isNew) stringResource(R.string.agclio_context_ui_project_context_new) else stringResource(R.string.agclio_context_ui_project_context_edit)
         } else {
             stringResource(if (isNew) R.string.global_context_screen_new_context else R.string.global_context_screen_edit_context)
         },
@@ -411,7 +413,7 @@ internal fun EntryEditor(
     ) {
         if (isProject) {
             Text(
-                text = "项目级指令已统一为工作区 AGENTS.md，对所有模型生效，不在这里维护。",
+                text = stringResource(R.string.agclio_context_ui_project_context_help),
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -433,7 +435,7 @@ internal fun EntryEditor(
             minLines = 5,
             maxLines = 12,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = if (isProject) "输入仅对当前项目生效的规则或背景信息…" else "输入全局指令或背景信息…",
+            placeholder = if (isProject) stringResource(R.string.agclio_context_ui_project_context_placeholder) else stringResource(R.string.agclio_context_ui_context_placeholder),
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
@@ -451,7 +453,7 @@ internal fun EntryEditor(
         if (!isNew) {
             DsDangerRow(
                 label = stringResource(R.string.browser_screen_delete),
-                detail = "需确认",
+                detail = stringResource(R.string.agclio_context_ui_confirmation_required),
                 icon = DsRoundedIcons.Delete,
                 onClick = { confirmDelete = true }
             )
@@ -460,7 +462,7 @@ internal fun EntryEditor(
 
     if (confirmDelete) {
         DsConfirmDialog(
-            title = stringResource(R.string.run_screen_delete, (entry.title.ifBlank { "无标题" }).toString()),
+            title = stringResource(R.string.run_screen_delete, (entry.title.ifBlank { stringResource(R.string.agclio_context_ui_untitled) }).toString()),
             message = stringResource(R.string.global_context_screen_new_messages_will_no_longer_carry_it),
             confirmLabel = stringResource(R.string.browser_screen_delete),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
@@ -491,6 +493,7 @@ private fun NativeGlobalContextRuntimePage(
     entries: List<GlobalContext.Entry>,
     onBack: () -> Unit
 ) {
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var target by remember { mutableStateOf(NativeGlobalContextTarget.CODEX) }
     val nativeEntries = remember(entries) { entries.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() } }
@@ -517,21 +520,22 @@ private fun NativeGlobalContextRuntimePage(
         pageOperation.launch(scope, onStart = { preview = null; message = null }) {
             try { preview = publisher.preview(target, remove, expectedRuntimeId = runtimeId) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) { messageTone = DsStatusTone.DANGER; message = failure.message ?: "读取失败。" }
+            catch (failure: Exception) { messageTone = DsStatusTone.DANGER; message = failure.message ?: resources.getString(R.string.agclio_context_ui_read_failed) }
         }
     }
     SettingsPageBody {
         DsSettingsGroup(1) {
-            DsSettingsRow(title = "返回全局上下文", enabled = !busy, onClick = onBack)
+            DsSettingsRow(title = stringResource(R.string.agclio_context_ui_back_global), enabled = !busy, onClick = onBack)
         }
-        DsSectionHeader("原生指令同步状态", subtitle = "当前运行环境 · 已启用 ${entries.count { it.nativeOnly && it.enabled && it.text.isNotBlank() }} 条原生指令")
-        if (checking && !busy) ai.antigem.ui.designsystem.DsLoadingRow("正在核验各目标文件…")
+        DsSectionHeader(stringResource(R.string.agclio_context_ui_sync_native_status), subtitle = stringResource(R.string.agclio_context_ui_enabled_native_count, entries.count { it.nativeOnly && it.enabled && it.text.isNotBlank() }))
+        if (checking && !busy) ai.antigem.ui.designsystem.DsLoadingRow(stringResource(R.string.agclio_context_ui_checking_targets))
         DsSettingsGroup(NativeGlobalContextTarget.entries.size) { index ->
             val destination = NativeGlobalContextTarget.entries[index]
             val observation = observations[destination]
             val state = observation?.state
+            val stateLabel = state?.let { nativeGlobalContextStateLabel(it) }
             val label = if (observation?.diagnostic != null && state != NativeGlobalContextState.UNAVAILABLE)
-                "${state?.label.orEmpty()} · 加载路径待确认" else state?.label ?: "核验中"
+                stringResource(R.string.agclio_context_ui_unconfirmed_path, stateLabel.orEmpty()) else stateLabel ?: stringResource(R.string.agclio_context_ui_checking)
             Column(Modifier.fillMaxWidth()) {
                 DsSettingsRow(title = destination.label,
                     subtitle = label, enabled = !busy)
@@ -545,35 +549,35 @@ private fun NativeGlobalContextRuntimePage(
                 }
             }
         }
-        DsSectionHeader("同步目标")
+        DsSectionHeader(stringResource(R.string.agclio_context_ui_sync_targets))
         ai.antigem.ui.designsystem.DsSlidingSelector(
             options = NativeGlobalContextTarget.entries.map { ai.antigem.ui.designsystem.DsSegmentOption(it, it.label) },
             selected = target, onSelect = { if (!busy) target = it },
             enabled = !busy, modifier = Modifier.fillMaxWidth())
         ai.antigem.ui.designsystem.DsActionPair(
-            secondaryLabel = "预览撤销", primaryLabel = "预览同步",
+            secondaryLabel = stringResource(R.string.agclio_context_ui_preview_remove), primaryLabel = stringResource(R.string.agclio_context_ui_preview_sync),
             onSecondary = { inspect(true) }, onPrimary = { inspect(false) },
             primaryEnabled = !busy, secondaryEnabled = !busy)
         preview?.let { p ->
-            DsSectionHeader("同步预览", subtitle = p.snapshot.path)
-            DsSectionHeader("当前管理区块")
+            DsSectionHeader(stringResource(R.string.agclio_context_ui_sync_preview), subtitle = p.snapshot.path)
+            DsSectionHeader(stringResource(R.string.agclio_context_ui_current_block))
             ContextMarkdownPreview(p.before.orEmpty())
-            DsSectionHeader("同步后管理区块")
+            DsSectionHeader(stringResource(R.string.agclio_context_ui_updated_block))
             ContextMarkdownPreview(p.after.orEmpty())
             DsButton(
-                text = "确认写入",
+                text = stringResource(R.string.agclio_context_ui_confirm_write),
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy && p.changed,
                 onClick = { confirm = true }
             )
-            if (!p.changed) SettingsSectionFooter("受管内容已一致，无需写入。")
+            if (!p.changed) SettingsSectionFooter(stringResource(R.string.agclio_context_ui_in_sync_no_write))
         }
-        if (busy) ai.antigem.ui.designsystem.DsLoadingRow("正在核对原生指令…")
+        if (busy) ai.antigem.ui.designsystem.DsLoadingRow(stringResource(R.string.agclio_context_ui_checking_instructions))
         message?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it, tone = messageTone) }
     }
-    if (confirm) DsConfirmDialog(title = "同步原生全局指令",
-        message = "仅替换目标文件中的 Agclio 管理区块，保留其他用户指令。原生 CLI 可能需要重新启动或新建会话才能生效。",
-        confirmLabel = "写入", dismissLabel = "取消", confirmEnabled = !busy && preview?.changed == true, onDismiss = { confirm = false },
+    if (confirm) DsConfirmDialog(title = stringResource(R.string.agclio_context_ui_sync_confirm_title),
+        message = stringResource(R.string.agclio_context_ui_sync_confirm_detail),
+        confirmLabel = stringResource(R.string.agclio_context_ui_write), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !busy && preview?.changed == true, onDismiss = { confirm = false },
         onConfirm = {
             confirm = false
             val p = preview
@@ -583,16 +587,26 @@ private fun NativeGlobalContextRuntimePage(
                         val result = publisher.publish(p)
                         preview = null
                         messageTone = DsStatusTone.SUCCESS
-                        message = "已保存并核对 ${result.path}；实际加载由 CLI 确认。"
+                        message = resources.getString(R.string.agclio_context_ui_sync_success, result.path)
                         revision++
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (failure: Exception) {
                         preview = null
                         messageTone = DsStatusTone.DANGER
-                        message = failure.message ?: "同步失败，请重新预览。"
+                        message = failure.message ?: resources.getString(R.string.agclio_context_ui_sync_failed)
                         revision++
                     }
                 }
             }
         })
 }
+
+@Composable
+private fun nativeGlobalContextStateLabel(state: NativeGlobalContextState): String = stringResource(when (state) {
+    NativeGlobalContextState.NO_INSTRUCTIONS -> R.string.agclio_context_ui_state_no_instructions
+    NativeGlobalContextState.NOT_PUBLISHED -> R.string.agclio_context_ui_state_not_published
+    NativeGlobalContextState.IN_SYNC -> R.string.agclio_context_ui_state_in_sync
+    NativeGlobalContextState.UPDATE_REQUIRED -> R.string.agclio_context_ui_state_update_required
+    NativeGlobalContextState.REMOVE_REQUIRED -> R.string.agclio_context_ui_state_remove_required
+    NativeGlobalContextState.UNAVAILABLE -> R.string.agclio_context_ui_state_unavailable
+})
