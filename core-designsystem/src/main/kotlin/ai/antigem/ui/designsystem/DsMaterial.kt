@@ -171,7 +171,8 @@ fun dsMaterialCardColor(base: Color): Color =
 @Composable
 fun Modifier.dsSubtleSpecularHighlight(
     shape: Shape,
-    enabled: Boolean = !ThemeManager.frostedGlassEnabled
+    enabled: Boolean = !ThemeManager.frostedGlassEnabled,
+    includeSheen: Boolean = true,
 ): Modifier {
     if (!enabled) return this
     val isDark = isAppInDarkTheme()
@@ -181,7 +182,7 @@ fun Modifier.dsSubtleSpecularHighlight(
         } else {
             val outline = shape.createOutline(size, layoutDirection, this)
             val clipOutlinePath = Path().apply { addOutline(outline) }
-            val strokePx = 1.dp.toPx()
+            val strokePx = if (isDark) 1.dp.toPx() else 0.75.dp.toPx()
             val sheenStops = if (isDark) {
                 arrayOf(
                     0f to Color.White.copy(alpha = 0.08f),
@@ -190,9 +191,9 @@ fun Modifier.dsSubtleSpecularHighlight(
                 )
             } else {
                 arrayOf(
-                    0f to Color.White.copy(alpha = 0.28f),
-                    0.18f to Color.White.copy(alpha = 0.08f),
-                    0.38f to Color.Transparent
+                    0f to Color.White.copy(alpha = 0.36f),
+                    0.16f to Color.White.copy(alpha = 0.10f),
+                    0.36f to Color.Transparent
                 )
             }
             val sheenBrush = Brush.verticalGradient(
@@ -200,6 +201,8 @@ fun Modifier.dsSubtleSpecularHighlight(
                 startY = 0f,
                 endY = size.height
             )
+            // Dark mode keeps its existing specular rim; light mode uses a restrained full-perimeter
+            // cool-neutral hairline so floating glass capsules stay legible over pure white canvases.
             val rimStops = if (isDark) {
                 arrayOf(
                     0f to Color.White.copy(alpha = 0.20f),
@@ -208,9 +211,9 @@ fun Modifier.dsSubtleSpecularHighlight(
                 )
             } else {
                 arrayOf(
-                    0f to Color.White.copy(alpha = 0.82f),
-                    0.38f to Color.White.copy(alpha = 0.20f),
-                    1f to Color.Black.copy(alpha = 0.04f)
+                    0f to Color.Black.copy(alpha = 0.08f),
+                    0.45f to Color.Black.copy(alpha = 0.10f),
+                    1f to Color.Black.copy(alpha = 0.14f)
                 )
             }
             val rimBrush = Brush.linearGradient(
@@ -222,7 +225,9 @@ fun Modifier.dsSubtleSpecularHighlight(
             onDrawWithContent {
                 drawContent()
                 clipPath(clipOutlinePath) {
-                    drawRect(brush = sheenBrush)
+                    if (includeSheen) {
+                        drawRect(brush = sheenBrush)
+                    }
                     drawOutline(outline = outline, brush = rimBrush, style = rimStroke)
                 }
             }
@@ -272,18 +277,23 @@ fun Modifier.dsMaterialBackdrop(
             pressedScale = pressedScale,
             plusMode = plusMode,
         )
-        return if (plusMode) glassModifier else glassModifier.dsSubtleSpecularHighlight(shape = shape, enabled = true)
+        return when {
+            !plusMode -> glassModifier.dsSubtleSpecularHighlight(shape = shape, enabled = true)
+            !isDark -> glassModifier.dsSubtleSpecularHighlight(shape = shape, enabled = true, includeSheen = false)
+            else -> glassModifier
+        }
     }
     val radius = frostedBackdropRadius()
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
     val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
     val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
-    return dsDrawFrostedBackdrop(
+    val frosted = dsDrawFrostedBackdrop(
         backdrop = liquidBackdrop,
         shape = shape,
         blurRadius = radius,
         tintColor = base.copy(alpha = tintAlpha),
     )
+    return if (isDark) frosted else frosted.dsSubtleSpecularHighlight(shape = shape, enabled = true, includeSheen = false)
 }
 
 enum class DsEdge { Top, Bottom }

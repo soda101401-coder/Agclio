@@ -443,7 +443,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     // Native SimpMusic veil: adapts to sampled backdrop luminance (0.12..0.50)
                     // so glass stays rich over bright content without washing out.
                     val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
-                    val veilColor = if (isDark) Color.Black else Color.White
+                    val veilColor = if (isDark) Color.Black else Color(0xFFF5F6F8)
                     val effectiveMin = if (isDark || plusMode) minScrim else maxOf(minScrim, 0.34f)
                     val effectiveMax = if (isDark || plusMode) maxScrim else maxOf(maxScrim, 0.72f)
                     drawRect(veilColor.copy(alpha = lerp(effectiveMin, effectiveMax, lumNorm)))
