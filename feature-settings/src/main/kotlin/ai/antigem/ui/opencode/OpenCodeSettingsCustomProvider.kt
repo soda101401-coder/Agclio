@@ -8,6 +8,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.BrandMarks
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
@@ -16,6 +17,8 @@ import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsContentCard
@@ -48,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,15 +61,22 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /** Which of a provider's models the list shows. */
-private enum class ModelFilter(val label: String) { ALL("全部"), ADDED("已添加"), IMAGES("图片"), REASONING("推理") }
+private enum class ModelFilter(val labelRes: Int) {
+    ALL(R.string.open_code_custom_provider_all),
+    ADDED(R.string.open_code_custom_provider_added),
+    IMAGES(R.string.open_code_custom_provider_images),
+    REASONING(R.string.open_code_custom_provider_reasoning)
+}
 
 /**
  * Adding or editing a custom provider. Nearly full screen: an endpoint can list hundreds of models (OpenRouter has over
  * 400), so they sit in a lazy list with search, filters and select all / none, and each added model has its chips.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCodeCustomProvider, onDismiss: () -> Unit, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val isNew = initial.id.isBlank()
     var name by remember { mutableStateOf(initial.name) }
     var kind by remember { mutableStateOf(initial.kind.ifBlank { "openai" }) }
@@ -112,7 +123,7 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                 .onSuccess { list ->
                     fetched = list.distinctBy { it.id }
                     when {
-                        list.isEmpty() -> error = "该端点没有列出任何模型。"
+                        list.isEmpty() -> error = context.getString(R.string.open_code_custom_provider_no_models_from_endpoint)
                         // nothing chosen yet (a new provider): every model the endpoint lists is on; untick the unwanted ones
                         isNew && models.isEmpty() && !hasFetched -> fetched.forEach { models[it.id] = it }
                         // Saved and manually edited capabilities remain authoritative on refresh.
@@ -128,7 +139,9 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                     }
                     if (list.isNotEmpty()) hasFetched = true
                 }
-                .onFailure { error = it.message }
+                .onFailure {
+                    error = it.message?.takeIf(String::isNotBlank) ?: context.getString(R.string.open_code_custom_provider_fetch_failed)
+                }
             fetching = false
         }
     }
@@ -142,15 +155,17 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                     name = name.trim(), kind = kind, base_url = baseUrl.trim(), api_key = apiKey.trim().ifBlank { null },
                     models = models.values.sortedBy { it.id.lowercase() }
                 )
-            ).onSuccess { openCodeSettingsToast("已保存 ${it.name}"); onSaved() }
-                .onFailure { error = it.message }
+            ).onSuccess { openCodeSettingsToast(context.getString(R.string.open_code_custom_provider_saved, it.name)); onSaved() }
+                .onFailure {
+                    error = it.message?.takeIf(String::isNotBlank) ?: context.getString(R.string.open_code_custom_provider_save_failed)
+                }
             saving = false
         }
     }
 
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     ai.antigem.ui.settings.SettingsSubPage(
-        title = if (isNew) "添加自定义服务商" else "编辑 ${initial.name}",
+        title = if (isNew) stringResource(R.string.open_code_custom_provider_add_title) else stringResource(R.string.open_code_custom_provider_edit_title, initial.name),
         onBack = { if (!saving) onDismiss() },
         onSave = { save() },
         canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && models.isNotEmpty(),
@@ -173,7 +188,7 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                                 ) {
                                     BrandLogo(spec = detectedMark, size = 20.dp, tone = BrandLogoTone.BrandColor)
                                     Text(
-                                        text = name.ifBlank { "自定义服务商" },
+                                        text = name.ifBlank { stringResource(R.string.open_code_custom_provider_provider_fallback) },
                                         style = AgclioDesign.typography.rowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -183,25 +198,19 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                             DsTextField(
                                 value = name,
                                 onValueChange = { name = it },
-                                label = "服务商名称",
+                                label = stringResource(R.string.open_code_custom_provider_name),
                                 modifier = Modifier.fillMaxWidth(),
-                                placeholder = "例如 Ollama / DeepSeek / 自建网关",
+                                placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
                                 colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                             )
-                            ai.antigem.ui.designsystem.DsSlidingSelector(
-                                options = remember {
-                                    listOf(
-                                        ai.antigem.ui.designsystem.DsSegmentOption("openai", "OpenAI 兼容"),
-                                        ai.antigem.ui.designsystem.DsSegmentOption("anthropic", "Anthropic")
-                                    )
-                                },
+                            DsAdaptiveSlidingSelector(
+                                options = listOf(
+                                    DsSegmentOption("openai", stringResource(R.string.open_code_custom_provider_openai_compatible)),
+                                    DsSegmentOption("anthropic", "Anthropic")
+                                ),
                                 selected = kind,
                                 onSelect = { kind = it },
-                                equalWidth = true,
-                                contentPadding = PaddingValues(3.dp),
-                                itemSpacing = 4.dp,
-                                itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                minItemHeight = 36.dp,
+                                style = DsSlidingSelectorStyle.Surface,
                                 textStyle = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -218,27 +227,35 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                             DsPasswordField(
                                 value = apiKey,
                                 onValueChange = { apiKey = it },
-                                label = if (!isNew && initial.has_api_key) "API 密钥（留空保留${initial.api_key_hint ?: "已保存的密钥"}）" else "API 密钥（本地服务可留空）",
-                                showDescription = "显示",
-                                hideDescription = "隐藏",
+                                label = stringResource(R.string.open_code_custom_provider_api_key),
+                                supportingText = if (!isNew && initial.has_api_key) {
+                                    val hint = initial.api_key_hint ?: stringResource(R.string.open_code_custom_provider_saved_key)
+                                    stringResource(R.string.open_code_custom_provider_keep_key, hint)
+                                } else {
+                                    stringResource(R.string.open_code_custom_provider_local_key_hint)
+                                },
+                                showDescription = stringResource(R.string.open_code_custom_provider_show_key),
+                                hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
                     item(key = "models-header") {
                         SettingsContentCard {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                             ) {
                                 Text(
-                                    text = if (models.isEmpty()) "模型" else "模型 · 已选 ${models.size}",
+                                    text = if (models.isEmpty()) stringResource(R.string.open_code_custom_provider_models)
+                                    else stringResource(R.string.open_code_custom_provider_models_selected, models.size),
                                     style = AgclioDesign.typography.rowTitle,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.align(Alignment.CenterVertically)
                                 )
                                 DsButton(
-                                    text = if (fetching) "获取中…" else "拉取模型",
+                                    text = if (fetching) stringResource(R.string.open_code_custom_provider_fetching) else stringResource(R.string.open_code_custom_provider_fetch),
+                                    modifier = Modifier.align(Alignment.CenterVertically),
                                     onClick = { fetch() },
                                     kind = DsButtonKind.SECONDARY,
                                     enabled = baseUrl.isNotBlank() && !fetching,
@@ -249,17 +266,18 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                             }
                             Row(
                                 Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 DsTextField(
                                     value = newModel,
                                     onValueChange = { newModel = it },
-                                    placeholder = "手动输入模型 ID，例如 deepseek-chat",
+                                    label = stringResource(R.string.open_code_custom_provider_model_id),
+                                    placeholder = stringResource(R.string.open_code_custom_provider_model_example),
                                     modifier = Modifier.weight(1f)
                                 )
                                 DsButton(
-                                    text = "添加",
+                                    text = stringResource(R.string.browser_screen_add),
                                     kind = DsButtonKind.PRIMARY,
                                     enabled = newModel.trim().isNotBlank(),
                                     minHeight = 40.dp,
@@ -275,8 +293,8 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                                     DsSearchField(
                                         value = query,
                                         onValueChange = { query = it },
-                                        placeholder = "搜索 ${rows.size} 个模型",
-                                        clearDescription = "清除",
+                                        placeholder = stringResource(R.string.open_code_custom_provider_search_models, rows.size),
+                                        clearDescription = stringResource(R.string.open_code_custom_provider_clear_search),
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -291,17 +309,26 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                                             ModelFilter.IMAGES -> rows.count { (models[it.id] ?: it).images }
                                             ModelFilter.REASONING -> rows.count { (models[it.id] ?: it).reasoning }
                                         }
-                                        DsPresetChip(selected = filter == f, onClick = { filter = f }, label = "${f.label} · $n")
+                                        DsPresetChip(selected = filter == f, onClick = { filter = f }, label = "${stringResource(f.labelRes)} · $n")
                                     }
                                 }
                                 val allShownAdded = shown.isNotEmpty() && shown.all { models.containsKey(it.id) }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                                ) {
                                     Text(
-                                        if (shown.size != rows.size) "筛选结果 ${shown.size} / ${rows.size}" else "共 ${rows.size} 个模型",
-                                        style = AgclioDesign.typography.rowSubtitle, color = dim, modifier = Modifier.weight(1f)
+                                        text = if (shown.size != rows.size) stringResource(R.string.open_code_custom_provider_shown_count, shown.size, rows.size)
+                                        else stringResource(R.string.open_code_custom_provider_total_count, rows.size),
+                                        style = AgclioDesign.typography.rowSubtitle,
+                                        color = dim,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     DsButton(
-                                        text = if (allShownAdded) "取消全选" else "全选当前",
+                                        text = if (allShownAdded) stringResource(R.string.open_code_custom_provider_deselect_shown)
+                                        else stringResource(R.string.open_code_custom_provider_select_shown),
+                                        modifier = Modifier.align(Alignment.CenterVertically),
                                         kind = DsButtonKind.TEXT,
                                         enabled = shown.isNotEmpty(),
                                         onClick = {
@@ -322,7 +349,7 @@ internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCod
                         )
                     }
                     if (rows.isNotEmpty() && shown.isEmpty()) item(key = "none") {
-                        Text("没有匹配的模型", style = AgclioDesign.typography.rowSubtitle, color = dim, modifier = Modifier.padding(vertical = 12.dp))
+                        Text(stringResource(R.string.open_code_custom_provider_no_match), style = AgclioDesign.typography.rowSubtitle, color = dim, modifier = Modifier.padding(vertical = 12.dp))
                     }
                 }
     }
@@ -353,12 +380,12 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
                 val facts = listOfNotNull(
                     model.id.takeIf { title != null },
                     cur.context_length?.takeIf { it > 0 }?.let { "${it / 1000}K" },
-                    if (added == null) "图片".takeIf { cur.images } else null,
-                    if (added == null) "推理".takeIf { cur.reasoning } else null,
-                    if (added == null) "无工具".takeIf { cur.no_tools } else null
+                    if (added == null) stringResource(R.string.open_code_custom_provider_images).takeIf { cur.images } else null,
+                    if (added == null) stringResource(R.string.open_code_custom_provider_reasoning).takeIf { cur.reasoning } else null,
+                    if (added == null) stringResource(R.string.open_code_custom_provider_no_tools).takeIf { cur.no_tools } else null
                 )
                 if (facts.isNotEmpty()) {
-                    Text(facts.joinToString(" · "), style = AgclioDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(facts.joinToString(" · "), style = AgclioDesign.typography.rowSubtitle, color = dim)
                 }
             }
         }
@@ -373,9 +400,9 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
 @Composable
 private fun ModelCapabilityChips(model: OpenCodeCustomModel, onChange: (OpenCodeCustomModel) -> Unit, modifier: Modifier = Modifier) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        CapabilityChip("图片", DsRoundedIcons.Image, model.images) { onChange(model.copy(images = it)) }
-        CapabilityChip("推理", DsRoundedIcons.Reasoning, model.reasoning) { onChange(model.copy(reasoning = it)) }
-        CapabilityChip("工具", DsRoundedIcons.Wrench, !model.no_tools) { onChange(model.copy(no_tools = !it)) }
+        CapabilityChip(stringResource(R.string.open_code_custom_provider_images), DsRoundedIcons.Image, model.images) { onChange(model.copy(images = it)) }
+        CapabilityChip(stringResource(R.string.open_code_custom_provider_reasoning), DsRoundedIcons.Reasoning, model.reasoning) { onChange(model.copy(reasoning = it)) }
+        CapabilityChip(stringResource(R.string.open_code_custom_provider_tools), DsRoundedIcons.Wrench, !model.no_tools) { onChange(model.copy(no_tools = !it)) }
     }
 }
 

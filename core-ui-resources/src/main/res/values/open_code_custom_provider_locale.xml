@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_code_custom_provider_images">Images</string>
+    <string name="open_code_custom_provider_reasoning">Reasoning</string>
+    <string name="open_code_custom_provider_all">All</string>
+    <string name="open_code_custom_provider_added">Added</string>
+    <string name="open_code_custom_provider_no_models_from_endpoint">The endpoint returned no models.</string>
+    <string name="open_code_custom_provider_fetch_failed">Could not load models.</string>
+    <string name="open_code_custom_provider_save_failed">Could not save the provider.</string>
+    <string name="open_code_custom_provider_saved">Saved %1$s</string>
+    <string name="open_code_custom_provider_add_title">Add custom provider</string>
+    <string name="open_code_custom_provider_edit_title">Edit %1$s</string>
+    <string name="open_code_custom_provider_provider_fallback">Custom provider</string>
+    <string name="open_code_custom_provider_name">Provider name</string>
+    <string name="open_code_custom_provider_provider_example">e.g. Ollama</string>
+    <string name="open_code_custom_provider_openai_compatible">OpenAI-compatible</string>
+    <string name="open_code_custom_provider_api_key">API key</string>
+    <string name="open_code_custom_provider_saved_key">the saved key</string>
+    <string name="open_code_custom_provider_keep_key">Leave blank to keep %1$s.</string>
+    <string name="open_code_custom_provider_local_key_hint">Leave blank for a local service without a key.</string>
+    <string name="open_code_custom_provider_show_key">Show API key</string>
+    <string name="open_code_custom_provider_hide_key">Hide API key</string>
+    <string name="open_code_custom_provider_models">Models</string>
+    <string name="open_code_custom_provider_models_selected">Models: %1$d selected</string>
+    <string name="open_code_custom_provider_fetching">Loading…</string>
+    <string name="open_code_custom_provider_fetch">Load models</string>
+    <string name="open_code_custom_provider_model_example">e.g. deepseek-chat</string>
+    <string name="open_code_custom_provider_model_id">Model ID</string>
+    <string name="open_code_custom_provider_search_models">Search %1$d models</string>
+    <string name="open_code_custom_provider_clear_search">Clear search</string>
+    <string name="open_code_custom_provider_shown_count">Shown: %1$d / %2$d</string>
+    <string name="open_code_custom_provider_total_count">Models: %1$d</string>
+    <string name="open_code_custom_provider_deselect_shown">Deselect shown</string>
+    <string name="open_code_custom_provider_select_shown">Select shown</string>
+    <string name="open_code_custom_provider_no_match">No matching models</string>
+    <string name="open_code_custom_provider_no_tools">No tools</string>
+    <string name="open_code_custom_provider_tools">Tools</string>
+</resources>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_code_custom_provider_images">图片</string>
+    <string name="open_code_custom_provider_reasoning">推理</string>
+    <string name="open_code_custom_provider_all">全部</string>
+    <string name="open_code_custom_provider_added">已添加</string>
+    <string name="open_code_custom_provider_no_models_from_endpoint">端点未返回模型。</string>
+    <string name="open_code_custom_provider_fetch_failed">无法获取模型。</string>
+    <string name="open_code_custom_provider_save_failed">无法保存提供方。</string>
+    <string name="open_code_custom_provider_saved">已保存 %1$s</string>
+    <string name="open_code_custom_provider_add_title">添加自定义提供方</string>
+    <string name="open_code_custom_provider_edit_title">编辑 %1$s</string>
+    <string name="open_code_custom_provider_provider_fallback">自定义提供方</string>
+    <string name="open_code_custom_provider_name">提供方名称</string>
+    <string name="open_code_custom_provider_provider_example">例如 Ollama</string>
+    <string name="open_code_custom_provider_openai_compatible">OpenAI 兼容</string>
+    <string name="open_code_custom_provider_api_key">API 密钥</string>
+    <string name="open_code_custom_provider_saved_key">已保存的密钥</string>
+    <string name="open_code_custom_provider_keep_key">留空保留%1$s。</string>
+    <string name="open_code_custom_provider_local_key_hint">本地服务不需要密钥时可留空。</string>
+    <string name="open_code_custom_provider_show_key">显示 API 密钥</string>
+    <string name="open_code_custom_provider_hide_key">隐藏 API 密钥</string>
+    <string name="open_code_custom_provider_models">模型</string>
+    <string name="open_code_custom_provider_models_selected">模型：已选 %1$d 个</string>
+    <string name="open_code_custom_provider_fetching">获取中…</string>
+    <string name="open_code_custom_provider_fetch">获取模型</string>
+    <string name="open_code_custom_provider_model_example">例如 deepseek-chat</string>
+    <string name="open_code_custom_provider_model_id">模型 ID</string>
+    <string name="open_code_custom_provider_search_models">搜索 %1$d 个模型</string>
+    <string name="open_code_custom_provider_clear_search">清除搜索</string>
+    <string name="open_code_custom_provider_shown_count">筛选结果：%1$d / %2$d</string>
+    <string name="open_code_custom_provider_total_count">模型：%1$d 个</string>
+    <string name="open_code_custom_provider_deselect_shown">取消选择当前结果</string>
+    <string name="open_code_custom_provider_select_shown">全选当前结果</string>
+    <string name="open_code_custom_provider_no_match">没有匹配的模型</string>
+    <string name="open_code_custom_provider_no_tools">无工具</string>
+    <string name="open_code_custom_provider_tools">工具</string>
+</resources>
