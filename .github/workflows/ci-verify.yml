@@ -1,6 +1,21 @@
 name: CI Verification
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '**/src/main/**'
+      - '**/src/release/**'
+      - '**/*.gradle'
+      - '**/*.gradle.kts'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'compose-stability.conf'
+      - 'version.json'
+      - 'scripts/verify-proot-bundle.py'
+      - '.github/workflows/ci-verify.yml'
+      - '!**/*.md'
   workflow_dispatch:
     inputs:
       profile:
@@ -21,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agclio-ci-verify-${{ github.ref }}
+  group: agclio-ci-verify-${{ github.ref }}${{ github.event_name == 'push' && '-auto-release' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -58,7 +73,7 @@ jobs:
 
       - name: Compile all Release sources
         id: compile
-        if: ${{ inputs.profile == 'normal' || inputs.profile == 'release-compile' || !inputs.profile }}
+        if: ${{ github.event_name == 'push' || contains(fromJSON('["normal","release-compile"]'), inputs.profile || 'normal') }}
         run: |
           ./gradlew --continue --parallel --max-workers=2 --console=plain \
             compileReleaseKotlin compileReleaseJavaWithJavac compileKotlin compileJava
@@ -78,7 +93,7 @@ jobs:
           --no-parallel --max-workers=2 --console=plain
 
       - name: Run Release module regression tests
-        if: ${{ (inputs.profile == 'normal' || !inputs.profile) && steps.compile.outcome == 'success' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.profile == 'normal' || !inputs.profile) && steps.compile.outcome == 'success' }}
         run: >-
           ./gradlew --continue testReleaseUnitTest -x :app:testReleaseUnitTest :core-domain:test :core-protocol:test
           -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
@@ -110,7 +125,7 @@ jobs:
           if-no-files-found: error
 
   rust-check:
-    if: ${{ contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit"]'), inputs.profile || 'normal') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit"]'), inputs.profile || 'normal') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -153,7 +168,7 @@ jobs:
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
   ui-check:
-    if: ${{ contains(fromJSON('["normal","ui-only"]'), inputs.profile || 'normal') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","ui-only"]'), inputs.profile || 'normal') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
