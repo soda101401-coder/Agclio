@@ -218,6 +218,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
                 fitToViewport = fitToViewport
             ).map { it.dp }
         }
+        val totalTableWidth = (finalWidths.sumOf { it.value.toDouble() } + chromeWidthDp).dp
         val needsHorizontalScroll = !fitToViewport &&
             hasBounded &&
             (innerAvailableDp <= 0f || finalWidths.sumOf { it.value.toDouble() } > innerAvailableDp + 1.0)
@@ -226,12 +227,18 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
         } else {
             Modifier.fillMaxWidth()
         }
+        // HorizontalDivider / fillMaxWidth() collapses to 0dp inside horizontalScroll's
+        // unbounded width constraints unless given the explicit table width.
+        val rowWidthMod = if (needsHorizontalScroll) {
+            Modifier.width(totalTableWidth)
+        } else {
+            Modifier.fillMaxWidth()
+        }
 
         Column(modifier = tableMod) {
             if (node.columns.isNotEmpty()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
+                    modifier = rowWidthMod
                         .background(scheme.surfaceVariant.copy(alpha = 0.42f))
                         .padding(horizontal = horizontalPadDp, vertical = headerVertPad),
                     verticalAlignment = Alignment.CenterVertically,
@@ -276,11 +283,19 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
                         }
                     }
                 }
-                DsHairlineDivider()
+                DsHairlineDivider(
+                    modifier = rowWidthMod,
+                    color = scheme.outlineVariant.copy(alpha = 0.72f)
+                )
             }
 
             displayRows.forEachIndexed { rIdx, row ->
-                if (rIdx > 0) DsHairlineDivider()
+                if (rIdx > 0) {
+                    DsHairlineDivider(
+                        modifier = rowWidthMod,
+                        color = scheme.outlineVariant.copy(alpha = 0.50f)
+                    )
+                }
                 val rowBg = if (rIdx % 2 == 1) {
                     scheme.surfaceVariant.copy(alpha = 0.22f)
                 } else {
@@ -288,8 +303,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
                 }
                 val dotColor = palette[rIdx % palette.size].copy(alpha = 0.88f)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
+                    modifier = rowWidthMod
                         .background(rowBg)
                         .padding(horizontal = horizontalPadDp, vertical = rowVertPad),
                     verticalAlignment = Alignment.Top,
