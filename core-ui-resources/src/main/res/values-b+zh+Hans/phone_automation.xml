@@ -41,4 +41,5 @@
     <string name="phone_reject">拒绝</string>
     <string name="phone_guide">可在这里接入本机 Codex，或到「共享扩展 → MCP」分配 Android 预设。客户端须支持 HTTP MCP。刷新工具或新开对话后，用 /automation 开始。</string>
     <string name="phone_guide_shell">系统命令可使用 Shizuku 或 ADB。直接安装 Linux 路径中的 APK 仍需 ADB。</string>
+    <string name="phone_acp_http_only">通用 ACP · 需 HTTP</string>
 </resources>

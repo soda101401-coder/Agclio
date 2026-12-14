@@ -19,6 +19,7 @@ import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AndroidAutomationMcpPreset
 import ai.antigem.domain.model.AgentKind
 import java.net.URI
 import java.util.UUID
@@ -568,6 +569,8 @@ internal fun mergeGenericAcpServers(
     }.toMutableSet()
     val additions = assigned.mapNotNull { def ->
         val remoteType = if (def.remote) {
+            // The App phone endpoint accepts Streamable HTTP POST, not legacy SSE GET.
+            if (!supportsHttp && AndroidAutomationMcpPreset.isAppPreset(def.url, def.headers)) return@mapNotNull null
             val prefersSse = def.url.substringBefore('?').trimEnd('/').endsWith("/sse", ignoreCase = true)
             when {
                 prefersSse && supportsSse -> "sse"

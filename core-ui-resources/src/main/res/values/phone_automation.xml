@@ -41,4 +41,5 @@
     <string name="phone_reject">Deny</string>
     <string name="phone_guide">Connect local Codex here, or assign the Android preset in Shared Extensions → MCP. The client must support HTTP MCP. Refresh its tools or open a new chat. Use /automation to start.</string>
     <string name="phone_guide_shell">Use Shizuku or ADB for system commands. Installing APKs from Linux paths requires ADB.</string>
+    <string name="phone_acp_http_only">ACP · HTTP only</string>
 </resources>

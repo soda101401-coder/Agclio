@@ -30,6 +30,7 @@ import ai.antigem.data.agent.extensions.SharedMcpSnapshot
 import ai.antigem.data.agent.extensions.SharedMcpState
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.remote.AndroidAutomationMcpPreset
 import ai.antigem.data.remote.AndroidLocalBridgeServer
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.designsystem.*
@@ -294,7 +295,8 @@ internal fun SharedMcpContent(
                     if (snapshot?.acpAvailable == true) {
                         val acpChecked = def.id in snapshot?.acpAssigned.orEmpty()
                         DsPresetChip(
-                            label = "通用 ACP",
+                            label = if (AndroidAutomationMcpPreset.isAppPreset(def.url, def.headers))
+                                stringResource(R.string.phone_acp_http_only) else "通用 ACP",
                             selected = acpChecked,
                             enabled = !busy && (!oldPhoneAddress || acpChecked),
                             onClick = { perform { manager.assignGenericAcp(def.id, !acpChecked) } }
