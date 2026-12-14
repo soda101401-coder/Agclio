@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_agy_native_config_failed">Could not handle the native settings.</string>
+    <string name="agclio_agy_native_reconnect">Reconnect ACP</string>
+    <string name="agclio_agy_native_reconnect_hint">Apply saved settings when the current AGY session is idle.</string>
+    <string name="agclio_agy_native_reconnect_requested">Reconnect requested. The CLI confirms effective permissions.</string>
+    <string name="agclio_agy_native_reconnect_busy">Finish pending AGY tasks or approvals before reconnecting.</string>
+    <string name="agclio_agy_native_add_mcp">Add MCP server</string>
+    <string name="agclio_agy_native_write_global">Writes to global mcp_config.json</string>
+    <string name="agclio_agy_native_write_project">Writes to .agents/mcp_config.json in this workspace</string>
+    <string name="agclio_agy_native_parse_failed">Could not read this file. Check Advanced settings.</string>
+    <string name="agclio_agy_native_servers">Configured servers</string>
+    <string name="agclio_agy_native_hooks">Configured hooks</string>
+    <string name="agclio_agy_native_config">Current settings</string>
+    <string name="agclio_agy_native_no_mcp">No MCP servers in this scope</string>
+    <string name="agclio_agy_native_permissions_unreadable">Could not read permission fields. Check Advanced settings.</string>
+    <string name="agclio_agy_native_field_failed">Could not change the native field.</string>
+    <string name="agclio_agy_native_loaded">Native settings loaded</string>
+    <string name="agclio_agy_native_create_on_save">No file yet. Saving creates it.</string>
+    <string name="agclio_agy_native_skill_format">Add YAML front matter with a description, then Markdown instructions.</string>
+    <string name="agclio_agy_native_agent_format">Use AGY’s YAML front matter and a prompt.</string>
+    <string name="agclio_agy_native_rule_format">Add YAML front matter and a trigger.</string>
+    <string name="agclio_agy_native_sensitive">This file may contain credentials. Do not share it.</string>
+    <string name="agclio_agy_native_reload">Reload</string>
+    <string name="agclio_agy_native_save">Save</string>
+    <string name="agclio_agy_native_extract_global">Copy to global memory</string>
+    <string name="agclio_agy_native_extract_project">Copy to project memory</string>
+    <string name="agclio_agy_native_keep_original">Copy an excerpt without changing the saved file.</string>
+    <string name="agclio_agy_native_working">Updating native settings…</string>
+    <string name="agclio_agy_native_saved_markdown">File saved and verified. Use /skills reload to refresh skills; the CLI confirms what loads.</string>
+    <string name="agclio_agy_native_saved_native">File saved and verified. Check the native terminal or reconnect to confirm loading.</string>
+    <string name="agclio_agy_native_official_docs">Official configuration docs</string>
+    <string name="agclio_agy_native_extract_title">Copy AGY memory excerpt</string>
+    <string name="agclio_agy_native_save_excerpt">Save excerpt</string>
+    <string name="agclio_agy_native_import_failed">Could not copy the AGY excerpt.</string>
+    <string name="agclio_agy_native_excerpt">Excerpt to keep</string>
+    <string name="agclio_agy_native_excerpt_invalid">Use saved text, without the Agclio index.</string>
+    <string name="agclio_agy_native_confirm_save">Save native settings?</string>
+    <string name="agclio_agy_native_save_warning">Changes the CLI file in this environment. Check tool sources, permissions and quota settings first.</string>
+    <string name="agclio_agy_native_global_path">Writes to ~/.gemini/config/mcp_config.json globally</string>
+    <string name="agclio_agy_native_add_failed">Could not save the MCP server.</string>
+    <string name="agclio_agy_native_discard_title">Discard unsaved changes?</string>
+    <string name="agclio_agy_native_discard_message">Reloads the CLI file without saving your edits.</string>
+    <string name="agclio_agy_native_advanced">Advanced (%1$s)</string>
+    <string name="agclio_agy_native_extract_global_warning">Copy a saved excerpt as global memory. Nothing is sent or run automatically.\n%1$s</string>
+    <string name="agclio_agy_native_extract_project_warning">Copy a saved excerpt as project memory. Nothing is sent or run automatically.\n%1$s</string>
+    <string name="agclio_agy_native_import_unchanged">A duplicate or edited copy already exists. Kept the existing memory.</string>
+    <string name="agclio_agy_native_global_saved">Copied to global memory.</string>
+    <string name="agclio_agy_native_project_saved">Copied to project memory.</string>
+    <string name="agclio_agy_native_header_format">Enter headers as Name: value.</string>
+    <string name="agclio_agy_native_command_required">Enter a valid start command.</string>
+    <string name="agclio_agy_native_env_format">Enter environment variables as KEY=value.</string>
+</resources>

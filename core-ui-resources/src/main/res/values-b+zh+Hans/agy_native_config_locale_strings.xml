@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_agy_native_config_failed">无法处理原生配置。</string>
+    <string name="agclio_agy_native_reconnect">重新连接 ACP</string>
+    <string name="agclio_agy_native_reconnect_hint">当前 AGY 会话空闲时应用已保存设置。</string>
+    <string name="agclio_agy_native_reconnect_requested">已请求重连，最终生效权限以 CLI 为准。</string>
+    <string name="agclio_agy_native_reconnect_busy">请先结束 AGY 任务并处理待审批请求。</string>
+    <string name="agclio_agy_native_add_mcp">添加 MCP 服务器</string>
+    <string name="agclio_agy_native_write_global">写入全局 mcp_config.json</string>
+    <string name="agclio_agy_native_write_project">写入当前工作区 .agents/mcp_config.json</string>
+    <string name="agclio_agy_native_parse_failed">无法解析此文件，请在高级配置中核对。</string>
+    <string name="agclio_agy_native_servers">已配置服务器</string>
+    <string name="agclio_agy_native_hooks">已配置钩子</string>
+    <string name="agclio_agy_native_config">当前配置</string>
+    <string name="agclio_agy_native_no_mcp">当前作用域没有 MCP 服务器</string>
+    <string name="agclio_agy_native_permissions_unreadable">无法读取权限字段，请在高级配置中核对。</string>
+    <string name="agclio_agy_native_field_failed">无法修改原生字段。</string>
+    <string name="agclio_agy_native_loaded">已读取原生配置</string>
+    <string name="agclio_agy_native_create_on_save">尚无文件，保存时创建。</string>
+    <string name="agclio_agy_native_skill_format">添加 YAML frontmatter（含 description），再填写 Markdown 指令。</string>
+    <string name="agclio_agy_native_agent_format">按 AGY 格式填写 YAML frontmatter 和提示词。</string>
+    <string name="agclio_agy_native_rule_format">填写 YAML frontmatter 和 trigger。</string>
+    <string name="agclio_agy_native_sensitive">文件可能包含登录凭据，请勿共享。</string>
+    <string name="agclio_agy_native_reload">重新读取</string>
+    <string name="agclio_agy_native_save">保存</string>
+    <string name="agclio_agy_native_extract_global">复制到公共全局记忆</string>
+    <string name="agclio_agy_native_extract_project">复制到公共项目记忆</string>
+    <string name="agclio_agy_native_keep_original">复制原文片段，不修改原文件。</string>
+    <string name="agclio_agy_native_working">正在处理原生配置…</string>
+    <string name="agclio_agy_native_saved_markdown">文件已保存并核对。可用 /skills reload 刷新技能，实际加载以 CLI 为准。</string>
+    <string name="agclio_agy_native_saved_native">文件已保存并核对。请在原生终端或重连后确认加载。</string>
+    <string name="agclio_agy_native_official_docs">官方配置文档</string>
+    <string name="agclio_agy_native_extract_title">提取 AGY 记忆片段</string>
+    <string name="agclio_agy_native_save_excerpt">保存片段</string>
+    <string name="agclio_agy_native_import_failed">无法复制 AGY 原文片段。</string>
+    <string name="agclio_agy_native_excerpt">要保留的原文片段</string>
+    <string name="agclio_agy_native_excerpt_invalid">请使用已保存的原文，不含 Agclio 管理索引。</string>
+    <string name="agclio_agy_native_confirm_save">保存原生配置？</string>
+    <string name="agclio_agy_native_save_warning">直接修改当前环境的 CLI 文件。请先核对工具来源、权限和额度设置。</string>
+    <string name="agclio_agy_native_global_path">写入全局 ~/.gemini/config/mcp_config.json</string>
+    <string name="agclio_agy_native_add_failed">无法保存 MCP 服务器。</string>
+    <string name="agclio_agy_native_discard_title">放弃未保存修改？</string>
+    <string name="agclio_agy_native_discard_message">不保存当前编辑，重新读取 CLI 配置。</string>
+    <string name="agclio_agy_native_advanced">高级配置（%1$s）</string>
+    <string name="agclio_agy_native_extract_global_warning">将已保存的片段复制为全局记忆，不会自动发送或执行。\n%1$s</string>
+    <string name="agclio_agy_native_extract_project_warning">将已保存的片段复制为项目记忆，不会自动发送或执行。\n%1$s</string>
+    <string name="agclio_agy_native_import_unchanged">已有相同内容或编辑过的副本，已保留原记忆。</string>
+    <string name="agclio_agy_native_global_saved">已复制到公共全局记忆。</string>
+    <string name="agclio_agy_native_project_saved">已复制到公共项目记忆。</string>
+    <string name="agclio_agy_native_header_format">请求头格式须为 Name: value。</string>
+    <string name="agclio_agy_native_command_required">请输入有效的启动命令。</string>
+    <string name="agclio_agy_native_env_format">环境变量格式须为 KEY=value。</string>
+</resources>

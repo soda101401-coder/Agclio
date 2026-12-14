@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
@@ -19,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
@@ -75,7 +77,7 @@ internal fun AgyNativeConfigScreen(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    error = failure.message ?: "无法处理原生配置。"
+                    error = failure.message ?: context.getString(R.string.agclio_agy_native_config_failed)
                 }
             }
         }
@@ -93,15 +95,15 @@ internal fun AgyNativeConfigScreen(
                         }
                         ai.antigem.ui.designsystem.DsHairlineDivider()
                         DsSettingsRow(
-                            title = "重新连接 ACP 以应用设置",
-                            subtitle = "保存配置后，在空闲时重连当前环境的 AGY 会话",
+                            title = stringResource(R.string.agclio_agy_native_reconnect),
+                            subtitle = stringResource(R.string.agclio_agy_native_reconnect_hint),
                             icon = DsRoundedIcons.Refresh,
                             enabled = !busy && snapshot != null,
                             onClick = {
                                 val runtimeId = snapshot?.runtimeId ?: return@DsSettingsRow
                                 reloadNotice = if (backend.reloadAgyPermissions(runtimeId = runtimeId))
-                                    "已请求重新连接此环境；最终权限由 CLI 确认。"
-                                else "此环境的 AGY 仍有任务或权限请求，请完成或停止任务后重试。"
+                                    context.getString(R.string.agclio_agy_native_reconnect_requested)
+                                else context.getString(R.string.agclio_agy_native_reconnect_busy)
                             }
                         )
                     }
@@ -112,8 +114,8 @@ internal fun AgyNativeConfigScreen(
                 if (kind == AgyNativeConfigKind.MCP && !historical) {
                     DsSettingsGroup(1) {
                         DsSettingsRow(
-                            title = "添加自定义 MCP 服务器",
-                            subtitle = if (target.workspace == null) "写入全局 mcp_config.json" else "写入当前工作区 .agents/mcp_config.json",
+                            title = stringResource(R.string.agclio_agy_native_add_mcp),
+                            subtitle = if (target.workspace == null) stringResource(R.string.agclio_agy_native_write_global) else stringResource(R.string.agclio_agy_native_write_project),
                             icon = DsRoundedIcons.Add,
                             enabled = !busy && draft == state.text,
                             showChevron = true,
@@ -129,12 +131,12 @@ internal fun AgyNativeConfigScreen(
                     else ai.antigem.data.agent.agy.nativeAgyConfigEntries(kind, state.text)
                 }
                 if (entries == null) {
-                    DsHintBanner(text = "现有配置无法解析，请展开下方高级配置手动修正。", tone = DsStatusTone.DANGER)
+                    DsHintBanner(text = stringResource(R.string.agclio_agy_native_parse_failed), tone = DsStatusTone.DANGER)
                 } else if (entries.isNotEmpty() && kind != AgyNativeConfigKind.SETTINGS) {
                     DsSectionHeader(when (kind) {
-                        AgyNativeConfigKind.MCP -> "已配置服务器"
-                        AgyNativeConfigKind.HOOKS -> "已配置 Hooks"
-                        else -> "当前配置"
+                        AgyNativeConfigKind.MCP -> stringResource(R.string.agclio_agy_native_servers)
+                        AgyNativeConfigKind.HOOKS -> stringResource(R.string.agclio_agy_native_hooks)
+                        else -> stringResource(R.string.agclio_agy_native_config)
                     })
                     DsSettingsGroup(entries.size) { index ->
                         val entry = entries[index]
@@ -145,7 +147,7 @@ internal fun AgyNativeConfigScreen(
                         } else DsSettingsRow(title = entry.name, subtitle = entry.detail)
                     }
                 } else if (kind == AgyNativeConfigKind.MCP) {
-                    DsEmptyState(icon = DsRoundedIcons.Mcp, title = "当前作用域没有 MCP 服务器",
+                    DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.agclio_agy_native_no_mcp),
                         kind = DsEmptyStateKind.INLINE)
                 }
                 if (kind == AgyNativeConfigKind.MCP) AgyNativeMcpUsePanel(state, null,
@@ -155,7 +157,7 @@ internal fun AgyNativeConfigScreen(
                     val fields = remember(state) { runCatching {
                         ai.antigem.data.agent.agy.nativeAgyPermissionFields(state.text)
                     }.getOrDefault(emptyList()) }
-                    if (fields.isEmpty()) DsHintBanner(text = "无法读取结构化权限字段，请在下方高级配置中查看。", tone = DsStatusTone.WARNING)
+                    if (fields.isEmpty()) DsHintBanner(text = stringResource(R.string.agclio_agy_native_permissions_unreadable), tone = DsStatusTone.WARNING)
                     else AgyNativePermissionsPanel(
                         fields = fields,
                         enabled = !busy && draft == state.text,
@@ -168,7 +170,7 @@ internal fun AgyNativeConfigScreen(
                                         val after = manager.patch(before, path, value, targetRuntimeId)
                                         snapshot = after; draft = after.text; saved = true
                                     } catch (cancelled: CancellationException) { throw cancelled }
-                                    catch (failure: Exception) { error = failure.message ?: "无法修改原生字段。" }
+                                    catch (failure: Exception) { error = failure.message ?: context.getString(R.string.agclio_agy_native_field_failed) }
                                 }
                             }
                         }
@@ -177,23 +179,23 @@ internal fun AgyNativeConfigScreen(
                 DsGroupedCard {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${state.runtimeId} · ${state.path}", style = MaterialTheme.typography.bodySmall)
-                        Text(if (state.exists) "原生配置已读取" else "尚无文件 · 保存时创建",
+                        Text(if (state.exists) stringResource(R.string.agclio_agy_native_loaded) else stringResource(R.string.agclio_agy_native_create_on_save),
                             style = MaterialTheme.typography.bodySmall)
-                        DsSettingsRow(title = "高级配置（${state.path.substringAfterLast('/').ifBlank { "settings.json" }}）", expanded = showEditor,
+                        DsSettingsRow(title = stringResource(R.string.agclio_agy_native_advanced, state.path.substringAfterLast('/').ifBlank { "settings.json" }), expanded = showEditor,
                             onClick = { showEditor = !showEditor })
                         DsExpandableContent(expanded = showEditor) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (kind.skill && !state.exists) Text("按官方格式添加 YAML frontmatter（description 必填）及 Markdown 指令。",
+                                if (kind.skill && !state.exists) Text(stringResource(R.string.agclio_agy_native_skill_format),
                                     style = MaterialTheme.typography.bodySmall)
-                                else if (kind.agentDefinition && !state.exists) Text("按 AGY 原生 Agent 定义格式填写 YAML frontmatter 和提示词。",
+                                else if (kind.agentDefinition && !state.exists) Text(stringResource(R.string.agclio_agy_native_agent_format),
                                     style = MaterialTheme.typography.bodySmall)
-                                else if (kind.named && kind.markdown && !state.exists) Text("按官方规则格式添加 YAML frontmatter 和 trigger。",
+                                else if (kind.named && kind.markdown && !state.exists) Text(stringResource(R.string.agclio_agy_native_rule_format),
                                     style = MaterialTheme.typography.bodySmall)
-                                else if (!kind.markdown) Text("注：配置可能包含密钥，请勿共享。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                else if (!kind.markdown) Text(stringResource(R.string.agclio_agy_native_sensitive), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 DsTextField(value = draft, onValueChange = { draft = it; saved = false },
                                     enabled = !busy, singleLine = false, minLines = 8, maxLines = 22,
                                     placeholder = if (kind.markdown) "Markdown" else "{}")
-                                DsActionPair(secondaryLabel = "重新读取", primaryLabel = "保存",
+                                DsActionPair(secondaryLabel = stringResource(R.string.agclio_agy_native_reload), primaryLabel = stringResource(R.string.agclio_agy_native_save),
                                     onSecondary = { if (draft != state.text) confirmReload = true else perform(false) },
                                     onPrimary = { confirmSave = true },
                                     primaryEnabled = !busy && draft != state.text, secondaryEnabled = !busy)
@@ -206,8 +208,8 @@ internal fun AgyNativeConfigScreen(
                 if (ai.antigem.data.memory.AgyLearningExcerpt.eligible(state) &&
                     !historical && !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() && draft == state.text) {
                     DsSettingsGroup(1) {
-                        DsSettingsRow(title = if (state.target.workspace == null) "提取公共全局记忆" else "提取公共项目记忆",
-                            subtitle = "复制已保存的规则或 Skill 中的知识，保留原文件",
+                        DsSettingsRow(title = if (state.target.workspace == null) stringResource(R.string.agclio_agy_native_extract_global) else stringResource(R.string.agclio_agy_native_extract_project),
+                            subtitle = stringResource(R.string.agclio_agy_native_keep_original),
                             icon = DsRoundedIcons.Memory, enabled = !busy, onClick = {
                                 importScope = ai.antigem.data.memory.MemoryBridgeClient.storageScope()
                                 importSnapshot = state
@@ -218,15 +220,15 @@ internal fun AgyNativeConfigScreen(
                 }
             }
             importNotice?.let { DsHintBanner(text = it) }
-            if (busy) DsLoadingRow(label = "正在处理原生配置…")
+            if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_native_working))
             error?.let {
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
             if (saved) DsHintBanner(text = if (kind.markdown)
-                "文件已保存并核对。Skills 列表可通过官方 /skills reload 刷新；加载结果由 CLI 确认。"
-                else "文件已保存并核对。CLI 是否重新加载，请在原生终端或下次连接时确认。", tone = DsStatusTone.SUCCESS)
+                stringResource(R.string.agclio_agy_native_saved_markdown)
+                else stringResource(R.string.agclio_agy_native_saved_native), tone = DsStatusTone.SUCCESS)
             DsSettingsGroup(1) {
-                DsSettingsRow(title = "官方配置定义", icon = DsRoundedIcons.External,
+                DsSettingsRow(title = stringResource(R.string.agclio_agy_native_official_docs), icon = DsRoundedIcons.External,
                     onClick = { uri.openUri(when {
                         kind == AgyNativeConfigKind.MCP -> "https://antigravity.google/docs/mcp?tab=cli"
                         kind == AgyNativeConfigKind.SETTINGS -> "https://antigravity.google/docs/settings?tab=cli"
@@ -255,7 +257,7 @@ internal fun AgyNativeConfigScreen(
                             val after = manager.patch(before, field.path, value, targetRuntimeId)
                             snapshot = after; draft = after.text; saved = true
                         } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { error = failure.message ?: "无法修改原生字段。" }
+                        catch (failure: Exception) { error = failure.message ?: context.getString(R.string.agclio_agy_native_field_failed) }
                     }
                 }
             })
@@ -267,9 +269,12 @@ internal fun AgyNativeConfigScreen(
                 runCatching { ai.antigem.data.memory.AgyLearningExcerpt.validate(original.text, importExcerpt) }.isSuccess
             }
             DsConfirmDialog(
-                title = "提取 AGY 原生知识",
-                message = "将已保存文件中的原文片段复制为${if (original.target.workspace == null) "全局" else "项目"}被动记忆，不自动分发或执行规则。\n${original.path}",
-                confirmLabel = "保存知识", dismissLabel = "取消", confirmEnabled = valid && review.ready && !busy,
+                title = stringResource(R.string.agclio_agy_native_extract_title),
+                message = stringResource(
+                    if (original.target.workspace == null) R.string.agclio_agy_native_extract_global_warning else R.string.agclio_agy_native_extract_project_warning,
+                    original.path,
+                ),
+                confirmLabel = stringResource(R.string.agclio_agy_native_save_excerpt), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = valid && review.ready && !busy,
                 onDismiss = { importSnapshot = null },
                 onConfirm = {
                     val excerpt = importExcerpt
@@ -278,9 +283,13 @@ internal fun AgyNativeConfigScreen(
                     pageOperation.launch(scope, onStart = { error = null }) {
                         try {
                             val created = importer.importExcerpt(original, excerpt, capturedScope)
-                            importNotice = if (created) "已复制到公共${if (original.target.workspace == null) "全局" else "项目"}记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆"
+                            importNotice = context.getString(when {
+                                !created -> R.string.agclio_agy_native_import_unchanged
+                                original.target.workspace == null -> R.string.agclio_agy_native_global_saved
+                                else -> R.string.agclio_agy_native_project_saved
+                            })
                         } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { error = failure.message ?: "原生知识导入失败。" }
+                        catch (failure: Exception) { error = failure.message ?: context.getString(R.string.agclio_agy_native_import_failed) }
                     }
                 },
                 content = {
@@ -288,26 +297,25 @@ internal fun AgyNativeConfigScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NativeMemoryReviewContent(review)
                         DsTextField(value = importExcerpt, onValueChange = { importExcerpt = it },
-                            singleLine = false, minLines = 4, maxLines = 12, label = "粘贴要保留的原文片段",
+                            singleLine = false, minLines = 4, maxLines = 12, label = stringResource(R.string.agclio_agy_native_excerpt),
                             isError = importExcerpt.isNotBlank() && !valid,
                             supportingText = if (importExcerpt.isNotBlank() && !valid)
-                                "请选择实际保存的原文，不包含 Agclio 管理索引。" else null,
-                                    placeholder = "粘贴要保留的原生配置或规则片段…",
+                                stringResource(R.string.agclio_agy_native_excerpt_invalid) else null,
                                     colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                     }
                 }
             )
         }
-        if (confirmSave) DsConfirmDialog(title = "保存配置？",
-            message = "直接修改当前运行环境的官方配置文件。请确认工具来源、权限和额度设置符合预期。",
-            confirmLabel = "保存", dismissLabel = "取消", confirmEnabled = !busy, onDismiss = { confirmSave = false },
+        if (confirmSave) DsConfirmDialog(title = stringResource(R.string.agclio_agy_native_confirm_save),
+            message = stringResource(R.string.agclio_agy_native_save_warning),
+            confirmLabel = stringResource(R.string.agclio_agy_native_save), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !busy, onDismiss = { confirmSave = false },
             onConfirm = { confirmSave = false; perform(true) })
         addMcpDraft?.let { initialDraft ->
             val currentSnap = snapshot
             AgentMcpServerEditor(
                 initial = initialDraft,
-                serverHint = if (target.workspace == null) "写入 AGY 全局 ~/.gemini/config/mcp_config.json"
-                    else "写入工作区 .agents/mcp_config.json",
+                serverHint = if (target.workspace == null) stringResource(R.string.agclio_agy_native_global_path)
+                    else stringResource(R.string.agclio_agy_native_write_project),
                 onDismiss = { addMcpDraft = null }
             ) { savedDraft, done ->
                 if (currentSnap == null) {
@@ -317,7 +325,7 @@ internal fun AgyNativeConfigScreen(
                 }
                 pageOperation.launch(scope, onStart = { error = null; saved = false }) {
                     try {
-                        val updatedJson = mergeNativeAgyMcpServer(currentSnap.text, savedDraft)
+                        val updatedJson = mergeNativeAgyMcpServer(context, currentSnap.text, savedDraft)
                         val result = manager.save(currentSnap, updatedJson, targetRuntimeId)
                         snapshot = result
                         draft = result.text
@@ -326,21 +334,21 @@ internal fun AgyNativeConfigScreen(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        error = failure.message ?: "无法保存自定义 MCP 服务器。"
+                        error = failure.message ?: context.getString(R.string.agclio_agy_native_add_failed)
                     } finally {
                         done()
                     }
                 }
             }
         }
-        if (confirmReload) DsConfirmDialog(title = "放弃未保存修改？",
-            message = "重新读取 CLI 原始配置，不保存当前编辑。", confirmLabel = "重新读取", dismissLabel = "取消", confirmEnabled = !busy,
+        if (confirmReload) DsConfirmDialog(title = stringResource(R.string.agclio_agy_native_discard_title),
+            message = stringResource(R.string.agclio_agy_native_discard_message), confirmLabel = stringResource(R.string.agclio_agy_native_reload), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !busy,
             onDismiss = { confirmReload = false }, onConfirm = { confirmReload = false; perform(false) })
     }
 }
 
 
-private fun mergeNativeAgyMcpServer(existingText: String, draft: McpDraft): String {
+private fun mergeNativeAgyMcpServer(context: android.content.Context, existingText: String, draft: McpDraft): String {
     val root = if (existingText.isBlank()) org.json.JSONObject() else org.json.JSONObject(existingText)
     val servers = root.optJSONObject("mcpServers") ?: org.json.JSONObject().also { root.put("mcpServers", it) }
     val name = draft.name.trim()
@@ -349,7 +357,7 @@ private fun mergeNativeAgyMcpServer(existingText: String, draft: McpDraft): Stri
         entry.put("serverUrl", draft.url.trim())
         val headers = draft.headers.lineSequence().filter { it.isNotBlank() }.map { line ->
             val idx = line.indexOf(':')
-            require(idx > 0) { "请求头格式无效，请使用 Name: value" }
+            require(idx > 0) { context.getString(R.string.agclio_agy_native_header_format) }
             line.substring(0, idx).trim() to line.substring(idx + 1).trim()
         }.toMap()
         if (headers.isNotEmpty()) {
@@ -359,14 +367,14 @@ private fun mergeNativeAgyMcpServer(existingText: String, draft: McpDraft): Stri
         }
     } else {
         val parts = splitMcpCommand(draft.command)
-        require(parts.isNotEmpty()) { "请输入有效的启动命令。" }
+        require(parts.isNotEmpty()) { context.getString(R.string.agclio_agy_native_command_required) }
         entry.put("command", parts.first())
         val args = org.json.JSONArray()
         parts.drop(1).forEach { args.put(it) }
         entry.put("args", args)
         val env = draft.env.lineSequence().filter { it.isNotBlank() }.map { line ->
             val idx = line.indexOf('=')
-            require(idx > 0) { "环境变量格式无效，请使用 KEY=value" }
+            require(idx > 0) { context.getString(R.string.agclio_agy_native_env_format) }
             line.substring(0, idx).trim() to line.substring(idx + 1).trim()
         }.toMap()
         if (env.isNotEmpty()) {
