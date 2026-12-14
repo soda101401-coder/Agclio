@@ -111,8 +111,23 @@ fun MermaidDiagramView(
     } else {
         RenderBundle.MERMAID_CDN
     }
-    val htmlContent = remember(code, isDark, mermaidSrc) {
-        mermaidDocument(code, isDark, mermaidSrc)
+    val themeColors = remember(
+        isDark,
+        scheme.primary,
+        scheme.surfaceContainerLow,
+        scheme.onSurface,
+        scheme.onSurfaceVariant
+    ) {
+        MermaidThemeColors.fromScheme(
+            dark = isDark,
+            accent = scheme.primary,
+            surface = scheme.surfaceContainerLow,
+            ink = scheme.onSurface,
+            mutedInk = scheme.onSurfaceVariant
+        )
+    }
+    val htmlContent = remember(code, isDark, mermaidSrc, themeColors) {
+        mermaidDocument(code, isDark, mermaidSrc, themeColors)
     }
 
     val copyCode: () -> Unit = {
