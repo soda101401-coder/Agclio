@@ -13,7 +13,7 @@
     <string name="settings_section_data_security_title">"Data &amp; Security"</string>
     <string name="settings_section_data_security_subtitle">Backups, project checkpoints, legacy chat archive &amp; data protection</string>
     <string name="settings_section_stem_rendering_title">"Content rendering"</string>
-    <string name="settings_section_stem_rendering_subtitle">In-chat math, plots, circuits &amp; offline Mermaid renderer</string>
+    <string name="settings_section_stem_rendering_subtitle">Chat diagrams, interactive previews and chemical equations</string>
     <string name="settings_section_servers_title">"Runtime environment"</string>
     <string name="settings_section_servers_subtitle">Choose where agents run (independent Linux or remote server) and connection settings</string>
     <string name="settings_section_slash_commands_title">"Slash Commands"</string>

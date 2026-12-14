@@ -475,6 +475,7 @@
     <string name="agclio_chat_render_requires_bundle">Disabled types require the offline bundle.</string>
     <string name="agclio_chat_render_tikz_cost">TikZ may take longer to render and use more memory.</string>
     <string name="agclio_chat_render_prompt">Provide rendering rules to agents</string>
+    <string name="agclio_chat_render_scope">A2UI, Mermaid and HTML switches guide new chats; existing messages still render. Chemistry also controls local rendering.</string>
     <string name="agclio_chat_no_prompt">No content is sent.</string>
     <string name="agclio_agent_enabled">Enabled</string>
     <string name="agclio_agent_disabled">Disabled</string>

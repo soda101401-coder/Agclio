@@ -13,7 +13,7 @@
     <string name="settings_section_data_security_title">"数据与安全"</string>
     <string name="settings_section_data_security_subtitle">备份恢复、项目检查点、旧版聊天副本及数据保护</string>
     <string name="settings_section_stem_rendering_title">"内容渲染"</string>
-    <string name="settings_section_stem_rendering_subtitle">聊天内公式、图表、电路与离线 Mermaid 渲染引擎</string>
+    <string name="settings_section_stem_rendering_subtitle">聊天内图表、交互预览和化学方程式</string>
     <string name="settings_section_servers_title">"运行环境"</string>
     <string name="settings_section_servers_subtitle">选择本机独立 Linux 或远程服务器作为 Agent 执行宿主机</string>
     <string name="settings_section_slash_commands_title">"斜杠命令"</string>

@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Settings → Chat → Content rendering:
- * unified master switch and independent toggles for A2UI, Mermaid, HTML interactive UI, and chemistry.
+ * Agent format hints and the built-in chemistry renderer.
  */
 @Composable
 fun StemRenderingScreen() {
@@ -85,18 +85,20 @@ fun StemRenderingScreen() {
         DsSectionHeader(stringResource(R.string.render_section_general))
         DsSettingsGroup(components.size) { index ->
             val c = components[index]
+            val enabled = tellAgents || c == RenderComponent.CHEM
             DsSettingsRow(
                 title = stringResource(c.zhTitleRes),
-                enabled = tellAgents,
+                enabled = enabled,
                 trailing = {
                     DsSwitch(
                         checked = c in active,
                         onCheckedChange = { RenderBundle.setEnabled(c, it) },
-                        enabled = tellAgents
+                        enabled = enabled
                     )
                 }
             )
         }
+        SettingsSectionFooter(stringResource(R.string.agclio_chat_render_scope))
     }
 }
 
