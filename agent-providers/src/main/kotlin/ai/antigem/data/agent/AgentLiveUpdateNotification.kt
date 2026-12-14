@@ -129,16 +129,17 @@ internal object AgentLiveUpdateNotification {
     ) {
         val active = activeSnapshots.filter { it.isActive }
         val count = active.size
-        val primary = active.firstOrNull()
-        val singlePhase = active.singleOrNull()?.phase
+        val attentionTarget = active.firstOrNull { it.phase.needsAttention }
+        val primary = attentionTarget ?: active.firstOrNull()
+        val displayPhase = active.singleOrNull()?.phase ?: attentionTarget?.phase
         val darkPalette = resolveIslandPalette(app)
-        val badgeColor = badgeColorOf(darkPalette, singlePhase)
-        val lightBadgeColor = badgeColorOf(resolveIslandPalette(app, dark = false), singlePhase)
-        val conversation = active.singleOrNull()?.let { snap -> conversations.firstOrNull { it.id == snap.conversationId } }
+        val badgeColor = badgeColorOf(darkPalette, displayPhase)
+        val lightBadgeColor = badgeColorOf(resolveIslandPalette(app, dark = false), displayPhase)
+        val conversation = primary?.let { snap -> conversations.firstOrNull { it.id == snap.conversationId } }
         val layout = AgentLiveUpdateLayout(app)
         val rawTitle = buildContentTitle(app, active)
-        val rawContent = buildContentText(app, active, conversation)
-        val fixedCard = count == 1 && primary?.totalSteps?.let { it > 0 } != true
+        val rawContent = buildContentText(app, active, conversation, conversations)
+        val fixedCard = count >= 1 && (count > 1 || primary?.totalSteps?.let { it > 0 } != true)
         val titleText = rawTitle
         val contentText = rawContent
         val chipText = buildShortChipText(app, active)
@@ -146,7 +147,7 @@ internal object AgentLiveUpdateNotification {
         val contentKey = when (count) {
             0 -> ""
             1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$rawTitle|$rawContent|$titleText|$contentText|$chipText"
-            else -> "multi|$count|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$titleText|$contentText|$subText"
+            else -> "multi|$count|${attentionTarget?.conversationId}|${attentionTarget?.phase}|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$titleText|$contentText|$chipText|$subText"
         }
         val previousCount = lastCount
         val wasIdle = previousCount <= 0
@@ -200,8 +201,8 @@ internal object AgentLiveUpdateNotification {
                 app, 0, dismissIntent, PendingIntent.FLAG_IMMUTABLE
             )
 
-            val styledTitle = if (count == 1 && primary != null) {
-                buildSemanticContent(primary.phase, titleText)
+            val styledTitle = if (displayPhase != null) {
+                buildSemanticContent(displayPhase, titleText)
             } else {
                 titleText
             }
@@ -209,11 +210,11 @@ internal object AgentLiveUpdateNotification {
 
             // ui-native: promoted notifications must use system templates; the OEM owns expansion and size.
             val builder = Notification.Builder(app, CHANNEL_ID)
-                .setSmallIcon(actionIconOf(singlePhase))
+                .setSmallIcon(actionIconOf(displayPhase))
                 .setColor(badgeColor)
                 .apply {
                     if (focus?.mode != AgentLiveUpdateLayout.FocusMode.CUSTOM) {
-                        setLargeIcon(layout.brandLargeIcon(actionIconOf(singlePhase), badgeColor))
+                        setLargeIcon(layout.brandLargeIcon(actionIconOf(displayPhase), badgeColor))
                     }
                     if (subText.isNotBlank()) setSubText(subText)
                 }
@@ -241,7 +242,7 @@ internal object AgentLiveUpdateNotification {
                     openPendingIntent?.let { pi ->
                         setContentIntent(pi)
                         val convId = primary?.conversationId?.takeIf { it.isNotBlank() }
-                        if (singlePhase == AgentRunPhase.WAITING_APPROVAL && convId != null) {
+                        if (displayPhase == AgentRunPhase.WAITING_APPROVAL && convId != null) {
                             addAction(
                                 Notification.Action.Builder(
                                     null,
@@ -258,31 +259,23 @@ internal object AgentLiveUpdateNotification {
                             )
                             val actionLabel = app.getString(R.string.agent_live_update_action_review)
                             addAction(Notification.Action.Builder(null, actionLabel, pi).build())
-                        } else if (singlePhase?.needsAttention == true) {
+                        } else if (displayPhase?.needsAttention == true) {
                             val actionLabel = app.getString(R.string.agent_live_update_action_review)
                             addAction(Notification.Action.Builder(null, actionLabel, pi).build())
-                        } else if (singlePhase?.isActive == true && convId != null) {
-                            addAction(
-                                Notification.Action.Builder(
-                                    null,
-                                    "停止",
-                                    buildLiveActionIntent(app, ACTION_STOP, convId, REQUEST_CODE_STOP)
-                                ).build()
-                            )
                         }
                     }
                 }
 
             val notification = builder.build()
-            // ui-native: OEM standard + DIY extras are optional; explicit plans and
-            // multi-task summaries retain native progress/summary without fake steps.
+            // ui-native: OEM standard + DIY extras are optional; explicit plans retain native progress.
             val focusReady = if (primary != null && focus?.allowed == true) {
+                val needsAttn = displayPhase?.needsAttention == true
                 runCatching {
                     layout.addFocusExtras(notification, focus, rawTitle,
-                        rawContent, chipText, actionIconOf(singlePhase),
+                        rawContent, chipText, actionIconOf(displayPhase),
                         badgeColor, lightBadgeColor, darkPalette.apple, startedAt,
-                        !primary.phase.needsAttention, postedGeneration != token, openPendingIntent,
-                        statusTag = if (primary.phase.needsAttention) primary.phase.compactLabel() else null,
+                        !needsAttn, postedGeneration != token, openPendingIntent,
+                        statusTag = if (needsAttn) displayPhase?.compactLabel() else null,
                         statusTagColor = badgeColor)
                 }.onFailure { Log.w(TAG, "Focus payload unavailable; native notification retained", it) }
                     .getOrDefault(false)
@@ -504,10 +497,19 @@ internal object AgentLiveUpdateNotification {
                 base
             }
         }
+        val attentionCount = active.count { it.phase.needsAttention }
+        if (attentionCount > 0) {
+            return "${active.size} 个任务 · $attentionCount 个待确认"
+        }
         return app.resources.getQuantityString(R.plurals.agent_live_update_count, active.size, active.size)
     }
 
-    private fun buildContentText(app: Application, active: List<AgentRunSnapshot>, conversation: Conversation?): String {
+    private fun buildContentText(
+        app: Application,
+        active: List<AgentRunSnapshot>,
+        conversation: Conversation?,
+        conversations: List<Conversation> = emptyList(),
+    ): String {
         val snap = active.singleOrNull()
         if (snap != null) {
             val agent = if (conversation?.paseo == true) "Paseo" else agentShortLabel(snap.agent)
@@ -525,9 +527,17 @@ internal object AgentLiveUpdateNotification {
             if (model != null) return if (model.startsWith("$agent · ", ignoreCase = true)) model else "$agent · $model"
             return agent
         }
-        return active.take(2).joinToString(" · ") {
-            "${it.displayName.ifBlank { agentShortLabel(it.agent) }}: ${it.phase.compactLabel()}"
+        val convById = conversations.associateBy { it.id }
+        fun shortName(item: AgentRunSnapshot): String =
+            if (convById[item.conversationId]?.paseo == true) "Paseo" else agentShortLabel(item.agent)
+        val attention = active.firstOrNull { it.phase.needsAttention }
+        if (attention != null) {
+            val others = active.size - 1
+            return "${shortName(attention)} ${attention.phase.compactLabel()} · 另有 $others 个运行中"
         }
+        val names = active.map(::shortName).distinct()
+        return if (names.size <= 3) names.joinToString(" · ")
+        else names.take(2).joinToString(" · ") + " 等 ${active.size} 个"
     }
 
     private fun buildCompactOperationsText(
@@ -574,7 +584,11 @@ internal object AgentLiveUpdateNotification {
 
     private fun buildShortChipText(app: Application, active: List<AgentRunSnapshot>): String {
         if (active.isEmpty()) return ""
-        if (active.size > 1) return app.getString(R.string.agent_live_update_chip_count, active.size)
+        if (active.size > 1) {
+            val attentionCount = active.count { it.phase.needsAttention }
+            return if (attentionCount > 0) "$attentionCount 个待确认"
+            else app.getString(R.string.agent_live_update_chip_count, active.size)
+        }
         val snap = active[0]
         val compact = snap.phase.compactLabel()
         val total = snap.totalSteps?.takeIf { it > 0 }
