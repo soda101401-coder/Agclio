@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_dialog_uninstall_title">卸载并移除 %1$s？</string>
+    <string name="agclio_acp_dialog_remove_title">移除 %1$s？</string>
+    <string name="agclio_acp_dialog_uninstall_detail">将删除本地安装文件及设置，之后可以重新安装。</string>
+    <string name="agclio_acp_dialog_remove_detail">历史对话保留原有智能体配置。</string>
+    <string name="agclio_acp_dialog_custom_provider">自定义 ACP 智能体</string>
+    <string name="agclio_acp_dialog_save">保存</string>
+    <string name="agclio_acp_dialog_name">名称</string>
+    <string name="agclio_acp_dialog_command">启动命令</string>
+    <string name="agclio_acp_dialog_advanced">高级选项</string>
+    <string name="agclio_acp_dialog_working_directory">工作目录（可选）</string>
+    <string name="agclio_acp_dialog_environment">环境变量</string>
+    <string name="agclio_acp_dialog_mcp">MCP 服务（可选）</string>
+    <string name="agclio_acp_dialog_mcp_format">填写 JSON 数组。</string>
+    <string name="agclio_acp_dialog_checking">正在检测登录状态…</string>
+    <string name="agclio_acp_dialog_connect_failed">无法连接到 %1$s。</string>
+    <string name="agclio_acp_dialog_terminal_start">正在打开终端…</string>
+    <string name="agclio_acp_dialog_terminal_title">登录 %1$s</string>
+    <string name="agclio_acp_dialog_account_title">%1$s 账号</string>
+    <string name="agclio_acp_dialog_browser_open">打开登录页面</string>
+    <string name="agclio_acp_dialog_copy_link">复制登录链接</string>
+    <string name="agclio_acp_dialog_browser_method">浏览器：%1$s</string>
+    <string name="agclio_acp_dialog_browser_progress">请在浏览器中完成 %1$s 登录。</string>
+    <string name="agclio_acp_dialog_terminal_method">终端：%1$s</string>
+    <string name="agclio_acp_dialog_reopen_browser">重新打开登录页面</string>
+    <string name="agclio_acp_dialog_terminal_manual">在终端中登录</string>
+    <string name="agclio_acp_dialog_api_environment">API Key / 环境变量</string>
+    <string name="agclio_acp_dialog_refresh">重新检测登录状态</string>
+    <string name="agclio_acp_dialog_sign_out">退出登录</string>
+    <string name="agclio_acp_dialog_sign_out_title">退出当前账号？</string>
+    <string name="agclio_acp_dialog_sign_out_detail">下次使用此账号时需要重新授权。</string>
+    <string name="agclio_acp_dialog_signing_out">正在退出登录…</string>
+    <string name="agclio_acp_dialog_verify_return">返回并验证登录</string>
+    <string name="agclio_acp_dialog_env_format">每行填写一个 NAME=value。</string>
+</resources>

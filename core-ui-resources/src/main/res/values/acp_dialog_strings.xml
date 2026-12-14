@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_dialog_uninstall_title">Uninstall and remove %1$s?</string>
+    <string name="agclio_acp_dialog_remove_title">Remove %1$s?</string>
+    <string name="agclio_acp_dialog_uninstall_detail">Deletes local install files and settings. You can reinstall the agent later.</string>
+    <string name="agclio_acp_dialog_remove_detail">Existing chats keep their original provider settings.</string>
+    <string name="agclio_acp_dialog_custom_provider">Custom ACP agent</string>
+    <string name="agclio_acp_dialog_save">Save</string>
+    <string name="agclio_acp_dialog_name">Name</string>
+    <string name="agclio_acp_dialog_command">Launch command</string>
+    <string name="agclio_acp_dialog_advanced">Advanced</string>
+    <string name="agclio_acp_dialog_working_directory">Work directory (optional)</string>
+    <string name="agclio_acp_dialog_environment">Environment variables</string>
+    <string name="agclio_acp_dialog_mcp">MCP servers (optional)</string>
+    <string name="agclio_acp_dialog_mcp_format">Enter a JSON array.</string>
+    <string name="agclio_acp_dialog_checking">Checking sign-in…</string>
+    <string name="agclio_acp_dialog_connect_failed">Could not connect to %1$s.</string>
+    <string name="agclio_acp_dialog_terminal_start">Opening terminal…</string>
+    <string name="agclio_acp_dialog_terminal_title">Sign in to %1$s</string>
+    <string name="agclio_acp_dialog_account_title">%1$s account</string>
+    <string name="agclio_acp_dialog_browser_open">Open sign-in page</string>
+    <string name="agclio_acp_dialog_copy_link">Copy sign-in link</string>
+    <string name="agclio_acp_dialog_browser_method">Browser: %1$s</string>
+    <string name="agclio_acp_dialog_browser_progress">Finish %1$s sign-in in your browser.</string>
+    <string name="agclio_acp_dialog_terminal_method">Terminal: %1$s</string>
+    <string name="agclio_acp_dialog_reopen_browser">Reopen sign-in page</string>
+    <string name="agclio_acp_dialog_terminal_manual">Sign in via terminal</string>
+    <string name="agclio_acp_dialog_api_environment">API key / environment</string>
+    <string name="agclio_acp_dialog_refresh">Check sign-in again</string>
+    <string name="agclio_acp_dialog_sign_out">Sign out</string>
+    <string name="agclio_acp_dialog_sign_out_title">Sign out of this account?</string>
+    <string name="agclio_acp_dialog_sign_out_detail">You will need to authorize this account again.</string>
+    <string name="agclio_acp_dialog_signing_out">Signing out…</string>
+    <string name="agclio_acp_dialog_verify_return">Back and verify sign-in</string>
+    <string name="agclio_acp_dialog_env_format">One NAME=value entry per line.</string>
+</resources>

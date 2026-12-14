@@ -78,11 +78,10 @@ internal fun AcpDeleteProviderDialog(
 ) {
     val isManaged = !provider.managedInstallDir.isNullOrBlank()
     DsConfirmDialog(
-        title = if (isManaged) "卸载并移除 ${provider.name}？" else "移除 ${provider.name}？",
-        message = if (isManaged) "将删除该 ACP 智能体的本地安装文件并移除配置，之后可随时重新一键安装。"
-        else "历史会话保留注册时的 Provider 配置。",
-        confirmLabel = if (isManaged) "卸载并移除" else "移除",
-        dismissLabel = "取消",
+        title = stringResource(if (isManaged) R.string.agclio_acp_dialog_uninstall_title else R.string.agclio_acp_dialog_remove_title, provider.name),
+        message = stringResource(if (isManaged) R.string.agclio_acp_dialog_uninstall_detail else R.string.agclio_acp_dialog_remove_detail),
+        confirmLabel = stringResource(if (isManaged) R.string.agclio_acp_providers_uninstall_remove else R.string.agclio_acp_providers_remove),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
         destructive = true,
         onConfirm = onConfirm,
         onDismiss = onDismiss,
@@ -111,9 +110,9 @@ internal fun AcpEditProviderDialog(
         (directory.isBlank() || directory.startsWith("/")) &&
         lines.all { it.substringBefore('=').matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) && '=' in it }
     DsConfirmDialog(
-        title = "自定义 ACP Provider",
-        confirmLabel = "保存",
-        dismissLabel = "取消",
+        title = stringResource(R.string.agclio_acp_dialog_custom_provider),
+        confirmLabel = stringResource(R.string.agclio_acp_dialog_save),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
         confirmEnabled = valid,
         onDismiss = onDismiss,
         onConfirm = {
@@ -137,26 +136,25 @@ internal fun AcpEditProviderDialog(
             DsTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = "名称",
+                label = stringResource(R.string.agclio_acp_dialog_name),
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "例如 Gemini CLI",
+                placeholder = "Gemini CLI",
                 colors = dsTextFieldColors(dsGroupedCardColor())
             )
             DsTextField(
                 value = commandLine,
                 onValueChange = { commandLine = it },
-                label = "启动命令（自动拆参数）",
+                label = stringResource(R.string.agclio_acp_dialog_command),
                 isError = parsedCommand == null,
                 supportingText = if (parsedCommand == null) stringResource(R.string.acp_invalid_command_format) else null,
                 singleLine = false,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "例如 gemini --acp 或 npx -y @kilocode/cli acp",
+                placeholder = "gemini --acp",
                 colors = dsTextFieldColors(dsGroupedCardColor())
             )
             DsSettingsGroup(1) {
                 DsSettingsRow(
-                    title = "高级选项",
-                    subtitle = "工作目录 / 环境变量 / MCP",
+                    title = stringResource(R.string.agclio_acp_dialog_advanced),
                     icon = DsRoundedIcons.Settings,
                     expanded = showAdvanced,
                     onClick = { showAdvanced = !showAdvanced }
@@ -164,9 +162,9 @@ internal fun AcpEditProviderDialog(
             }
             DsExpandableContent(expanded = showAdvanced) {
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsTextField(value = directory, onValueChange = { directory = it }, label = "工作目录（可选）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 /sdcard/Projects", colors = dsTextFieldColors(dsGroupedCardColor()))
-                    DsTextField(value = environment, onValueChange = { environment = it }, label = "环境变量，每行 NAME=value", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", colors = dsTextFieldColors(dsGroupedCardColor()))
-                    DsTextField(value = mcp, onValueChange = { mcp = it }, label = "MCP servers（ACP JSON 数组，可选）", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "例如 [{\"name\":\"fs\",\"command\":\"...\"}]", colors = dsTextFieldColors(dsGroupedCardColor()))
+                    DsTextField(value = directory, onValueChange = { directory = it }, label = stringResource(R.string.agclio_acp_dialog_working_directory), modifier = Modifier.fillMaxWidth(), placeholder = "/sdcard/Projects", colors = dsTextFieldColors(dsGroupedCardColor()))
+                    DsTextField(value = environment, onValueChange = { environment = it }, label = stringResource(R.string.agclio_acp_dialog_environment), singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", supportingText = stringResource(R.string.agclio_acp_dialog_env_format), colors = dsTextFieldColors(dsGroupedCardColor()))
+                    DsTextField(value = mcp, onValueChange = { mcp = it }, label = stringResource(R.string.agclio_acp_dialog_mcp), singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "[{\"name\":\"fs\",\"command\":\"...\"}]", supportingText = stringResource(R.string.agclio_acp_dialog_mcp_format), colors = dsTextFieldColors(dsGroupedCardColor()))
                 }
             }
         }
@@ -191,7 +189,8 @@ internal fun AcpAccountDialog(
     var signingIn by remember(provider.id) { mutableStateOf(false) }
     var pendingResumeRefresh by remember(provider.id, runtime.id) { mutableStateOf(false) }
     var loginAttempt by remember(provider.id) { mutableStateOf<String?>(null) }
-    var busyLabel by remember(provider.id) { mutableStateOf("正在检测 ACP 握手与登录状态…") }
+    var busyLabel by remember(provider.id) { mutableStateOf(R.string.agclio_acp_dialog_checking) }
+    var busyMethod by remember(provider.id) { mutableStateOf<String?>(null) }
     var error by remember(provider.id) { mutableStateOf<String?>(null) }
     var loginUrl by remember(provider.id) { mutableStateOf<String?>(null) }
     var bridgeOpenedUrl by remember(provider.id) { mutableStateOf<String?>(null) }
@@ -218,7 +217,8 @@ internal fun AcpAccountDialog(
     )
 
     fun launchAction(
-        label: String,
+        label: Int,
+        methodName: String? = null,
         isSignIn: Boolean = false,
         block: suspend () -> Unit,
     ) {
@@ -227,6 +227,7 @@ internal fun AcpAccountDialog(
         signingIn = isSignIn
         loginAttempt = if (isSignIn) UUID.randomUUID().toString() else null
         busyLabel = label
+        busyMethod = methodName
         error = null
         if (isSignIn) {
             loginUrl = null
@@ -238,7 +239,7 @@ internal fun AcpAccountDialog(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                error = failure.message ?: "无法连接到 ${provider.name}"
+                error = failure.message ?: context.getString(R.string.agclio_acp_dialog_connect_failed, provider.name)
             } finally {
                 busy = false
                 signingIn = false
@@ -248,12 +249,12 @@ internal fun AcpAccountDialog(
     }
 
     fun refreshProbe(forceHandshake: Boolean = true) {
-        launchAction("正在检测 ACP 握手与登录状态…") {
+        launchAction(R.string.agclio_acp_dialog_checking) {
             probe = if (forceHandshake) backend.probe(provider) else backend.refreshProviderAuth(provider)
         }
     }
 
-    fun openTerminalLogin(method: AcpChatBackend.AuthMethod?) = launchAction("正在启动登录终端…") {
+    fun openTerminalLogin(method: AcpChatBackend.AuthMethod?) = launchAction(R.string.agclio_acp_dialog_terminal_start) {
         val selected = RuntimeEnvironments.current(context)
         val cmd = backend.buildTerminalLoginCommand(selected, provider, method)
         val sessionId = "acp-login-${provider.id}-${UUID.randomUUID()}"
@@ -263,7 +264,7 @@ internal fun AcpAccountDialog(
         terminal = LocalTerminalManager.openDedicatedSession(
             context = context.applicationContext,
             id = sessionId,
-            title = "${provider.name} 登录",
+            title = context.getString(R.string.agclio_acp_dialog_terminal_title, provider.name),
             tmuxSessionName = sessionId,
             workingDirectory = workdir,
             command = cmd,
@@ -292,10 +293,12 @@ internal fun AcpAccountDialog(
 
     val verLine = probe?.let { p ->
         listOfNotNull(p.version?.let { "v$it" }, "ACP v${p.protocol}").joinToString(" · ")
-    } ?: "ACP 认证管理"
+    } ?: "ACP"
+
+    val busyText = busyMethod?.let { stringResource(busyLabel, it) } ?: stringResource(busyLabel)
 
     SettingsSheet(
-        title = "${provider.name} · 账号与登录",
+        title = stringResource(R.string.agclio_acp_dialog_account_title, provider.name),
         subtitle = verLine,
         leading = {
             AcpAgentIcon(
@@ -332,18 +335,18 @@ internal fun AcpAccountDialog(
             ) {
         when (phase) {
             0 -> {
-                DsLoadingRow(busyLabel)
+                DsLoadingRow(busyText)
                 DsExpandableContent(expanded = loginUrl != null) {
                     DsSettingsGroup(2) { idx ->
                         when (idx) {
                             0 -> DsSettingsRow(
-                                title = "打开浏览器授权页面",
+                                title = stringResource(R.string.agclio_acp_dialog_browser_open),
                                 icon = DsRoundedIcons.External,
                                 showChevron = true,
                                 onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
                             )
                             else -> DsSettingsRow(
-                                title = "复制授权链接",
+                                title = stringResource(R.string.agclio_acp_dialog_copy_link),
                                 icon = DsRoundedIcons.Copy,
                                 showChevron = true,
                                 onClick = {
@@ -357,16 +360,16 @@ internal fun AcpAccountDialog(
                     }
                 }
                 DsButton(
-                    text = "取消",
+                    text = stringResource(R.string.accounts_ui_cancel),
                     kind = DsButtonKind.SECONDARY,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { operation?.cancel() }
                 )
             }
             1 -> {
-                DsLoadingRow(busyLabel)
+                DsLoadingRow(busyText)
                 DsButton(
-                    text = "取消",
+                    text = stringResource(R.string.accounts_ui_cancel),
                     kind = DsButtonKind.SECONDARY,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { operation?.cancel() }
@@ -375,9 +378,9 @@ internal fun AcpAccountDialog(
             2 -> if (info != null) {
                 DsExpandableContent(expanded = busy) {
                     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        DsLoadingRow(busyLabel)
+                        DsLoadingRow(busyText)
                         DsButton(
-                            text = "取消",
+                            text = stringResource(R.string.accounts_ui_cancel),
                             kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { operation?.cancel() }
@@ -385,10 +388,10 @@ internal fun AcpAccountDialog(
                     }
                 }
             val stateText = when {
-                isAuthed -> listOfNotNull("已登录", info.accountLabel).joinToString(" · ")
-                isUnauthed -> "未登录"
-                info.offersLogin -> "支持账号登录（状态待确认）"
-                else -> "已就绪（或通过 API Key 环境变量认证）"
+                isAuthed -> listOfNotNull(stringResource(R.string.agclio_acp_providers_signed_in), info.accountLabel).joinToString(" · ")
+                isUnauthed -> stringResource(R.string.agclio_acp_providers_signed_out)
+                info.offersLogin -> stringResource(R.string.agclio_acp_providers_login_unknown)
+                else -> stringResource(R.string.agclio_acp_providers_login_unreported)
             }
             SettingsContentCard {
                 Row(
@@ -422,12 +425,13 @@ internal fun AcpAccountDialog(
             // Single primary CTA allowed in unauthenticated state (Slot 1)
             if (primaryBrowser != null) {
                 DsButton(
-                    text = "浏览器登录：${primaryBrowser.name}",
+                    text = stringResource(R.string.agclio_acp_dialog_browser_method, primaryBrowser.name),
                     kind = DsButtonKind.PRIMARY,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         launchAction(
-                            label = "正在启动 ${primaryBrowser.name}，请在浏览器中完成登录…",
+                            label = R.string.agclio_acp_dialog_browser_progress,
+                            methodName = primaryBrowser.name,
                             isSignIn = true,
                         ) {
                             probe = backend.signInProvider(provider, primaryBrowser.id) { url ->
@@ -445,12 +449,13 @@ internal fun AcpAccountDialog(
                 extraBrowserMethods.forEach { method ->
                     add(
                         AcpRowAction(
-                            title = "浏览器登录：${method.name}",
+                            title = context.getString(R.string.agclio_acp_dialog_browser_method, method.name),
                             subtitle = method.description.takeIf { it.isNotBlank() },
                             icon = DsRoundedIcons.External,
                             onClick = {
                                 launchAction(
-                                    label = "正在启动 ${method.name}，请在浏览器中完成登录…",
+                                    label = R.string.agclio_acp_dialog_browser_progress,
+                                    methodName = method.name,
                                     isSignIn = true,
                                 ) {
                                     probe = backend.signInProvider(provider, method.id) { url ->
@@ -465,7 +470,7 @@ internal fun AcpAccountDialog(
                 terminalMethods.forEach { method ->
                     add(
                         AcpRowAction(
-                            title = "终端登录：${method.name}",
+                            title = context.getString(R.string.agclio_acp_dialog_terminal_method, method.name),
                             subtitle = method.description.takeIf { it.isNotBlank() },
                             icon = DsRoundedIcons.Terminal,
                             onClick = { openTerminalLogin(method) },
@@ -475,7 +480,7 @@ internal fun AcpAccountDialog(
                 if (!busy && loginUrl != null) {
                     add(
                         AcpRowAction(
-                            title = "重新在浏览器打开登录链接",
+                            title = context.getString(R.string.agclio_acp_dialog_reopen_browser),
                             icon = DsRoundedIcons.External,
                             onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
                         )
@@ -484,7 +489,7 @@ internal fun AcpAccountDialog(
                 if (!busy && canTerminal) {
                     add(
                         AcpRowAction(
-                            title = "在终端中手动登录",
+                            title = context.getString(R.string.agclio_acp_dialog_terminal_manual),
                             icon = DsRoundedIcons.Terminal,
                             onClick = { openTerminalLogin(null) },
                         )
@@ -492,14 +497,14 @@ internal fun AcpAccountDialog(
                 }
                 add(
                     AcpRowAction(
-                        title = "API Key / 环境变量",
+                        title = context.getString(R.string.agclio_acp_dialog_api_environment),
                         icon = DsRoundedIcons.Key,
                         onClick = onConfigureEnv,
                     )
                 )
                 add(
                     AcpRowAction(
-                        title = "重新检测登录状态",
+                        title = context.getString(R.string.agclio_acp_dialog_refresh),
                         icon = DsRoundedIcons.Refresh,
                         enabled = !busy && terminal == null,
                         onClick = { refreshProbe() },
@@ -524,13 +529,13 @@ internal fun AcpAccountDialog(
                 DsSettingsGroup(2) { idx ->
                     when (idx) {
                         0 -> DsSettingsRow(
-                            title = "API Key / 环境变量",
+                            title = context.getString(R.string.agclio_acp_dialog_api_environment),
                             icon = DsRoundedIcons.Key,
                             showChevron = true,
                             onClick = onConfigureEnv,
                         )
                         else -> DsSettingsRow(
-                            title = "重新检测登录状态",
+                            title = context.getString(R.string.agclio_acp_dialog_refresh),
                             icon = DsRoundedIcons.Refresh,
                             showChevron = true,
                             enabled = terminal == null,
@@ -551,23 +556,22 @@ internal fun AcpAccountDialog(
         var confirmSignOut by remember { mutableStateOf(false) }
         if (!signingIn && info?.canLogout == true && isAuthed) {
             DsDangerRow(
-                label = "退出当前账号",
-                detail = "需确认",
+                label = stringResource(R.string.agclio_acp_dialog_sign_out),
                 icon = DsRoundedIcons.Logout,
                 onClick = { confirmSignOut = true },
             )
         }
         if (confirmSignOut) {
             DsConfirmDialog(
-                title = "退出当前账号？",
-                message = "退出后需要重新完成账号授权。",
-                confirmLabel = "退出",
-                dismissLabel = "取消",
+                title = stringResource(R.string.agclio_acp_dialog_sign_out_title),
+                message = stringResource(R.string.agclio_acp_dialog_sign_out_detail),
+                confirmLabel = stringResource(R.string.agclio_acp_dialog_sign_out),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 destructive = true,
                 onDismiss = { confirmSignOut = false },
                 onConfirm = {
                     confirmSignOut = false
-                    launchAction("正在退出登录…") {
+                    launchAction(R.string.agclio_acp_dialog_signing_out) {
                         probe = backend.signOutProvider(provider)
                     }
                 }
@@ -596,7 +600,7 @@ internal fun AcpAccountDialog(
                     )
                 }
                 DsButton(
-                    text = "返回并验证登录",
+                    text = stringResource(R.string.agclio_acp_dialog_verify_return),
                     onClick = ::closeTerminal,
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     kind = DsButtonKind.PRIMARY,
