@@ -236,7 +236,6 @@ internal class FileExplorerState(
     var selMenuOpen by mutableStateOf(false)
     var placesOpen by mutableStateOf(false)
     var dockPage by mutableStateOf(FileDockPage.HOME)
-    var roots by mutableStateOf<List<ExplorerRoot>>(emptyList())
     var viewOptionsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
     var newIsDir by mutableStateOf<Boolean?>(null)

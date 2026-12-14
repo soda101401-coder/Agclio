@@ -191,12 +191,6 @@ private fun FileExplorerBody(
         }
     }
 
-    LaunchedEffect(isVisible, state.loaded, state.side) {
-        if (isVisible && state.loaded && state.roots.isEmpty()) {
-            state.roots = state.src().roots().second
-        }
-    }
-
     // "Show in Files" and similar requests from elsewhere in the app
     val navRequest by ExplorerNav.request.collectAsState()
     LaunchedEffect(navRequest) {

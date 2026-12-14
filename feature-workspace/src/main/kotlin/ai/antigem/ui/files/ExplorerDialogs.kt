@@ -50,6 +50,8 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
@@ -86,6 +88,9 @@ internal fun rootIcon(kind: String): ImageVector = when (kind) {
 @Composable
 internal fun PlacesSheet(
     roots: List<ExplorerRoot>,
+    loading: Boolean,
+    failed: Boolean,
+    onRetry: () -> Unit,
     projects: List<ProjectItem>,
     recent: List<String>,
     currentPath: String,
@@ -99,7 +104,7 @@ internal fun PlacesSheet(
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             Text(stringResource(R.string.explorer_components_places), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
             DsMorphingContent(
-                targetState = roots.isEmpty(),
+                targetState = loading && roots.isEmpty() && projects.isEmpty() && recent.isEmpty(),
                 modifier = Modifier.fillMaxWidth(),
                 label = "places_sheet_content"
             ) { loadingPlaces ->
@@ -110,16 +115,33 @@ internal fun PlacesSheet(
                     )
                 } else {
                     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                        val rec = recent.filter { r -> roots.none { it.path == r } && projects.none { it.path == r } }
+                        if (failed) {
+                            item(key = "places_error") {
+                                DsHintBanner(
+                                    text = stringResource(R.string.explorer_places_load_failed),
+                                    tone = DsStatusTone.DANGER,
+                                    actionLabel = stringResource(R.string.shared_tools_retry),
+                                    onAction = onRetry
+                                )
+                            }
+                        } else if (!loading && roots.isEmpty() && projects.isEmpty() && rec.isEmpty()) {
+                            item(key = "places_empty") {
+                                DsEmptyState(
+                                    icon = DsRoundedIcons.Folder,
+                                    title = stringResource(R.string.explorer_places_empty)
+                                )
+                            }
+                        }
                         items(roots, key = { "r" + it.path }) { r ->
                             PlaceRow(rootIcon(r.kind), r.name, r.path, currentPath == r.path, r.total, r.free) { onPick(r.path) }
                         }
                         if (projects.isNotEmpty()) {
-                            item { SectionLabel("项目") }
+                            item { SectionLabel(stringResource(R.string.agy_cloud_ui_projects)) }
                             items(projects.take(10), key = { "p" + it.path }) { p ->
                                 PlaceRow(DsRoundedIcons.Folder, p.name, p.path, currentPath == p.path) { onPick(p.path) }
                             }
                         }
-                        val rec = recent.filter { r -> roots.none { it.path == r } && projects.none { it.path == r } }
                         if (rec.isNotEmpty()) {
                             item { SectionLabel(stringResource(R.string.explorer_places_recent)) }
                             items(rec, key = { "h$it" }) { p ->

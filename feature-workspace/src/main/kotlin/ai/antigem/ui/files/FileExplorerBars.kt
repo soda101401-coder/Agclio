@@ -189,7 +189,6 @@ internal fun FileExplorerTopBar(
                     var createMenuOpen by remember { mutableStateOf(false) }
                     val openPlaces: () -> Unit = {
                         state.placesOpen = true
-                        state.scope.launch { state.roots = state.src().roots().second }
                     }
                     val searchDesc = stringResource(R.string.browser_screen_search)
                     val createDesc = stringResource(R.string.workspace_folder_browser_dialog_create)
@@ -489,7 +488,6 @@ internal fun FileExplorerTopBar(
                     crumbs = crumbs,
                     onPlaces = {
                         state.placesOpen = true
-                        state.scope.launch { state.roots = state.src().roots().second }
                     },
                     onCrumb = { c -> if (c.path != state.path) state.go(c.path) },
                     onCopyPath = { copyText(context, state.path); state.snack(context.getString(R.string.workspace_file_path_copied)) },

@@ -21,8 +21,12 @@ internal fun FileExplorerOverlays(
     val context = state.context
 
     if (state.placesOpen) {
+        val places = rememberExplorerPlaces(state)
         PlacesSheet(
-            roots = if (state.inDialog && !state.allowHomeDestination) state.roots.filter { it.kind !in setOf("guest-home", "termux-home") } else state.roots,
+            roots = if (state.inDialog && !state.allowHomeDestination) places.roots.filter { it.kind !in setOf("guest-home", "termux-home") } else places.roots,
+            loading = places.loading,
+            failed = places.failed,
+            onRetry = places.retry,
             projects = state.projects,
             recent = ExplorerPrefs.recentFolders().filterNot {
                 state.inDialog && !state.allowHomeDestination &&
