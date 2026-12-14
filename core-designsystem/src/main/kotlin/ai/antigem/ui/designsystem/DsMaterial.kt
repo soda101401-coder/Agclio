@@ -260,7 +260,8 @@ fun Modifier.dsMaterialBackdrop(
         val luminance = if (sampleLayer != null) rememberDsGlassLuminance(sampleLayer, enabled = true) else null
         val interaction = rememberDsGlassInteraction()
         val reducedMotion = LocalReducedMotion.current
-        return dsDrawInteractiveLiquidGlass(
+        val plusMode = ThemeManager.liquidGlassPlus
+        val glassModifier = dsDrawInteractiveLiquidGlass(
             isDark = isDark,
             backdrop = liquidBackdrop,
             layer = sampleLayer,
@@ -269,7 +270,9 @@ fun Modifier.dsMaterialBackdrop(
             interaction = interaction,
             reducedMotion = reducedMotion,
             pressedScale = pressedScale,
-        ).dsSubtleSpecularHighlight(shape = shape, enabled = true)
+            plusMode = plusMode,
+        )
+        return if (plusMode) glassModifier else glassModifier.dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
     val radius = frostedBackdropRadius()
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT

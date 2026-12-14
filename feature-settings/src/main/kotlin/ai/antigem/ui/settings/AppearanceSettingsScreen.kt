@@ -11,6 +11,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.data.preferences.ChatVisualStyle
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.components.LocalChatVisualStyle
 import androidx.compose.runtime.CompositionLocalProvider
@@ -232,6 +234,36 @@ private fun AppearanceSubScreen(
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    val plusNotice = stringResource(R.string.agclio_material_liquid_plus_toast)
+                    DsExpandableContent(expanded = isLiquidGlass) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val next = !manager.liquidGlassPlus
+                                    manager.updateLiquidGlassPlus(next)
+                                    if (next) {
+                                        AppToastHelper.showToast(plusNotice, ChatToastType.INFO)
+                                    }
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.agclio_material_liquid_plus),
+                                style = AgclioDesign.typography.rowTitle,
+                                modifier = Modifier.weight(1f)
+                            )
+                            DsSwitch(
+                                checked = manager.liquidGlassPlus,
+                                onCheckedChange = { enabled ->
+                                    manager.updateLiquidGlassPlus(enabled)
+                                    if (enabled) {
+                                        AppToastHelper.showToast(plusNotice, ChatToastType.INFO)
+                                    }
+                                }
+                            )
+                        }
                     }
                     DsExpandableContent(expanded = !isLiquidGlass) {
                         Column(

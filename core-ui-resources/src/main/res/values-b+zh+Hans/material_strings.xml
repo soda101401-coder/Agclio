@@ -6,6 +6,8 @@
     <string name="agclio_material_transparency">卡片透明度</string>
     <string name="agclio_material_frosted">标准磨砂</string>
     <string name="agclio_material_liquid">液态玻璃</string>
+    <string name="agclio_material_liquid_plus">液态玻璃 Plus</string>
+    <string name="agclio_material_liquid_plus_toast">已开启满血液态玻璃，GPU 消耗较高，部分机型可能出现掉帧。</string>
     <string name="agclio_material_liquid_detail">使用固定预设，亮度自动适应背景。</string>
     <string name="agclio_material_no_blur_detail">模糊已关闭，仍保留边缘和触点高光。</string>
     <string name="agclio_material_frosted_detail">模糊和卡片透明度可分别调节。模糊设为 0 即关闭。</string>

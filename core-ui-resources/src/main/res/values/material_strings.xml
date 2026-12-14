@@ -6,6 +6,8 @@
     <string name="agclio_material_transparency">Card transparency</string>
     <string name="agclio_material_frosted">Frosted glass</string>
     <string name="agclio_material_liquid">Liquid glass</string>
+    <string name="agclio_material_liquid_plus">Liquid glass Plus</string>
+    <string name="agclio_material_liquid_plus_toast">Full liquid glass enabled. Higher GPU usage may reduce frame rate on some devices.</string>
     <string name="agclio_material_liquid_detail">Uses a fixed preset with adaptive brightness.</string>
     <string name="agclio_material_no_blur_detail">Blur is off. Edge and touch highlights stay on.</string>
     <string name="agclio_material_frosted_detail">Adjust blur and card transparency separately. Set blur to 0 to turn it off.</string>

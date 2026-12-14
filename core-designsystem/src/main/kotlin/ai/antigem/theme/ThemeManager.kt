@@ -76,6 +76,8 @@ object ThemeManager {
         private set
     var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.FROSTED)
         private set
+    var liquidGlassPlus by mutableStateOf(false)
+        private set
     var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.MONOCHROME)
         private set
 
@@ -97,6 +99,13 @@ object ThemeManager {
         }
         if (style == GlassMaterialStyle.LIQUID_GLASS && !frostedGlassEnabled) {
             selectFrostedGlass(true)
+        }
+    }
+
+    fun updateLiquidGlassPlus(enabled: Boolean) {
+        if (liquidGlassPlus != enabled) {
+            liquidGlassPlus = enabled
+            prefs?.edit()?.putBoolean("liquid_glass_plus", enabled)?.apply()
         }
     }
 
@@ -154,6 +163,7 @@ object ThemeManager {
         glassMaterialStyle = runCatching {
             p.getString("glass_material_style", null)?.let { GlassMaterialStyle.valueOf(it) }
         }.getOrNull() ?: GlassMaterialStyle.FROSTED
+        liquidGlassPlus = p.getBoolean("liquid_glass_plus", false)
         capsuleSelectorStyle = runCatching {
             p.getString("capsule_selector_style", null)?.let { CapsuleSelectorStyle.valueOf(it) }
         }.getOrNull() ?: CapsuleSelectorStyle.MONOCHROME

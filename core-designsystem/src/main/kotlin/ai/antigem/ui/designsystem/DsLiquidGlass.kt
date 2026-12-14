@@ -55,6 +55,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import kotlinx.coroutines.CancellationException
@@ -373,28 +374,40 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
     lensHeight: Dp? = null,
     lensAmount: Dp? = null,
     innerShadow: InnerShadow? = null,
+    plusMode: Boolean = false,
 ): Modifier {
     val activeInteraction = if (reducedMotion) null else interaction
+    val resolvedHighlight = highlight ?: if (plusMode) Highlight.Default else null
     return this
         .drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             shadow = null,
             innerShadow = innerShadow?.let { edge -> { edge } },
-            highlight = highlight?.let { rim -> { rim } },
+            highlight = resolvedHighlight?.let { rim -> { rim } },
             effects = {
                 if (size.width >= 1f && size.height >= 1f) {
                     val l = (luminance() * 2f - 1f).let { sign(it) * it * it }
-                    // Single merged ColorFilter pass (vibrancy() is colorControls(saturation = 1.5f);
-                    // stacking both would allocate two separate RenderEffect ColorFilter passes).
-                    colorControls(
-                        brightness = 0.05f,
-                        contrast = 1f,
-                        saturation = 1.65f,
-                    )
-                    // Keep blur and lens geometry invariant across press animations so the GPU
-                    // doesn't rebuild the RenderEffect/AGSL chain every frame; press feedback
-                    // runs purely via layerBlock scale and onDrawSurface radial glow.
+                    val press = if (plusMode) activeInteraction?.pressProgress ?: 0f else 0f
+                    if (plusMode) {
+                        vibrancy()
+                        colorControls(
+                            brightness = 0.05f,
+                            contrast = 1f,
+                            saturation = 1.5f,
+                        )
+                    } else {
+                        // Single merged ColorFilter pass (vibrancy() is colorControls(saturation = 1.5f);
+                        // stacking both would allocate two separate RenderEffect ColorFilter passes).
+                        colorControls(
+                            brightness = 0.05f,
+                            contrast = 1f,
+                            saturation = 1.65f,
+                        )
+                    }
+                    // Standard mode keeps blur and lens geometry invariant across press animations
+                    // so the GPU doesn't rebuild the RenderEffect/AGSL chain every frame; Plus mode
+                    // restores dynamic press blur and lens refraction for full liquid-glass depth.
                     val blurRadiusPx = (
                         (
                             if (l > 0f) {
@@ -402,7 +415,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                             } else {
                                 lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
                             }
-                        ) * blurScale
+                        ) * blurScale + 2f.dp.toPx() * press
                     ).coerceAtLeast(0.5f)
                     blur(blurRadiusPx)
                     // Keep refractionHeight <= minDimension / 4 so opposite edges never meet at the
@@ -410,7 +423,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     if (size.minDimension >= 4f) {
                         val maxLens = (size.minDimension / 2f).coerceAtLeast(1f)
                         val resolvedLensHeight = (
-                            lensHeight?.toPx() ?: (size.minDimension / 4f)
+                            lensHeight?.toPx() ?: (size.minDimension / 4f + 2f.dp.toPx() * press)
                         ).coerceIn(1f, maxLens)
                         val resolvedLensAmount = (
                             lensAmount?.toPx() ?: (size.minDimension / 2f)
@@ -431,8 +444,8 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     // so glass stays rich over bright content without washing out.
                     val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
                     val veilColor = if (isDark) Color.Black else Color.White
-                    val effectiveMin = if (isDark) minScrim else maxOf(minScrim, 0.34f)
-                    val effectiveMax = if (isDark) maxScrim else maxOf(maxScrim, 0.72f)
+                    val effectiveMin = if (isDark || plusMode) minScrim else maxOf(minScrim, 0.34f)
+                    val effectiveMax = if (isDark || plusMode) maxScrim else maxOf(maxScrim, 0.72f)
                     drawRect(veilColor.copy(alpha = lerp(effectiveMin, effectiveMax, lumNorm)))
                     val press = activeInteraction?.pressProgress ?: 0f
                     if (press > 0f) {
