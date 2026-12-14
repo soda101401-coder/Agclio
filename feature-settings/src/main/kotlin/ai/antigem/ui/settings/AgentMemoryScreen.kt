@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.domain.model.AgentKind
@@ -55,6 +56,7 @@ private fun AgentMemoryScopedScreen(
     onOpenClaudeMemory: (() -> Unit)?,
     onOpenCodexMemory: (() -> Unit)?
 ) {
+    val resources = LocalResources.current
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -79,7 +81,7 @@ private fun AgentMemoryScopedScreen(
         ensureActive()
         r.onSuccess { (_, list) -> memories = list; loadError = null }
             .onFailure {
-                loadError = it.message ?: "连不上桥接服务。"
+                loadError = it.message ?: resources.getString(R.string.agclio_memory_ui_bridge_unreachable)
                 // Retain the last display for context, but never treat it as a fresh inventory.
             }
         loading = false
@@ -96,7 +98,7 @@ private fun AgentMemoryScopedScreen(
         val r = MemoryBridgeClient.search(q, scope = storageScope)
         ensureActive()
         r.onSuccess { results = it; searchError = null }
-            .onFailure { searchError = it.message ?: "搜索失败。" }
+            .onFailure { searchError = it.message ?: resources.getString(R.string.agclio_memory_ui_search_failed) }
         searching = false
     }
 
@@ -111,11 +113,11 @@ private fun AgentMemoryScopedScreen(
     if (publishing != null) {
         if (loading || loadError != null) {
             Column(Modifier.fillMaxSize().padding(AgclioDesign.spacing.screenHorizontal)) {
-                DsSettingsGroup(1) { DsSettingsRow(title = "返回公共记忆", onClick = { publishProject = null }) }
-                if (loading) DsLoadingRow("正在读取完整记忆列表…")
+                DsSettingsGroup(1) { DsSettingsRow(title = stringResource(R.string.agclio_memory_ui_back_shared), onClick = { publishProject = null }) }
+                if (loading) DsLoadingRow(stringResource(R.string.agclio_memory_ui_reading_all))
                 else {
                     DsHintBanner(text = loadError.orEmpty(), tone = DsStatusTone.DANGER)
-                    DsButton(text = "重新读取记忆", onClick = { reload++ })
+                    DsButton(text = stringResource(R.string.agclio_memory_ui_reload), onClick = { reload++ })
                 }
             }
         } else {
@@ -401,7 +403,7 @@ private fun MemoryCard(m: MemoryBridgeClient.Memory, onClick: () -> Unit) {
     DsSettingsRow(
         title = m.name.ifBlank { stringResource(R.string.agclio_chat_untitled) },
         subtitle = listOfNotNull(m.description.trim().takeIf { it.isNotBlank() },
-            m.nativeOrigin?.let { origin -> origin.label + " 原生导入" + if (origin.isEdited(m.text)) " · 已编辑" else "" })
+            m.nativeOrigin?.let { origin -> stringResource(R.string.agclio_memory_ui_native_origin, origin.label) + if (origin.isEdited(m.text)) stringResource(R.string.agclio_memory_ui_edited) else "" })
             .joinToString(" · ").takeIf { it.isNotBlank() },
         trailingText = if (m.isAlways) stringResource(R.string.agclio_chat_memory_always) else null,
         showChevron = true,

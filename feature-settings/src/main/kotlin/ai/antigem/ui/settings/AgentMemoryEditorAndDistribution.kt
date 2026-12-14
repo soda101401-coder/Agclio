@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.theme.AgclioDesign
@@ -39,6 +40,7 @@ internal fun MemoryEditor(
     onOpenDistribution: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val resources = LocalResources.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val distributor = remember(context) { ai.antigem.data.memory.ProjectMemoryDistributor(context) }
     val isNew = memory.id.isBlank()
@@ -56,10 +58,10 @@ internal fun MemoryEditor(
     suspend fun verifyCurrent(pathChanging: Boolean) {
         if (isNew) return
         val before = MemoryBridgeClient.list(storageScope).getOrThrow().second.singleOrNull { it.id == memory.id }
-        check(before == memory) { "记忆已被其他操作修改或删除，请关闭编辑器并重新读取。" }
+        check(before == memory) { resources.getString(R.string.agclio_memory_ui_changed_before_read) }
         if (pathChanging) distributor.requireUnpublished(memory, storageScope)
         val after = MemoryBridgeClient.list(storageScope).getOrThrow().second.singleOrNull { it.id == memory.id }
-        check(after == memory) { "核验期间记忆发生变化，请重新读取。" }
+        check(after == memory) { resources.getString(R.string.agclio_memory_ui_changed_during_read) }
     }
 
     SettingsEditor(
@@ -74,7 +76,7 @@ internal fun MemoryEditor(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    error = failure.message ?: "无法核验记忆版本及引用。"
+                    error = failure.message ?: resources.getString(R.string.agclio_memory_ui_check_version_failed)
                     saving = false
                     return@launch
                 }
@@ -92,7 +94,7 @@ internal fun MemoryEditor(
                     AgentMemory.changed()
                     onDone()
                 }.onFailure {
-                    error = it.message ?: "无法保存记忆。"
+                    error = it.message ?: resources.getString(R.string.agclio_memory_ui_save_failed)
                     saving = false
                 }
             }
@@ -103,9 +105,8 @@ internal fun MemoryEditor(
         Column(Modifier.fillMaxWidth()) {
             memory.nativeOrigin?.let { origin ->
                 Text(
-                    text = "${origin.label} 原生导入 · ${origin.kind} · " +
-                        (if (origin.isEdited(memory.text)) "公共副本已编辑（不覆盖原生来源）" else "与导入片段一致") +
-                        " · 版本 ${origin.revision.take(12)}",
+                    text = stringResource(R.string.agclio_memory_ui_import_summary, stringResource(R.string.agclio_memory_ui_native_origin, origin.label), origin.kind,
+                        stringResource(if (origin.isEdited(memory.text)) R.string.agclio_memory_ui_import_edited else R.string.agclio_memory_ui_import_matches), origin.revision.take(12)),
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -116,7 +117,7 @@ internal fun MemoryEditor(
                 onValueChange = { name = it },
                 singleLine = true,
                 label = stringResource(R.string.browser_screen_name),
-                placeholder = "短名称",
+                placeholder = stringResource(R.string.agclio_memory_ui_name_hint),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
@@ -137,7 +138,7 @@ internal fun MemoryEditor(
                 minLines = 6,
                 maxLines = 14,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "输入希望智能体长期记住的偏好或项目背景…",
+                placeholder = stringResource(R.string.agclio_memory_ui_memory_hint),
                 colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
             Spacer(Modifier.height(14.dp))
@@ -202,7 +203,7 @@ internal fun MemoryEditor(
                     Spacer(Modifier.height(12.dp))
                     DsSettingsGroup(1) {
                         DsSettingsRow(
-                            title = "查看知识分配",
+                            title = stringResource(R.string.agclio_memory_ui_view_distribution),
                             showChevron = true,
                             enabled = !saving,
                             onClick = onOpenDistribution
@@ -222,9 +223,9 @@ internal fun MemoryEditor(
 
     if (confirmDelete) {
         DsConfirmDialog(
-            title = stringResource(R.string.run_screen_delete, (memory.name.ifBlank { "无标题" }).toString()),
-            message = if (onOpenDistribution != null) "删除前会核对当前运行环境的 Agclio 原生索引。已分配的记忆必须先撤销；不会修改用户自己的指令文件。"
-                else "删除公共记忆，不删除原生来源或已有会话。此操作不能撤销；远程及用户手写引用不在本地索引核验范围内。",
+            title = stringResource(R.string.run_screen_delete, (memory.name.ifBlank { stringResource(R.string.agclio_memory_ui_untitled) }).toString()),
+            message = if (onOpenDistribution != null) stringResource(R.string.agclio_memory_ui_delete_managed_warning)
+                else stringResource(R.string.agclio_memory_ui_delete_normal_warning),
             confirmLabel = stringResource(R.string.browser_screen_delete),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
@@ -237,7 +238,7 @@ internal fun MemoryEditor(
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        error = failure.message ?: "无法核验删除条件。"
+                        error = failure.message ?: resources.getString(R.string.agclio_memory_ui_delete_check_failed)
                         saving = false
                         return@launch
                     }
@@ -245,7 +246,7 @@ internal fun MemoryEditor(
                         AgentMemory.changed()
                         onDone()
                     }.onFailure {
-                        error = it.message ?: "无法删除记忆。"
+                        error = it.message ?: resources.getString(R.string.agclio_memory_ui_delete_failed)
                         saving = false
                     }
                 }
@@ -264,6 +265,7 @@ internal fun ProjectMemoryIndexPanel(
     storageScope: String,
     onClose: () -> Unit
 ) {
+    val resources = LocalResources.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val distributor = remember(context) { ai.antigem.data.memory.ProjectMemoryDistributor(context) }
     val scope = rememberCoroutineScope()
@@ -292,7 +294,7 @@ internal fun ProjectMemoryIndexPanel(
                 ensureActive()
                 inventory = result
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) { inventoryError = failure.message ?: "无法核验知识索引。" }
+            catch (failure: Exception) { inventoryError = failure.message ?: resources.getString(R.string.agclio_memory_ui_index_check_failed) }
         }
     }
     LaunchedEffect(project, storageScope, destination, revision, memories) {
@@ -312,21 +314,21 @@ internal fun ProjectMemoryIndexPanel(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            error = failure.message ?: "无法读取现有索引。"
+            error = failure.message ?: resources.getString(R.string.agclio_memory_ui_index_read_failed)
         } finally { busy = false }
     }
     SettingsPageBody {
         DsSettingsGroup(1) {
-            DsSettingsRow(title = "返回公共记忆", enabled = !busy, onClick = onClose)
+            DsSettingsRow(title = stringResource(R.string.agclio_memory_ui_back_shared), enabled = !busy, onClick = onClose)
         }
-        Text(if (global) "全局知识" else project, style = AgclioDesign.typography.rowSubtitle)
+        Text(if (global) stringResource(R.string.agclio_memory_ui_global) else project, style = AgclioDesign.typography.rowSubtitle)
         var showDistGuide by remember(global, destination) { mutableStateOf(false) }
-        DsDisclosureHeader(title = "原生索引路径说明", expanded = showDistGuide, onToggle = { showDistGuide = !showDistGuide }, compact = true)
+        DsDisclosureHeader(title = stringResource(R.string.agclio_memory_ui_path_help), expanded = showDistGuide, onToggle = { showDistGuide = !showDistGuide }, compact = true)
         DsExpandableContent(expanded = showDistGuide) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 Text(
-                    text = if (global) "将选中的全局记忆路径写入当前环境的 Agent 全局指令文件，正文按需读取。"
-                    else "仅更新工作区 AGENTS.md 的 Agclio 管理区块，对所有模型生效。文件名可能随 Git 公开。",
+                    text = if (global) stringResource(R.string.agclio_memory_ui_global_help)
+                    else stringResource(R.string.agclio_memory_ui_project_help),
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -343,22 +345,22 @@ internal fun ProjectMemoryIndexPanel(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        DsSectionHeader("分配状态")
+        DsSectionHeader(stringResource(R.string.agclio_memory_ui_status))
         val observed = inventory
         if (observed != null) {
             DsSettingsGroup(observed.size) { index ->
                 val item = observed[index]
                 DsSettingsRow(title = item.target.label,
-                    subtitle = item.error ?: if (item.unresolved.isEmpty()) "已分配 ${item.references.size} 条"
-                        else "已分配 ${item.references.size} 条 · ${item.unresolved.size} 条未匹配",
+                    subtitle = item.error ?: if (item.unresolved.isEmpty()) stringResource(R.string.agclio_memory_ui_assigned, item.references.size)
+                        else stringResource(R.string.agclio_memory_ui_assigned_partial, item.references.size, item.unresolved.size),
                     showChevron = false, enabled = !busy, onClick = { destination = item.target })
             }
         } else if (inventoryError != null) {
             DsHintBanner(text = inventoryError.orEmpty(), tone = DsStatusTone.DANGER)
-            DsButton(text = "重试", kind = DsButtonKind.TEXT,
+            DsButton(text = stringResource(R.string.agclio_memory_ui_retry), kind = DsButtonKind.TEXT,
                 enabled = !busy, onClick = { loaded = false; preview = null; saved = null; revision++ })
-        } else if (!busy) DsLoadingRow("正在核验各目标索引…")
-        if (loaded && missingRefs > 0) Text("注：有 $missingRefs 条已发布引用没有匹配现存记忆，再次发布将清除它们。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (!busy) DsLoadingRow(stringResource(R.string.agclio_memory_ui_verify_indexes))
+        if (loaded && missingRefs > 0) Text(stringResource(R.string.agclio_memory_ui_orphaned_refs, missingRefs), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (entries.isNotEmpty()) {
             DsSettingsGroup(entries.size) { index ->
                 val memory = entries[index]
@@ -376,7 +378,7 @@ internal fun ProjectMemoryIndexPanel(
                 )
             }
         }
-        DsButton(text = "预览选中引用（${selected.size}）", enabled = !busy && loaded, onClick = {
+        DsButton(text = stringResource(R.string.agclio_memory_ui_preview_selected, selected.size), enabled = !busy && loaded, onClick = {
             busy = true
             error = null
             preview = null
@@ -388,36 +390,36 @@ internal fun ProjectMemoryIndexPanel(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    error = failure.message ?: "无法预览知识索引。"
+                    error = failure.message ?: resources.getString(R.string.agclio_memory_ui_index_preview_failed)
                 } finally { busy = false }
             }
         })
         preview?.let { p ->
-            Text("目标：${p.target.path}", style = AgclioDesign.typography.rowSubtitle)
-            Text("原管理区块", style = AgclioDesign.typography.rowTitle)
+            Text(stringResource(R.string.agclio_memory_ui_destination, p.target.path), style = AgclioDesign.typography.rowSubtitle)
+            Text(stringResource(R.string.agclio_memory_ui_old_block), style = AgclioDesign.typography.rowTitle)
             androidx.compose.foundation.text.selection.SelectionContainer {
-                Text(p.beforeBlock ?: "无", style = AgclioDesign.typography.codeBlock)
+                Text(p.beforeBlock ?: stringResource(R.string.agclio_memory_ui_none), style = AgclioDesign.typography.codeBlock)
             }
-            Text("新的管理区块", style = AgclioDesign.typography.rowTitle)
+            Text(stringResource(R.string.agclio_memory_ui_new_block), style = AgclioDesign.typography.rowTitle)
             androidx.compose.foundation.text.selection.SelectionContainer {
-                Text(p.afterBlock ?: "移除全部已发布引用", style = AgclioDesign.typography.codeBlock)
+                Text(p.afterBlock ?: stringResource(R.string.agclio_memory_ui_remove_all), style = AgclioDesign.typography.codeBlock)
             }
             p.registration?.let {
-                Text("追加原生 instructions 注册：${it.path}", style = AgclioDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.agclio_memory_ui_append_native, it.path), style = AgclioDesign.typography.rowSubtitle)
                 Text(".opencode/agclio-project-memory.md", style = AgclioDesign.typography.codeBlock)
             }
-            DsButton(text = "确认发布", enabled = !busy && p.hasChanges, onClick = { confirm = true })
+            DsButton(text = stringResource(R.string.agclio_memory_ui_publish_confirm), enabled = !busy && p.hasChanges, onClick = { confirm = true })
         }
-        if (busy) DsLoadingRow("正在核对原生索引及记忆文件…")
+        if (busy) DsLoadingRow(stringResource(R.string.agclio_memory_ui_verify_files))
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         saved?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
     }
     if (confirm) {
         DsConfirmDialog(
-            title = if (global) "更新全局知识索引" else "更新项目知识索引",
-            message = "以本次选中的引用替换 Agclio 管理区块。原有用户指令和记忆正文不变。空选择将移除已发布的引用；不会自动提交 Git。",
-            confirmLabel = "发布",
-            dismissLabel = "取消", confirmEnabled = !busy && loaded && preview?.hasChanges == true,
+            title = if (global) stringResource(R.string.agclio_memory_ui_update_global_title) else stringResource(R.string.agclio_memory_ui_update_project_title),
+            message = stringResource(R.string.agclio_memory_ui_publish_warning),
+            confirmLabel = stringResource(R.string.agclio_memory_ui_publish),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !busy && loaded && preview?.hasChanges == true,
             onDismiss = { confirm = false },
             onConfirm = {
                 confirm = false
@@ -428,14 +430,14 @@ internal fun ProjectMemoryIndexPanel(
                     scope.launch {
                         try {
                             val result = distributor.publish(p)
-                            saved = "已更新 ${result.path}；后续原生会话按 CLI 规则加载。"
+                            saved = resources.getString(R.string.agclio_memory_ui_saved_index, result.path)
                             preview = null
                             missingRefs = 0
                             revision++
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            error = failure.message ?: "发布失败，请重新预览。"
+                            error = failure.message ?: resources.getString(R.string.agclio_memory_ui_publish_failed)
                             preview = null
                         } finally { busy = false }
                     }
