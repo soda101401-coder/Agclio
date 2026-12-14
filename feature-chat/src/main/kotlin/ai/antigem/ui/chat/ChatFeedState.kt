@@ -242,6 +242,38 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
     return feedItems
 }
 
+private val CHAT_LEADING_SLASH_CMD_REGEX = Regex("""^/([A-Za-z][A-Za-z0-9_-]*)(?:\s|$)""")
+
+/**
+ * Unified fallback run status for slash commands across all agent backends (AGY, Codex, Claude,
+ * DeepSeek/DSH, OpenCode, ACP, Paseo). Never overrides an explicit backend label or active tool phase.
+ */
+internal fun applySlashCommandRunStatus(
+    snapshot: ai.antigem.domain.model.AgentRunSnapshot,
+    messages: List<ChatMessage>,
+): ai.antigem.domain.model.AgentRunSnapshot {
+    if (!snapshot.isActive || snapshot.label.isNotBlank()) return snapshot
+    val turnStartIndex = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
+    if (turnStartIndex < 0) return snapshot
+    val firstLine = messages[turnStartIndex].content.trimStart().lineSequence().firstOrNull()?.trim() ?: return snapshot
+    val slashCmd = CHAT_LEADING_SLASH_CMD_REGEX.find(firstLine)?.groupValues?.get(1)?.lowercase() ?: return snapshot
+    val hasAssistantText = messages.subList(turnStartIndex + 1, messages.size)
+        .any { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
+    return when {
+        slashCmd == "compact" && !hasAssistantText && snapshot.phase in setOf(
+            ai.antigem.domain.model.AgentRunPhase.QUEUED,
+            ai.antigem.domain.model.AgentRunPhase.WAITING_MODEL,
+            ai.antigem.domain.model.AgentRunPhase.THINKING,
+            ai.antigem.domain.model.AgentRunPhase.GENERATING,
+        ) -> snapshot.copy(phase = ai.antigem.domain.model.AgentRunPhase.COMPACTING)
+        slashCmd != "compact" && snapshot.phase in setOf(
+            ai.antigem.domain.model.AgentRunPhase.QUEUED,
+            ai.antigem.domain.model.AgentRunPhase.WAITING_MODEL,
+        ) -> snapshot.copy(label = "正在执行 /$slashCmd")
+        else -> snapshot
+    }
+}
+
 /** The send state can update before the asynchronously projected chat rows. */
 internal fun isLatestTurnInFeed(messages: List<ChatMessage>, feedItems: List<ChatFeedItem>): Boolean {
     val userMessage = messages.lastOrNull { it.role == MessageRole.USER && !it.isSupplement } ?: return true

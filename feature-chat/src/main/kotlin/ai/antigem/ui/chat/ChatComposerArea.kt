@@ -284,12 +284,13 @@ internal fun ChatComposerArea(
             }
             else -> AgentRunPhase.IDLE
         }
-        val snapshot = runSnapshot?.takeUnless { it.phase == AgentRunPhase.IDLE }
+        val rawSnapshot = runSnapshot?.takeUnless { it.phase == AgentRunPhase.IDLE }
             ?: AgentRunSnapshot(
                 conversationId = conversationId.orEmpty(),
                 agent = currentConv?.agent ?: AgentKind.AGY,
                 phase = fallbackPhase,
             )
+        val snapshot = applySlashCommandRunStatus(rawSnapshot, messages)
         var sawActive by remember(conversationId) { mutableStateOf(false) }
         var showTerminal by remember(conversationId) { mutableStateOf(false) }
         LaunchedEffect(conversationId, snapshot.phase) {
