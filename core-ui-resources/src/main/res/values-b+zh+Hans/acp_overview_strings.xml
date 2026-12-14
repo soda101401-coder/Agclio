@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_overview_native">原生</string>
+    <string name="agclio_acp_overview_transport">连接方式</string>
+    <string name="agclio_acp_overview_probe_failed">ACP 检测失败</string>
+    <string name="agclio_acp_overview_registry_count">官方目录：%1$d</string>
+    <string name="agclio_acp_overview_offline_catalog">离线目录</string>
+    <string name="agclio_acp_overview_local_count">本机：%1$d</string>
+    <string name="agclio_acp_overview_local_unavailable">本机未就绪</string>
+    <string name="agclio_acp_overview_refreshed">已刷新：%1$s · %2$s</string>
+    <string name="agclio_acp_overview_title">ACP 智能体</string>
+    <string name="agclio_acp_overview_counts">已安装：%1$d · 官方目录：%2$d</string>
+    <string name="agclio_acp_overview_install_linux">请先在「系统与环境」中安装 Linux。</string>
+    <string name="agclio_acp_overview_node_ready">Node.js 已就绪</string>
+    <string name="agclio_acp_overview_node_missing">缺少 Node.js</string>
+    <string name="agclio_acp_overview_uv_ready">uv 已就绪</string>
+    <string name="agclio_acp_overview_uv_missing">缺少 uv</string>
+    <string name="agclio_acp_overview_add">添加自定义智能体</string>
+    <string name="agclio_acp_overview_syncing">正在刷新…</string>
+    <string name="agclio_acp_overview_refresh">刷新智能体</string>
+    <string name="agclio_acp_overview_cancel_node">取消安装 Node.js</string>
+    <string name="agclio_acp_overview_install_node">安装 Node.js</string>
+    <string name="agclio_acp_overview_node_detail">npx 智能体需要 Node.js</string>
+    <string name="agclio_acp_overview_cancel_uv">取消安装 uv</string>
+    <string name="agclio_acp_overview_install_uv">安装 uv</string>
+    <string name="agclio_acp_overview_uv_detail">uvx 智能体需要 uv</string>
+    <string name="agclio_acp_overview_guide">指南</string>
+    <string name="agclio_acp_overview_alpine_guide">Alpine 不能运行仅支持 glibc 的智能体。要使用它们，请切换到 Ubuntu 或 Debian。</string>
+</resources>

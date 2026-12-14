@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_overview_native">Native</string>
+    <string name="agclio_acp_overview_transport">Connection mode</string>
+    <string name="agclio_acp_overview_probe_failed">ACP check failed</string>
+    <string name="agclio_acp_overview_registry_count">Official: %1$d</string>
+    <string name="agclio_acp_overview_offline_catalog">Offline catalog</string>
+    <string name="agclio_acp_overview_local_count">Local: %1$d</string>
+    <string name="agclio_acp_overview_local_unavailable">Local check unavailable</string>
+    <string name="agclio_acp_overview_refreshed">Refreshed: %1$s · %2$s</string>
+    <string name="agclio_acp_overview_title">ACP agents</string>
+    <string name="agclio_acp_overview_counts">Installed: %1$d · Official: %2$d</string>
+    <string name="agclio_acp_overview_install_linux">Install Linux in System &amp; environment first.</string>
+    <string name="agclio_acp_overview_node_ready">Node.js ready</string>
+    <string name="agclio_acp_overview_node_missing">Node.js missing</string>
+    <string name="agclio_acp_overview_uv_ready">uv ready</string>
+    <string name="agclio_acp_overview_uv_missing">uv missing</string>
+    <string name="agclio_acp_overview_add">Add custom agent</string>
+    <string name="agclio_acp_overview_syncing">Refreshing…</string>
+    <string name="agclio_acp_overview_refresh">Refresh agents</string>
+    <string name="agclio_acp_overview_cancel_node">Cancel Node.js install</string>
+    <string name="agclio_acp_overview_install_node">Install Node.js</string>
+    <string name="agclio_acp_overview_node_detail">Required for npx agents</string>
+    <string name="agclio_acp_overview_cancel_uv">Cancel uv install</string>
+    <string name="agclio_acp_overview_install_uv">Install uv</string>
+    <string name="agclio_acp_overview_uv_detail">Required for uvx agents</string>
+    <string name="agclio_acp_overview_guide">Guide</string>
+    <string name="agclio_acp_overview_alpine_guide">Alpine cannot run glibc-only agents. Switch to Ubuntu or Debian to use them.</string>
+</resources>

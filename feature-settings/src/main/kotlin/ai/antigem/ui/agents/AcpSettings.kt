@@ -16,19 +16,20 @@ import ai.antigem.data.local.SharedTools
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.ComponentTransferProgress
 import ai.antigem.ui.settings.SettingsContentCard
-import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.SettingsSwitch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +41,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,7 +59,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -119,8 +118,9 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
     val preferences = remember(context) { AcpPreferences.get(context) }
     val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
     val builtIn = AcpPreferences.builtIn(agent)
+    val nativeLabel = stringResource(R.string.agclio_acp_overview_native)
     val options = buildList {
-        add("" to "原生")
+        add("" to nativeLabel)
         if (builtIn != null) add("acp" to "ACP")
     }
     if (options.size <= 1) return
@@ -150,29 +150,22 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
 
     DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "传输模式",
-                style = AgclioDesign.typography.rowTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(12.dp))
-            DsSlidingSelector(
-                options = options.map { (id, label) -> DsSegmentOption(id, label) },
-                selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
-                onSelect = { id ->
-                    preferences.select(agent, id)
-                    selected = id
-                    if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
-                },
-                style = DsSlidingSelectorStyle.HighContrast,
-                equalWidth = false,
-            )
-        }
+        Text(
+            text = stringResource(R.string.agclio_acp_overview_transport),
+            style = AgclioDesign.typography.rowTitle,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        DsAdaptiveSlidingSelector(
+            options = options.map { (id, label) -> DsSegmentOption(id, label) },
+            selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
+            onSelect = { id ->
+                preferences.select(agent, id)
+                selected = id
+                if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
+            },
+            style = DsSlidingSelectorStyle.HighContrast,
+        )
         val guide = builtInAcpDownloadInfo(agent)
         val showMissingNotice = selected == "acp" && builtInInstalled == false &&
             !(agent == AgentKind.AGY && managedAgy) && guide != null
@@ -256,7 +249,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                status = failure.message ?: "ACP 检测失败"
+                status = failure.message ?: context.getString(R.string.agclio_acp_overview_probe_failed)
             } finally {
                 checking = false
             }
@@ -291,12 +284,14 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         } else {
             initialLocalResult
         }
-        val source = if (catalogResult.registryAvailable) "官方目录 ${catalogResult.catalog.size} 个" else "离线预设"
+        val source = if (catalogResult.registryAvailable) {
+            context.getString(R.string.agclio_acp_overview_registry_count, catalogResult.catalog.size)
+        } else context.getString(R.string.agclio_acp_overview_offline_catalog)
         val localSummary = finalLocalResult.fold(
-            onSuccess = { "本机 ${it.size} 个" },
-            onFailure = { "本机未就绪" },
+            onSuccess = { context.getString(R.string.agclio_acp_overview_local_count, it.size) },
+            onFailure = { context.getString(R.string.agclio_acp_overview_local_unavailable) },
         )
-        "已刷新：$localSummary · $source"
+        context.getString(R.string.agclio_acp_overview_refreshed, localSummary, source)
     }
 
     LaunchedEffect(currentRuntime.id) {
@@ -336,22 +331,16 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         )
     }
 
-    // Slot 1: Top status overview (zero piled buttons)
-    SettingsSection(
-        footer = if (runtimeReady && isMusl) {
-            "当前为 Alpine (musl) 环境，仅支持 glibc 的二进制智能体将自动标灰；切换到 Ubuntu / Debian 可解锁全部 45 个 ARM64 智能体。"
-        } else null
-    ) {
-        SettingsContentCard {
+    SettingsContentCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "ACP 智能体扩展",
+                    text = stringResource(R.string.agclio_acp_overview_title),
                     style = AgclioDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "已安装 ${providers.size} 个 · 官方目录 ${catalog.size} 个",
+                    text = stringResource(R.string.agclio_acp_overview_counts, providers.size, catalog.size),
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -360,13 +349,9 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val libcLabel = if (isMusl) "musl" else "glibc"
                 val envSummary = if (!runtimeReady) {
-                    "本地 Linux 环境未就绪，请先在「系统与环境」中安装"
+                    stringResource(R.string.agclio_acp_overview_install_linux)
                 } else {
-                    buildList {
-                        add("$runtimeLabel · $libcLabel")
-                        add(if (hasNode) "Node.js 已就绪" else "缺 Node.js")
-                        add(if (hasUv) "uv 已就绪" else "缺 uv")
-                    }.joinToString(" · ")
+                    "$runtimeLabel · $libcLabel"
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -385,8 +370,16 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                         text = envSummary,
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (runtimeReady) {
+                    Text(
+                        text = listOf(
+                            stringResource(if (hasNode) R.string.agclio_acp_overview_node_ready else R.string.agclio_acp_overview_node_missing),
+                            stringResource(if (hasUv) R.string.agclio_acp_overview_uv_ready else R.string.agclio_acp_overview_uv_missing),
+                        ).joinToString(" · "),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (nodeToolState?.running == true) {
@@ -410,21 +403,29 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
             }
         }
-        }
     }
 
-    // Slot 2: Service & runtime actions as uniform setting rows
+    val addProviderLabel = stringResource(R.string.agclio_acp_overview_add)
+    val refreshLabel = stringResource(if (checking) R.string.agclio_acp_overview_syncing else R.string.agclio_acp_overview_refresh)
+    val nodeLabel = stringResource(
+        if (nodeToolState?.running == true) R.string.agclio_acp_overview_cancel_node else R.string.agclio_acp_overview_install_node
+    )
+    val uvLabel = stringResource(
+        if (uvToolState?.running == true) R.string.agclio_acp_overview_cancel_uv else R.string.agclio_acp_overview_install_uv
+    )
+    val nodeDetail = stringResource(R.string.agclio_acp_overview_node_detail)
+    val uvDetail = stringResource(R.string.agclio_acp_overview_uv_detail)
     val topActions = buildList {
         add(
             AcpRowAction(
-                title = "添加自定义智能体",
+                title = addProviderLabel,
                 icon = DsRoundedIcons.Add,
                 onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
             )
         )
         add(
             AcpRowAction(
-                title = if (checking) "正在同步目录与本机…" else "刷新目录与本机",
+                title = refreshLabel,
                 icon = DsRoundedIcons.Refresh,
                 enabled = !checking,
                 onClick = {
@@ -438,8 +439,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             val nodeBusy = nodeToolState?.running == true
             add(
                 AcpRowAction(
-                    title = if (nodeBusy) "取消安装 Node.js" else "一键安装 Node.js",
-                    subtitle = if (nodeBusy) "点击中止下载与解压" else "用于运行 npx / Node 类 ACP 智能体",
+                    title = nodeLabel,
+                    subtitle = nodeDetail.takeUnless { nodeBusy },
                     icon = DsRoundedIcons.Download,
                     onClick = {
                         if (nodeBusy) SharedTools.cancel(SharedTool.NODE)
@@ -452,8 +453,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             val uvBusy = uvToolState?.running == true
             add(
                 AcpRowAction(
-                    title = if (uvBusy) "取消安装 uv" else "一键安装 uv",
-                    subtitle = if (uvBusy) "点击中止下载与解压" else "用于运行 uvx / Python 类 ACP 智能体",
+                    title = uvLabel,
+                    subtitle = uvDetail.takeUnless { uvBusy },
                     icon = DsRoundedIcons.Download,
                     onClick = {
                         if (uvBusy) SharedTools.cancel(SharedTool.UV)
@@ -520,6 +521,19 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         onOpenAccount = { accountTarget = it },
         onDelete = { deleting = it },
     )
+
+    if (runtimeReady && isMusl) {
+        var showGuide by remember { mutableStateOf(false) }
+        DsDisclosureHeader(
+            title = stringResource(R.string.agclio_acp_overview_guide),
+            expanded = showGuide,
+            onToggle = { showGuide = !showGuide },
+            compact = true,
+        )
+        DsExpandableContent(expanded = showGuide) {
+            SettingsSectionFooter(text = stringResource(R.string.agclio_acp_overview_alpine_guide))
+        }
+    }
 
     val detailProvider = detailProviderId?.let { id -> providers.firstOrNull { it.id == id } }
     if (detailProvider != null) {
