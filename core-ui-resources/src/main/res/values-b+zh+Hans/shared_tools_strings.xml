@@ -24,4 +24,7 @@
     <string name="shared_tools_sdk_pending">待完善</string>
     <string name="shared_tools_cached_downloads">下载缓存 · %1$s</string>
     <string name="shared_tools_online_installed">已安装</string>
+    <string name="cli_updates_available_title">有 CLI 更新</string>
+    <string name="cli_updates_review">查看更新</string>
+    <string name="cli_updates_version_range">%1$s → %2$s</string>
 </resources>

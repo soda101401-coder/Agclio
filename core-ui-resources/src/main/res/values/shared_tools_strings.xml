@@ -24,4 +24,7 @@
     <string name="shared_tools_sdk_pending">Incomplete</string>
     <string name="shared_tools_cached_downloads">Download cache · %1$s</string>
     <string name="shared_tools_online_installed">Installed</string>
+    <string name="cli_updates_available_title">CLI updates available</string>
+    <string name="cli_updates_review">View updates</string>
+    <string name="cli_updates_version_range">%1$s → %2$s</string>
 </resources>

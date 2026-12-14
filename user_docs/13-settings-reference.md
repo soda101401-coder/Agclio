@@ -8,7 +8,7 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 | **Chat** | Message display, execution records, history grouping, charts and diagrams. Under **Notifications & Feedback**, switch **Live updates and Dynamic Island** on or off. Regular notifications remain available. Android and Xiaomi control eligibility. |
 | **Where agents run** | Choose independent Linux on this phone or [connect to a server](12-server-mode-and-remote-access.md). |
 | **Agents & ACP** | Enable Agents and configure the protocol or a custom ACP Provider. Sign in and manage models on the relevant Agent page. |
-| **Components & tools** | Install or update shared tools for compatible independent Linux environments. |
+| **Components & tools** | Install or update tools for compatible Linux environments. Checking an installed CLI shows confirmed updates in a bottom sheet; review them in the same CLI list. Updates are not installed automatically. |
 | **Shared extensions** | [MCP servers](09-mcp-servers-and-tools.md) and [skills](10-plugins-and-skills.md) assigned to selected Agents. Per-Agent configuration stays separate. |
 | **Terminal** | Font, cursor, colors and [SSH terminal sessions](05-terminal-and-shell.md). |
 | **GitHub** | [CLI sign-in, repositories and Git identity](08-github-integration.md). |
