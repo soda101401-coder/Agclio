@@ -1,5 +1,6 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshConfigurableProvider
 import ai.antigem.protocol.dsh.DshCredentialInfo
@@ -17,7 +18,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -44,8 +45,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -118,6 +120,7 @@ internal fun EditProviderSubPage(
     onError: (String) -> Unit,
     onCancel: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var apiKeyDraft by remember(row.entry.provider) { mutableStateOf("") }
     var baseUrlDraft by remember(row.entry.provider) { mutableStateOf(row.currentBaseUrl.orEmpty()) }
@@ -130,11 +133,11 @@ internal fun EditProviderSubPage(
         val trimmedKey = apiKeyDraft.trim()
         val trimmedUrl = baseUrlDraft.trim()
         if (trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey)) {
-            onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
+            onError(context.getString(R.string.agclio_dsh_models_invalid_key))
             return
         }
         if (trimmedUrl.isNotEmpty() && !isValidHttpUrl(trimmedUrl)) {
-            onError("Base URL 必须以 http:// 或 https:// 开头")
+            onError(context.getString(R.string.agclio_dsh_models_invalid_url))
             return
         }
         val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
@@ -168,29 +171,29 @@ internal fun EditProviderSubPage(
             var errMsg: String? = null
             if (ops.isNotEmpty()) {
                 backend.mutateSettings(row.entry.settingsNs, ops, namespace.revision)
-                    .onFailure { errMsg = it.message ?: "保存提供方配置失败" }
+                    .onFailure { errMsg = it.message ?: context.getString(R.string.agclio_dsh_models_write_failed) }
             }
             if (errMsg == null && trimmedKey.isNotEmpty()) {
                 backend.setCredential(keyRef, trimmedKey)
-                    .onFailure { errMsg = it.message ?: "更新 API Key 失败" }
+                    .onFailure { errMsg = it.message ?: context.getString(R.string.agclio_dsh_models_save_key_failed) }
             }
             onBusyChange(false)
             if (errMsg != null) onError(errMsg!!)
-            else onSuccess("已更新「${row.entry.displayName}」")
+            else onSuccess(context.getString(R.string.agclio_dsh_models_updated, row.entry.displayName))
         }
     }
 
     val credentialSummary = when {
         row.credential?.configured == true -> buildString {
-            append(row.credential.masked?.takeIf { it.isNotBlank() } ?: "已配置")
+            append(row.credential.masked?.takeIf { it.isNotBlank() } ?: stringResource(R.string.agclio_dsh_models_key_ready))
             row.credential.source?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
         }
-        row.active -> "已就绪（内置/登录鉴权）"
-        else -> "未配置"
+        row.active -> stringResource(R.string.agclio_dsh_models_builtin_auth)
+        else -> stringResource(R.string.agclio_dsh_models_key_missing)
     }
 
     SettingsSubPage(
-        title = "配置 · ${row.entry.displayName}",
+        title = stringResource(R.string.agclio_dsh_models_edit_provider_title, row.entry.displayName),
         onBack = { if (!busy) onCancel() },
         onSave = { saveChanges() },
         canSave = !busy
@@ -200,44 +203,44 @@ internal fun EditProviderSubPage(
                 text = msg,
                 icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                actionLabel = "关闭",
+                actionLabel = stringResource(R.string.agclio_dsh_models_close),
                 onAction = onDismissFeedback
             )
         }
 
-        SettingsSection(title = "提供方信息") {
+        SettingsSection(title = stringResource(R.string.agclio_dsh_models_info)) {
             val infoRows = buildList {
-                add(SettingsKeyValueItem("路由 ID", row.entry.provider, monospace = true))
+                add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_route), row.entry.provider, monospace = true))
                 if (row.entry.settingsNs.isNotBlank()) {
-                    add(SettingsKeyValueItem("配置命名空间", row.entry.settingsNs, monospace = true))
+                    add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_namespace), row.entry.settingsNs, monospace = true))
                 }
-                add(SettingsKeyValueItem("凭证状态", credentialSummary))
+                add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_credential_state), credentialSummary))
                 row.entry.defaultBaseURL?.takeIf { it.isNotBlank() }?.let { url ->
-                    add(SettingsKeyValueItem("默认端点", url, monospace = true))
+                    add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_default_endpoint), url, monospace = true))
                 }
             }
             SettingsKeyValueCard(rows = infoRows)
         }
 
-        SettingsSection(title = "连接与鉴权") {
+        SettingsSection(title = stringResource(R.string.agclio_dsh_models_connection)) {
             SettingsContentCard {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (row.entry.declared) {
                         DsTextField(
                             value = displayNameDraft,
                             onValueChange = { displayNameDraft = it },
-                            label = "显示名称",
+                            label = stringResource(R.string.agclio_dsh_models_display_name_edit),
                             singleLine = true,
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                "接口协议",
+                                stringResource(R.string.agclio_dsh_models_protocol),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            DsSlidingSelector(
+                            DsAdaptiveSlidingSelector(
                                 options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
                                 selected = protocolDraft,
                                 onSelect = { protocolDraft = it },
@@ -250,13 +253,13 @@ internal fun EditProviderSubPage(
                     DsPasswordField(
                         value = apiKeyDraft,
                         onValueChange = { apiKeyDraft = it },
-                        label = if (row.credential?.configured == true) "更新 API Key" else "API Key",
-                        showDescription = "显示密钥",
-                        hideDescription = "隐藏密钥",
+                        label = if (row.credential?.configured == true) stringResource(R.string.agclio_dsh_models_update_key) else "API Key",
+                        showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                        hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
                         supportingText = if (row.credential?.configured == true) {
-                            "留空保持当前密钥（${row.credential.masked ?: "已保存"}）"
+                            stringResource(R.string.agclio_dsh_models_keep_key)
                         } else {
-                            "粘贴新的 API Key，将写入本机安全存储"
+                            stringResource(R.string.agclio_dsh_models_key_storage)
                         },
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
@@ -266,7 +269,7 @@ internal fun EditProviderSubPage(
                         value = baseUrlDraft,
                         onValueChange = { baseUrlDraft = it },
                         label = "Base URL",
-                        placeholder = row.entry.defaultBaseURL ?: "留空使用默认端点",
+                        placeholder = row.entry.defaultBaseURL ?: stringResource(R.string.agclio_dsh_models_default_url),
                         singleLine = true,
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
@@ -291,20 +294,19 @@ internal fun EditProviderSubPage(
                     )
                     onBusyChange(false)
                     res.onSuccess { list ->
-                        if (list.isEmpty()) onError("端点未返回模型列表")
+                        if (list.isEmpty()) onError(context.getString(R.string.agclio_dsh_models_fetch_empty))
                         else modelsDraft = mergeDiscoveredModels(modelsDraft, list)
                     }.onFailure { err ->
-                        onError(err.message ?: "拉取模型列表失败")
+                        onError(err.message ?: context.getString(R.string.agclio_dsh_models_fetch_failed))
                     }
                 }
             }
         )
 
         if (row.credential?.configured == true && row.credential.writable) {
-            SettingsSection(title = "危险操作") {
+            SettingsSection(title = stringResource(R.string.agclio_dsh_models_danger)) {
                 DsDangerRow(
-                    label = "清除 API Key",
-                    detail = "需确认",
+                    label = stringResource(R.string.agclio_dsh_models_clear_key),
                     enabled = !busy,
                     onClick = { confirmClearKey = true },
                 )
@@ -314,10 +316,10 @@ internal fun EditProviderSubPage(
 
     if (confirmClearKey) {
         DsConfirmDialog(
-            title = "清除 API Key？",
-            message = "将从本机安全存储中移除「${row.entry.displayName}」的 API Key。",
-            confirmLabel = "清除",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_dsh_models_clear_key_title),
+            message = stringResource(R.string.agclio_dsh_models_clear_warning, row.entry.displayName),
+            confirmLabel = stringResource(R.string.agclio_dsh_models_clear),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { confirmClearKey = false },
             onConfirm = {
@@ -327,8 +329,8 @@ internal fun EditProviderSubPage(
                     val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
                     val res = backend.unsetCredential(keyRef)
                     onBusyChange(false)
-                    res.onSuccess { onSuccess("已清除「${row.entry.displayName}」的 API Key") }
-                        .onFailure { err -> onError(err.message ?: "清除 API Key 失败") }
+                    res.onSuccess { onSuccess(context.getString(R.string.agclio_dsh_models_cleared, row.entry.displayName)) }
+                        .onFailure { err -> onError(err.message ?: context.getString(R.string.agclio_dsh_models_clear_failed)) }
                 }
             }
         )
@@ -343,22 +345,20 @@ internal fun ModelListSection(
     onDiscover: () -> Unit
 ) {
     SettingsSection(
-        title = "模型列表（${models.size}）",
-        footer = if (models.isEmpty()) "暂未添加自定义模型；留空时将使用该提供方的默认模型目录。" else null
+        title = stringResource(R.string.agclio_dsh_models_models_count, models.size),
+        footer = if (models.isEmpty()) stringResource(R.string.agclio_dsh_models_default_catalog) else null
     ) {
         DsSettingsGroup(2) { idx ->
             when (idx) {
                 0 -> DsSettingsRow(
-                    title = "拉取模型列表",
-                    subtitle = "从当前端点自动探测可用模型",
+                    title = stringResource(R.string.agclio_dsh_models_fetch),
                     icon = DsRoundedIcons.Download,
                     showChevron = true,
                     enabled = !busy,
                     onClick = onDiscover
                 )
                 else -> DsSettingsRow(
-                    title = "手动添加模型",
-                    subtitle = "新增自定义模型 ID、上下文窗口与输出上限",
+                    title = stringResource(R.string.agclio_dsh_models_add_model),
                     icon = DsRoundedIcons.Add,
                     showChevron = true,
                     enabled = !busy,
@@ -380,15 +380,13 @@ internal fun ModelListSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = row.name.ifBlank { row.id }.ifBlank { "模型 #${idx + 1}" },
+                                text = row.name.ifBlank { row.id }.ifBlank { stringResource(R.string.agclio_dsh_models_model_index, idx + 1) },
                                 style = AgclioDesign.typography.rowTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             DsIconButton(
                                 icon = DsRoundedIcons.Delete,
-                                label = "删除模型",
+                                label = stringResource(R.string.agclio_dsh_models_delete_model),
                                 tint = MaterialTheme.colorScheme.error,
                                 enabled = !busy,
                                 onClick = { onModelsChange(models.filterIndexed { i, _ -> i != idx }) },
@@ -399,8 +397,8 @@ internal fun ModelListSection(
                             onValueChange = { next ->
                                 onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(id = next) else m })
                             },
-                            label = "模型 ID",
-                            placeholder = "如 gpt-4.1 / claude-sonnet-4-6",
+                            label = stringResource(R.string.agclio_dsh_models_model_id),
+                            placeholder = "gpt-4.1",
                             singleLine = true,
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
@@ -410,39 +408,38 @@ internal fun ModelListSection(
                             onValueChange = { next ->
                                 onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(name = next) else m })
                             },
-                            label = "显示名称（可选）",
-                            placeholder = "在模型选择器中展示的名称",
+                            label = stringResource(R.string.agclio_dsh_models_display_name),
                             singleLine = true,
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             DsTextField(
                                 value = row.contextWindow,
                                 onValueChange = { next ->
                                     onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(contextWindow = next) else m })
                                 },
-                                label = "上下文窗口",
-                                placeholder = "如 128000",
+                                label = stringResource(R.string.agclio_dsh_models_context_tokens),
+                                placeholder = "128000",
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth()
                             )
                             DsTextField(
                                 value = row.maxTokens,
                                 onValueChange = { next ->
                                     onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(maxTokens = next) else m })
                                 },
-                                label = "最大输出 Tokens",
-                                placeholder = "可选，如 8192",
+                                label = stringResource(R.string.agclio_dsh_models_output_tokens),
+                                placeholder = "8192",
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                         DsHairlineDivider()
@@ -457,7 +454,8 @@ internal fun ModelListSection(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                "支持图片输入（Vision）",
+                                stringResource(R.string.agclio_dsh_models_images),
+                                modifier = Modifier.weight(1f),
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurface
                             )

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_dsh_models_builtin_auth">已就绪（内置或已登录）</string>
+    <string name="agclio_dsh_models_info">提供方信息</string>
+    <string name="agclio_dsh_models_namespace">配置命名空间</string>
+    <string name="agclio_dsh_models_credential_state">凭证状态</string>
+    <string name="agclio_dsh_models_default_endpoint">默认端点</string>
+    <string name="agclio_dsh_models_display_name_edit">显示名称</string>
+    <string name="agclio_dsh_models_update_key">更新 API Key</string>
+    <string name="agclio_dsh_models_keep_key">留空保留当前密钥。</string>
+    <string name="agclio_dsh_models_danger">危险操作</string>
+    <string name="agclio_dsh_models_clear_key">清除 API Key</string>
+    <string name="agclio_dsh_models_clear_key_title">清除 API Key？</string>
+    <string name="agclio_dsh_models_clear">清除</string>
+    <string name="agclio_dsh_models_clear_failed">无法清除 API Key。</string>
+    <string name="agclio_dsh_models_updated">已更新「%1$s」。</string>
+    <string name="agclio_dsh_models_edit_provider_title">配置 %1$s</string>
+    <string name="agclio_dsh_models_clear_warning">将从本机安全存储中移除「%1$s」的 API Key。</string>
+    <string name="agclio_dsh_models_cleared">已清除「%1$s」的 API Key。</string>
+    <string name="agclio_dsh_models_models_count">模型（%1$d）</string>
+    <string name="agclio_dsh_models_default_catalog">留空使用提供方默认模型。</string>
+    <string name="agclio_dsh_models_fetch">拉取模型</string>
+    <string name="agclio_dsh_models_add_model">手动添加模型</string>
+    <string name="agclio_dsh_models_delete_model">删除模型</string>
+    <string name="agclio_dsh_models_model_id">模型 ID</string>
+    <string name="agclio_dsh_models_context_tokens">上下文窗口（Tokens）</string>
+    <string name="agclio_dsh_models_output_tokens">最大输出（Tokens）</string>
+    <string name="agclio_dsh_models_images">支持图片输入</string>
+    <string name="agclio_dsh_models_model_index">模型 #%1$d</string>
+</resources>

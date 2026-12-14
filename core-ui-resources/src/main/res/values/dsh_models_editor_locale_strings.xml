@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_dsh_models_builtin_auth">Ready (built-in or signed in)</string>
+    <string name="agclio_dsh_models_info">Provider details</string>
+    <string name="agclio_dsh_models_namespace">Configuration namespace</string>
+    <string name="agclio_dsh_models_credential_state">Credential status</string>
+    <string name="agclio_dsh_models_default_endpoint">Default endpoint</string>
+    <string name="agclio_dsh_models_display_name_edit">Display name</string>
+    <string name="agclio_dsh_models_update_key">Update API key</string>
+    <string name="agclio_dsh_models_keep_key">Leave blank to keep the current key.</string>
+    <string name="agclio_dsh_models_danger">Danger zone</string>
+    <string name="agclio_dsh_models_clear_key">Clear API key</string>
+    <string name="agclio_dsh_models_clear_key_title">Clear API key?</string>
+    <string name="agclio_dsh_models_clear">Clear</string>
+    <string name="agclio_dsh_models_clear_failed">Could not clear the API key.</string>
+    <string name="agclio_dsh_models_updated">Updated %1$s.</string>
+    <string name="agclio_dsh_models_edit_provider_title">Configure %1$s</string>
+    <string name="agclio_dsh_models_clear_warning">This removes the API key for %1$s from secure storage on this device.</string>
+    <string name="agclio_dsh_models_cleared">Cleared the API key for %1$s.</string>
+    <string name="agclio_dsh_models_models_count">Models (%1$d)</string>
+    <string name="agclio_dsh_models_default_catalog">Leave empty to use the provider default models.</string>
+    <string name="agclio_dsh_models_fetch">Fetch models</string>
+    <string name="agclio_dsh_models_add_model">Add model manually</string>
+    <string name="agclio_dsh_models_delete_model">Remove model</string>
+    <string name="agclio_dsh_models_model_id">Model ID</string>
+    <string name="agclio_dsh_models_context_tokens">Context window (tokens)</string>
+    <string name="agclio_dsh_models_output_tokens">Max output (tokens)</string>
+    <string name="agclio_dsh_models_images">Accepts images</string>
+    <string name="agclio_dsh_models_model_index">Model #%1$d</string>
+</resources>
