@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_agy_plugins_marketplace">Marketplace</string>
+    <string name="agclio_agy_plugins_installed_count">Installed (%1$d)</string>
+    <string name="agclio_agy_plugins_installed">Installed</string>
+    <string name="agclio_agy_plugins_google">Google</string>
+    <string name="agclio_agy_plugins_partners">Partners</string>
+    <string name="agclio_agy_plugins_action_failed">AGY plugin action failed.</string>
+    <string name="agclio_agy_plugins_catalog_failed">Could not load the marketplace.</string>
+    <string name="agclio_agy_plugins_syncing">Syncing AGY CLI…</string>
+    <string name="agclio_agy_plugins_search">Search plugins</string>
+    <string name="agclio_agy_plugins_loading_catalog">Loading marketplace…</string>
+    <string name="agclio_agy_plugins_no_results">No matching plugins</string>
+    <string name="agclio_agy_plugins_none">No plugins available</string>
+    <string name="agclio_agy_plugins_disabled">Disabled</string>
+    <string name="agclio_agy_plugins_installing">Installing…</string>
+    <string name="agclio_agy_plugins_install_github">Install from GitHub</string>
+    <string name="agclio_agy_plugins_install_by_name">Install by name</string>
+    <string name="agclio_agy_plugins_official_site">Open official catalog</string>
+    <string name="agclio_agy_plugins_install_feedback">Install native feedback plugin</string>
+    <string name="agclio_agy_plugins_feedback_scope">Observes only AGY chats started by this app.</string>
+    <string name="agclio_agy_plugins_not_installed">No installed plugins</string>
+    <string name="agclio_agy_plugins_enabled">Enabled</string>
+    <string name="agclio_agy_plugins_unknown">Status unknown</string>
+    <string name="agclio_agy_plugins_uninstall">Uninstall</string>
+    <string name="agclio_agy_plugins_guide">AGY CLI confirms what loads. Manage standalone skills, rules and hooks in Extensions.</string>
+    <string name="agclio_agy_plugins_install_title">Install %1$s?</string>
+    <string name="agclio_agy_plugins_install_warning">AGY CLI will install %1$s. Plugins can include MCP servers, skills, rules or hooks. Continue only if you trust the source.</string>
+    <string name="agclio_agy_plugins_feedback_title">Install AGY lifecycle feedback?</string>
+    <string name="agclio_agy_plugins_feedback_warning">This local plugin uses observation hooks to record lifecycle events, steps, tool names and errors for AGY processes started by this app. It does not replace hooks, add prompts or grant permissions.</string>
+    <string name="agclio_agy_plugins_install_google">Install Google plugin</string>
+    <string name="agclio_agy_plugins_install_partner">Install partner plugin</string>
+    <string name="agclio_agy_plugins_source_warning">Install from %1$s. Plugins may run hooks and add MCP servers or agents. Check the source and permissions first.</string>
+    <string name="agclio_agy_plugins_plugin_name">Official plugin name</string>
+    <string name="agclio_agy_plugins_enable_title">Enable %1$s?</string>
+    <string name="agclio_agy_plugins_disable_title">Disable %1$s?</string>
+    <string name="agclio_agy_plugins_uninstall_title">Uninstall %1$s?</string>
+    <string name="agclio_agy_plugins_enable_warning">Plugin tools and agents may use more quota.</string>
+    <string name="agclio_agy_plugins_cli_change">AGY CLI updates its native plugin settings.</string>
+    <string name="agclio_agy_plugins_enable">Enable</string>
+    <string name="agclio_agy_plugins_disable">Disable</string>
+</resources>

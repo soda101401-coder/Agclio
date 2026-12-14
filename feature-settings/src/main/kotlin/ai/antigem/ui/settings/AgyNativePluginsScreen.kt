@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyMarketplacePlugin
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyNativePluginSnapshot
@@ -23,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -82,7 +84,7 @@ internal fun AgyNativePluginsScreen() {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    error = failure.message ?: "AGY 插件操作失败。"
+                    error = failure.message ?: context.getString(R.string.agclio_agy_plugins_action_failed)
                 } finally {
                     installingPluginName = null
                 }
@@ -102,7 +104,7 @@ internal fun AgyNativePluginsScreen() {
             throw cancelled
         } catch (failure: Exception) {
             if (catalogs[browseMarketplace].isNullOrEmpty()) {
-                catalogError = failure.message ?: "加载官方插件市场失败。"
+                catalogError = failure.message ?: context.getString(R.string.agclio_agy_plugins_catalog_failed)
             }
         } finally {
             catalogLoading = false
@@ -115,18 +117,14 @@ internal fun AgyNativePluginsScreen() {
         snapshot?.plugins.orEmpty().associateBy { it.name }
     }
     val installedCount = snapshot?.plugins?.size
-    val tabOptions = remember(installedCount) {
-        listOf(
-            DsSegmentOption(0, "插件市场"),
-            DsSegmentOption(1, if (installedCount != null) "已安装 ($installedCount)" else "已安装")
-        )
-    }
-    val marketplaceOptions = remember {
-        listOf(
-            DsSegmentOption(AgyPluginMarketplace.GOOGLE, "Google 官方"),
-            DsSegmentOption(AgyPluginMarketplace.PARTNER, "合作伙伴")
-        )
-    }
+    val tabOptions = listOf(
+        DsSegmentOption(0, stringResource(R.string.agclio_agy_plugins_marketplace)),
+        DsSegmentOption(1, installedCount?.let { stringResource(R.string.agclio_agy_plugins_installed_count, it) } ?: stringResource(R.string.agclio_agy_plugins_installed)),
+    )
+    val marketplaceOptions = listOf(
+        DsSegmentOption(AgyPluginMarketplace.GOOGLE, stringResource(R.string.agclio_agy_plugins_google)),
+        DsSegmentOption(AgyPluginMarketplace.PARTNER, stringResource(R.string.agclio_agy_plugins_partners)),
+    )
 
     Column(
         Modifier
@@ -134,23 +132,22 @@ internal fun AgyNativePluginsScreen() {
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.GroupSpacing),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        DsSlidingSelector(
+        DsAdaptiveSlidingSelector(
             options = tabOptions,
             selected = selectedTab,
             onSelect = { selectedTab = it },
-            equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast,
             modifier = Modifier.fillMaxWidth()
         )
 
         if (busy) DsLoadingRow(
-            label = installingPluginName?.let { "正在安装 $it…" } ?: "正在同步 AGY CLI…"
+            label = installingPluginName?.let { stringResource(R.string.component_transfer_installing_named, it) } ?: stringResource(R.string.agclio_agy_plugins_syncing)
         )
         error?.let {
             DsHintBanner(
                 text = it,
                 tone = DsStatusTone.DANGER,
-                actionLabel = "重试",
+                actionLabel = stringResource(R.string.chat_screen_retry),
                 onAction = { if (!busy) perform { manager.inspect() } }
             )
         }
@@ -166,19 +163,17 @@ internal fun AgyNativePluginsScreen() {
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
             ) {
-            DsSlidingSelector(
+            DsAdaptiveSlidingSelector(
                 options = marketplaceOptions,
                 selected = browseMarketplace,
                 onSelect = { browseMarketplace = it },
-                equalWidth = true,
                 size = DsSlidingSelectorSize.Compact,
                 modifier = Modifier.fillMaxWidth()
             )
             DsTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                label = "搜索官方插件",
-                placeholder = "按名称、功能或关键词筛选…",
+                label = stringResource(R.string.agclio_agy_plugins_search),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -202,13 +197,13 @@ internal fun AgyNativePluginsScreen() {
             }
 
             if (catalogLoading && currentList.isEmpty()) {
-                DsLoadingRow(label = "正在拉取 Google 官方插件市场…")
+                DsLoadingRow(label = stringResource(R.string.agclio_agy_plugins_loading_catalog))
             }
             catalogError?.let { msg ->
                 DsHintBanner(
                     text = msg,
                     tone = DsStatusTone.WARNING,
-                    actionLabel = "重试",
+                    actionLabel = stringResource(R.string.chat_screen_retry),
                     onAction = { if (!catalogLoading) catalogRefresh++ }
                 )
             }
@@ -222,7 +217,7 @@ internal fun AgyNativePluginsScreen() {
                     item(key = "empty") {
                         DsEmptyState(
                             icon = DsRoundedIcons.Skills,
-                            title = if (query.isNotEmpty()) "未找到匹配的插件" else "暂无可用插件",
+                            title = if (query.isNotEmpty()) stringResource(R.string.agclio_agy_plugins_no_results) else stringResource(R.string.agclio_agy_plugins_none),
                             kind = DsEmptyStateKind.INLINE
                         )
                     }
@@ -252,34 +247,17 @@ internal fun AgyNativePluginsScreen() {
                                     val localizedTitle = catalogText.name(item.displayName)
                                     Text(
                                         text = localizedTitle,
-                                        style = AgclioDesign.typography.rowTitle,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        style = AgclioDesign.typography.rowTitle
                                     )
-                                    val subtitle = listOfNotNull(
-                                        item.category?.let { catalogText.category(it) },
-                                        item.author,
-                                        item.version?.let { "v$it" },
-                                        item.name.takeIf { it != localizedTitle && it != item.displayName }
-                                    ).joinToString(" · ")
-                                    if (subtitle.isNotBlank()) {
-                                        Text(
-                                            text = subtitle,
-                                            style = AgclioDesign.typography.rowSubtitle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
                                 }
                                 if (installedPlugin != null) {
                                     DsStatusPill(
-                                        label = if (installedPlugin.enabled == false) "已停用" else "已安装",
+                                        label = if (installedPlugin.enabled == false) stringResource(R.string.agclio_agy_plugins_disabled) else stringResource(R.string.agclio_agy_plugins_installed),
                                         tone = if (installedPlugin.enabled == false) DsStatusTone.NEUTRAL else DsStatusTone.SUCCESS
                                     )
                                 } else {
                                     DsButton(
-                                        text = if (isInstallingThis) "安装中" else "安装",
+                                        text = if (isInstallingThis) stringResource(R.string.agclio_agy_plugins_installing) else stringResource(R.string.shared_tools_install),
                                         kind = DsButtonKind.SECONDARY,
                                         size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                                         enabled = !busy && (snapshot != null || canRunLocalCli),
@@ -287,6 +265,17 @@ internal fun AgyNativePluginsScreen() {
                                     )
                                 }
                             }
+                            val details = listOfNotNull(
+                                item.category?.let { catalogText.category(it) },
+                                item.author,
+                                item.version?.let { "v$it" },
+                                item.name.takeIf { it != catalogText.name(item.displayName) && it != item.displayName },
+                            ).joinToString(" · ")
+                            if (details.isNotBlank()) Text(
+                                text = details,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             if (item.description.isNotBlank()) {
                                 Text(
                                     text = catalogText.description(item.description),
@@ -304,22 +293,21 @@ internal fun AgyNativePluginsScreen() {
                     DsSettingsGroup(3) { index ->
                         when (index) {
                             0 -> DsSettingsRow(
-                                title = "从 GitHub / 仓库安装",
-                                subtitle = "自定义插件仓库链接或 owner/repo",
+                                title = stringResource(R.string.agclio_agy_plugins_install_github),
                                 icon = DsRoundedIcons.Add,
                                 enabled = !busy && (snapshot != null || canRunLocalCli),
                                 showChevron = true,
                                 onClick = { installFromGitHub = true }
                             )
                             1 -> DsSettingsRow(
-                                title = "按官方名称手动安装",
+                                title = stringResource(R.string.agclio_agy_plugins_install_by_name),
                                 icon = DsRoundedIcons.Add,
                                 enabled = !busy && (snapshot != null || canRunLocalCli),
                                 showChevron = true,
                                 onClick = { name = ""; marketplace = browseMarketplace; install = true }
                             )
                             else -> DsSettingsRow(
-                                title = "查看官方网页目录",
+                                title = stringResource(R.string.agclio_agy_plugins_official_site),
                                 icon = DsRoundedIcons.External,
                                 onClick = { uri.openUri("https://antigravity.google/docs/marketplace/") }
                             )
@@ -336,13 +324,11 @@ internal fun AgyNativePluginsScreen() {
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
             ) {
-            SettingsSection(
-                footer = "使用 AGY 官方插件管理。插件中的自定义 Agent 可能增加额度消耗；建议优先使用内置 Agent、Rules 和 Skills。"
-            ) {
+            SettingsSection {
                 DsSettingsGroup(1) {
                     DsSettingsRow(
-                        title = "安装原生反馈插件",
-                        subtitle = "仅观察本应用启动的 AGY 会话 · 不添加 Agent 或 MCP",
+                        title = stringResource(R.string.agclio_agy_plugins_install_feedback),
+                        subtitle = stringResource(R.string.agclio_agy_plugins_feedback_scope),
                         icon = DsRoundedIcons.Add,
                         enabled = !busy && snapshot != null &&
                             runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX &&
@@ -354,7 +340,7 @@ internal fun AgyNativePluginsScreen() {
             snapshot?.plugins?.let { plugins ->
                 if (!busy && plugins.isEmpty()) DsEmptyState(
                     icon = DsRoundedIcons.Skills,
-                    title = "未安装插件",
+                    title = stringResource(R.string.agclio_agy_plugins_not_installed),
                     kind = DsEmptyStateKind.INLINE
                 )
                 val catalogByName = remember(catalogs) {
@@ -368,15 +354,14 @@ internal fun AgyNativePluginsScreen() {
                         plugin.version,
                         plugin.source,
                         when (plugin.enabled) {
-                            true -> "已启用"
-                            false -> "已停用"
-                            null -> "状态未知"
+                            true -> stringResource(R.string.agclio_agy_plugins_enabled)
+                            false -> stringResource(R.string.agclio_agy_plugins_disabled)
+                            null -> stringResource(R.string.agclio_agy_plugins_unknown)
                         }
                     ).joinToString(" · ")
                     val nonEmptyComponents = plugin.components.filterValues { it.isNotEmpty() }
                     DsObjectCard(
                         title = title,
-                        meta = details,
                         leading = {
                             AgyPluginLogo(
                                 displayName = title,
@@ -390,25 +375,28 @@ internal fun AgyNativePluginsScreen() {
                         } else null,
                         menu = {
                             DsActionItem(
-                                text = { Text("卸载") },
+                                text = { Text(stringResource(R.string.agclio_agy_plugins_uninstall)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
                                 destructive = true,
                                 enabled = !busy,
                                 onClick = { pending = plugin.name to "uninstall" },
                             )
                         },
-                        footer = if (nonEmptyComponents.isNotEmpty()) {
-                            {
-                                nonEmptyComponents.forEach { (kind, names) ->
-                                    Text("$kind · ${names.size}", style = MaterialTheme.typography.labelLarge)
-                                    Text(names.joinToString("、"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                        footer = {
+                            Text(
+                                text = details,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            nonEmptyComponents.forEach { (kind, names) ->
+                                Text("${catalogText.category(kind)} · ${names.size}", style = MaterialTheme.typography.labelLarge)
+                                Text(names.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        } else null,
+                        },
                     )
                 }
             }
-            SettingsSectionFooter("本页管理 CLI 已安装插件。独立 Skills、Rules、Hooks 在扩展管理另一页编辑；实际加载和任务面板仍由 AGY CLI 确认。")
+            SettingsSectionFooter(stringResource(R.string.agclio_agy_plugins_guide))
             }
         }
         }
@@ -416,10 +404,10 @@ internal fun AgyNativePluginsScreen() {
 
     confirmMarketplacePlugin?.let { item ->
         DsConfirmDialog(
-            title = "安装 ${catalogText.name(item.displayName)}？",
-            message = "将通过官方 CLI 安装 ${item.name}@${item.marketplace.source}。插件可能包含 MCP 服务、Skills、Rules 或 Hooks，请确认来源可信。",
-            confirmLabel = "安装",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_agy_plugins_install_title, catalogText.name(item.displayName)),
+            message = stringResource(R.string.agclio_agy_plugins_install_warning, "${item.name}@${item.marketplace.source}"),
+            confirmLabel = stringResource(R.string.shared_tools_install),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = !busy,
             onDismiss = { confirmMarketplacePlugin = null },
             onConfirm = {
@@ -440,10 +428,10 @@ internal fun AgyNativePluginsScreen() {
     }
 
     if (installFeedback) DsConfirmDialog(
-        title = "启用 AGY 生命周期反馈？",
-        message = "通过官方 CLI 安装仅含观察 Hooks 的本地插件。只记录本应用新启动进程的生命周期、步骤、工具名称及错误，不修改现有 Hooks，不注入提示或权限。可在此停用或卸载。",
-        confirmLabel = "安装",
-        dismissLabel = "取消",
+        title = stringResource(R.string.agclio_agy_plugins_feedback_title),
+        message = stringResource(R.string.agclio_agy_plugins_feedback_warning),
+        confirmLabel = stringResource(R.string.shared_tools_install),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
         confirmEnabled = !busy,
         onDismiss = { installFeedback = false },
         onConfirm = {
@@ -454,10 +442,10 @@ internal fun AgyNativePluginsScreen() {
     )
 
     if (install) DsConfirmDialog(
-        title = if (marketplace == AgyPluginMarketplace.GOOGLE) "安装 Google 官方插件" else "安装合作伙伴插件",
-        message = "从 ${marketplace.source} 安装。插件可能包含可执行 Hooks、MCP 服务及额外 Agent，请先核对来源和权限。",
-        confirmLabel = "安装",
-        dismissLabel = "取消",
+        title = if (marketplace == AgyPluginMarketplace.GOOGLE) stringResource(R.string.agclio_agy_plugins_install_google) else stringResource(R.string.agclio_agy_plugins_install_partner),
+        message = stringResource(R.string.agclio_agy_plugins_source_warning, marketplace.source),
+        confirmLabel = stringResource(R.string.shared_tools_install),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
         confirmEnabled = !busy && AgyNativePluginManager.validName(name.trim()),
         onDismiss = { install = false },
         onConfirm = {
@@ -472,8 +460,8 @@ internal fun AgyNativePluginsScreen() {
             DsTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = "官方插件名称",
-                placeholder = "例如 google-cloud-developer",
+                label = stringResource(R.string.agclio_agy_plugins_plugin_name),
+                placeholder = "google-cloud-developer",
                 colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
         }
@@ -482,17 +470,17 @@ internal fun AgyNativePluginsScreen() {
     pending?.let { (target, action) ->
         DsConfirmDialog(
             title = when (action) {
-                "enable" -> "启用 $target？"
-                "disable" -> "停用 $target？"
-                else -> "卸载 $target？"
+                "enable" -> stringResource(R.string.agclio_agy_plugins_enable_title, target)
+                "disable" -> stringResource(R.string.agclio_agy_plugins_disable_title, target)
+                else -> stringResource(R.string.agclio_agy_plugins_uninstall_title, target)
             },
-            message = if (action == "enable") "启用插件可能增加工具和自定义 Agent 的额度消耗。" else "由 AGY CLI 修改原生插件配置。",
+            message = if (action == "enable") stringResource(R.string.agclio_agy_plugins_enable_warning) else stringResource(R.string.agclio_agy_plugins_cli_change),
             confirmLabel = when (action) {
-                "enable" -> "启用"
-                "disable" -> "停用"
-                else -> "卸载"
+                "enable" -> stringResource(R.string.agclio_agy_plugins_enable)
+                "disable" -> stringResource(R.string.agclio_agy_plugins_disable)
+                else -> stringResource(R.string.agclio_agy_plugins_uninstall)
             },
-            dismissLabel = "取消",
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = action == "uninstall",
             confirmEnabled = !busy,
             onDismiss = { pending = null },

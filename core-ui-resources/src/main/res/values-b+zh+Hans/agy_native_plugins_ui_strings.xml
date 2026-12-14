@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_agy_plugins_marketplace">插件市场</string>
+    <string name="agclio_agy_plugins_installed_count">已安装（%1$d）</string>
+    <string name="agclio_agy_plugins_installed">已安装</string>
+    <string name="agclio_agy_plugins_google">Google 官方</string>
+    <string name="agclio_agy_plugins_partners">合作伙伴</string>
+    <string name="agclio_agy_plugins_action_failed">AGY 插件操作失败。</string>
+    <string name="agclio_agy_plugins_catalog_failed">插件市场加载失败。</string>
+    <string name="agclio_agy_plugins_syncing">正在同步 AGY CLI…</string>
+    <string name="agclio_agy_plugins_search">搜索插件</string>
+    <string name="agclio_agy_plugins_loading_catalog">正在加载插件市场…</string>
+    <string name="agclio_agy_plugins_no_results">未找到匹配的插件</string>
+    <string name="agclio_agy_plugins_none">暂无可用插件</string>
+    <string name="agclio_agy_plugins_disabled">已停用</string>
+    <string name="agclio_agy_plugins_installing">安装中…</string>
+    <string name="agclio_agy_plugins_install_github">从 GitHub 安装</string>
+    <string name="agclio_agy_plugins_install_by_name">按名称安装</string>
+    <string name="agclio_agy_plugins_official_site">打开官方目录</string>
+    <string name="agclio_agy_plugins_install_feedback">安装原生反馈插件</string>
+    <string name="agclio_agy_plugins_feedback_scope">只观察本应用启动的 AGY 对话。</string>
+    <string name="agclio_agy_plugins_not_installed">没有已安装的插件</string>
+    <string name="agclio_agy_plugins_enabled">已启用</string>
+    <string name="agclio_agy_plugins_unknown">状态未知</string>
+    <string name="agclio_agy_plugins_uninstall">卸载</string>
+    <string name="agclio_agy_plugins_guide">实际加载情况以 AGY CLI 为准。独立技能、规则和钩子在扩展管理中设置。</string>
+    <string name="agclio_agy_plugins_install_title">安装 %1$s？</string>
+    <string name="agclio_agy_plugins_install_warning">AGY CLI 将安装 %1$s。插件可能包含 MCP 服务、技能、规则或钩子。请先确认来源可信。</string>
+    <string name="agclio_agy_plugins_feedback_title">安装 AGY 生命周期反馈？</string>
+    <string name="agclio_agy_plugins_feedback_warning">本地插件通过观察钩子记录本应用启动的 AGY 进程生命周期、步骤、工具名称和错误。不替换现有钩子，不注入提示或权限。</string>
+    <string name="agclio_agy_plugins_install_google">安装 Google 官方插件</string>
+    <string name="agclio_agy_plugins_install_partner">安装合作伙伴插件</string>
+    <string name="agclio_agy_plugins_source_warning">从 %1$s 安装。插件可能执行钩子或添加 MCP 服务和智能体。请先核对来源和权限。</string>
+    <string name="agclio_agy_plugins_plugin_name">官方插件名称</string>
+    <string name="agclio_agy_plugins_enable_title">启用 %1$s？</string>
+    <string name="agclio_agy_plugins_disable_title">停用 %1$s？</string>
+    <string name="agclio_agy_plugins_uninstall_title">卸载 %1$s？</string>
+    <string name="agclio_agy_plugins_enable_warning">插件工具和智能体可能增加额度消耗。</string>
+    <string name="agclio_agy_plugins_cli_change">由 AGY CLI 修改原生插件配置。</string>
+    <string name="agclio_agy_plugins_enable">启用</string>
+    <string name="agclio_agy_plugins_disable">停用</string>
+</resources>
