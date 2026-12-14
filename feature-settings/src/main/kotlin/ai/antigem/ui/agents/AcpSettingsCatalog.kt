@@ -87,6 +87,7 @@ internal fun AcpDiscoveredCandidatesSection(
     backend: AcpChatBackend,
     onRunAction: (suspend () -> String) -> Unit,
 ) {
+    val context = LocalContext.current
     val enabledBuiltIns = enabledList.mapNotNull { AcpPreferences.builtIn(it) }
     val newCandidates = discovered.filterNot { found ->
         found.id == "agy" || found.usesAgyAccount ||
