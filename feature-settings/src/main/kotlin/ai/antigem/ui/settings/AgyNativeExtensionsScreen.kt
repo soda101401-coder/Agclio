@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.data.agent.agy.AgyNativeConfigKind as Kind
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
@@ -21,10 +23,9 @@ import kotlinx.coroutines.CancellationException
 internal fun AgyNativeExtensionsScreen() {
     var tab by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        DsSlidingSelector(
-            options = listOf(DsSegmentOption(0, "扩展"), DsSegmentOption(1, "插件"), DsSegmentOption(2, "Agent")),
-            selected = tab, onSelect = { tab = it }, equalWidth = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp)
+        DsAdaptiveSlidingSelector(
+            options = listOf(DsSegmentOption(0, stringResource(R.string.agclio_agy_extension_extensions)), DsSegmentOption(1, stringResource(R.string.agclio_agy_extension_plugins)), DsSegmentOption(2, stringResource(R.string.agclio_agy_extension_agents))),
+            selected = tab, onSelect = { tab = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp)
         )
         DsSegmentedContent(
             selected = tab,
@@ -74,7 +75,7 @@ private fun AgyNativeCustomizationsScreen() {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        errors = errors + (kind to (failure.message ?: "读取失败"))
+                        errors = errors + (kind to (failure.message ?: context.getString(R.string.agclio_agy_extension_read_failed)))
                     }
                 }
             } finally { busy = false }
@@ -83,29 +84,29 @@ private fun AgyNativeCustomizationsScreen() {
         if (target != null) {
             Column(Modifier.fillMaxSize()) {
                 DsSettingsGroup(1) {
-                    DsSettingsRow(title = target.name ?: target.kind.title, subtitle = "返回原生扩展列表",
+                    DsSettingsRow(title = target.name ?: target.kind.extensionTitle(), subtitle = stringResource(R.string.agclio_agy_extension_back_extensions),
                         onClick = { selected = null })
                 }
                 Box(Modifier.weight(1f)) { AgyNativeConfigScreen(target.kind, target) }
             }
         } else {
             SettingsPageBody {
-                DsSlidingSelector(
-                    options = listOf(DsSegmentOption(false, "全局"), DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),
+                DsAdaptiveSlidingSelector(
+                    options = listOf(DsSegmentOption(false, stringResource(R.string.agclio_agy_extension_global)), DsSegmentOption(true, stringResource(R.string.agclio_agy_extension_workspace), enabled = projectPath != null)),
                     selected = workspaceScope, onSelect = { if (!it || projectPath != null) workspaceScope = it },
-                    equalWidth = true, modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth()
                 )
                 if (workspace != null) SettingsSectionFooter(workspace)
-                else if (projectPath == null) SettingsSectionFooter("未选择工作区")
-                if (busy) DsLoadingRow(label = "正在读取原生目录…")
+                else if (projectPath == null) SettingsSectionFooter(stringResource(R.string.agclio_agy_extension_no_workspace))
+                if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_extension_loading_directory))
                 for (kind in namedKinds) {
-                    DsSectionHeader(kind.title)
+                    DsSectionHeader(kind.extensionTitle())
                     val names = inventory[kind]
                     errors[kind]?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                     if (names != null) {
-                        if (!busy && names.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Folder, title = "该目录暂无文件", kind = DsEmptyStateKind.INLINE)
+                        if (!busy && names.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Folder, title = stringResource(R.string.agclio_agy_extension_empty_directory), kind = DsEmptyStateKind.INLINE)
                         DsSettingsGroup(names.size + 1) { index ->
-                            if (index == names.size) DsSettingsRow(title = when { kind.skill -> "新建 Skill"; kind.agentDefinition -> "新建 Agent"; else -> "新建 Rule" },
+                            if (index == names.size) DsSettingsRow(title = when { kind.skill -> stringResource(R.string.agclio_agy_extension_new_skill); kind.agentDefinition -> stringResource(R.string.agclio_agy_extension_new_agent); else -> stringResource(R.string.agclio_agy_extension_new_rule) },
                                 icon = DsRoundedIcons.Add, enabled = !busy, onClick = { adding = kind; name = "" })
                             else DsSettingsRow(title = names[index], showChevron = true,
                                 onClick = { selected = AgyNativeConfigTarget(kind, names[index], workspace) })
@@ -113,12 +114,12 @@ private fun AgyNativeCustomizationsScreen() {
                     }
                 }
                 SettingsSection(
-                    title = "原生配置文件",
-                    footer = "仅展示官方标准目录内的直接文件。内置组件、插件、父目录和额外发现清单的实际加载结果由 AGY 决定。可在原生终端使用 /skills 和 /hooks 核查。"
+                    title = stringResource(R.string.agclio_agy_extension_native_files),
+                    footer = stringResource(R.string.agclio_agy_extension_directory_guide)
                 ) {
                     DsSettingsGroup(fixedKinds.size) { index ->
                         val kind = fixedKinds[index]
-                        DsSettingsRow(title = kind.title, showChevron = true,
+                        DsSettingsRow(title = kind.extensionTitle(), showChevron = true,
                             onClick = { selected = AgyNativeConfigTarget(kind, workspace = workspace) })
                     }
                 }
@@ -129,13 +130,13 @@ private fun AgyNativeCustomizationsScreen() {
             val valid = AgyNativeConfigTarget.validName(value) &&
                 (!kind.skill || value.matches(Regex("[a-z0-9][a-z0-9-]{0,127}"))) &&
                 inventory[kind]?.contains(value) == false
-            DsConfirmDialog(title = when { kind.skill -> "新建 Skill"; kind.agentDefinition -> "新建 Agent"; else -> "新建 Rule" },
-                message = "只在选定官方目录创建文件，实际保存前可以编辑内容。",
-                confirmLabel = "编辑", dismissLabel = "取消", confirmEnabled = valid,
+            DsConfirmDialog(title = when { kind.skill -> stringResource(R.string.agclio_agy_extension_new_skill); kind.agentDefinition -> stringResource(R.string.agclio_agy_extension_new_agent); else -> stringResource(R.string.agclio_agy_extension_new_rule) },
+                message = stringResource(R.string.agclio_agy_extension_create_file),
+                confirmLabel = stringResource(R.string.agclio_agy_extension_edit), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = valid,
                 onDismiss = { adding = null }, onConfirm = {
                     adding = null
                     selected = AgyNativeConfigTarget(kind, value, workspace)
-                }, content = { DsTextField(value = name, onValueChange = { name = it }, label = "名称（不含文件扩展名）", placeholder = "例如 code-review", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())) })
+                }, content = { DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agclio_agy_extension_file_name), placeholder = "code-review", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())) })
         }
     }
 }
@@ -165,28 +166,43 @@ private fun AgyNativeAgentDefinitionsScreen() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                error = failure.message ?: "无法读取官方 Agent 定义。"
+                error = failure.message ?: context.getString(R.string.agclio_agy_extension_agents_failed)
             } finally {
                 busy = false
             }
         }
         SettingsPageBody {
-            DsSlidingSelector(
-                options = listOf(DsSegmentOption(false, "主目录"), DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),
+            DsAdaptiveSlidingSelector(
+                options = listOf(DsSegmentOption(false, stringResource(R.string.agclio_agy_extension_home)), DsSegmentOption(true, stringResource(R.string.agclio_agy_extension_workspace), enabled = projectPath != null)),
                 selected = workspaceScope, onSelect = { if (!it || projectPath != null) workspaceScope = it },
-                equalWidth = true, modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth()
             )
-            if (busy) DsLoadingRow(label = "正在读取 AGY CLI…")
+            if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_extension_cli_reading))
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             output?.let { value ->
                 if (value.isBlank()) {
-                    if (!busy) DsEmptyState(icon = DsRoundedIcons.Account, title = "CLI 未返回定义内容", kind = DsEmptyStateKind.INLINE)
+                    if (!busy) DsEmptyState(icon = DsRoundedIcons.Account, title = stringResource(R.string.agclio_agy_extension_no_agents), kind = DsEmptyStateKind.INLINE)
                 } else DsGroupedCard {
                     Text(value, modifier = Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
-            SettingsSectionFooter("由官方 agy agents 命令返回可用 Agent 定义。不调用模型，不启动自定义 Agent；运行中的子 Agent 由当前会话事件和原生 /agents 面板管理。")
+            SettingsSectionFooter(stringResource(R.string.agclio_agy_extension_agents_guide))
         }
     }
+}
+
+@Composable
+private fun Kind.extensionTitle(): String = when (this) {
+    Kind.SKILL -> stringResource(R.string.agclio_agy_extension_shared_skills)
+    Kind.CLI_SKILL -> stringResource(R.string.agclio_agy_extension_cli_skills)
+    Kind.LEGACY_SKILL -> stringResource(R.string.agclio_agy_extension_legacy_skills)
+    Kind.RULE -> stringResource(R.string.agclio_agy_extension_rules)
+    Kind.CLI_RULE -> stringResource(R.string.agclio_agy_extension_cli_rules)
+    Kind.AGENT_MD -> stringResource(R.string.agclio_agy_extension_agents_files)
+    Kind.AGENT_DIR_MD -> stringResource(R.string.agclio_agy_extension_agent_dirs)
+    Kind.HOOKS -> stringResource(R.string.agclio_agy_extension_hooks)
+    Kind.SKILLS_MANIFEST -> stringResource(R.string.agclio_agy_extension_skill_manifest)
+    Kind.RULES_MANIFEST -> stringResource(R.string.agclio_agy_extension_rules_manifest)
+    else -> title
 }
