@@ -42,13 +42,14 @@ enum class RenderComponent(
     val fromBundle: Boolean
 ) {
     A2UI("a2ui", "A2UI v1.0", "```a2ui blocks: official A2UI v1.0 protocol (rendered natively in Jetpack Compose)", "A2UI v1.0", "1.0", false),
+    INTERACTIVE_UI("interactive_ui", "HTML interactive UI", "```interactive_ui blocks: bespoke HTML/CSS/JS widgets and live_preview", "HTML/JS", "built in", false),
     CHEM("chem", "Chemical equations", "\\ce{…} reactions and formulas inside \$…\$, drawn natively", "mhchem syntax", "built in", false),
     SMILES("smiles", "Molecule structures", "```smiles blocks: 2D structures from SMILES strings", "SmilesDrawer", "2.4.1", true),
     FUNCTION_PLOT("functionplot", "Function plots", "```functionplot blocks: graphs, derivatives, tangents, areas", "function-plot", "1.26.0", true),
     JSXGRAPH("jsxgraph", "Interactive geometry", "```jsxgraph blocks: draggable geometry, loci, graphs", "JSXGraph", "1.14.3", true),
     MATTER("matter", "Physics simulations", "```matter blocks: 2D rigid-body simulations you can touch", "Matter.js", "0.20.0", true),
     TIKZ("tikz", "TikZ, circuits & figures", "```tikz blocks: TikZ, circuitikz, pgfplots, chemfig, tikz-cd (TeX, compiled once and cached)", "TikZJax", "1.0.0-beta24", true),
-    MERMAID("mermaid", "Offline Mermaid", "Mermaid diagrams use the bundled copy instead of loading it from the internet", "Mermaid", "10.9.8", true);
+    MERMAID("mermaid", "Mermaid diagrams", "Mermaid flowcharts, sequences, architectures and state diagrams (uses offline copy when bundle is installed)", "Mermaid", "10.9.8", false);
 }
 
 /**
@@ -118,10 +119,14 @@ object RenderBundle {
         val p = app.getSharedPreferences("render_bundle", Context.MODE_PRIVATE)
         filesDir = app.filesDir
         cacheDir = app.cacheDir
-        // Built-in A2UI starts on so new users get visual cards out of the box (still toggleable in Settings);
+        // Built-in general visual renderers (A2UI, Mermaid, HTML interactive UI) start on so new users
+        // get full visual responses out of the box, each independently toggleable in Settings;
         // optional STEM & offline bundle parts stay off until switched on.
         _enabled.value = RenderComponent.entries.filter {
-            p.getBoolean("on_${it.id}", it == RenderComponent.A2UI)
+            val defaultOn = it == RenderComponent.A2UI ||
+                it == RenderComponent.MERMAID ||
+                it == RenderComponent.INTERACTIVE_UI
+            p.getBoolean("on_${it.id}", defaultOn)
         }.toSet()
         _tellAgents.value = p.getBoolean("tell_agents", true)
         _installed.value = File(bundleDir(), ".complete").isFile
@@ -350,9 +355,16 @@ object RenderBundle {
         // nothing switched on: nothing to tell (every part starts off)
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
+        val routingHints = buildList {
+            if (RenderComponent.A2UI in on) add("a2ui for metrics/charts/tables/comparisons/status")
+            if (RenderComponent.MERMAID in on) add("mermaid for flows/architectures/sequences/states")
+            if (RenderComponent.INTERACTIVE_UI in on) add("interactive_ui for interactive widgets/demos/bespoke HTML")
+        }
+        if (routingHints.isNotEmpty()) {
+            lines += "- Visual choice (use proactively when visuals clarify the answer—don't wait to be asked; skip for simple prose or without real data): " +
+                routingHints.joinToString(", ") + "."
+        }
         if (RenderComponent.A2UI in on) lines += """
-            - Visual choice (use proactively when visuals clarify the answer—don't wait to be asked; skip for simple prose or without real data):
-              use a2ui for metrics/charts/tables/comparisons/status, mermaid for flows/architectures/sequences/states, interactive_ui for interactive widgets/demos/bespoke HTML.
             - a2ui JSON: {"title?":"…","subtitle?":"…","blocks":[...]} (also supports A2UI v1.0). Tones: default|info|success|warning|error.
               metrics: items[{label,value,caption?,tone?}]. keyValue: items[{label,value}] (or data:{k:v}).
               status: items[{title,status,detail?,badge?}]. progress: items[{label,value,max?,displayText?,tone?}].
@@ -364,16 +376,19 @@ object RenderBundle {
               table (in a separate a2ui fence): columns[], rows[][] (or rich cells {text,badge?,delta?,progress?,sparkline?,tone?}), caption?, sortable?.
               Also: text({text,style?}), icon({name,label?,tone?}), divider.
               Keep prose outside. Up to 2 blocks, 6 items per card, 8 chart categories.
-            - interactive_ui: HTML/JS, transparent body, margin and padding 0, CSS vars --agclio-bg, --agclio-text, --agclio-surface, --agclio-accent. live_preview: file: <absolute path>.
         """.trimIndent()
+        if (RenderComponent.INTERACTIVE_UI in on) {
+            lines += "- interactive_ui: HTML/JS, transparent body, margin and padding 0, CSS vars --agclio-bg, --agclio-text, --agclio-surface, --agclio-accent. live_preview: file: <absolute path>."
+        }
         if (RenderComponent.CHEM in on) lines += "- mhchem in math: `\\ce{H2O}`, `\\pu{25 kJ/mol}`."
         if (RenderComponent.SMILES in on) lines += "- smiles (SmilesDrawer ${RenderComponent.SMILES.version}): one molecule per line, optional caption."
         if (RenderComponent.FUNCTION_PLOT in on) lines += "- functionplot ${RenderComponent.FUNCTION_PLOT.version}: JSON options, e.g. {\"data\":[{\"fn\":\"x^2\"}]}. App sets target."
         if (RenderComponent.JSXGRAPH in on) lines += "- jsxgraph ${RenderComponent.JSXGRAPH.version}: JS with board ready (axes, ±6). Optional first line: // height: 300."
         if (RenderComponent.MATTER in on) lines += "- matter ${RenderComponent.MATTER.version}: JS with Matter, engine, world, render, runner, width, height. App starts render and runner."
         if (RenderComponent.TIKZ in on) lines += "- tikz (TikZJax ${RenderComponent.TIKZ.version}): tikzpicture or circuitikz. Packages: $TIKZ_EXTRAS."
-        // Mermaid always renders (bundled copy, or the same version from the internet)
-        lines += "- mermaid ${RenderComponent.MERMAID.version}" + if (RenderComponent.MERMAID in on) " (offline)" else " (online)"
+        if (RenderComponent.MERMAID in on) {
+            lines += "- mermaid ${RenderComponent.MERMAID.version}" + if (_installed.value) " (offline)" else " (online)"
+        }
         return buildString {
             append("## Chat formats (use fenced blocks for diagrams and UI)\n")
             append(lines.joinToString("\n"))

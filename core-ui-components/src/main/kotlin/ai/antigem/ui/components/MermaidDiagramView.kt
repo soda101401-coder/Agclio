@@ -2,7 +2,6 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.render.RenderBundle
-import ai.antigem.data.render.RenderComponent
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
@@ -103,10 +102,10 @@ fun MermaidDiagramView(
         }
     }
 
-    // Use the bundled copy when installed and switched on (Settings → STEM & diagrams), else the CDN
+    // Use the bundled offline copy whenever the STEM bundle is installed, else fall back to CDN
     remember { RenderBundle.init(context) }
-    val renderActive by RenderBundle.active.collectAsState()
-    val mermaidSrc = if (RenderComponent.MERMAID in renderActive) {
+    val bundleInstalled by RenderBundle.installed.collectAsState()
+    val mermaidSrc = if (bundleInstalled) {
         "${RenderBundle.BASE_URL}mermaid/mermaid.min.js"
     } else {
         RenderBundle.MERMAID_CDN
