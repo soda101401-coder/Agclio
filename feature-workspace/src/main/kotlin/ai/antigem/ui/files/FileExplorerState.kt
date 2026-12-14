@@ -235,6 +235,7 @@ internal class FileExplorerState(
     var menuOpen by mutableStateOf(false)
     var selMenuOpen by mutableStateOf(false)
     var placesOpen by mutableStateOf(false)
+    var gitWorkbenchOpen by mutableStateOf(false)
     var dockPage by mutableStateOf(FileDockPage.HOME)
     var viewOptionsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)

@@ -20,6 +20,17 @@ internal fun FileExplorerOverlays(
 ) {
     val context = state.context
 
+    if (state.gitWorkbenchOpen) {
+        ai.antigem.ui.git.GitWorkbenchSheet(
+            workspacePath = state.path,
+            onSelectWorkspace = { path, _ ->
+                state.gitWorkbenchOpen = false
+                state.go(path)
+            },
+            onDismiss = { state.gitWorkbenchOpen = false },
+        )
+    }
+
     if (state.placesOpen) {
         val places = rememberExplorerPlaces(state)
         PlacesSheet(

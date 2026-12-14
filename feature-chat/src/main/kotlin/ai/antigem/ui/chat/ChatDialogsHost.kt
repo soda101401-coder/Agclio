@@ -397,6 +397,17 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
+    ChatGitWorkbenchState.activePath?.let { path ->
+        ai.antigem.ui.git.GitWorkbenchSheet(
+            workspacePath = path,
+            onSelectWorkspace = { targetPath, targetName ->
+                viewModel.selectChatWorkspace(ProjectItem(targetName, targetPath))
+                ChatGitWorkbenchState.activePath = null
+            },
+            onDismiss = { ChatGitWorkbenchState.activePath = null },
+        )
+    }
+
     if (showGitCloneDialog) {
         ai.antigem.ui.components.GitCloneDialog(
             onCloned = { clonedProj ->
@@ -598,6 +609,10 @@ private fun ChatPreviewDialogs(
     }
 }
 
+internal object ChatGitWorkbenchState {
+    var activePath by mutableStateOf<String?>(null)
+}
+
 /** One workspace selection path shared by the inline composer and other entry points. */
 @Composable
 internal fun ChatWorkspacePicker(
@@ -707,13 +722,40 @@ internal fun ChatWorkspacePicker(
     val openProjectInstructions: (ProjectItem) -> Unit = { project ->
         project.path.takeIf { it.isNotBlank() }?.let(onOpenProjectInstructions)
     }
+    val activeLocalGitPath = activeProj?.path?.takeIf { it.isNotBlank() && !anyCloudSelected && !AuthPreferences.currentRemoteMode }
+    val combinedExtraSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? =
+        if (cloudPickerSection == null && activeLocalGitPath == null) null
+        else fun androidx.compose.foundation.lazy.LazyListScope.() {
+            cloudPickerSection?.invoke(this)
+            if (activeLocalGitPath != null) {
+                item(key = "workspace_git_workbench_header") {
+                    ai.antigem.ui.designsystem.DsSectionHeader(
+                        title = "Git 与 Worktree",
+                        modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                item(key = "workspace_git_workbench_row") {
+                    ai.antigem.ui.components.WorkspacePickerRow(
+                        title = "Git 工作台",
+                        description = "审核变更 Diff、提交推送、创建或切换隔离 Worktree",
+                        icon = ai.antigem.ui.designsystem.DsRoundedIcons.Code,
+                        selected = false,
+                        index = 0,
+                        count = 1,
+                    ) {
+                        onDismissProjectPicker()
+                        ChatGitWorkbenchState.activePath = activeLocalGitPath
+                    }
+                }
+            }
+        }
     if (inline) {
         ai.antigem.ui.components.ProjectPickerContent(
             projects = usedProjects, activeProject = if (anyCloudSelected) null else activeProj,
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
-            cloudSection = cloudPickerSection, cloudSelected = anyCloudSelected,
+            cloudSection = combinedExtraSection, cloudSelected = anyCloudSelected,
             editable = editable, allowNoWorkspace = allowNoWorkspace,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker, inline = true
@@ -724,7 +766,7 @@ internal fun ChatWorkspacePicker(
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
-            cloudSection = cloudPickerSection, cloudSelected = anyCloudSelected,
+            cloudSection = combinedExtraSection, cloudSelected = anyCloudSelected,
             editable = editable, allowNoWorkspace = allowNoWorkspace,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker

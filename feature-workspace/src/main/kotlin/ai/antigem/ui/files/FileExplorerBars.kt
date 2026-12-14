@@ -272,6 +272,13 @@ internal fun FileExplorerTopBar(
                                                     onClick = { state.menuOpen = false; state.onOpenFolderInIde?.invoke(state.path) }
                                                 )
                                             }
+                                            if (!state.pickingFolder && state.side == ExplorerSide.BRIDGE && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                                                DsActionItem(
+                                                    text = { Text("Git 工作台") },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Code, null) },
+                                                    onClick = { state.menuOpen = false; state.gitWorkbenchOpen = true }
+                                                )
+                                            }
                                             DsActionItem(
                                                 text = { Text(stringResource(R.string.file_explorer_copy_folder_path)) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Link, null) },
