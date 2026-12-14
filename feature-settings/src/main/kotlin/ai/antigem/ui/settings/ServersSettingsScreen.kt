@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.local.AppStoragePermissionManager
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxTerminalRuntime
@@ -69,6 +70,7 @@ internal fun ServersSubScreen(
     backRequest: Int = 0,
     onNavigateBack: () -> Unit = {}
 ) {
+    val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val authPrefs = remember(context) { AuthPreferences.getInstance(context) }
@@ -295,7 +297,7 @@ internal fun ServersSubScreen(
                 applyProfile(r, o)
                 loadedProfile = r to o.optString("name")
                 showProfileMenu = false
-                saveFeedback = "已加载配置「${o.optString("name")}」，应用后生效。"
+                saveFeedback = resources.getString(R.string.agclio_server_form_profile_loaded, o.optString("name"))
                 saveIsError = false
             }
         )
@@ -312,7 +314,7 @@ internal fun ServersSubScreen(
             onConfirm = {
                 authPrefs.saveProfile(remote, profileName.trim(), profileJson(remote, remote && profileWithSecrets))
                 showSaveProfile = false; profileTick++
-                saveFeedback = "配置「${profileName.trim()}」已保存在本机。"; saveIsError = false
+                saveFeedback = resources.getString(R.string.agclio_server_form_profile_saved, profileName.trim()); saveIsError = false
             },
             onDismiss = { showSaveProfile = false }
         )
@@ -324,7 +326,7 @@ internal fun ServersSubScreen(
             onConfirm = { uRemote, uName, hadSecrets ->
                 authPrefs.saveProfile(uRemote, uName, profileJson(uRemote, uRemote && hadSecrets))
                 profileToUpdate = null; profileTick++
-                saveFeedback = "配置「$uName」已更新。"; saveIsError = false
+                saveFeedback = resources.getString(R.string.agclio_server_form_profile_updated, uName); saveIsError = false
             },
             onDismiss = { profileToUpdate = null }
         )
@@ -385,7 +387,7 @@ internal fun ServersSubScreen(
                 val checked = target == runtime
                 DsSettingsRow(
                     title = title,
-                    subtitle = if (checked && runtime != activeRuntime) "$subtitle · 待应用" else subtitle,
+                    subtitle = if (checked && runtime != activeRuntime) stringResource(R.string.agclio_server_form_runtime_pending, subtitle) else subtitle,
                     modifier = Modifier.selectable(
                         selected = checked,
                         enabled = !applying &&
@@ -523,29 +525,29 @@ internal fun ServersSubScreen(
                         else AuthPreferences.DEFAULT_BRIDGE_HTTP_URL
                     val problem = when {
                         !remote && phoneLinux?.let { it !in installedDistros } == true ->
-                            "所选独立 Linux 环境尚未安装。"
-                        bridge == null -> "IDE 桥接地址无效。"
-                        hub == null -> "AGY Hub 地址无效。"
+                            resources.getString(R.string.agclio_server_form_missing_environment)
+                        bridge == null -> resources.getString(R.string.agclio_server_form_invalid_bridge)
+                        hub == null -> resources.getString(R.string.agclio_server_form_invalid_hub)
                         remote && tunnel && (!AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) || !AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(hub))) ->
-                            "SSH 隧道模式下两个地址都用 127.0.0.1，加上服务在服务器上监听的端口，例如 http://127.0.0.1:${ai.antigem.data.preferences.AppBuildConfig.bridgePort}。"
+                            resources.getString(R.string.agclio_server_form_ssh_loopback, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
                         remote && tunnel && (bridge.startsWith("https://") || hub.startsWith("https://")) ->
-                            "SSH 隧道模式下请用 http://（SSH 已经加密连接）。"
+                            resources.getString(R.string.agclio_server_form_ssh_scheme)
                         remote && tunnel && runCatching { java.net.URI(bridge).port == java.net.URI(hub).port }.getOrDefault(false) ->
-                            "桥接服务和 hub 需要两个不同的端口。"
+                            resources.getString(R.string.agclio_server_form_distinct_ports)
                         remote && AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) && sshHost.isBlank() ->
-                            "远程服务器需要填写它的地址（不能是 127.0.0.1），或填 SSH 主机。"
-                        remote && sshHost.isBlank() -> "请填写 SSH 主机。"
-                        remote && sshUser.isBlank() -> "请填写 SSH 用户名。"
-                        remote && sshPass.isBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> "请填写 SSH 密码或私钥。"
-                        remote && sshKey.isNotBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> "SSH 密钥不是有效的私钥。"
+                            resources.getString(R.string.agclio_server_form_remote_address)
+                        remote && sshHost.isBlank() -> resources.getString(R.string.agclio_server_form_ssh_host)
+                        remote && sshUser.isBlank() -> resources.getString(R.string.agclio_server_form_ssh_username)
+                        remote && sshPass.isBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> resources.getString(R.string.agclio_server_form_ssh_credentials)
+                        remote && sshKey.isNotBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> resources.getString(R.string.agclio_server_form_invalid_private_key)
                         remote && !tunnel && edgeValue.isNotBlank() && !AuthPreferences.isValidEdgeName(edgeName.trim()) ->
-                            "访问头名称只能包含字母、数字和短横线。"
+                            resources.getString(R.string.agclio_server_form_invalid_proxy_header_name)
                         remote && !tunnel && edgeValue.isNotBlank() && !AuthPreferences.isValidEdgeValue(edgeValue.trim()) ->
-                            "访问头的值必须是 8 到 200 个可见字符，不能包含引号或反斜杠。"
+                            resources.getString(R.string.agclio_server_form_invalid_proxy_header_value)
                         else -> null
                     }
                     if (problem != null || hub == null || bridge == null) {
-                        saveFeedback = problem ?: "请检查地址。"
+                        saveFeedback = problem ?: resources.getString(R.string.agclio_server_form_check_address)
                         saveIsError = true
                         return@DsButton
                     }
@@ -562,10 +564,10 @@ internal fun ServersSubScreen(
                                 val target = RuntimeEnvironments.independentLinux(context, distro)
                                 when (val health = target.health()) {
                                     RuntimeEnvironmentHealth.Available -> Unit
-                                    RuntimeEnvironmentHealth.Missing -> error("所选独立 Linux 环境尚未安装。")
+                                    RuntimeEnvironmentHealth.Missing -> error(resources.getString(R.string.agclio_server_form_missing_environment))
                                     is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
                                 }
-                                check(target.supportsStdio) { "所选环境不支持当前执行引擎。" }
+                                check(target.supportsStdio) { resources.getString(R.string.agclio_server_form_unsupported_runtime) }
                             }
                             suspend fun applySettings() {
                                 onSaveServerUrls(hub, bridge)
@@ -603,14 +605,14 @@ internal fun ServersSubScreen(
                                 else -> applySettings()
                             }
                             savedSnapshot = snapshot()
-                            saveFeedback = if (switchingLocalRuntime && !remote) "已保存新任务的默认运行环境。"
-                                else "服务器与连接设置已保存。"
+                            saveFeedback = if (switchingLocalRuntime && !remote) resources.getString(R.string.agclio_server_form_saved_default_runtime)
+                                else resources.getString(R.string.agclio_server_form_saved_settings)
                             saveIsError = false
                             if (!switchingLocalRuntime) showRestartDialog = true
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
-                            saveFeedback = error.message?.take(512)?.ifBlank { null } ?: "保存失败，请重试。"
+                            saveFeedback = error.message?.take(512)?.ifBlank { null } ?: resources.getString(R.string.agclio_server_form_save_failed)
                             saveIsError = true
                         } finally {
                             applying = false

@@ -96,7 +96,7 @@ internal fun ServersProfileMenuSubPage(
             DsSettingsGroup(list.size, containerColor = cardBg) { index ->
                 val o = list[index]
                 val r = o.optBoolean("remote")
-                val type = if (r && o.optBoolean("tunnel")) "SSH 隧道" else if (r) "远程服务器" else "本机独立 Linux"
+                val type = if (r && o.optBoolean("tunnel")) stringResource(R.string.agclio_server_form_profile_ssh_tunnel) else if (r) stringResource(R.string.agclio_server_form_profile_remote) else stringResource(R.string.agclio_server_form_profile_local)
                 DsSettingsRow(
                     title = o.optString("name"),
                     subtitle = type,
@@ -104,13 +104,13 @@ internal fun ServersProfileMenuSubPage(
                     trailing = {
                         DsIconButton(
                             icon = DsRoundedIcons.Edit,
-                            label = "更新配置",
+                            label = stringResource(R.string.agclio_server_form_profile_update),
                             enabled = r == remote,
                             onClick = { onUpdateProfile(o) }
                         )
                         DsIconButton(
                             icon = DsRoundedIcons.Delete,
-                            label = "删除配置",
+                            label = stringResource(R.string.agclio_server_form_profile_delete),
                             tint = MaterialTheme.colorScheme.error,
                             onClick = { onDeleteProfile(r to o.optString("name")) }
                         )
@@ -147,7 +147,7 @@ internal fun ServersSaveProfileDialog(
             label = stringResource(R.string.servers_settings_screen_profile_name),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = "例如 家里主机",
+            placeholder = stringResource(R.string.agclio_server_form_profile_name_hint),
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         if (remote) {
@@ -163,7 +163,7 @@ internal fun ServersSaveProfileDialog(
             }
             if (profileWithSecrets) {
                 Text(
-                    text = "注：SSH 密码、私钥和代理密钥将随配置保存在本机应用数据中，请注意设备访问安全。",
+                    text = stringResource(R.string.agclio_server_form_profile_secret_warning),
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -190,8 +190,11 @@ internal fun ServersUpdateProfileDialog(
     val hadSecrets = profile.has("sshPass")
     DsConfirmDialog(
         title = stringResource(R.string.servers_settings_screen_update_profile),
-        message = "“$uName”将被表单中当前的值覆盖" +
-            (if (uRemote) (if (hadSecrets) "，包括 SSH 密码和密钥（之前就有）。" else "，不含 SSH 密码和密钥（之前也没有）。") else "。"),
+        message = stringResource(when {
+            !uRemote -> R.string.agclio_server_form_profile_replace_local
+            hadSecrets -> R.string.agclio_server_form_profile_replace_with_secrets
+            else -> R.string.agclio_server_form_profile_replace_without_secrets
+        }, uName),
         confirmLabel = stringResource(R.string.claude_settings_screen_update),
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
         onConfirm = { onConfirm(uRemote, uName, hadSecrets) },
@@ -208,7 +211,7 @@ internal fun ServersDeleteProfileDialog(
 ) {
     DsConfirmDialog(
         title = stringResource(R.string.servers_settings_screen_delete_profile),
-        message = stringResource(R.string.servers_settings_screen_will_be_removed_from_this_phone, name, if (delRemote) "服务器" else "本地"),
+        message = stringResource(R.string.servers_settings_screen_will_be_removed_from_this_phone, name, if (delRemote) stringResource(R.string.agclio_server_form_profile_server_scope) else stringResource(R.string.agclio_server_form_profile_local_scope)),
         confirmLabel = stringResource(R.string.browser_screen_delete),
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
         destructive = true,

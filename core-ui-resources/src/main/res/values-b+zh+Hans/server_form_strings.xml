@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_server_form_missing_environment">所选独立 Linux 环境尚未安装。</string>
+    <string name="agclio_server_form_invalid_bridge">IDE 桥接地址无效。</string>
+    <string name="agclio_server_form_invalid_hub">AGY Hub 地址无效。</string>
+    <string name="agclio_server_form_ssh_scheme">SSH 隧道模式下请用 http://（SSH 已经加密连接）。</string>
+    <string name="agclio_server_form_distinct_ports">桥接服务和 hub 需要两个不同的端口。</string>
+    <string name="agclio_server_form_remote_address">远程服务器需要填写它的地址（不能是 127.0.0.1），或填 SSH 主机。</string>
+    <string name="agclio_server_form_ssh_host">请填写 SSH 主机。</string>
+    <string name="agclio_server_form_ssh_username">请填写 SSH 用户名。</string>
+    <string name="agclio_server_form_ssh_credentials">请填写 SSH 密码或私钥。</string>
+    <string name="agclio_server_form_invalid_private_key">SSH 密钥不是有效的私钥。</string>
+    <string name="agclio_server_form_invalid_proxy_header_name">访问头名称只能包含字母、数字和短横线。</string>
+    <string name="agclio_server_form_invalid_proxy_header_value">访问头的值必须是 8 到 200 个可见字符，不能包含引号或反斜杠。</string>
+    <string name="agclio_server_form_check_address">请检查地址。</string>
+    <string name="agclio_server_form_unsupported_runtime">所选环境不支持当前执行引擎。</string>
+    <string name="agclio_server_form_saved_default_runtime">已保存新任务的默认运行环境。</string>
+    <string name="agclio_server_form_saved_settings">服务器与连接设置已保存。</string>
+    <string name="agclio_server_form_save_failed">保存失败，请重试。</string>
+    <string name="agclio_server_form_profile_loaded">已加载配置「%1$s」，应用后生效。</string>
+    <string name="agclio_server_form_profile_saved">配置「%1$s」已保存在本机。</string>
+    <string name="agclio_server_form_profile_updated">配置「%1$s」已更新。</string>
+    <string name="agclio_server_form_runtime_pending">%1$s · 待应用</string>
+    <string name="agclio_server_form_ssh_loopback">SSH 隧道模式下两个地址都用 127.0.0.1，加上服务在服务器上监听的端口，例如 http://127.0.0.1:%1$d。</string>
+    <string name="agclio_server_form_profile_ssh_tunnel">SSH 隧道</string>
+    <string name="agclio_server_form_profile_remote">远程服务器</string>
+    <string name="agclio_server_form_profile_local">本机独立 Linux</string>
+    <string name="agclio_server_form_profile_update">更新配置</string>
+    <string name="agclio_server_form_profile_delete">删除配置</string>
+    <string name="agclio_server_form_profile_name_hint">例如 家里主机</string>
+    <string name="agclio_server_form_profile_secret_warning">注：SSH 密码、私钥和代理密钥将随配置保存在本机应用数据中，请注意设备访问安全。</string>
+    <string name="agclio_server_form_profile_server_scope">服务器</string>
+    <string name="agclio_server_form_profile_local_scope">本地</string>
+    <string name="agclio_server_form_profile_replace_with_secrets">“%1$s”将被表单中当前的值覆盖，包括 SSH 密码和密钥（之前就有）。</string>
+    <string name="agclio_server_form_profile_replace_without_secrets">“%1$s”将被表单中当前的值覆盖，不含 SSH 密码和密钥（之前也没有）。</string>
+    <string name="agclio_server_form_profile_replace_local">“%1$s”将被表单中当前的值覆盖。</string>
+</resources>

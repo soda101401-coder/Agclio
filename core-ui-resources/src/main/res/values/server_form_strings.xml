@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_server_form_missing_environment">The selected independent Linux environment is not installed.</string>
+    <string name="agclio_server_form_invalid_bridge">The IDE bridge address is invalid.</string>
+    <string name="agclio_server_form_invalid_hub">The AGY Hub address is invalid.</string>
+    <string name="agclio_server_form_ssh_scheme">Use http:// for the SSH tunnel. SSH already encrypts the connection.</string>
+    <string name="agclio_server_form_distinct_ports">The IDE bridge and AGY Hub must use different ports.</string>
+    <string name="agclio_server_form_remote_address">Enter the remote server address (not 127.0.0.1) or enter an SSH host.</string>
+    <string name="agclio_server_form_ssh_host">Enter the SSH host.</string>
+    <string name="agclio_server_form_ssh_username">Enter the SSH username.</string>
+    <string name="agclio_server_form_ssh_credentials">Enter an SSH password or private key.</string>
+    <string name="agclio_server_form_invalid_private_key">The SSH key is not a valid private key.</string>
+    <string name="agclio_server_form_invalid_proxy_header_name">Use only letters, digits or hyphens in the access header name.</string>
+    <string name="agclio_server_form_invalid_proxy_header_value">The access header value must contain 8–200 visible characters, with no quotes or backslashes.</string>
+    <string name="agclio_server_form_check_address">Check the address.</string>
+    <string name="agclio_server_form_unsupported_runtime">The selected environment does not support the current executor.</string>
+    <string name="agclio_server_form_saved_default_runtime">Saved the default runtime for new tasks.</string>
+    <string name="agclio_server_form_saved_settings">Server and connection settings saved.</string>
+    <string name="agclio_server_form_save_failed">Could not save. Try again.</string>
+    <string name="agclio_server_form_profile_loaded">Loaded %1$s. Apply to use these settings.</string>
+    <string name="agclio_server_form_profile_saved">Saved %1$s on this device.</string>
+    <string name="agclio_server_form_profile_updated">Updated %1$s.</string>
+    <string name="agclio_server_form_runtime_pending">%1$s · Pending application</string>
+    <string name="agclio_server_form_ssh_loopback">In SSH tunnel mode, use 127.0.0.1 for both addresses and enter each port as it listens on the server, for example http://127.0.0.1:%1$d.</string>
+    <string name="agclio_server_form_profile_ssh_tunnel">SSH tunnel</string>
+    <string name="agclio_server_form_profile_remote">Remote server</string>
+    <string name="agclio_server_form_profile_local">Local independent Linux</string>
+    <string name="agclio_server_form_profile_update">Update profile</string>
+    <string name="agclio_server_form_profile_delete">Delete profile</string>
+    <string name="agclio_server_form_profile_name_hint">e.g. Home server</string>
+    <string name="agclio_server_form_profile_secret_warning">SSH passwords, private keys, and proxy keys are saved with the profile in app data on this device. Protect access to your device.</string>
+    <string name="agclio_server_form_profile_server_scope">server</string>
+    <string name="agclio_server_form_profile_local_scope">local</string>
+    <string name="agclio_server_form_profile_replace_with_secrets">Replace %1$s with the current form values, including the SSH password and private key (previously included).</string>
+    <string name="agclio_server_form_profile_replace_without_secrets">Replace %1$s with the current form values, excluding the SSH password and private key (not previously included).</string>
+    <string name="agclio_server_form_profile_replace_local">Replace %1$s with the current form values.</string>
+</resources>
