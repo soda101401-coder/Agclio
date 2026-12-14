@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_catalog_all">All</string>
+    <string name="agclio_acp_catalog_installed">Installed</string>
+    <string name="agclio_acp_catalog_binary">Binary</string>
+    <string name="agclio_acp_catalog_package">npx / uvx</string>
+    <string name="agclio_acp_catalog_local_cli">Local CLI</string>
+    <string name="agclio_acp_catalog_arm64_unavailable">No ARM64 package</string>
+    <string name="agclio_acp_catalog_detected_count">Detected locally (%1$d)</string>
+    <string name="agclio_acp_catalog_add">Add</string>
+    <string name="agclio_acp_catalog_added">Added %1$s</string>
+    <string name="agclio_acp_catalog_catalog_count">Official ACP catalog (%1$d)</string>
+    <string name="agclio_acp_catalog_loading">Loading catalog…</string>
+    <string name="agclio_acp_catalog_registry_failed">Could not load the catalog. Check your connection, then refresh.</string>
+    <string name="agclio_acp_catalog_search">Search ACP agents</string>
+    <string name="agclio_acp_catalog_no_results">No matching ACP agents</string>
+    <string name="agclio_acp_catalog_glibc">Requires glibc</string>
+    <string name="agclio_acp_catalog_node">Requires Node.js</string>
+    <string name="agclio_acp_catalog_uv">Requires uv</string>
+    <string name="agclio_acp_catalog_unavailable">Unavailable</string>
+    <string name="agclio_acp_catalog_account">Account</string>
+</resources>

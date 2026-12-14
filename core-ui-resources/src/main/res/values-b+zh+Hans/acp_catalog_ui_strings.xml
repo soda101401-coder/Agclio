@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_catalog_all">全部</string>
+    <string name="agclio_acp_catalog_installed">已安装</string>
+    <string name="agclio_acp_catalog_binary">二进制</string>
+    <string name="agclio_acp_catalog_package">npx / uvx</string>
+    <string name="agclio_acp_catalog_local_cli">本地 CLI</string>
+    <string name="agclio_acp_catalog_arm64_unavailable">无 ARM64 安装包</string>
+    <string name="agclio_acp_catalog_detected_count">本机已检测到（%1$d）</string>
+    <string name="agclio_acp_catalog_add">添加</string>
+    <string name="agclio_acp_catalog_added">已添加 %1$s</string>
+    <string name="agclio_acp_catalog_catalog_count">ACP 官方目录（%1$d）</string>
+    <string name="agclio_acp_catalog_loading">正在加载目录…</string>
+    <string name="agclio_acp_catalog_registry_failed">目录加载失败。检查网络后刷新。</string>
+    <string name="agclio_acp_catalog_search">搜索 ACP 智能体</string>
+    <string name="agclio_acp_catalog_no_results">没有匹配的 ACP 智能体</string>
+    <string name="agclio_acp_catalog_glibc">需要 glibc</string>
+    <string name="agclio_acp_catalog_node">需要 Node.js</string>
+    <string name="agclio_acp_catalog_uv">需要 uv</string>
+    <string name="agclio_acp_catalog_unavailable">不可用</string>
+    <string name="agclio_acp_catalog_account">账号</string>
+</resources>

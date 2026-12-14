@@ -13,6 +13,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.AcpAgentIcon
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -25,7 +26,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
@@ -61,11 +61,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private enum class AcpCatalogFilter(val label: String) {
-    ALL("全部"),
-    INSTALLED("已安装"),
-    BINARY("二进制"),
-    PACKAGE("npx / uvx"),
+private enum class AcpCatalogFilter(val labelRes: Int) {
+    ALL(R.string.agclio_acp_catalog_all),
+    INSTALLED(R.string.agclio_acp_catalog_installed),
+    BINARY(R.string.agclio_acp_catalog_binary),
+    PACKAGE(R.string.agclio_acp_catalog_package),
+}
+
+@Composable
+internal fun AcpCatalogEntry.localizedDistributionLabel(): String = when {
+    hasDownloadableBinary -> stringResource(R.string.agclio_acp_catalog_binary)
+    npx != null -> "npx"
+    uvx != null -> "uvx"
+    localCommands.isNotEmpty() -> stringResource(R.string.agclio_acp_catalog_local_cli)
+    else -> stringResource(R.string.agclio_acp_catalog_arm64_unavailable)
 }
 
 @Composable
@@ -92,7 +101,7 @@ internal fun AcpDiscoveredCandidatesSection(
     }
     if (newCandidates.isEmpty()) return
 
-    DsSectionHeader("本机已检测到 (${newCandidates.size})")
+    DsSectionHeader(stringResource(R.string.agclio_acp_catalog_detected_count, newCandidates.size))
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         newCandidates.forEach { candidate ->
             val catalogEntry = candidate.registryId?.let { catalogById[it] }
@@ -127,7 +136,7 @@ internal fun AcpDiscoveredCandidatesSection(
                         )
                     }
                     DsButton(
-                        text = "一键添加",
+                        text = stringResource(R.string.agclio_acp_catalog_add),
                         kind = DsButtonKind.PRIMARY,
                         minHeight = 34.dp,
                         onClick = {
@@ -139,8 +148,15 @@ internal fun AcpDiscoveredCandidatesSection(
                             preferences.save(saved)
                             onRunAction {
                                 val result = backend.probe(saved)
-                                val auth = result.authState ?: if (result.offersLogin) "需登录" else "已就绪"
-                                listOfNotNull("已添加 ${saved.name}", result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
+                                val auth = when {
+                                    result.authState.equals("authenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_in)
+                                    result.authState.equals("unauthenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_out)
+                                    result.authState != null -> result.authState
+                                    result.offersLogin -> context.getString(R.string.agclio_acp_providers_login_unknown)
+                                    else -> context.getString(R.string.agclio_acp_providers_login_unreported)
+                                }
+                                val added = context.getString(R.string.agclio_acp_catalog_added, saved.name)
+                                listOfNotNull(added, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
                             }
                         }
                     )
@@ -169,12 +185,12 @@ internal fun AcpOfficialCatalogSection(
     var searchQuery by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(AcpCatalogFilter.ALL) }
 
-    DsSectionHeader("ACP 官方目录 (${catalog.size})")
+    DsSectionHeader(stringResource(R.string.agclio_acp_catalog_catalog_count, catalog.size))
     if (!registryLoaded && checking) {
-        DsLoadingRow("正在加载官方 ACP 目录…")
+        DsLoadingRow(stringResource(R.string.agclio_acp_catalog_loading))
     } else if (!registryAvailable && catalog.isEmpty()) {
         DsHintBanner(
-            text = "无法连接到 ACP 官方目录，请检查网络后下拉本页重试。",
+            text = stringResource(R.string.agclio_acp_catalog_registry_failed),
             tone = DsStatusTone.WARNING,
         )
     } else if (catalog.isNotEmpty()) {
@@ -206,26 +222,24 @@ internal fun AcpOfficialCatalogSection(
             DsTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = "搜索 ${catalog.size} 个 ACP 智能体（如 Cursor、Cline、Gemini…）",
+                placeholder = stringResource(R.string.agclio_acp_catalog_search),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = dsTextFieldColors(dsGroupedCardColor()),
             )
-            DsSlidingSelector(
-                options = AcpCatalogFilter.entries.map { DsSegmentOption(it.name, it.label) },
+            DsAdaptiveSlidingSelector(
+                options = AcpCatalogFilter.entries.map { DsSegmentOption(it.name, stringResource(it.labelRes)) },
                 selected = filter.name,
                 onSelect = { name ->
                     AcpCatalogFilter.entries.firstOrNull { it.name == name }?.let { filter = it }
                 },
                 style = DsSlidingSelectorStyle.HighContrast,
-                modifier = Modifier.fillMaxWidth(),
-                equalWidth = true,
             )
 
             if (visibleCatalog.isEmpty()) {
                 SettingsContentCard {
                     Text(
-                        text = "未找到匹配的 ACP 智能体",
+                        text = stringResource(R.string.agclio_acp_catalog_no_results),
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -249,25 +263,32 @@ internal fun AcpOfficialCatalogSection(
                         entry.npx == null &&
                         entry.uvx == null
 
+                    val distribution = entry.localizedDistributionLabel()
+                    val requirement = when {
+                        !entry.supportedOnArm64 -> stringResource(R.string.agclio_acp_catalog_arm64_unavailable)
+                        needsGlibcOnly -> stringResource(R.string.agclio_acp_catalog_glibc)
+                        !entry.hasDownloadableBinary && entry.npx != null && !hasNode -> stringResource(R.string.agclio_acp_catalog_node)
+                        !entry.hasDownloadableBinary && entry.uvx != null && !hasUv -> stringResource(R.string.agclio_acp_catalog_uv)
+                        else -> null
+                    }
                     val metaLine = when {
-                        installedProvider != null && hasUpdate -> "v${installedProvider.version} → v${entry.version} · ${entry.primaryDistributionLabel}"
+                        installedProvider != null && hasUpdate -> "v${installedProvider.version} → v${entry.version} · $distribution"
                         installedProvider != null -> buildList {
                             if (entry.version.isNotBlank()) add("v${entry.version}")
-                            add(entry.primaryDistributionLabel)
+                            add(distribution)
                         }.joinToString(" · ")
                         !entry.supportedOnArm64 -> buildList {
                             if (entry.version.isNotBlank()) add("v${entry.version}")
-                            add("暂仅支持 x86_64")
+                            if (requirement != null) add(requirement)
                         }.joinToString(" · ")
                         needsGlibcOnly -> buildList {
                             if (entry.version.isNotBlank()) add("v${entry.version}")
-                            add("需 glibc（如 Ubuntu / Debian）")
+                            if (requirement != null) add(requirement)
                         }.joinToString(" · ")
                         else -> buildList {
                             if (entry.version.isNotBlank()) add("v${entry.version}")
-                            add(entry.primaryDistributionLabel)
-                            if (!entry.hasDownloadableBinary && entry.npx != null && !hasNode) add("需 Node.js")
-                            else if (!entry.hasDownloadableBinary && entry.uvx != null && !hasUv) add("需 uv")
+                            add(distribution)
+                            if (requirement != null) add(requirement)
                         }.joinToString(" · ")
                     }
 
@@ -287,47 +308,12 @@ internal fun AcpOfficialCatalogSection(
                                 name = entry.name,
                                 iconUrl = entry.iconUrl,
                             )
-                            Column(
+                            Text(
+                                text = entry.name,
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = entry.name,
-                                    style = AgclioDesign.typography.rowTitle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (installedProvider != null) {
-                                        Box(
-                                            Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(QuotaGreen)
-                                        )
-                                    }
-                                    if (!busy) Text(
-                                        text = metaLine,
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (entry.description.isNotBlank()) {
-                                    Text(
-                                        text = entry.description,
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                                style = AgclioDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -342,7 +328,7 @@ internal fun AcpOfficialCatalogSection(
                                         onClick = { AcpAgentInstaller.cancel(entry.id) }
                                     )
                                     !entry.supportedOnArm64 || needsGlibcOnly -> DsButton(
-                                        text = if (needsGlibcOnly) "需 glibc" else "暂不支持",
+                                        text = stringResource(R.string.agclio_acp_catalog_unavailable),
                                         kind = DsButtonKind.TEXT,
                                         size = DsButtonSize.COMPACT,
                                         minHeight = 34.dp,
@@ -364,14 +350,14 @@ internal fun AcpOfficialCatalogSection(
                                         onClick = { AcpAgentInstaller.install(context, entry) }
                                     )
                                     hasUpdate -> DsButton(
-                                        text = "更新",
+                                        text = stringResource(R.string.agclio_acp_providers_update),
                                         kind = DsButtonKind.PRIMARY,
                                         size = DsButtonSize.COMPACT,
                                         minHeight = 34.dp,
                                         onClick = { AcpAgentInstaller.install(context, entry) }
                                     )
                                     else -> DsButton(
-                                        text = "账号",
+                                        text = stringResource(R.string.agclio_acp_catalog_account),
                                         kind = DsButtonKind.TEXT,
                                         size = DsButtonSize.COMPACT,
                                         minHeight = 34.dp,
@@ -383,7 +369,7 @@ internal fun AcpOfficialCatalogSection(
                                     Box {
                                         DsIconButton(
                                             icon = DsRoundedIcons.More,
-                                            label = "${entry.name} 更多操作",
+                                            label = stringResource(R.string.agclio_acp_providers_actions, entry.name),
                                             onClick = { menuOpen = true },
                                             modifier = Modifier.width(32.dp).height(40.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -395,7 +381,7 @@ internal fun AcpOfficialCatalogSection(
                                         ) {
                                             entry.website?.let { url ->
                                                 DsActionItem(
-                                                    text = { Text("打开项目主页") },
+                                                    text = { Text(stringResource(R.string.agclio_acp_providers_website)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.External, null) },
                                                     onClick = {
                                                         menuOpen = false
@@ -405,7 +391,7 @@ internal fun AcpOfficialCatalogSection(
                                             }
                                             if (installedProvider != null && entry.supportedOnArm64) {
                                                 DsActionItem(
-                                                    text = { Text("重新安装") },
+                                                    text = { Text(stringResource(R.string.agclio_acp_providers_reinstall)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                                                     onClick = {
                                                         menuOpen = false
@@ -414,7 +400,7 @@ internal fun AcpOfficialCatalogSection(
                                                 )
                                                 DsHairlineDivider()
                                                 DsActionItem(
-                                                    text = { Text("卸载并移除", color = AppColors.danger) },
+                                                    text = { Text(stringResource(R.string.agclio_acp_providers_uninstall_remove), color = AppColors.danger) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
                                                     onClick = {
                                                         menuOpen = false
@@ -430,7 +416,30 @@ internal fun AcpOfficialCatalogSection(
 
                         if (busy) {
                             AcpInstallProgressBar(installState)
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (installedProvider != null) {
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(QuotaGreen))
+                                }
+                                Text(
+                                    text = metaLine,
+                                    modifier = Modifier.weight(1f),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
+                        if (entry.description.isNotBlank()) Text(
+                            text = entry.description,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         installState?.error?.let { err ->
                             DsHintBanner(text = err, tone = DsStatusTone.DANGER)
                         }
