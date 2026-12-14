@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_providers_connection_modes">ACP connection modes</string>
+    <string name="agclio_acp_providers_detected">Detected</string>
+    <string name="agclio_acp_providers_checking">Checking…</string>
+    <string name="agclio_acp_providers_not_detected">Not detected</string>
+    <string name="agclio_acp_providers_added_count">Added agents (%1$d)</string>
+    <string name="agclio_acp_providers_signed_in_as">Signed in as %1$s</string>
+    <string name="agclio_acp_providers_signed_in">Signed in</string>
+    <string name="agclio_acp_providers_signed_out">Signed out</string>
+    <string name="agclio_acp_providers_managed">Managed</string>
+    <string name="agclio_acp_providers_update">Update</string>
+    <string name="agclio_acp_providers_actions">More actions for %1$s</string>
+    <string name="agclio_acp_providers_account">Account &amp; sign-in</string>
+    <string name="agclio_acp_providers_check">Test connection</string>
+    <string name="agclio_acp_providers_login_unknown">Sign-in available; account unknown</string>
+    <string name="agclio_acp_providers_login_unreported">Sign-in status unknown</string>
+    <string name="agclio_acp_providers_update_version">Update to v%1$s</string>
+    <string name="agclio_acp_providers_reinstall">Reinstall</string>
+    <string name="agclio_acp_providers_edit">Edit configuration</string>
+    <string name="agclio_acp_providers_website">Open website</string>
+    <string name="agclio_acp_providers_disconnect">Disconnect</string>
+    <string name="agclio_acp_providers_uninstall_remove">Uninstall and remove</string>
+    <string name="agclio_acp_providers_remove">Remove</string>
+    <plurals name="agclio_acp_providers_active_sessions">
+        <item quantity="one">%1$d active session</item>
+        <item quantity="other">%1$d active sessions</item>
+    </plurals>
+</resources>

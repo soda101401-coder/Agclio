@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_providers_connection_modes">ACP 连接方式</string>
+    <string name="agclio_acp_providers_detected">已检测到</string>
+    <string name="agclio_acp_providers_checking">检测中…</string>
+    <string name="agclio_acp_providers_not_detected">未检测到</string>
+    <string name="agclio_acp_providers_added_count">已添加的智能体（%1$d）</string>
+    <string name="agclio_acp_providers_signed_in_as">已登录：%1$s</string>
+    <string name="agclio_acp_providers_signed_in">已登录</string>
+    <string name="agclio_acp_providers_signed_out">未登录</string>
+    <string name="agclio_acp_providers_managed">托管安装</string>
+    <string name="agclio_acp_providers_update">更新</string>
+    <string name="agclio_acp_providers_actions">%1$s 更多操作</string>
+    <string name="agclio_acp_providers_account">账号与登录</string>
+    <string name="agclio_acp_providers_check">验证连接</string>
+    <string name="agclio_acp_providers_login_unknown">支持登录，当前账号未知</string>
+    <string name="agclio_acp_providers_login_unreported">未报告登录状态</string>
+    <string name="agclio_acp_providers_update_version">更新至 v%1$s</string>
+    <string name="agclio_acp_providers_reinstall">重新安装</string>
+    <string name="agclio_acp_providers_edit">编辑配置</string>
+    <string name="agclio_acp_providers_website">打开主页</string>
+    <string name="agclio_acp_providers_disconnect">断开会话</string>
+    <string name="agclio_acp_providers_uninstall_remove">卸载并移除</string>
+    <string name="agclio_acp_providers_remove">移除</string>
+    <plurals name="agclio_acp_providers_active_sessions">
+        <item quantity="other">%1$d 个运行会话</item>
+    </plurals>
+</resources>

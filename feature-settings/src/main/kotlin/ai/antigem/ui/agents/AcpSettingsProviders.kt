@@ -20,6 +20,7 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -30,7 +31,6 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -63,8 +63,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,7 +85,7 @@ internal fun AcpBuiltInModesCard(
     DsGroupedCard {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "传输模式（ACP）",
+                text = stringResource(R.string.agclio_acp_providers_connection_modes),
                 style = AgclioDesign.typography.rowTitle,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -116,8 +116,9 @@ internal fun AcpBuiltInModesCard(
                         }
                     }
                 }
+                val nativeLabel = stringResource(R.string.agclio_acp_overview_native)
                 val options = buildList {
-                    add("" to "原生")
+                    add("" to nativeLabel)
                     if (builtIn != null) add("acp" to "ACP")
                 }
 
@@ -139,43 +140,38 @@ internal fun AcpBuiltInModesCard(
                             }
                         }
                         val builtInCmdLabel = builtIn?.command?.joinToString(" ").orEmpty()
-                        val nativeSubtitle = when {
-                            detectedBuiltIn != null -> "$builtInCmdLabel · 本机已检测到"
-                            !registryLoaded || checking -> "$builtInCmdLabel · 检测中…"
-                            else -> "$builtInCmdLabel · 未检测到"
-                        }
+                        val detectionLabel = stringResource(when {
+                            detectedBuiltIn != null -> R.string.agclio_acp_providers_detected
+                            !registryLoaded || checking -> R.string.agclio_acp_providers_checking
+                            else -> R.string.agclio_acp_providers_not_detected
+                        })
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = agent.label(),
                                 style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             if (builtInCmdLabel.isNotEmpty()) {
                                 Text(
-                                    text = nativeSubtitle,
+                                    text = "$builtInCmdLabel · $detectionLabel",
                                     style = AgclioDesign.typography.rowSubtitle,
                                     color = if (detectedBuiltIn != null) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        DsSlidingSelector(
-                            options = options.map { (id, label) -> DsSegmentOption(id, label) },
-                            selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
-                            onSelect = { id ->
-                                preferences.select(agent, id)
-                                selected = id
-                                if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
-                            },
-                            style = DsSlidingSelectorStyle.HighContrast,
-                            equalWidth = false,
-                        )
                     }
+                    Spacer(Modifier.height(8.dp))
+                    DsAdaptiveSlidingSelector(
+                        options = options.map { (id, label) -> DsSegmentOption(id, label) },
+                        selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
+                        onSelect = { id ->
+                            preferences.select(agent, id)
+                            selected = id
+                            if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
+                        },
+                        style = DsSlidingSelectorStyle.HighContrast,
+                    )
 
                     val guide = builtInAcpDownloadInfo(agent)
                     val showMissingNotice = selected == "acp" && builtInInstalled == false &&
@@ -221,7 +217,7 @@ internal fun AcpInstalledProvidersSection(
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
 
-    DsSectionHeader("已安装与已添加 (${providers.size})")
+    DsSectionHeader(stringResource(R.string.agclio_acp_providers_added_count, providers.size))
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         providers.forEach { provider ->
             val catalogEntry = provider.registryId?.let { catalogById[it] }
@@ -271,40 +267,12 @@ internal fun AcpInstalledProvidersSection(
                                     text = provider.name,
                                     style = AgclioDesign.typography.rowTitle,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            val cachedProbe = providerProbes["${currentRuntime.id}:${provider.id}"]
-                            val authTag = when {
-                                cachedProbe?.authState.equals("authenticated", ignoreCase = true) ->
-                                    cachedProbe?.accountLabel?.let { "已登录 ($it)" } ?: "已登录"
-                                cachedProbe?.authState.equals("unauthenticated", ignoreCase = true) -> "未登录"
-                                else -> null
-                            }
-                            if (!busy) {
-                                val subtitle = buildList {
-                                    if (authTag != null) add(authTag)
-                                    when {
-                                        hasUpdate && catalogEntry != null -> add("v${provider.version} → v${catalogEntry.version}")
-                                        !provider.version.isNullOrBlank() -> add("v${provider.version}")
-                                    }
-                                    if (running > 0) add("$running 个运行会话")
-                                    else if (provider.managedInstallDir != null) add("一键托管")
-                                    else add(provider.command.firstOrNull()?.substringAfterLast('/').orEmpty())
-                                }.filter { it.isNotBlank() }.joinToString(" · ")
-                                Text(
-                                    text = subtitle,
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                         if (hasUpdate && catalogEntry != null && !busy) {
                             DsButton(
-                                text = "更新",
+                                text = stringResource(R.string.agclio_acp_providers_update),
                                 kind = DsButtonKind.PRIMARY,
                                 minHeight = 32.dp,
                                 onClick = { AcpAgentInstaller.install(context, catalogEntry) },
@@ -318,7 +286,7 @@ internal fun AcpInstalledProvidersSection(
                         Box {
                             DsIconButton(
                                 icon = DsRoundedIcons.More,
-                                label = "${provider.name} 更多操作",
+                                label = stringResource(R.string.agclio_acp_providers_actions, provider.name),
                                 onClick = { providerMenuOpen = true },
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -328,7 +296,7 @@ internal fun AcpInstalledProvidersSection(
                                 fitContent = true
                             ) {
                                 DsActionItem(
-                                    text = { Text("账号与登录") },
+                                    text = { Text(stringResource(R.string.agclio_acp_providers_account)) },
                                     leadingIcon = { Icon(DsRoundedIcons.External, null) },
                                     enabled = !busy,
                                     onClick = {
@@ -337,21 +305,27 @@ internal fun AcpInstalledProvidersSection(
                                     }
                                 )
                                 DsActionItem(
-                                    text = { Text("验证连接") },
+                                    text = { Text(stringResource(R.string.agclio_acp_providers_check)) },
                                     leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
                                     enabled = !checking && !busy,
                                     onClick = {
                                         providerMenuOpen = false
                                         onRunAction {
                                             val result = backend.probe(provider)
-                                            val auth = result.authState ?: if (result.offersLogin) "提供登录方式，当前账号未知" else "未报告登录状态"
+                                            val auth = when {
+                                                result.authState.equals("authenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_in)
+                                                result.authState.equals("unauthenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_out)
+                                                result.authState != null -> result.authState
+                                                result.offersLogin -> context.getString(R.string.agclio_acp_providers_login_unknown)
+                                                else -> context.getString(R.string.agclio_acp_providers_login_unreported)
+                                            }
                                             listOfNotNull(provider.name, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
                                         }
                                     }
                                 )
                                 if (catalogEntry != null && catalogEntry.supportedOnArm64) {
                                     DsActionItem(
-                                        text = { Text(if (hasUpdate) "更新至 v${catalogEntry.version}" else "重新下载安装") },
+                                        text = { Text(if (hasUpdate) stringResource(R.string.agclio_acp_providers_update_version, catalogEntry.version) else stringResource(R.string.agclio_acp_providers_reinstall)) },
                                         leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                                         enabled = !busy,
                                         onClick = {
@@ -361,13 +335,13 @@ internal fun AcpInstalledProvidersSection(
                                     )
                                 }
                                 DsActionItem(
-                                    text = { Text("编辑配置") },
+                                    text = { Text(stringResource(R.string.agclio_acp_providers_edit)) },
                                     leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
                                     onClick = { providerMenuOpen = false; onEdit(provider) }
                                 )
                                 catalogEntry?.website?.let { url ->
                                     DsActionItem(
-                                        text = { Text("打开主页") },
+                                        text = { Text(stringResource(R.string.agclio_acp_providers_website)) },
                                         leadingIcon = { Icon(DsRoundedIcons.External, null) },
                                         onClick = {
                                             providerMenuOpen = false
@@ -377,14 +351,14 @@ internal fun AcpInstalledProvidersSection(
                                 }
                                 if (running > 0) {
                                     DsActionItem(
-                                        text = { Text("断开会话") },
+                                        text = { Text(stringResource(R.string.agclio_acp_providers_disconnect)) },
                                         leadingIcon = { Icon(DsRoundedIcons.Stop, null) },
                                         onClick = { providerMenuOpen = false; backend.disconnectProvider(provider.id) }
                                     )
                                 }
                                 DsHairlineDivider()
                                 DsActionItem(
-                                    text = { Text(if (provider.managedInstallDir != null) "卸载并移除" else "移除", color = AppColors.danger) },
+                                    text = { Text(stringResource(if (provider.managedInstallDir != null) R.string.agclio_acp_providers_uninstall_remove else R.string.agclio_acp_providers_remove), color = AppColors.danger) },
                                     leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
                                     onClick = { providerMenuOpen = false; onDelete(provider) }
                                 )
@@ -393,6 +367,31 @@ internal fun AcpInstalledProvidersSection(
                     }
                     if (busy) {
                         AcpInstallProgressBar(installState)
+                    } else {
+                        val cachedProbe = providerProbes["${currentRuntime.id}:${provider.id}"]
+                        val auth = when {
+                            cachedProbe?.authState.equals("authenticated", ignoreCase = true) ->
+                                cachedProbe?.accountLabel?.let { stringResource(R.string.agclio_acp_providers_signed_in_as, it) }
+                                    ?: stringResource(R.string.agclio_acp_providers_signed_in)
+                            cachedProbe?.authState.equals("unauthenticated", ignoreCase = true) -> stringResource(R.string.agclio_acp_providers_signed_out)
+                            else -> null
+                        }
+                        val install = when {
+                            running > 0 -> pluralStringResource(R.plurals.agclio_acp_providers_active_sessions, running, running)
+                            provider.managedInstallDir != null -> stringResource(R.string.agclio_acp_providers_managed)
+                            else -> provider.command.firstOrNull()?.substringAfterLast('/')
+                        }
+                        val version = when {
+                            hasUpdate && catalogEntry != null -> "v${provider.version} → v${catalogEntry.version}"
+                            !provider.version.isNullOrBlank() -> "v${provider.version}"
+                            else -> null
+                        }
+                        val subtitle = listOfNotNull(auth, version, install).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (subtitle.isNotBlank()) Text(
+                            text = subtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     installState?.error?.let { err ->
                         DsHintBanner(text = err, tone = DsStatusTone.DANGER)
