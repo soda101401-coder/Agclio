@@ -285,7 +285,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
                 }
                 DsHairlineDivider(
                     modifier = rowWidthMod,
-                    color = scheme.outlineVariant.copy(alpha = 0.72f)
+                    color = scheme.outlineVariant.copy(alpha = 0.45f)
                 )
             }
 
@@ -293,7 +293,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
                 if (rIdx > 0) {
                     DsHairlineDivider(
                         modifier = rowWidthMod,
-                        color = scheme.outlineVariant.copy(alpha = 0.50f)
+                        color = scheme.outlineVariant.copy(alpha = 0.28f)
                     )
                 }
                 val rowBg = if (rIdx % 2 == 1) {
