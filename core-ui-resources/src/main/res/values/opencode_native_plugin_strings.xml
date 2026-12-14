@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_opencode_native_plugin_load_first">Read the plugin list first.</string>
+    <string name="agclio_opencode_native_plugin_read_failed">Could not read native plugins.</string>
+    <string name="agclio_opencode_native_plugin_title">OpenCode native plugins</string>
+    <string name="agclio_opencode_native_plugin_scope">This list shows enabled plugins and load status reported by the current workspace. A missing entry does not mean it was uninstalled. Use the plugin\'s OpenCode configuration to disable or remove it. Desktop GUI plugins do not run on Android.</string>
+    <string name="agclio_opencode_native_plugin_add">Add an npm plugin</string>
+    <string name="agclio_opencode_native_plugin_check_updates">Check for updates</string>
+    <string name="agclio_opencode_native_plugin_browse">Browse the OpenCode community plugin directory</string>
+    <string name="agclio_opencode_native_plugin_browse_subtitle">awesome-opencode (npm and ecosystem plugin index)</string>
+    <string name="agclio_opencode_native_plugin_loading">Reading OpenCode plugin status…</string>
+    <string name="agclio_opencode_native_plugin_empty">This workspace reported no enabled OpenCode plugins</string>
+    <string name="agclio_opencode_native_plugin_package">Package plugin</string>
+    <string name="agclio_opencode_native_plugin_builtin">Built-in</string>
+    <string name="agclio_opencode_native_plugin_local">Local</string>
+    <string name="agclio_opencode_native_plugin_updating">Updating package</string>
+    <string name="agclio_opencode_native_plugin_update_available">Update available</string>
+    <string name="agclio_opencode_native_plugin_loaded">Loaded by server</string>
+    <string name="agclio_opencode_native_plugin_load_failed">Failed to load</string>
+    <string name="agclio_opencode_native_plugin_load_unknown">Load status unconfirmed</string>
+    <string name="agclio_opencode_native_plugin_add_title">Add OpenCode npm plugin</string>
+    <string name="agclio_opencode_native_plugin_add_warning">This runs the local OpenCode plugin add command. The CLI chooses the configuration scope, which may include other workspaces. Third-party plugins can run code, so only add plugins from sources you trust.</string>
+    <string name="agclio_opencode_native_plugin_install">Install</string>
+    <string name="agclio_opencode_native_plugin_added">OpenCode finished adding the plugin. Checking load status for this workspace.</string>
+    <string name="agclio_opencode_native_plugin_install_failed">Could not install the plugin.</string>
+    <string name="agclio_opencode_native_plugin_npm_name">npm package name</string>
+    <string name="agclio_opencode_native_plugin_npm_example">e.g. @tavily/opencode-plugin or opencode-mem</string>
+    <string name="agclio_opencode_native_plugin_update_title">Update native plugin</string>
+    <string name="agclio_opencode_native_plugin_updated">OpenCode updated the package. Checking plugin status again.</string>
+    <string name="agclio_opencode_native_plugin_update">Update</string>
+    <string name="agclio_opencode_native_plugin_update_warning">Update %1$s? OpenCode will install the new package and notify the places where it is loaded. Only update plugins from sources you trust; plugins can run code.</string>
+    <string name="agclio_opencode_native_plugin_update_unconfirmed">Update unconfirmed: %1$s. Check plugin status. No automatic retry will run.</string>
+</resources>

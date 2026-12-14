@@ -1,5 +1,7 @@
 package ai.antigem.data.git
 
+import ai.antigem.core.resources.R
+
 import ai.antigem.data.local.RuntimeEnvironments
 import android.content.Context
 import kotlinx.coroutines.CancellationException
@@ -62,14 +64,14 @@ object WorkspaceGitRepository {
     suspend fun inspect(context: Context, workspacePath: String): Result<GitRepoSnapshot> = runCatching {
         val runtime = RuntimeEnvironments.current(context)
         val dir = RuntimeEnvironments.projectPathForRuntime(context, runtime, workspacePath)
-            .takeIf { it.isNotBlank() } ?: error("工作区路径为空")
+            .takeIf { it.isNotBlank() } ?: error(context.getString(R.string.agclio_git_workbench_path_missing))
         val topRes = runtime.executeArgv(listOf("git", "rev-parse", "--show-toplevel"), timeoutSeconds = 15, workingDir = dir)
         if (topRes.exitCode != 0 || topRes.output.isBlank()) {
-            error("当前目录不是 Git 仓库")
+            error(context.getString(R.string.agclio_git_workbench_not_repo))
         }
         val repoRoot = topRes.output.lineSequence().firstOrNull()?.trim().orEmpty()
         val statusRes = runtime.executeArgv(listOf("git", "status", "--porcelain=v1", "-b"), timeoutSeconds = 15, workingDir = repoRoot)
-        if (statusRes.exitCode != 0) error(statusRes.output.ifBlank { "读取 git status 失败" })
+        if (statusRes.exitCode != 0) error(statusRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_status_failed) })
 
         val numstat = mutableMapOf<String, Pair<Int, Int>>()
         fun mergeNumstat(raw: String) {
@@ -144,12 +146,12 @@ object WorkspaceGitRepository {
         if (change.untracked) {
             val res = runtime.executeArgv(listOf("head", "-c", "32768", "--", change.path), timeoutSeconds = 10, workingDir = repoRoot)
             val body = res.output.lines().joinToString("\n") { "+$it" }
-            "@@ -0,0 +1,${res.output.lines().size} @@ (未追踪新文件)\n$body"
+            "@@ -0,0 +1,${res.output.lines().size} @@ (${context.getString(R.string.agclio_git_workbench_untracked_file)})\n$body"
         } else {
             val headDiff = runtime.executeArgv(listOf("git", "diff", "HEAD", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
             val text = if (headDiff.exitCode == 0 && headDiff.output.isNotBlank()) headDiff.output
             else runtime.executeArgv(listOf("git", "diff", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot).output
-            text.ifBlank { "（该文件为二进制或无文本差异）" }
+            text.ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
         }
     }.onFailure { if (it is CancellationException) throw it }
 
@@ -157,44 +159,44 @@ object WorkspaceGitRepository {
         val runtime = RuntimeEnvironments.current(context)
         if (change.untracked) {
             val res = runtime.executeArgv(listOf("git", "clean", "-f", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
-            if (res.exitCode != 0) error(res.output.ifBlank { "删除未追踪文件失败" })
+            if (res.exitCode != 0) error(res.output.ifBlank { context.getString(R.string.agclio_git_workbench_delete_untracked_failed) })
         } else {
             if (change.staged) {
                 runtime.executeArgv(listOf("git", "reset", "HEAD", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
             }
             val res = runtime.executeArgv(listOf("git", "checkout", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
-            if (res.exitCode != 0) error(res.output.ifBlank { "还原文件改动失败" })
+            if (res.exitCode != 0) error(res.output.ifBlank { context.getString(R.string.agclio_git_workbench_restore_failed) })
         }
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun commit(context: Context, repoRoot: String, message: String, push: Boolean): Result<String> = runCatching {
         val cleanMsg = message.trim()
-        require(cleanMsg.isNotEmpty()) { "请输入提交说明" }
+        require(cleanMsg.isNotEmpty()) { context.getString(R.string.agclio_git_workbench_commit_message_required) }
         val runtime = RuntimeEnvironments.current(context)
         val addRes = runtime.executeArgv(listOf("git", "add", "-A"), timeoutSeconds = 20, workingDir = repoRoot)
-        if (addRes.exitCode != 0) error(addRes.output.ifBlank { "git add 失败" })
+        if (addRes.exitCode != 0) error(addRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_add_failed) })
         val commitRes = runtime.executeArgv(listOf("git", "commit", "-m", cleanMsg), timeoutSeconds = 30, workingDir = repoRoot)
-        if (commitRes.exitCode != 0) error(commitRes.output.ifBlank { "git commit 失败" })
-        if (!push) return@runCatching "已本地提交：$cleanMsg"
+        if (commitRes.exitCode != 0) error(commitRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_commit_failed) })
+        if (!push) return@runCatching context.getString(R.string.agclio_git_workbench_committed, cleanMsg)
         val pushRes = runtime.executeArgv(listOf("git", "push"), timeoutSeconds = 60, workingDir = repoRoot)
         if (pushRes.exitCode != 0) {
             val branchRes = runtime.executeArgv(listOf("git", "rev-parse", "--abbrev-ref", "HEAD"), timeoutSeconds = 10, workingDir = repoRoot)
             val branch = branchRes.output.trim()
             if (branch.isNotBlank() && branch != "HEAD" && pushRes.output.contains("no upstream", ignoreCase = true)) {
                 val upRes = runtime.executeArgv(listOf("git", "push", "-u", "origin", branch), timeoutSeconds = 60, workingDir = repoRoot)
-                if (upRes.exitCode != 0) error(upRes.output.ifBlank { "git push 失败" })
+                if (upRes.exitCode != 0) error(upRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_push_failed) })
             } else {
-                error(pushRes.output.ifBlank { "git push 失败" })
+                error(pushRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_push_failed) })
             }
         }
-        "已提交并推送：$cleanMsg"
+        context.getString(R.string.agclio_git_workbench_pushed, cleanMsg)
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun createWorktree(context: Context, repoRoot: String, branchName: String): Result<GitWorktreeEntry> = runCatching {
         val branch = branchName.trim()
-        require(isValidBranchName(branch)) { "分支名不合法（仅支持字母、数字、. _ / -，不能以 - 或 / 开头）" }
+        require(isValidBranchName(branch)) { context.getString(R.string.agclio_git_workbench_invalid_branch) }
         val targetPath = siblingWorktreePath(repoRoot, branch)
-        require(!File(targetPath).exists()) { "目标目录已存在：$targetPath" }
+        require(!File(targetPath).exists()) { context.getString(R.string.agclio_git_workbench_target_exists, targetPath) }
         val runtime = RuntimeEnvironments.current(context)
         val existsRes = runtime.executeArgv(listOf("git", "show-ref", "--verify", "--quiet", "refs/heads/$branch"), timeoutSeconds = 10, workingDir = repoRoot)
         val argv = if (existsRes.exitCode == 0) {
@@ -203,7 +205,7 @@ object WorkspaceGitRepository {
             listOf("git", "worktree", "add", "-b", branch, targetPath)
         }
         val addRes = runtime.executeArgv(argv, timeoutSeconds = 30, workingDir = repoRoot)
-        if (addRes.exitCode != 0) error(addRes.output.ifBlank { "创建 Worktree 失败" })
+        if (addRes.exitCode != 0) error(addRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_create_failed) })
         GitWorktreeEntry(
             path = targetPath,
             branch = branch,
@@ -216,7 +218,7 @@ object WorkspaceGitRepository {
     suspend fun removeWorktree(context: Context, repoRoot: String, worktreePath: String): Result<Unit> = runCatching {
         val runtime = RuntimeEnvironments.current(context)
         val res = runtime.executeArgv(listOf("git", "worktree", "remove", worktreePath), timeoutSeconds = 30, workingDir = repoRoot)
-        if (res.exitCode != 0) error(res.output.ifBlank { "移除 Worktree 失败（如有未提交改动请先清理）" })
+        if (res.exitCode != 0) error(res.output.ifBlank { context.getString(R.string.agclio_git_workbench_worktree_remove_failed) })
     }.onFailure { if (it is CancellationException) throw it }
 
     private fun parseWorktrees(porcelain: String, currentRoot: String): List<GitWorktreeEntry> {

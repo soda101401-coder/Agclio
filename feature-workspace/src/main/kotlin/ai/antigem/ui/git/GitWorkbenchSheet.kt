@@ -1,5 +1,7 @@
 package ai.antigem.ui.git
 
+import ai.antigem.core.resources.R
+
 import ai.antigem.data.git.GitFileChange
 import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.data.git.GitWorktreeEntry
@@ -58,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +108,7 @@ fun GitWorkbenchSheet(
             }
             .onFailure {
                 snapshot = null
-                error = it.message ?: "读取 Git 状态失败"
+                error = it.message ?: context.getString(R.string.agclio_git_workbench_read_failed)
             }
         loading = false
     }
@@ -131,7 +134,7 @@ fun GitWorkbenchSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Git 工作台", style = AgclioDesign.typography.pageTitle)
+                        Text(stringResource(R.string.agclio_git_workbench_title), style = AgclioDesign.typography.pageTitle)
                         snapshot?.let { snap ->
                             val syncTag = buildString {
                                 append(snap.branch)
@@ -159,7 +162,7 @@ fun GitWorkbenchSheet(
                 }
                 DsIconButton(
                     icon = DsRoundedIcons.Refresh,
-                    label = "刷新 Git 状态",
+                    label = stringResource(R.string.agclio_git_workbench_refresh),
                     onClick = { scope.launch { notice = null; reload() } },
                     enabled = !loading && !busy,
                 )
@@ -170,8 +173,8 @@ fun GitWorkbenchSheet(
             val wtCount = snapshot?.worktrees?.size ?: 0
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(GitWorkbenchTab.CHANGES, "变更 ($changeCount)"),
-                    DsSegmentOption(GitWorkbenchTab.WORKTREES, "Worktree ($wtCount)"),
+                    DsSegmentOption(GitWorkbenchTab.CHANGES, stringResource(R.string.agclio_git_workbench_change_count, changeCount)),
+                    DsSegmentOption(GitWorkbenchTab.WORKTREES, stringResource(R.string.agclio_git_workbench_worktree_count, wtCount)),
                 ),
                 selected = activeTab,
                 onSelect = { activeTab = it },
@@ -193,7 +196,7 @@ fun GitWorkbenchSheet(
             notice?.let { DsHintBanner(text = it, tone = noticeTone) }
 
             when {
-                loading -> DsLoadingRow("正在读取 Git 仓库状态…")
+                loading -> DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_status))
                 error != null -> DsEmptyState(
                     icon = DsRoundedIcons.Code,
                     title = error.orEmpty(),
@@ -226,7 +229,7 @@ fun GitWorkbenchSheet(
                                             scope.launch {
                                                 WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change)
                                                     .onSuccess { diffCache[change.path] = it }
-                                                    .onFailure { diffCache[change.path] = it.message ?: "读取 Diff 失败" }
+                                                    .onFailure { diffCache[change.path] = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
                                                 if (loadingDiffPath == change.path) loadingDiffPath = null
                                             }
                                         }
@@ -248,7 +251,7 @@ fun GitWorkbenchSheet(
                                             }
                                             .onFailure { err ->
                                                 noticeTone = DsStatusTone.DANGER
-                                                notice = err.message ?: "提交失败"
+                                                notice = err.message ?: context.getString(R.string.agclio_git_workbench_commit_failed)
                                             }
                                         busy = false
                                     }
@@ -281,13 +284,13 @@ fun GitWorkbenchSheet(
                                                     onDismiss()
                                                 } else {
                                                     noticeTone = DsStatusTone.SUCCESS
-                                                    notice = "已创建隔离 Worktree：${created.branch}"
+                                                    notice = context.getString(R.string.agclio_git_workbench_created, created.branch)
                                                     reload()
                                                 }
                                             }
                                             .onFailure { err ->
                                                 noticeTone = DsStatusTone.DANGER
-                                                notice = err.message ?: "创建 Worktree 失败"
+                                                notice = err.message ?: context.getString(R.string.agclio_git_workbench_create_failed)
                                             }
                                         busy = false
                                     }
@@ -303,10 +306,10 @@ fun GitWorkbenchSheet(
     pendingDiscard?.let { change ->
         val root = snapshot?.repoRoot
         DsConfirmDialog(
-            title = "丢弃文件改动？",
-            message = "将不可逆地还原「${change.path}」的未提交修改。",
-            confirmLabel = "丢弃",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_git_workbench_discard_title),
+            message = stringResource(R.string.agclio_git_workbench_discard_message, change.path),
+            confirmLabel = stringResource(R.string.agclio_git_workbench_discard),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { pendingDiscard = null },
             onConfirm = {
@@ -318,12 +321,12 @@ fun GitWorkbenchSheet(
                             .onSuccess {
                                 if (expandedPath == change.path) expandedPath = null
                                 noticeTone = DsStatusTone.SUCCESS
-                                notice = "已丢弃 ${change.path.substringAfterLast('/')} 的改动"
+                                notice = context.getString(R.string.agclio_git_workbench_discarded, change.path.substringAfterLast('/'))
                                 reload()
                             }
                             .onFailure { err ->
                                 noticeTone = DsStatusTone.DANGER
-                                notice = err.message ?: "丢弃失败"
+                                notice = err.message ?: context.getString(R.string.agclio_git_workbench_discard_failed)
                             }
                         busy = false
                     }
@@ -335,10 +338,10 @@ fun GitWorkbenchSheet(
     pendingRemoveWt?.let { wt ->
         val root = snapshot?.repoRoot
         DsConfirmDialog(
-            title = "移除 Worktree？",
-            message = "将移除隔离目录「${wt.path}」（分支 ${wt.branch} 保留）。",
-            confirmLabel = "移除",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_git_workbench_remove_title),
+            message = stringResource(R.string.agclio_git_workbench_remove_message, wt.path, wt.branch),
+            confirmLabel = stringResource(R.string.agclio_git_workbench_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { pendingRemoveWt = null },
             onConfirm = {
@@ -349,12 +352,12 @@ fun GitWorkbenchSheet(
                         WorkspaceGitRepository.removeWorktree(context, root, wt.path)
                             .onSuccess {
                                 noticeTone = DsStatusTone.SUCCESS
-                                notice = "已移除 Worktree：${wt.branch}"
+                                notice = context.getString(R.string.agclio_git_workbench_removed, wt.branch)
                                 reload()
                             }
                             .onFailure { err ->
                                 noticeTone = DsStatusTone.DANGER
-                                notice = err.message ?: "移除失败"
+                                notice = err.message ?: context.getString(R.string.agclio_git_workbench_remove_failed)
                             }
                         busy = false
                     }
@@ -380,7 +383,7 @@ private fun GitChangesTabContent(
     if (snap.changes.isEmpty()) {
         DsEmptyState(
             icon = DsRoundedIcons.Check,
-            title = "工作区干净，暂无未提交改动",
+            title = stringResource(R.string.agclio_git_workbench_clean),
             kind = DsEmptyStateKind.INLINE,
         )
         return
@@ -461,13 +464,13 @@ private fun GitChangesTabContent(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (loadingDiffPath == change.path) {
-                            DsLoadingRow("正在加载 Diff…")
+                            DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_diff))
                         } else {
                             DiffBlock(diffCache[change.path].orEmpty())
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             DsButton(
-                                text = "丢弃此文件改动",
+                                text = stringResource(R.string.agclio_git_workbench_discard_file),
                                 kind = DsButtonKind.DANGER,
                                 enabled = !busy,
                                 onClick = { onRequestDiscard(change) },
@@ -487,14 +490,14 @@ private fun GitChangesTabContent(
             DsTextField(
                 value = commitMsg,
                 onValueChange = onCommitMsgChange,
-                label = "提交说明",
-                placeholder = "例如 feat: 完善功能",
+                label = stringResource(R.string.agclio_git_workbench_commit_message),
+                placeholder = stringResource(R.string.agclio_git_workbench_commit_hint),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             DsActionPair(
-                secondaryLabel = "仅提交",
-                primaryLabel = "提交并推送",
+                secondaryLabel = stringResource(R.string.agclio_git_workbench_commit_only),
+                primaryLabel = stringResource(R.string.agclio_git_workbench_commit_push),
                 secondaryEnabled = !busy && commitMsg.isNotBlank(),
                 primaryEnabled = !busy && commitMsg.isNotBlank(),
                 onSecondary = { onCommit(false) },
@@ -538,7 +541,7 @@ private fun GitWorktreesTabContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (wt.isMain) "主仓" else "隔离",
+                                text = if (wt.isMain) stringResource(R.string.agclio_git_workbench_main_repo) else stringResource(R.string.agclio_git_workbench_isolated),
                                 style = AgclioDesign.typography.monoBadge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
@@ -548,7 +551,7 @@ private fun GitWorktreesTabContent(
                             )
                             if (wt.isCurrent) {
                                 Text(
-                                    text = "当前",
+                                    text = stringResource(R.string.agclio_git_workbench_current),
                                     style = AgclioDesign.typography.monoBadge,
                                     color = QuotaGreen,
                                     modifier = Modifier
@@ -568,7 +571,7 @@ private fun GitWorktreesTabContent(
                     }
                     if (!wt.isCurrent && canSwitch) {
                         DsButton(
-                            text = "切换",
+                            text = stringResource(R.string.agclio_git_workbench_switch),
                             kind = DsButtonKind.SECONDARY,
                             enabled = !busy,
                             onClick = { onSelectWorktree(wt) },
@@ -576,7 +579,7 @@ private fun GitWorktreesTabContent(
                     }
                     if (!wt.isMain) {
                         DsButton(
-                            text = "移除",
+                            text = stringResource(R.string.agclio_git_workbench_remove),
                             kind = DsButtonKind.DANGER,
                             enabled = !busy,
                             onClick = { onRequestRemove(wt) },
@@ -592,12 +595,12 @@ private fun GitWorktreesTabContent(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("新建隔离 Worktree", style = AgclioDesign.typography.rowTitle)
+            Text(stringResource(R.string.agclio_git_workbench_create_title), style = AgclioDesign.typography.rowTitle)
             DsTextField(
                 value = newBranch,
                 onValueChange = onNewBranchChange,
-                label = "新分支名（或已有分支）",
-                placeholder = "例如 feat/git-workbench",
+                label = stringResource(R.string.agclio_git_workbench_branch),
+                placeholder = stringResource(R.string.agclio_git_workbench_branch_hint),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -606,7 +609,7 @@ private fun GitWorktreesTabContent(
                 newBranch.ifBlank { "feat-branch" },
             )
             Text(
-                text = "同级路径：$preview",
+                text = stringResource(R.string.agclio_git_workbench_sibling_path, preview),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -615,7 +618,7 @@ private fun GitWorktreesTabContent(
             )
             Spacer(Modifier.size(2.dp))
             DsButton(
-                text = if (canSwitch) "创建并切换工作区" else "创建隔离 Worktree",
+                text = if (canSwitch) stringResource(R.string.agclio_git_workbench_create_switch) else stringResource(R.string.agclio_git_workbench_create),
                 kind = DsButtonKind.PRIMARY,
                 enabled = !busy && WorkspaceGitRepository.isValidBranchName(newBranch),
                 onClick = onCreateWorktree,
