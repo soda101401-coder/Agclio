@@ -112,11 +112,11 @@ internal fun ChatViewModel.sendMessageImpl(
 }
 
 
-internal fun ChatViewModel.requestContextCompact(target: ContextCompact) {
+internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubmitted: (() -> Unit)? = null) {
     fun declined() {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(ai.antigem.core.resources.R.string.context_compact_not_sent))
     }
-    if (!target.enabled || target != currentCompact()) return declined()
+    if (target == null || !target.enabled || target != currentCompact()) return declined()
     val origin = currentSendOrigin()
     if (origin.conversationId != target.id || origin.agent != target.agent || origin.acpProvider != target.provider ||
         origin.paseo || origin.attachmentIds.isNotEmpty() ||
@@ -134,7 +134,7 @@ internal fun ChatViewModel.requestContextCompact(target: ContextCompact) {
             backendRegistry.backendOf(target.agent).sendMessageWithReceipt("/compact", onNotSent = { declined() }) {}
         }
     }.getOrDefault(false)
-    if (!accepted) declined()
+    if (accepted) onSubmitted?.invoke() else declined()
 }
 
 private fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResult? {

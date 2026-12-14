@@ -835,7 +835,15 @@ private fun BoxScope.TimelineSlashSuggestions(
             query = slashQuery,
             agent = slashAgent,
             runsOnTap = slashRunsOnTap,
-            onPick = { item ->
+            onPick = pick@ { item ->
+                if (slash == null || latestConversationKey != activeConversationKey || findSlashTrigger(inputState.text) != slash) return@pick
+                if (currentConv?.acpProvider != null && item.type == "command") {
+                    val live = viewModel.currentConversation.value ?: return@pick
+                    if (live.id != currentConv.id || live.acpProvider != currentConv.acpProvider ||
+                        live.sessionId != currentConv.sessionId) return@pick
+                    val commands = viewModel.acpBackend.controls(live.id).liveAcpCommands(live.id)
+                    if (commands.singleOrNull { "/${it.id}" == item.command }?.argumentHint != item.argumentHint) return@pick
+                }
                 val before = inputState.text.substring(0, slashIndex)
                 val appCmd = if (canOpenSlashPage && isClaudeChat && item.type == "app") claudeBackend.appCommand(item.command) else null
                 val codexCmd = if (canOpenSlashPage && isCodexChat && item.type == "app") codexBackend.appCommand(item.command) else null
@@ -854,7 +862,7 @@ private fun BoxScope.TimelineSlashSuggestions(
                         // e.g. /compact: Claude Code runs a command sent as a message
                         val originKey = activeConversationKey
                         val originalText = inputState.text.toString()
-                        viewModel.sendMessage(item.command) { result ->
+                        val onOutcome: (SendMessageResult) -> Unit = { result ->
                             if (result == SendMessageResult.SUBMITTED) {
                                 callbacks.onUserSentMessage()
                                 val liveDraft = if (latestConversationKey == originKey)
@@ -864,6 +872,15 @@ private fun BoxScope.TimelineSlashSuggestions(
                                     dismissKeyboard()
                                 }
                             }
+                        }
+                        if (isAcpChat && item.command == "/compact") {
+                            val target = viewModel.currentCompact()?.takeIf {
+                                currentConv != null && it.provider != null && it.id == currentConv.id &&
+                                    it.provider == currentConv.acpProvider && it.session == currentConv.sessionId
+                            }
+                            viewModel.requestContextCompact(target) { onOutcome(SendMessageResult.SUBMITTED) }
+                        } else {
+                            viewModel.sendMessage(item.command, onOutcome = onOutcome)
                         }
                     }
                     else -> {

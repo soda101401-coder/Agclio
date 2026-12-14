@@ -46,6 +46,16 @@ class ContextCompactTest {
         assertFalse(open.enabled)
     }
 
+    @Test fun slashMenuAndPanelIgnoreDisconnectedOrForeignCommandCatalogs() {
+        val commands = listOf(AgentControlChoice("compact", "/compact"))
+        val controls = AgentChatControls("c", AgentConnection.READY, commands = commands)
+        assertEquals(commands, controls.liveAcpCommands("c"))
+        assertTrue(controls.liveAcpCommands("other").isEmpty())
+        assertTrue(controls.copy(connection = AgentConnection.DISCONNECTED).liveAcpCommands("c").isEmpty())
+        assertTrue(controls.copy(connection = AgentConnection.CONNECTING).liveAcpCommands("c").isEmpty())
+        assertTrue(controls.copy(commands = emptyList()).liveAcpCommands("c").isEmpty())
+    }
+
     @Test fun promotedAcpUsesOnlyItsOwnConnectedCommands() {
         val provider = AcpProvider("agy", "AGY", listOf("agy"))
         val controls = AgentChatControls(chat.id, AgentConnection.READY, canSend = true,

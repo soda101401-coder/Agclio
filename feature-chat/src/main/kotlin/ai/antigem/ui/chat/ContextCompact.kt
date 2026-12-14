@@ -41,6 +41,11 @@ internal fun agyCommandScope(hubUrl: String, conv: Conversation?, listedId: Stri
         projectId = conv?.cloudProjectId.orEmpty(),
     )
 
+// History may keep the previous catalog for display, but it cannot authorize a new action.
+internal fun AgentChatControls?.liveAcpCommands(id: String?) =
+    this?.takeIf { !id.isNullOrBlank() && it.conversationId == id && it.connection == AgentConnection.READY }
+        ?.commands.orEmpty()
+
 // Both entry points use the actual owner. An ACP conversation may carry a native agent badge.
 internal fun contextCompact(
     conv: Conversation?, messages: List<ChatMessage>, commands: List<SlashCommandItem>,
@@ -57,8 +62,7 @@ internal fun contextCompact(
     val available = when {
         provider != null -> session != null && session.connected && !session.connecting &&
             nativeId.isNotBlank() && !session.transcript.continuationPending &&
-            controls?.conversationId == conv.id && controls.connection == AgentConnection.READY &&
-            controls.commands.singleOrNull { it.id == "compact" } != null
+            controls.liveAcpCommands(conv.id).singleOrNull { it.id == "compact" } != null
         conv.isCloud && conv.agent != AgentKind.AGY -> false
         conv.agent == AgentKind.AGY && hubScope?.cascadeId != conv.id -> false
         conv.agent == AgentKind.CODEX -> true // thread/compact/start uses the conversation ID.

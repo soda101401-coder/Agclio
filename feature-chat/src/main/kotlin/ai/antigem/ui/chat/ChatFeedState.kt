@@ -134,7 +134,7 @@ internal fun rememberChatSlashCommands(
 ): List<ai.antigem.data.remote.SlashCommandItem> {
     // Only the focused agent's native command list is needed.
     val commands = when {
-        mode.isAcp -> controls?.takeIf { it.conversationId == conversation?.id }?.commands.orEmpty().map { command ->
+        mode.isAcp -> controls.liveAcpCommands(conversation?.id).map { command ->
             ai.antigem.data.remote.SlashCommandItem(
                 name = command.label,
                 command = "/" + command.id.trimStart('/'),
