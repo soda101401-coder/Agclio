@@ -19,6 +19,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 
+internal enum class FileDockPage { HOME, PROJECTS }
+
 internal val naturalOrder = Comparator<String> { a, b ->
     val x = a.lowercase()
     val y = b.lowercase()
@@ -233,6 +235,7 @@ internal class FileExplorerState(
     var menuOpen by mutableStateOf(false)
     var selMenuOpen by mutableStateOf(false)
     var placesOpen by mutableStateOf(false)
+    var dockPage by mutableStateOf(FileDockPage.HOME)
     var roots by mutableStateOf<List<ExplorerRoot>>(emptyList())
     var viewOptionsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
@@ -271,6 +274,9 @@ internal class FileExplorerState(
 
     val showFloatingBottomDock: Boolean
         get() = isStandaloneExplorer && !selecting && !searching && loaded && !hasActiveClipboard && busy == null
+
+    val isProjectsPage: Boolean
+        get() = showFloatingBottomDock && !phoneTab && dockPage == FileDockPage.PROJECTS
 
     fun snack(msg: String) {
         ai.antigem.ui.components.AppToastHelper.showToast(msg)

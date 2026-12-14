@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 
 // ---------------- places ----------------
 
-private fun rootIcon(kind: String): ImageVector = when (kind) {
+internal fun rootIcon(kind: String): ImageVector = when (kind) {
     "home" -> DsRoundedIcons.Home
     "projects" -> DsRoundedIcons.Folder
     "storage" -> DsRoundedIcons.Device
@@ -134,7 +134,7 @@ internal fun PlacesSheet(
 }
 
 @Composable
-private fun PlaceRow(icon: ImageVector, name: String, path: String, active: Boolean, total: Long = 0, free: Long = 0, onClick: () -> Unit) {
+internal fun PlaceRow(icon: ImageVector, name: String, path: String, active: Boolean, total: Long = 0, free: Long = 0, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

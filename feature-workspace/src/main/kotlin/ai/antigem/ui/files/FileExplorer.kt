@@ -12,6 +12,7 @@ import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -212,6 +213,7 @@ private fun FileExplorerBody(
             if (state.multiTab && t >= 0) { state.activeTab = t; state.saveTabs() }
             state.side = targetSide; state.history.clear(); state.loaded = false
         }
+        state.dockPage = FileDockPage.HOME
         if (!state.loaded) state.path = target
         val from = if (state.loaded) state.path else null
         // consume() just changed navRequest, which cancels this effect: load in the explorer's own scope
@@ -240,8 +242,9 @@ private fun FileExplorerBody(
     val folderName = crumbs.lastOrNull()?.label ?: state.path
     val existingNames = remember(state.entries) { state.entries.map { it.name }.toSet() }
 
-    BackHandler(enabled = isVisible && (state.selecting || state.searching || state.history.isNotEmpty() || inDialog)) {
+    BackHandler(enabled = isVisible && (state.isProjectsPage || state.selecting || state.searching || state.history.isNotEmpty() || inDialog)) {
         when {
+            state.isProjectsPage -> state.dockPage = FileDockPage.HOME
             state.selecting -> state.selected.clear()
             state.searching -> { state.searching = false; state.query = ""; state.deepResults = null; state.deep = false }
             state.goBack() -> Unit
@@ -269,14 +272,37 @@ private fun FileExplorerBody(
             ) {
                 ai.antigem.ui.designsystem.DsClearMaterialBackdrop {
                     CompositionLocalProvider(LocalExplorerSide provides state.side) {
-                        FileExplorerContent(
-                            state = state,
-                            topOverlayPadding = topOverlayHeight,
-                            bottomOverlayPadding = bottomOverlayHeight,
-                            visible = visible,
-                            folderName = folderName,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        val reducedMotion = AgclioDesign.reducedMotion
+                        AnimatedContent(
+                            targetState = state.isProjectsPage,
+                            transitionSpec = { AppMotion.Transitions.pageSwitch(reducedMotion) },
+                            modifier = Modifier.fillMaxSize(),
+                            label = "file_explorer_dock_page"
+                        ) { showingProjects ->
+                            if (showingProjects) {
+                                FileExplorerProjectsPage(
+                                    state = state,
+                                    topOverlayPadding = topOverlayHeight,
+                                    bottomOverlayPadding = bottomOverlayHeight,
+                                    onOpenPath = { targetPath ->
+                                        state.dockPage = FileDockPage.HOME
+                                        if (targetPath.trimEnd('/') != state.path.trimEnd('/')) {
+                                            state.go(targetPath)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                FileExplorerContent(
+                                    state = state,
+                                    topOverlayPadding = topOverlayHeight,
+                                    bottomOverlayPadding = bottomOverlayHeight,
+                                    visible = visible,
+                                    folderName = folderName,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
                     }
                 }
             }

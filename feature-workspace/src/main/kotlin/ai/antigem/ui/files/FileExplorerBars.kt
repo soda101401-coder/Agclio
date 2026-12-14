@@ -54,7 +54,6 @@ import kotlinx.coroutines.launch
 
 private enum class FileTopBarMode { NORMAL, SELECTION, PICK_SELECTION, SEARCH }
 private enum class FileMenuPage { MAIN, VIEW_OPTIONS }
-private enum class LocalDockScope { HOME, PROJECTS, OTHER }
 
 @Composable
 private fun FileExplorerTopBarCircleButton(
@@ -378,66 +377,82 @@ internal fun FileExplorerTopBar(
                             )
                         }
                     } else {
-                        DsTopBar(
-                            title = folderName,
-                            navigationIcon = DsRoundedIcons.Back,
-                            navigationDescription = stringResource(R.string.agent_approval_panel_back),
-                            onNavigateBack = { if (!state.goBack()) state.onClose() },
-                            scrolled = state.contentScrolled,
-                            titleTrailing = {
+                        val titleTrailingIcon: (@Composable () -> Unit)? = if (state.isProjectsPage) null else {
+                            {
                                 Icon(
                                     imageVector = DsRoundedIcons.Down,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
+                            }
+                        }
+                        DsTopBar(
+                            title = if (state.isProjectsPage) stringResource(R.string.agy_cloud_ui_projects) else folderName,
+                            navigationIcon = DsRoundedIcons.Back,
+                            navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                            onNavigateBack = {
+                                if (state.isProjectsPage) state.dockPage = FileDockPage.HOME
+                                else if (!state.goBack()) state.onClose()
                             },
-                            onTitleClick = openPlaces,
+                            scrolled = state.contentScrolled,
+                            titleTrailing = titleTrailingIcon,
+                            onTitleClick = if (state.isProjectsPage) null else openPlaces,
                             titleClickDescription = stringResource(R.string.explorer_components_places),
                             titleHorizontalPadding = 96.dp,
                             applyEdgeMaterial = false
                         ) {
-                            DsTopBarActionCapsule(
-                                actions = listOf(
-                                    DsTopBarCapsuleAction(
+                            if (state.isProjectsPage) {
+                                if (state.onProjectCreated != null && state.side == ExplorerSide.BRIDGE) {
+                                    FileExplorerTopBarCircleButton(
                                         icon = DsRoundedIcons.Add,
-                                        contentDescription = createDesc,
-                                        onClick = { state.menuOpen = false; createMenuOpen = true },
-                                        menuContent = {
-                                            DsAnchoredPopup(
-                                                expanded = createMenuOpen,
-                                                onDismissRequest = { createMenuOpen = false },
-                                                fitContent = true
-                                            ) {
-                                                DsActionItem(
-                                                    text = { Text(stringResource(R.string.file_explorer_new_folder)) },
-                                                    leadingIcon = { Icon(DsRoundedIcons.FolderAdd, null) },
-                                                    onClick = { createMenuOpen = false; state.newIsDir = true }
-                                                )
-                                                DsActionItem(
-                                                    text = { Text(stringResource(R.string.file_explorer_new_file)) },
-                                                    leadingIcon = { Icon(DsRoundedIcons.Add, null) },
-                                                    onClick = { createMenuOpen = false; state.newIsDir = false }
-                                                )
-                                                if (state.onProjectCreated != null && state.side == ExplorerSide.BRIDGE) {
-                                                    DsHairlineDivider()
+                                        contentDescription = stringResource(R.string.explorer_dialogs_project_from_template),
+                                        onClick = { state.newProjectOpen = true }
+                                    )
+                                }
+                            } else {
+                                DsTopBarActionCapsule(
+                                    actions = listOf(
+                                        DsTopBarCapsuleAction(
+                                            icon = DsRoundedIcons.Add,
+                                            contentDescription = createDesc,
+                                            onClick = { state.menuOpen = false; createMenuOpen = true },
+                                            menuContent = {
+                                                DsAnchoredPopup(
+                                                    expanded = createMenuOpen,
+                                                    onDismissRequest = { createMenuOpen = false },
+                                                    fitContent = true
+                                                ) {
                                                     DsActionItem(
-                                                        text = { Text(stringResource(R.string.explorer_dialogs_project_from_template)) },
-                                                        leadingIcon = { Icon(DsRoundedIcons.Rocket, null) },
-                                                        onClick = { createMenuOpen = false; state.newProjectOpen = true }
+                                                        text = { Text(stringResource(R.string.file_explorer_new_folder)) },
+                                                        leadingIcon = { Icon(DsRoundedIcons.FolderAdd, null) },
+                                                        onClick = { createMenuOpen = false; state.newIsDir = true }
                                                     )
+                                                    DsActionItem(
+                                                        text = { Text(stringResource(R.string.file_explorer_new_file)) },
+                                                        leadingIcon = { Icon(DsRoundedIcons.Add, null) },
+                                                        onClick = { createMenuOpen = false; state.newIsDir = false }
+                                                    )
+                                                    if (state.onProjectCreated != null && state.side == ExplorerSide.BRIDGE) {
+                                                        DsHairlineDivider()
+                                                        DsActionItem(
+                                                            text = { Text(stringResource(R.string.explorer_dialogs_project_from_template)) },
+                                                            leadingIcon = { Icon(DsRoundedIcons.Rocket, null) },
+                                                            onClick = { createMenuOpen = false; state.newProjectOpen = true }
+                                                        )
+                                                    }
                                                 }
-                                            }
-                                        },
-                                    ),
-                                    DsTopBarCapsuleAction(
-                                        icon = DsRoundedIcons.More,
-                                        contentDescription = moreDesc,
-                                        onClick = { createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
-                                        menuContent = overflowMenu,
-                                    ),
+                                            },
+                                        ),
+                                        DsTopBarCapsuleAction(
+                                            icon = DsRoundedIcons.More,
+                                            contentDescription = moreDesc,
+                                            onClick = { createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
+                                            menuContent = overflowMenu,
+                                        ),
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -469,7 +484,7 @@ internal fun FileExplorerTopBar(
                     enabled = state.busy == null
                 ) { state.switchSide(it) }
             }
-            DsExpandableContent(expanded = !state.searching && crumbs.size > 1) {
+            DsExpandableContent(expanded = !state.searching && !state.isProjectsPage && crumbs.size > 1) {
                 BreadcrumbBar(
                     crumbs = crumbs,
                     onPlaces = {
@@ -1221,42 +1236,31 @@ internal fun FileExplorerFloatingBottomDock(
                     } else {
                         val currentPath = state.path.trimEnd('/')
                         val atHome = currentPath == "~" || (state.home.isNotBlank() && currentPath == state.home.trimEnd('/'))
-                        val projectsPath = state.roots.firstOrNull { it.kind == "projects" }?.path
-                            ?: state.projects.firstOrNull()?.path?.let(::parentOf)
-                        val selectedScope = when {
-                            atHome -> LocalDockScope.HOME
-                            projectsPath?.trimEnd('/') == currentPath -> LocalDockScope.PROJECTS
-                            else -> LocalDockScope.OTHER
-                        }
                         val options = listOf(
-                            DsSegmentOption(LocalDockScope.HOME, stringResource(R.string.workspace_file_home)),
-                            DsSegmentOption(LocalDockScope.PROJECTS, stringResource(R.string.agy_cloud_ui_projects))
+                            DsSegmentOption(FileDockPage.HOME, stringResource(R.string.workspace_file_home)),
+                            DsSegmentOption(FileDockPage.PROJECTS, stringResource(R.string.agy_cloud_ui_projects))
                         )
                         DsSlidingSelector(
                             options = options,
-                            selected = selectedScope,
+                            selected = state.dockPage,
                             onSelect = { target ->
                                 if (state.busy != null) return@DsSlidingSelector
                                 when (target) {
-                                    LocalDockScope.HOME -> if (!atHome) state.go("~")
-                                    LocalDockScope.PROJECTS -> {
-                                        if (projectsPath != null && projectsPath.trimEnd('/') != currentPath) {
-                                            state.go(projectsPath)
-                                        } else {
+                                    FileDockPage.HOME -> {
+                                        if (state.dockPage != FileDockPage.HOME) {
+                                            state.dockPage = FileDockPage.HOME
+                                        } else if (!atHome) {
+                                            state.go("~")
+                                        }
+                                    }
+                                    FileDockPage.PROJECTS -> {
+                                        state.dockPage = FileDockPage.PROJECTS
+                                        if (state.roots.isEmpty()) {
                                             state.scope.launch {
-                                                val loadedRoots = state.src().roots().second
-                                                state.roots = loadedRoots
-                                                val resolved = loadedRoots.firstOrNull { it.kind == "projects" }?.path
-                                                    ?: state.projects.firstOrNull()?.path?.let(::parentOf)
-                                                if (resolved != null && resolved.trimEnd('/') != currentPath) {
-                                                    state.go(resolved)
-                                                } else {
-                                                    state.placesOpen = true
-                                                }
+                                                state.roots = state.src().roots().second
                                             }
                                         }
                                     }
-                                    LocalDockScope.OTHER -> Unit
                                 }
                             },
                             modifier = Modifier.fillMaxHeight(),
@@ -1270,7 +1274,7 @@ internal fun FileExplorerFloatingBottomDock(
                             minItemHeight = 50.dp
                         ) { option, isHighlighted, contentColor ->
                             FloatingDockTabContent(
-                                icon = if (option.value == LocalDockScope.HOME) DsRoundedIcons.Home else DsRoundedIcons.Folder,
+                                icon = if (option.value == FileDockPage.HOME) DsRoundedIcons.Home else DsRoundedIcons.Folder,
                                 label = option.label,
                                 highlighted = isHighlighted,
                                 contentColor = contentColor
@@ -1295,7 +1299,10 @@ internal fun FileExplorerFloatingBottomDock(
                         interactionSource = searchInteraction,
                         indication = LocalIndication.current,
                         role = Role.Button
-                    ) { state.searching = true },
+                    ) {
+                        state.dockPage = FileDockPage.HOME
+                        state.searching = true
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
