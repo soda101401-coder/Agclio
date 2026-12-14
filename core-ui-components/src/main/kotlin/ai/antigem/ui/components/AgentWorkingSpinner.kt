@@ -93,9 +93,16 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     val active = snapshot?.isActive ?: true
     val needsAttention = snapshot?.phase?.needsAttention == true
     val isAnimating = active && !needsAttention && !AgclioDesign.reducedMotion
-    // Keep tool details in the execution history, while honoring explicit run labels (e.g. slash commands, auto-review).
+    // Keep tool details in the execution history, while honoring explicit run labels and retry/subagent counts.
     val label = when {
         snapshot == null -> stringResource(R.string.agent_working_spinner_running)
+        snapshot.label.isNotBlank() -> snapshot.label
+        snapshot.phase == AgentRunPhase.RETRYING && snapshot.retryAttempt > 0 -> {
+            if (snapshot.maxRetries > 0) "${snapshot.phase.defaultLabel()} (${snapshot.retryAttempt}/${snapshot.maxRetries})"
+            else "${snapshot.phase.defaultLabel()} (#${snapshot.retryAttempt})"
+        }
+        snapshot.phase == AgentRunPhase.DELEGATING && snapshot.activeSubagentCount > 1 ->
+            "${snapshot.phase.defaultLabel()} (${snapshot.activeSubagentCount})"
         else -> snapshot.effectiveLabel
     }
     val foreground = workingForeground(active, snapshot?.phase)

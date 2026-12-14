@@ -35,6 +35,21 @@ internal fun TrajectoryEngine.extractStepBlocks(
         return
     }
 
+    if (step.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT) {
+        if (step.status == CortexStepStatus.CORTEX_STEP_STATUS_DONE) {
+            blocks.add(
+                TurnBlock.Compaction(
+                    stepIndex = stepIndex,
+                    summary = "上下文已压缩",
+                    timestampMs = parseTimestampToMillis(step.metadata?.completed_at)
+                        ?: parseTimestampToMillis(step.metadata?.created_at)
+                        ?: 0L
+                )
+            )
+        }
+        return
+    }
+
     if (step.type == CortexStepType.CORTEX_STEP_TYPE_BRAIN_UPDATE || step.brain_update != null) {
         extractBrainUpdatePlan(step, stepIndex, blocks)?.let { blocks.add(it) }
         return

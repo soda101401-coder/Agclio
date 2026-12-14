@@ -101,6 +101,14 @@ sealed interface TurnBlock {
         override val key: String get() = "plan_$stepIndex"
     }
 
+    data class Compaction(
+        override val stepIndex: Int,
+        val summary: String = "上下文已压缩",
+        val timestampMs: Long = 0L
+    ) : TurnBlock {
+        override val key: String get() = "compaction_$stepIndex"
+    }
+
     data class ErrorNotice(
         override val stepIndex: Int,
         val title: String = "错误",

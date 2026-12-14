@@ -293,6 +293,18 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                                 )
                             )
                         }
+                        is TurnBlock.Compaction -> {
+                            structuredBlocks.add(
+                                StructuredBlock.CompactionEvent(
+                                    id = "${aId}_compact_${block.stepIndex}",
+                                    sequence = structuredBlocks.size,
+                                    timestampMs = block.timestampMs,
+                                    status = ExecutionState.SUCCESS,
+                                    nativeEventId = block.stepIndex.toString(),
+                                    summary = block.summary
+                                )
+                            )
+                        }
                         is TurnBlock.Plan -> {
                             structuredBlocks.add(
                                 StructuredBlock.PlanProgress(

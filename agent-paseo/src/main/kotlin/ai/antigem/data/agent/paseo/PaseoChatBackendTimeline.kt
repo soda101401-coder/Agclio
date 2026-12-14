@@ -24,6 +24,38 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 
+internal fun paseoTimelineItemPhase(item: JSONObject): AgentRunPhase? {
+    val type = item.optString("type").lowercase()
+    return when (type) {
+        "reasoning", "thinking", "thought" -> AgentRunPhase.THINKING
+        "assistant_message" -> AgentRunPhase.GENERATING
+        "compaction" -> {
+            val status = item.optString("status").lowercase()
+            if (status == "completed" || status == "done" || status == "failed") AgentRunPhase.WAITING_MODEL
+            else AgentRunPhase.COMPACTING
+        }
+        "tool_call" -> {
+            val status = item.optString("status").lowercase()
+            if (status == "completed" || status == "failed" || status == "canceled" || status == "cancelled" || status == "rejected") {
+                AgentRunPhase.WAITING_MODEL
+            } else {
+                val detail = item.optJSONObject("detail")
+                val kind = detail?.optString("type").orEmpty().lowercase()
+                val name = item.optString("name").lowercase()
+                when (kind) {
+                    "read" -> AgentRunPhase.READING
+                    "edit", "write" -> AgentRunPhase.EDITING
+                    "search", "fetch" -> AgentRunPhase.SEARCHING
+                    "shell", "worktree_setup" -> AgentRunPhase.RUNNING_COMMAND
+                    "sub_agent" -> AgentRunPhase.DELEGATING
+                    else -> if (name.startsWith("mcp__")) AgentRunPhase.CALLING_MCP else AgentRunPhase.RUNNING_COMMAND
+                }
+            }
+        }
+        else -> null
+    }
+}
+
 internal fun PaseoChatBackend.applyTurnPhase(id: String, phase: AgentRunPhase) {
     if (id.isBlank()) return
     turnPhases.update { it + (id to phase) }
@@ -313,6 +345,13 @@ internal fun PaseoChatBackend.acceptTimelineEvent(id: String, payload: JSONObjec
         } else {
             if (decision == TimelineDelivery.APPLY) {
                 applyTimelineRow(id, replica.messages, row, live = true)
+                if (turnPhases.value[id]?.isActive == true) {
+                    paseoTimelineItemPhase(item)?.let { nextPhase ->
+                        turnPhases.update { current ->
+                            if (current[id]?.isActive == true) current + (id to nextPhase) else current
+                        }
+                    }
+                }
                 replica.revision++
                 replica.position = row.position
                 dirtyTimelines.add(id)
