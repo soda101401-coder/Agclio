@@ -458,7 +458,7 @@ internal fun ServersSubScreen(
                     page == RuntimePage.HOST_TASKS -> stringResource(R.string.linux_settings_host_tasks)
                     page == RuntimePage.CONNECTION && !remote -> stringResource(R.string.rust_host_title)
                     page == RuntimePage.FORWARDS -> stringResource(R.string.forward_title)
-                    else -> page.title
+                    else -> stringResource(page.titleRes)
                 }
                 DsSettingsRow(
                     title = rowTitle,
@@ -637,7 +637,7 @@ internal fun ServersSubScreen(
                 RustHostControls()
             }
         } else SettingsSubPage(
-            title = if (page == RuntimePage.FORWARDS) stringResource(R.string.forward_title) else page.title,
+            title = if (page == RuntimePage.FORWARDS) stringResource(R.string.forward_title) else stringResource(page.titleRes),
             onBack = { runtimePage = null }
         ) {
             when (page) {

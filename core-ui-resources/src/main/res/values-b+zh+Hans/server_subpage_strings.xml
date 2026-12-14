@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_server_subpage_network_hostname">找不到主机名</string>
+    <string name="agclio_server_subpage_network_timeout">连接超时（防火墙或端口不对？）</string>
+    <string name="agclio_server_subpage_network_refused">连接被拒绝（服务没在运行，或端口没开？）</string>
+    <string name="agclio_server_subpage_network_closed">连接被关闭（需要校验访问头的代理，在请求头缺失或错误时会断开：检查「代理访问头」）</string>
+    <string name="agclio_server_subpage_network_no_reply">连接被关闭且没有回应：需要校验访问头的代理在请求头缺失或值不对时会这样（对照代理检查「代理访问头」）</string>
+    <string name="agclio_server_subpage_token_rejected">能连上，但 token 被拒绝：可能和服务器启动时用的不一样，或代理丢掉了带下划线的请求头（nginx 需要开启 underscores_in_headers;）</string>
+    <string name="agclio_server_subpage_bridge_limited">能连上（旧版桥接，没有服务器信息）</string>
+    <string name="agclio_server_subpage_token_rate_limited">token 错误次数太多，暂时被挡，请稍后再试</string>
+    <string name="agclio_server_subpage_tls_error">TLS 问题：%1$s</string>
+    <string name="agclio_server_subpage_hub_proxy_failed">代理返回 %1$d：它连不上 Hub。请确认 agy --hub 在该端口运行。</string>
+    <string name="agclio_server_subpage_http_return">返回 HTTP %1$d</string>
+    <string name="agclio_server_subpage_health_return">健康检查返回 HTTP %1$d</string>
+    <string name="agclio_server_subpage_remote_home">，主目录 %1$s</string>
+    <string name="agclio_server_subpage_info_return">info 接口返回 HTTP %1$d</string>
+    <string name="agclio_server_subpage_page_connection">服务连接</string>
+    <string name="agclio_server_subpage_page_host_tasks">后台任务与服务</string>
+    <string name="agclio_server_subpage_page_paths">智能体路径</string>
+    <string name="agclio_server_subpage_page_ssh">SSH 配置</string>
+    <string name="agclio_server_subpage_page_proxy">代理访问头</string>
+    <string name="agclio_server_subpage_default">默认</string>
+    <string name="agclio_server_subpage_custom">自定义</string>
+    <string name="agclio_server_subpage_ok">确定</string>
+    <string name="agclio_server_subpage_binary_path">二进制文件路径</string>
+    <string name="agclio_server_subpage_default_help">留空使用默认路径</string>
+    <string name="agclio_server_subpage_reset_paths">恢复默认路径</string>
+    <string name="agclio_server_subpage_install_dir_example">例如 ~/.local/share/agclio</string>
+    <string name="agclio_server_subpage_auth_credentials">认证凭据</string>
+    <string name="agclio_server_subpage_password">密码</string>
+    <string name="agclio_server_subpage_private_key">私钥</string>
+    <string name="agclio_server_subpage_saved_key">已配置私钥，连接时仍可使用私钥。</string>
+    <string name="agclio_server_subpage_remove_key">移除私钥</string>
+    <string name="agclio_server_subpage_confirmation">需确认</string>
+    <string name="agclio_server_subpage_remove_saved_key">移除已保存私钥？</string>
+    <string name="agclio_server_subpage_remove_saved_key_warning">将清空当前表单中的 SSH 私钥与口令。</string>
+    <string name="agclio_server_subpage_remove">移除</string>
+    <string name="agclio_server_subpage_show_passphrase">显示口令</string>
+    <string name="agclio_server_subpage_hide_passphrase">隐藏口令</string>
+    <string name="agclio_server_subpage_show_password">显示密码</string>
+    <string name="agclio_server_subpage_hide_password">隐藏密码</string>
+    <string name="agclio_server_subpage_forget_warning">下次连接 SSH 时需要重新验证服务器主机指纹。</string>
+    <string name="agclio_server_subpage_forget">忘记</string>
+    <string name="agclio_server_subpage_header_hint">例如 X-Access-Token</string>
+    <string name="agclio_server_subpage_show_key">显示密钥</string>
+    <string name="agclio_server_subpage_hide_key">隐藏密钥</string>
+</resources>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_server_subpage_network_hostname">Could not resolve the host name</string>
+    <string name="agclio_server_subpage_network_timeout">Connection timed out. Check the firewall and port.</string>
+    <string name="agclio_server_subpage_network_refused">Connection refused. Check that the service is running and the port is open.</string>
+    <string name="agclio_server_subpage_network_closed">The connection closed. A proxy can close connections when its required access header is missing or incorrect. Check Proxy access header.</string>
+    <string name="agclio_server_subpage_network_no_reply">The connection closed without a response. Check that the proxy access header matches the proxy configuration.</string>
+    <string name="agclio_server_subpage_token_rejected">Connected, but the token was rejected. Verify the token used at server startup and check whether the proxy drops headers with underscores (nginx uses underscores_in_headers).</string>
+    <string name="agclio_server_subpage_bridge_limited">Connected to an older bridge without server information.</string>
+    <string name="agclio_server_subpage_token_rate_limited">Too many invalid token attempts. Try again later.</string>
+    <string name="agclio_server_subpage_tls_error">TLS error: %1$s</string>
+    <string name="agclio_server_subpage_hub_proxy_failed">Proxy returned %1$d. It cannot reach AGY Hub. Check that agy --hub is running on the specified port.</string>
+    <string name="agclio_server_subpage_http_return">Returned HTTP %1$d</string>
+    <string name="agclio_server_subpage_health_return">Health check returned HTTP %1$d</string>
+    <string name="agclio_server_subpage_remote_home">, home directory: %1$s</string>
+    <string name="agclio_server_subpage_info_return">Server info returned HTTP %1$d</string>
+    <string name="agclio_server_subpage_page_connection">Service connection</string>
+    <string name="agclio_server_subpage_page_host_tasks">Background tasks and services</string>
+    <string name="agclio_server_subpage_page_paths">Agent paths</string>
+    <string name="agclio_server_subpage_page_ssh">SSH configuration</string>
+    <string name="agclio_server_subpage_page_proxy">Proxy access header</string>
+    <string name="agclio_server_subpage_default">Default</string>
+    <string name="agclio_server_subpage_custom">Custom</string>
+    <string name="agclio_server_subpage_ok">OK</string>
+    <string name="agclio_server_subpage_binary_path">Binary path</string>
+    <string name="agclio_server_subpage_default_help">Leave blank to use the default path</string>
+    <string name="agclio_server_subpage_reset_paths">Restore default paths</string>
+    <string name="agclio_server_subpage_install_dir_example">e.g. ~/.local/share/agclio</string>
+    <string name="agclio_server_subpage_auth_credentials">Authentication credentials</string>
+    <string name="agclio_server_subpage_password">Password</string>
+    <string name="agclio_server_subpage_private_key">Private key</string>
+    <string name="agclio_server_subpage_saved_key">A private key is already configured and can still be used to connect.</string>
+    <string name="agclio_server_subpage_remove_key">Remove private key</string>
+    <string name="agclio_server_subpage_confirmation">Confirmation required</string>
+    <string name="agclio_server_subpage_remove_saved_key">Remove the saved private key?</string>
+    <string name="agclio_server_subpage_remove_saved_key_warning">This clears the SSH private key and passphrase in the current form.</string>
+    <string name="agclio_server_subpage_remove">Remove</string>
+    <string name="agclio_server_subpage_show_passphrase">Show passphrase</string>
+    <string name="agclio_server_subpage_hide_passphrase">Hide passphrase</string>
+    <string name="agclio_server_subpage_show_password">Show password</string>
+    <string name="agclio_server_subpage_hide_password">Hide password</string>
+    <string name="agclio_server_subpage_forget_warning">Verify the server host fingerprint again the next time you connect over SSH.</string>
+    <string name="agclio_server_subpage_forget">Forget</string>
+    <string name="agclio_server_subpage_header_hint">e.g. X-Access-Token</string>
+    <string name="agclio_server_subpage_show_key">Show key</string>
+    <string name="agclio_server_subpage_hide_key">Hide key</string>
+</resources>

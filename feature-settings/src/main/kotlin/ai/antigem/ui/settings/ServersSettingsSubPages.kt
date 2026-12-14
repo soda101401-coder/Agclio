@@ -1,6 +1,9 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import android.content.res.Resources
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.RemoteServerManager
@@ -62,22 +65,22 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 import ai.antigem.ui.designsystem.DsSegmentedContent
 
-private fun describeNetworkError(e: Throwable): String = when (e) {
-    is java.net.UnknownHostException -> "找不到主机名"
-    is java.net.SocketTimeoutException -> "连接超时（防火墙或端口不对？）"
-    is java.net.ConnectException -> "连接被拒绝（服务没在运行，或端口没开？）"
-    is javax.net.ssl.SSLException -> "TLS 问题：${e.message?.take(80)}"
+private fun describeNetworkError(resources: Resources, e: Throwable): String = when (e) {
+    is java.net.UnknownHostException -> resources.getString(R.string.agclio_server_subpage_network_hostname)
+    is java.net.SocketTimeoutException -> resources.getString(R.string.agclio_server_subpage_network_timeout)
+    is java.net.ConnectException -> resources.getString(R.string.agclio_server_subpage_network_refused)
+    is javax.net.ssl.SSLException -> resources.getString(R.string.agclio_server_subpage_tls_error, e.message?.take(80).orEmpty())
     is java.net.SocketException, is java.io.EOFException ->
-        "连接被关闭（需要校验访问头的代理，在请求头缺失或错误时会断开：检查「代理访问头」）"
+        resources.getString(R.string.agclio_server_subpage_network_closed)
     else -> {
         val m = e.message.orEmpty()
         if (m.contains("unexpected end of stream", true) || m.contains("connection reset", true))
-            "连接被关闭且没有回应：需要校验访问头的代理在请求头缺失或值不对时会这样（对照代理检查「代理访问头」）"
+            resources.getString(R.string.agclio_server_subpage_network_no_reply)
         else m.take(100).ifBlank { e.javaClass.simpleName }
     }
 }
 
-private suspend fun probeHub(url: String, edge: Pair<String, String>? = null): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+private suspend fun probeHub(resources: Resources, url: String, edge: Pair<String, String>? = null): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     try {
         val conn = URL(url).openConnection() as HttpURLConnection
         edge?.let { conn.setRequestProperty(it.first, it.second) }
@@ -85,12 +88,12 @@ private suspend fun probeHub(url: String, edge: Pair<String, String>? = null): P
         conn.readTimeout = 10_000
         val code = try { conn.responseCode } finally { conn.disconnect() }
         when {
-            code in 502..504 -> false to "代理返回 $code：它连不上 hub（agy --hub 在那个端口上跑着吗？）"
+            code in 502..504 -> false to resources.getString(R.string.agclio_server_subpage_hub_proxy_failed, code)
             code in 200..499 -> true to "HTTP $code"
-            else -> false to "返回 HTTP $code"
+            else -> false to resources.getString(R.string.agclio_server_subpage_http_return, code)
         }
     } catch (e: Exception) {
-        false to describeNetworkError(e)
+        false to describeNetworkError(resources, e)
     }
 }
 
@@ -106,12 +109,12 @@ private val probeBridgeClient: OkHttpClient by lazy {
         .build()
 }
 
-private suspend fun probeBridge(base: String, token: String, edge: Pair<String, String>? = null): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+private suspend fun probeBridge(resources: Resources, base: String, token: String, edge: Pair<String, String>? = null): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     val client = probeBridgeClient
     try {
         val health = client.newCall(Request.Builder().url("${base.trimEnd('/')}/api/health").apply { edge?.let { header(it.first, it.second) } }.build()).execute()
         health.use {
-            if (!it.isSuccessful) return@withContext false to "健康检查返回 HTTP ${it.code}"
+            if (!it.isSuccessful) return@withContext false to resources.getString(R.string.agclio_server_subpage_health_return, it.code)
         }
         val header = AuthPreferences.buildFramedHeader(token)
         val info = client.newCall(
@@ -124,27 +127,27 @@ private suspend fun probeBridge(base: String, token: String, edge: Pair<String, 
                     val os = json?.optString("os").orEmpty()
                     val arch = json?.optString("arch").orEmpty()
                     val home = json?.optString("home").orEmpty()
-                    true to "$os/$arch" + if (home.isNotBlank()) ", 主目录 $home" else ""
+                    true to "$os/$arch" + if (home.isNotBlank()) resources.getString(R.string.agclio_server_subpage_remote_home, home) else ""
                 }
-                401 -> false to "能连上，但 token 被拒绝：可能和服务器启动时用的不一样，或代理丢掉了带下划线的请求头（nginx 需要开启 underscores_in_headers;）"
-                404 -> true to "能连上（旧版桥接，没有服务器信息）"
-                429 -> false to "token 错误次数太多，暂时被挡，请稍后再试"
-                else -> false to "info 接口返回 HTTP ${it.code}"
+                401 -> false to resources.getString(R.string.agclio_server_subpage_token_rejected)
+                404 -> true to resources.getString(R.string.agclio_server_subpage_bridge_limited)
+                429 -> false to resources.getString(R.string.agclio_server_subpage_token_rate_limited)
+                else -> false to resources.getString(R.string.agclio_server_subpage_info_return, it.code)
             }
         }
     } catch (e: Exception) {
-        false to describeNetworkError(e)
+        false to describeNetworkError(resources, e)
     }
 }
 
-internal enum class RuntimePage(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    CONNECTION("服务连接", DsRoundedIcons.Runtime),
-    HOST_TASKS("后台任务与服务", DsRoundedIcons.Server),
-    PATHS("智能体路径", DsRoundedIcons.Terminal),
-    SSH("SSH 配置", DsRoundedIcons.Lock),
-    PROXY("代理访问头", DsRoundedIcons.Security),
-    FORWARDS("Port forwarding", DsRoundedIcons.Ethernet),
-    LINUX("Linux", DsRoundedIcons.Runtime)
+internal enum class RuntimePage(@StringRes val titleRes: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    CONNECTION(R.string.agclio_server_subpage_page_connection, DsRoundedIcons.Runtime),
+    HOST_TASKS(R.string.agclio_server_subpage_page_host_tasks, DsRoundedIcons.Server),
+    PATHS(R.string.agclio_server_subpage_page_paths, DsRoundedIcons.Terminal),
+    SSH(R.string.agclio_server_subpage_page_ssh, DsRoundedIcons.Lock),
+    PROXY(R.string.agclio_server_subpage_page_proxy, DsRoundedIcons.Security),
+    FORWARDS(R.string.forward_title, DsRoundedIcons.Ethernet),
+    LINUX(R.string.linux_independent_title, DsRoundedIcons.Runtime)
 }
 
 @Composable
@@ -164,24 +167,24 @@ private fun RuntimePathField(title: String, value: String, default: String, onCh
     DsSettingsRow(
         title = title,
         icon = DsRoundedIcons.Terminal,
-        trailingText = if (value.isBlank() || value == default) "默认" else "自定义",
+        trailingText = if (value.isBlank() || value == default) stringResource(R.string.agclio_server_subpage_default) else stringResource(R.string.agclio_server_subpage_custom),
         showChevron = true,
         onClick = { draft = value; editing = true }
     )
     if (editing) DsConfirmDialog(
         title = title,
-        confirmLabel = "确定",
-        dismissLabel = "取消",
+        confirmLabel = stringResource(R.string.agclio_server_subpage_ok),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
         onConfirm = { onChange(draft.trim()); editing = false },
         onDismiss = { editing = false }
     ) {
         DsTextField(
             value = draft,
             onValueChange = { draft = it },
-            label = "二进制文件路径",
+            label = stringResource(R.string.agclio_server_subpage_binary_path),
             placeholder = default,
             modifier = Modifier.fillMaxWidth(),
-            supportingText = "留空使用默认路径"
+            supportingText = stringResource(R.string.agclio_server_subpage_default_help)
         )
     }
 }
@@ -244,6 +247,7 @@ internal fun ServersRemoteConnectionPage(
     onClearSaveFeedback: () -> Unit,
     onShowServerLog: () -> Unit
 ) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     if (tunnel) Hint(stringResource(R.string.servers_settings_screen_ssh_tunnel_address_hint))
     RuntimeFormCard {
@@ -286,7 +290,7 @@ internal fun ServersRemoteConnectionPage(
                 onBridgeTestStatusChange(null to context.getString(R.string.servers_settings_screen_probe_testing))
                 coroutineScope.launch {
                     try {
-                        val (ok, msg) = probeBridge(url, testedToken, testedEdge)
+                        val (ok, msg) = probeBridge(resources, url, testedToken, testedEdge)
                         if (currentRemote() && currentTunnel() == testedTunnel &&
                             url == AuthPreferences.normalizeServerUrl(currentBridgeText(), bridgePort) &&
                             testedToken == currentSecurityToken() && testedEdge == edgeOrNull()
@@ -340,7 +344,7 @@ internal fun ServersRemoteConnectionPage(
                 onHubTestStatusChange(null to context.getString(R.string.servers_settings_screen_probe_testing))
                 coroutineScope.launch {
                     try {
-                        val (ok, msg) = probeHub(url, testedEdge)
+                        val (ok, msg) = probeHub(resources, url, testedEdge)
                         if (currentRemote() && currentTunnel() == testedTunnel &&
                             url == AuthPreferences.normalizeServerUrl(currentHubText(), hubPort) && testedEdge == edgeOrNull()
                         ) {
@@ -461,7 +465,7 @@ internal fun ServersPathsPage(
         }
     }
     DsSettingsGroup(1, containerColor = cardBg) {
-        DsSettingsRow(title = "恢复默认路径", icon = DsRoundedIcons.Refresh, onClick = onResetDefaults)
+        DsSettingsRow(title = stringResource(R.string.agclio_server_subpage_reset_paths), icon = DsRoundedIcons.Refresh, onClick = onResetDefaults)
     }
     if (remote) RuntimeFormCard {
         DsTextField(
@@ -475,7 +479,7 @@ internal fun ServersPathsPage(
             },
             label = stringResource(R.string.servers_settings_screen_bridge_folder_in_the_server_home),
             modifier = Modifier.fillMaxWidth(),
-            placeholder = "例如 ~/.local/share/agclio"
+            placeholder = stringResource(R.string.agclio_server_subpage_install_dir_example)
         )
     }
 }
@@ -544,8 +548,8 @@ internal fun ServersSshPage(
                 singleLine = true
             )
             var authTab by remember(sshKey.isNotBlank()) { mutableStateOf(if (sshKey.isNotBlank()) "key" else "password") }
-            Text("认证凭据", style = AgclioDesign.typography.rowTitle)
-            SettingsSegments(listOf("password" to "密码", "key" to "私钥"), authTab, { authTab = it })
+            Text(stringResource(R.string.agclio_server_subpage_auth_credentials), style = AgclioDesign.typography.rowTitle)
+            SettingsSegments(listOf("password" to stringResource(R.string.agclio_server_subpage_password), "key" to stringResource(R.string.agclio_server_subpage_private_key)), authTab, { authTab = it })
             DsSegmentedContent(
                 selected = authTab,
                 indexOf = { if (it == "password") 0 else 1 },
@@ -559,19 +563,19 @@ internal fun ServersSshPage(
                     if (selectedAuthTab == "password") {
                         if (sshKey.isNotBlank()) {
                             var confirmRemoveKey by remember { mutableStateOf(false) }
-                            Hint("已配置私钥，连接时仍可使用私钥。")
+                            Hint(stringResource(R.string.agclio_server_subpage_saved_key))
                             DsDangerRow(
-                                label = "移除私钥",
-                                detail = "需确认",
+                                label = stringResource(R.string.agclio_server_subpage_remove_key),
+                                detail = stringResource(R.string.agclio_server_subpage_confirmation),
                                 icon = DsRoundedIcons.Delete,
                                 standalone = false,
                                 onClick = { confirmRemoveKey = true }
                             )
                             if (confirmRemoveKey) {
                                 DsConfirmDialog(
-                                    title = "移除已保存私钥？",
-                                    message = "将清空当前表单中的 SSH 私钥与口令。",
-                                    confirmLabel = "移除",
+                                    title = stringResource(R.string.agclio_server_subpage_remove_saved_key),
+                                    message = stringResource(R.string.agclio_server_subpage_remove_saved_key_warning),
+                                    confirmLabel = stringResource(R.string.agclio_server_subpage_remove),
                                     dismissLabel = stringResource(R.string.accounts_ui_cancel),
                                     destructive = true,
                                     onDismiss = { confirmRemoveKey = false },
@@ -616,8 +620,8 @@ internal fun ServersSshPage(
                                 value = sshPassphrase,
                                 onValueChange = { onSshPassphraseChange(it); onClearSaveFeedback() },
                                 label = stringResource(R.string.servers_settings_screen_key_passphrase_if_it_has_one),
-                                showDescription = "显示口令",
-                                hideDescription = "隐藏口令",
+                                showDescription = stringResource(R.string.agclio_server_subpage_show_passphrase),
+                                hideDescription = stringResource(R.string.agclio_server_subpage_hide_passphrase),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -626,8 +630,8 @@ internal fun ServersSshPage(
                             value = sshPass,
                             onValueChange = { onSshPassChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
                             label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
-                            showDescription = "显示密码",
-                            hideDescription = "隐藏密码",
+                            showDescription = stringResource(R.string.agclio_server_subpage_show_password),
+                            hideDescription = stringResource(R.string.agclio_server_subpage_hide_password),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -673,7 +677,7 @@ internal fun ServersSshPage(
         var confirmForgetHostKey by remember { mutableStateOf(false) }
         DsDangerRow(
             label = stringResource(R.string.servers_settings_screen_forget_host_key),
-            detail = "需确认",
+            detail = stringResource(R.string.agclio_server_subpage_confirmation),
             icon = DsRoundedIcons.Delete,
             standalone = false,
             onClick = { confirmForgetHostKey = true },
@@ -681,8 +685,8 @@ internal fun ServersSshPage(
         if (confirmForgetHostKey) {
             DsConfirmDialog(
                 title = stringResource(R.string.servers_settings_screen_forget_host_key),
-                message = "下次连接 SSH 时需要重新验证服务器主机指纹。",
-                confirmLabel = "忘记",
+                message = stringResource(R.string.agclio_server_subpage_forget_warning),
+                confirmLabel = stringResource(R.string.agclio_server_subpage_forget),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 destructive = true,
                 onDismiss = { confirmForgetHostKey = false },
@@ -722,14 +726,14 @@ internal fun ServersProxyPage(
                 label = stringResource(R.string.servers_settings_screen_header_name),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "例如 X-Access-Token"
+                placeholder = stringResource(R.string.agclio_server_subpage_header_hint)
             )
             DsPasswordField(
                 value = edgeValue,
                 onValueChange = { onEdgeValueChange(it.trim()); onClearSaveFeedback() },
                 label = stringResource(R.string.servers_settings_screen_header_value_secret),
-                showDescription = "显示密钥",
-                hideDescription = "隐藏密钥",
+                showDescription = stringResource(R.string.agclio_server_subpage_show_key),
+                hideDescription = stringResource(R.string.agclio_server_subpage_hide_key),
                 supportingText = stringResource(R.string.servers_settings_screen_empty_off),
                 modifier = Modifier.fillMaxWidth()
             )
