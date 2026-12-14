@@ -65,4 +65,7 @@
     <string name="workspace_runtime_open_terminal">打开终端</string>
     <string name="workspace_runtime_exit_code">退出码：%1$d</string>
     <string name="workspace_runtime_connection_unconfirmed">连接尚未确认</string>
+    <string name="runtime_host_connect_error">无法连接后台服务，请重试连接。</string>
+    <string name="runtime_host_submit_error">无法提交后台命令，重试前请先检查服务。</string>
+    <string name="runtime_host_stop_error">无法确认停止请求，请刷新查看任务状态。</string>
 </resources>

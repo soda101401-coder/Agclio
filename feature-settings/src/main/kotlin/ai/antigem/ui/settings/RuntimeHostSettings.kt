@@ -73,21 +73,21 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         }
     }
 
-    fun control(connecting: Boolean = false, block: () -> Unit) {
+    fun control(fallbackRes: Int, connecting: Boolean = false, block: () -> Unit) {
         pageOperation.launch(scope, onStart = {
             error = null
             reconnecting = connecting
         }) {
             try { withContext(Dispatchers.IO) { block() } }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = failure.message.orEmpty() }
+            catch (failure: Exception) { error = failure.message?.takeIf { it.isNotBlank() } ?: context.getString(fallbackRes) }
             finally { reconnecting = false }
         }
     }
     LaunchedEffect(app) {
         try { withContext(Dispatchers.IO) { RuntimeHostClient.connect(app) } }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = failure.message.orEmpty() }
+        catch (failure: Exception) { error = failure.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.runtime_host_connect_error) }
         finally { initialConnecting = false }
     }
     LaunchedEffect(app) {
@@ -130,7 +130,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             title = stringResource(R.string.runtime_host_disconnected),
             detail = error,
             actionLabel = stringResource(R.string.workspace_runtime_reconnect),
-            onAction = { control(connecting = true) { RuntimeHostClient.connect(app) } }
+            onAction = { control(R.string.runtime_host_connect_error, connecting = true) { RuntimeHostClient.connect(app) } }
         )
     }
     if (connected) error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
@@ -148,7 +148,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     DsSettingsGroup(if (connected) 3 else 2, containerColor = cardBg) { index ->
         when (if (connected) index else index + 1) {
             0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Refresh,
-                enabled = !connectionBusy, showChevron = false, onClick = { control(connecting = true) { RuntimeHostClient.connect(app) } })
+                enabled = !connectionBusy, showChevron = false, onClick = { control(R.string.runtime_host_connect_error, connecting = true) { RuntimeHostClient.connect(app) } })
             1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop, destructive = true,
                 enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status?.generation } == true, showChevron = false,
                 onClick = { stoppingAll = status?.generation })
@@ -285,7 +285,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 try {
                     // startForegroundService is called from this visible user action.
                     requested = RuntimeHostClient.start(context, command, choice.distro, choice.policy)
-                } catch (failure: Exception) { error = failure.message.orEmpty() }
+                } catch (failure: Exception) { error = failure.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.runtime_host_submit_error) }
             }, content = {
                 DsAnchoredChoiceRow(title = stringResource(R.string.linux_settings_distribution),
                     options = targets.map { DsSegmentOption(it, it.title) },
@@ -336,7 +336,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 status.sessions.any { it.requestId == session.requestId && it.phase.active && it.packageAction == null },
             onDismiss = { stoppingSession = null }, onConfirm = {
                 stoppingSession = null
-                control { RuntimeHostClient.stop(app, session.requestId, session.generation) }
+                control(R.string.runtime_host_stop_error) { RuntimeHostClient.stop(app, session.requestId, session.generation) }
             })
     }
     stoppingAll?.let { generation ->
@@ -346,7 +346,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             confirmEnabled = connected && !busy && status != null && status.generation == generation && status.sessions.any { it.phase.active && it.packageAction == null && it.generation == generation },
             onDismiss = { stoppingAll = null }, onConfirm = {
                 stoppingAll = null
-                control { RuntimeHostClient.stopAll(app, generation) }
+                control(R.string.runtime_host_stop_error) { RuntimeHostClient.stopAll(app, generation) }
             })
     }
 }

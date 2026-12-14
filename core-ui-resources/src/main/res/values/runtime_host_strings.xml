@@ -65,4 +65,7 @@
     <string name="workspace_runtime_open_terminal">Open terminal</string>
     <string name="workspace_runtime_exit_code">Exit code: %1$d</string>
     <string name="workspace_runtime_connection_unconfirmed">Connection not confirmed</string>
+    <string name="runtime_host_connect_error">Could not connect to the background service. Try reconnecting.</string>
+    <string name="runtime_host_submit_error">Could not submit the background command. Check the service before retrying.</string>
+    <string name="runtime_host_stop_error">Could not confirm the stop request. Refresh to check the task status.</string>
 </resources>
