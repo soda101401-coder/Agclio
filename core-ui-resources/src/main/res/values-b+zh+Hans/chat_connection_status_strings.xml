@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_chat_connection_sign_in_again">重新登录</string>
+    <string name="agclio_chat_connection_agy_account">AGY 账号</string>
+    <string name="agclio_chat_connection_agy_acp_signing_in">ACP · 登录中</string>
+    <string name="agclio_chat_connection_agy_acp_signed_in">ACP · 已登录</string>
+    <string name="agclio_chat_connection_agy_acp_signed_out">ACP · 未登录</string>
+    <string name="agclio_chat_connection_agy_acp_unverified">ACP · 待验证</string>
+    <string name="agclio_chat_connection_browser_auth">请在浏览器中完成 Google 授权</string>
+    <string name="agclio_chat_connection_agy_acp_ready">ACP 已登录</string>
+    <string name="agclio_chat_connection_login_required">需要登录</string>
+    <string name="agclio_chat_connection_agy_acp_verify">ACP 待验证</string>
+    <string name="agclio_chat_connection_agy_acp_detail">官方 AGY ACP</string>
+    <string name="agclio_chat_connection_claude_runtime_unknown">会话所属运行环境无法确认</string>
+    <string name="agclio_chat_connection_runtime_installing">正在安装运行环境</string>
+    <string name="agclio_chat_connection_runtime_missing">尚未安装运行环境</string>
+    <string name="agclio_chat_connection_runtime_initialize">正在下载并初始化内置 Linux 运行环境…</string>
+    <string name="agclio_chat_connection_runtime_progress">查看安装进度</string>
+    <string name="agclio_chat_connection_runtime_install">安装运行环境</string>
+    <string name="agclio_chat_connection_connect_remote">连接远程服务器</string>
+    <string name="agclio_chat_connection_runtime_initialize_progress">正在下载并初始化内置 Linux 运行环境（%1$d%%）…</string>
+    <string name="agclio_chat_connection_runtime_required">本地使用 %1$s 需要先安装内置 Linux 运行环境，或切换到远程服务器。</string>
+    <string name="agclio_chat_connection_unknown_runtime">未知环境</string>
+    <string name="agclio_chat_connection_claude_login_in_runtime">请在此会话所属运行环境的 Claude 账户设置中登录：%1$s</string>
+    <string name="agclio_chat_connection_agy_login_failed">AGY 登录失败，请重试</string>
+    <string name="agclio_chat_connection_acp_docs">查看 ACP 官方目录与说明</string>
+    <string name="agclio_chat_connection_install_codex_acp">下载 / 安装 Codex ACP 适配器</string>
+    <string name="agclio_chat_connection_install_codex_acp_details">打开官方仓库获取 codex-acp 安装方式（https://github.com/agentclientprotocol/codex-acp）</string>
+    <string name="agclio_chat_connection_install_opencode">下载 / 安装 OpenCode CLI</string>
+    <string name="agclio_chat_connection_install_opencode_details">打开官方文档安装 opencode 并确保位于 Linux 环境 PATH 中（https://opencode.ai/docs/cli/）</string>
+    <string name="agclio_chat_connection_install_agy">获取 Antigravity CLI</string>
+    <string name="agclio_chat_connection_install_agy_details">可在「设置 → Antigravity CLI」安装，或查看官方文档（https://antigravity.google）</string>
+    <string name="agclio_chat_connection_install_acp_other">查看 ACP 官方目录与安装说明</string>
+    <string name="agclio_chat_connection_install_acp_other_details">打开 Agent Client Protocol 官网查找对应 ACP 适配器（https://agentclientprotocol.com）</string>
+    <string name="agclio_chat_connection_acp_docs_for_provider">打开 Agent Client Protocol 官网查阅 %1$s 文档（https://agentclientprotocol.com）</string>
+    <string name="agclio_chat_connection_login_settings">登录 / 设置</string>
+    <string name="agclio_chat_connection_acp_missing">未找到 ACP 服务</string>
+    <string name="agclio_chat_connection_open_acp_settings">打开 ACP 管理与一键安装</string>
+    <string name="agclio_chat_connection_open_acp_settings_details">前往「自定义 ACP」检测 Node.js / uv、重新安装或配置账号与环境变量。</string>
+    <string name="agclio_chat_connection_recheck_connect">重新检测并连接</string>
+    <string name="agclio_chat_connection_retry_after_install">安装完成后点击立即重试连接 ACP 服务。</string>
+    <string name="agclio_chat_connection_provider_auth_required">%1$s 需要登录或配置密钥</string>
+    <string name="agclio_chat_connection_provider_connect_failed">%1$s 连接失败</string>
+    <string name="agclio_chat_connection_provider_missing">未找到 %1$s</string>
+    <string name="agclio_chat_connection_provider_missing_details">当前 Linux 环境未检测到 %1$s，可在「自定义 ACP」一键安装或检查运行环境后再连接</string>
+</resources>

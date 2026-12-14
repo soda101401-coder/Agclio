@@ -1,6 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import android.content.res.Resources
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -45,18 +46,20 @@ internal fun AgentConnectionStrip(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val uriHandler = LocalUriHandler.current
+    val resources = LocalResources.current
+    val locales = LocalConfiguration.current.locales
     var showInstallSheet by remember { mutableStateOf(false) }
     val missingExecutable = remember(connectionError) { extractMissingExecutable(connectionError) }
-    val installGuide = remember(agent, missingExecutable, acpProviderName) {
+    val installGuide = remember(agent, missingExecutable, acpProviderName, locales) {
         if (!acpProviderName.isNullOrBlank()) {
             AcpInstallGuide(
                 binary = missingExecutable ?: acpProviderName,
-                title = "查看 ACP 官方目录与说明",
-                description = "打开 Agent Client Protocol 官网查阅 $acpProviderName 文档（https://agentclientprotocol.com）",
+                title = resources.getString(R.string.agclio_chat_connection_acp_docs),
+                description = resources.getString(R.string.agclio_chat_connection_acp_docs_for_provider, acpProviderName),
                 url = "https://agentclientprotocol.com",
             )
         } else {
-            acpInstallGuide(agent, missingExecutable)
+            acpInstallGuide(resources, agent, missingExecutable)
         }
     }
     val looksLikeAuthError = remember(connectionError) {
@@ -73,14 +76,14 @@ internal fun AgentConnectionStrip(
             title = when {
                 missingExecutable != null ->
                     androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_missing_service, missingExecutable)
-                customName != null && looksLikeAuthError -> "$customName 需要登录或配置密钥"
-                customName != null -> "$customName 连接失败"
+                customName != null && looksLikeAuthError -> stringResource(R.string.agclio_chat_connection_provider_auth_required, customName)
+                customName != null -> stringResource(R.string.agclio_chat_connection_provider_connect_failed, customName)
                 else -> androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_disconnected)
             },
             actionLabel = when {
                 missingExecutable != null ->
                     androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_install_guide)
-                customName != null && looksLikeAuthError && onOpenAcpSettings != null -> "登录 / 设置"
+                customName != null && looksLikeAuthError && onOpenAcpSettings != null -> stringResource(R.string.agclio_chat_connection_login_settings)
                 else -> androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_retry)
             },
             onAction = when {
@@ -99,15 +102,15 @@ internal fun AgentConnectionStrip(
 
     if (showInstallSheet) {
         ClaudePickerSheet(
-            title = if (customName != null) "未找到 $customName" else "未找到 ACP 服务",
-            detail = "当前 Linux 环境未检测到 ${missingExecutable ?: installGuide.binary}，可在「自定义 ACP」一键安装或检查运行环境后再连接",
+            title = if (customName != null) stringResource(R.string.agclio_chat_connection_provider_missing, customName) else stringResource(R.string.agclio_chat_connection_acp_missing),
+            detail = stringResource(R.string.agclio_chat_connection_provider_missing_details, missingExecutable ?: installGuide.binary),
             onDismiss = { showInstallSheet = false },
             agent = agent,
         ) {
             if (onOpenAcpSettings != null) {
                 PickerOption(
-                    title = "打开 ACP 管理与一键安装",
-                    description = "前往「自定义 ACP」检测 Node.js / uv、重新安装或配置账号与环境变量。",
+                    title = stringResource(R.string.agclio_chat_connection_open_acp_settings),
+                    description = stringResource(R.string.agclio_chat_connection_open_acp_settings_details),
                     color = accent,
                     selected = false,
                     icon = DsRoundedIcons.Settings,
@@ -129,8 +132,8 @@ internal fun AgentConnectionStrip(
                 },
             )
             PickerOption(
-                title = "重新检测并连接",
-                description = "安装完成后点击立即重试连接 ACP 服务。",
+                title = stringResource(R.string.agclio_chat_connection_recheck_connect),
+                description = stringResource(R.string.agclio_chat_connection_retry_after_install),
                 color = chatContentColors().warning,
                 selected = false,
                 icon = DsRoundedIcons.Refresh,
@@ -165,31 +168,31 @@ private fun extractMissingExecutable(error: String?): String? {
     return null
 }
 
-private fun acpInstallGuide(agent: AgentKind, missingBinary: String?): AcpInstallGuide {
+private fun acpInstallGuide(resources: Resources, agent: AgentKind, missingBinary: String?): AcpInstallGuide {
     val bin = (missingBinary ?: "").lowercase()
     return when {
         bin.contains("codex") || agent == AgentKind.CODEX -> AcpInstallGuide(
             binary = "codex-acp",
-            title = "下载 / 安装 Codex ACP 适配器",
-            description = "打开官方仓库获取 codex-acp 安装方式（https://github.com/agentclientprotocol/codex-acp）",
+            title = resources.getString(R.string.agclio_chat_connection_install_codex_acp),
+            description = resources.getString(R.string.agclio_chat_connection_install_codex_acp_details),
             url = "https://github.com/agentclientprotocol/codex-acp",
         )
         bin.contains("opencode") || agent == AgentKind.OPENCODE -> AcpInstallGuide(
             binary = "opencode",
-            title = "下载 / 安装 OpenCode CLI",
-            description = "打开官方文档安装 opencode 并确保位于 Linux 环境 PATH 中（https://opencode.ai/docs/cli/）",
+            title = resources.getString(R.string.agclio_chat_connection_install_opencode),
+            description = resources.getString(R.string.agclio_chat_connection_install_opencode_details),
             url = "https://opencode.ai/docs/cli/",
         )
         bin.contains("agy") || agent == AgentKind.AGY -> AcpInstallGuide(
             binary = "agy",
-            title = "获取 Antigravity CLI",
-            description = "可在「设置 → Antigravity CLI」安装，或查看官方文档（https://antigravity.google）",
+            title = resources.getString(R.string.agclio_chat_connection_install_agy),
+            description = resources.getString(R.string.agclio_chat_connection_install_agy_details),
             url = "https://antigravity.google",
         )
         else -> AcpInstallGuide(
             binary = missingBinary ?: "acp",
-            title = "查看 ACP 官方目录与安装说明",
-            description = "打开 Agent Client Protocol 官网查找对应 ACP 适配器（https://agentclientprotocol.com）",
+            title = resources.getString(R.string.agclio_chat_connection_install_acp_other),
+            description = resources.getString(R.string.agclio_chat_connection_install_acp_other_details),
             url = "https://agentclientprotocol.com",
         )
     }

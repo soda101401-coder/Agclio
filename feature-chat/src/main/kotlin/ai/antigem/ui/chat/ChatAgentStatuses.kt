@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,25 +52,25 @@ internal fun agyAcpStatusEntry(
     val signedOut = account?.state == "unauthenticated"
     val action = when {
         signingIn -> null
-        signedOut && onSignIn != null -> ai.antigem.ui.agents.AgentStatusAction("重新登录", onSignIn)
-        onOpenSettings != null -> ai.antigem.ui.agents.AgentStatusAction("AGY 账号", onOpenSettings)
+        signedOut && onSignIn != null -> ai.antigem.ui.agents.AgentStatusAction(stringResource(R.string.agclio_chat_connection_sign_in_again), onSignIn)
+        onOpenSettings != null -> ai.antigem.ui.agents.AgentStatusAction(stringResource(R.string.agclio_chat_connection_agy_account), onOpenSettings)
         else -> null
     }
     return ai.antigem.ui.agents.AgentStatusEntry(
         agent = AgentKind.AGY,
         label = if (overview) {
             when {
-                signingIn -> "ACP · 登录中"
-                ready -> "ACP · 已登录"
-                signedOut -> "ACP · 未登录"
-                else -> "ACP · 待验证"
+                signingIn -> stringResource(R.string.agclio_chat_connection_agy_acp_signing_in)
+                ready -> stringResource(R.string.agclio_chat_connection_agy_acp_signed_in)
+                signedOut -> stringResource(R.string.agclio_chat_connection_agy_acp_signed_out)
+                else -> stringResource(R.string.agclio_chat_connection_agy_acp_unverified)
             }
         } else {
             when {
-                signingIn -> "请在浏览器中完成 Google 授权"
-                ready -> "ACP 已登录"
-                signedOut -> "需要登录"
-                else -> "ACP 待验证"
+                signingIn -> stringResource(R.string.agclio_chat_connection_browser_auth)
+                ready -> stringResource(R.string.agclio_chat_connection_agy_acp_ready)
+                signedOut -> stringResource(R.string.agclio_chat_connection_login_required)
+                else -> stringResource(R.string.agclio_chat_connection_agy_acp_verify)
             }
         },
         color = when {
@@ -77,7 +78,7 @@ internal fun agyAcpStatusEntry(
             signedOut -> AppColors.warning
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
-        detail = if (overview) null else account?.email ?: "官方 AGY ACP",
+        detail = if (overview) null else account?.email ?: stringResource(R.string.agclio_chat_connection_agy_acp_detail),
         action = action,
         pending = signingIn,
         isReady = ready,
@@ -257,7 +258,7 @@ internal fun rememberChatAgentStatuses(
     val claudeForeignRuntime = claudeBound && claudeSessionOwner != runtimeSelection.id
     val openClaudeChatLogin = {
         if (claudeForeignRuntime) AppToastHelper.showToast(
-            "请在此会话所属运行环境的 Claude 账户设置中登录：${claudeSessionOwner ?: "未知环境"}",
+            context.getString(R.string.agclio_chat_connection_claude_login_in_runtime, claudeSessionOwner ?: context.getString(R.string.agclio_chat_connection_unknown_runtime)),
             ChatToastType.INFO
         ) else onShowClaudeLogin()
     }
@@ -321,7 +322,7 @@ internal fun rememberChatAgentStatuses(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    AppToastHelper.showToast(failure.message ?: "AGY 登录失败，请重试", ChatToastType.ERROR)
+                    AppToastHelper.showToast(failure.message ?: context.getString(R.string.agclio_chat_connection_agy_login_failed), ChatToastType.ERROR)
                 } finally {
                     agyAcpSigningIn = false
                 }
@@ -408,7 +409,7 @@ internal fun rememberChatAgentStatuses(
     } else null
     val claudeSessionEntry = if (claudeBound) ai.antigem.ui.agents.claudeStatusEntry(
         state = claudeChatState, status = claudeSessionAccount?.status,
-        error = claudeSessionAccount?.error ?: if (claudeSessionOwner == null) "会话所属运行环境无法确认" else null,
+        error = claudeSessionAccount?.error ?: if (claudeSessionOwner == null) stringResource(R.string.agclio_chat_connection_claude_runtime_unknown) else null,
         serverRestarting = false,
         onSignIn = openClaudeChatLogin, onSetup = openClaudeChatLogin,
         onRestartServer = { viewModel.refreshClaudeChatAccount() }, onRetry = { viewModel.refreshClaudeChatAccount() }
@@ -536,20 +537,20 @@ internal fun rememberChatAgentStatuses(
         }
         ai.antigem.ui.agents.AgentStatusEntry(
             agent = currentAgent,
-            label = if (installing) "正在安装运行环境" else "尚未安装运行环境",
+            label = if (installing) stringResource(R.string.agclio_chat_connection_runtime_installing) else stringResource(R.string.agclio_chat_connection_runtime_missing),
             color = if (installing) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.warning,
             detail = if (installing) {
-                percent?.let { "正在下载并初始化内置 Linux 运行环境（$it%）…" } ?: "正在下载并初始化内置 Linux 运行环境…"
+                percent?.let { stringResource(R.string.agclio_chat_connection_runtime_initialize_progress, it) } ?: stringResource(R.string.agclio_chat_connection_runtime_initialize)
             } else {
-                "本地使用 $agentName 需要先安装内置 Linux 运行环境，或切换到远程服务器。"
+                stringResource(R.string.agclio_chat_connection_runtime_required, agentName)
             },
             action = ai.antigem.ui.agents.AgentStatusAction(
-                if (installing) "查看安装进度" else "安装运行环境",
+                if (installing) stringResource(R.string.agclio_chat_connection_runtime_progress) else stringResource(R.string.agclio_chat_connection_runtime_install),
                 openRuntimeSetup
             ),
             pending = installing,
             isReady = false,
-            secondaryAction = if (installing) null else ai.antigem.ui.agents.AgentStatusAction("连接远程服务器", openRuntimeSetup)
+            secondaryAction = if (installing) null else ai.antigem.ui.agents.AgentStatusAction(stringResource(R.string.agclio_chat_connection_connect_remote), openRuntimeSetup)
         )
     } else null
     val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexSessionEntry, dshEntry)

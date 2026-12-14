@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_chat_connection_sign_in_again">Sign in again</string>
+    <string name="agclio_chat_connection_agy_account">AGY account</string>
+    <string name="agclio_chat_connection_agy_acp_signing_in">ACP · Signing in</string>
+    <string name="agclio_chat_connection_agy_acp_signed_in">ACP · Signed in</string>
+    <string name="agclio_chat_connection_agy_acp_signed_out">ACP · Signed out</string>
+    <string name="agclio_chat_connection_agy_acp_unverified">ACP · Unverified</string>
+    <string name="agclio_chat_connection_browser_auth">Complete Google authorization in your browser</string>
+    <string name="agclio_chat_connection_agy_acp_ready">ACP signed in</string>
+    <string name="agclio_chat_connection_login_required">Sign-in required</string>
+    <string name="agclio_chat_connection_agy_acp_verify">ACP not yet verified</string>
+    <string name="agclio_chat_connection_agy_acp_detail">Official AGY ACP</string>
+    <string name="agclio_chat_connection_claude_runtime_unknown">Could not identify the runtime for this conversation</string>
+    <string name="agclio_chat_connection_runtime_installing">Installing the runtime</string>
+    <string name="agclio_chat_connection_runtime_missing">Runtime not installed</string>
+    <string name="agclio_chat_connection_runtime_initialize">Downloading and initializing the built-in Linux runtime…</string>
+    <string name="agclio_chat_connection_runtime_progress">View installation progress</string>
+    <string name="agclio_chat_connection_runtime_install">Install runtime</string>
+    <string name="agclio_chat_connection_connect_remote">Connect to a remote server</string>
+    <string name="agclio_chat_connection_runtime_initialize_progress">Downloading and initializing the built-in Linux runtime (%1$d%%)…</string>
+    <string name="agclio_chat_connection_runtime_required">To use %1$s locally, install the built-in Linux runtime or connect to a remote server.</string>
+    <string name="agclio_chat_connection_unknown_runtime">Unknown runtime</string>
+    <string name="agclio_chat_connection_claude_login_in_runtime">Sign in from Claude account settings in this conversation\'s runtime: %1$s</string>
+    <string name="agclio_chat_connection_agy_login_failed">Could not sign in to AGY. Try again.</string>
+    <string name="agclio_chat_connection_acp_docs">View the official ACP directory and docs</string>
+    <string name="agclio_chat_connection_install_codex_acp">Install the Codex ACP adapter</string>
+    <string name="agclio_chat_connection_install_codex_acp_details">See the official repository for codex-acp installation (https://github.com/agentclientprotocol/codex-acp).</string>
+    <string name="agclio_chat_connection_install_opencode">Install OpenCode CLI</string>
+    <string name="agclio_chat_connection_install_opencode_details">Install opencode using the official docs and make sure it is on the Linux PATH (https://opencode.ai/docs/cli/).</string>
+    <string name="agclio_chat_connection_install_agy">Get Antigravity CLI</string>
+    <string name="agclio_chat_connection_install_agy_details">Install it in Settings → Antigravity CLI, or see the official docs (https://antigravity.google).</string>
+    <string name="agclio_chat_connection_install_acp_other">View the official ACP directory and installation guide</string>
+    <string name="agclio_chat_connection_install_acp_other_details">Find the matching adapter in the official Agent Client Protocol directory (https://agentclientprotocol.com).</string>
+    <string name="agclio_chat_connection_acp_docs_for_provider">Find %1$s documentation in the official ACP directory (https://agentclientprotocol.com).</string>
+    <string name="agclio_chat_connection_login_settings">Sign in / settings</string>
+    <string name="agclio_chat_connection_acp_missing">ACP service not found</string>
+    <string name="agclio_chat_connection_open_acp_settings">Open ACP settings and installer</string>
+    <string name="agclio_chat_connection_open_acp_settings_details">In Custom ACP, check Node.js or uv, reinstall, or configure your account and environment variables.</string>
+    <string name="agclio_chat_connection_recheck_connect">Check again and connect</string>
+    <string name="agclio_chat_connection_retry_after_install">After installing, retry the connection to the ACP service.</string>
+    <string name="agclio_chat_connection_provider_auth_required">%1$s needs a sign-in or API key</string>
+    <string name="agclio_chat_connection_provider_connect_failed">Could not connect to %1$s</string>
+    <string name="agclio_chat_connection_provider_missing">%1$s not found</string>
+    <string name="agclio_chat_connection_provider_missing_details">%1$s was not found in the current Linux runtime. Install it in Custom ACP or check the runtime before reconnecting.</string>
+</resources>
