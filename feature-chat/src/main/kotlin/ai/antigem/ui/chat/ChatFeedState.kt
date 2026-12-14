@@ -242,6 +242,13 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
     return feedItems
 }
 
+/** The send state can update before the asynchronously projected chat rows. */
+internal fun isLatestTurnInFeed(messages: List<ChatMessage>, feedItems: List<ChatFeedItem>): Boolean {
+    val userMessage = messages.lastOrNull { it.role == MessageRole.USER && !it.isSupplement } ?: return true
+    val displayed = feedItems.lastOrNull { it is ChatFeedItem.User && !it.message.isSupplement } as? ChatFeedItem.User
+    return displayed?.message?.id == userMessage.id
+}
+
 /** Owns the tail's effects and transient working-row visibility independently of the screen. */
 @Composable
 internal fun rememberChatTailWorkingRow(
@@ -292,7 +299,9 @@ internal fun rememberChatTailWorkingRow(
         ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
     ) || pendingNativeInteraction ||
         lastToolCalls.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" }
-    val showActive = isRunningOrStreaming
+    // Insert the new bubble and its working row in the same feed update, so the
+    // shared tail anchor does not scroll to this row under the previous turn first.
+    val showActive = isRunningOrStreaming && isLatestTurnInFeed(messages, feedItems)
     val showFinishing = holdingTail && !footerShown &&
         (!activeRunState.phase.isTerminal || activeRunState.phase == ai.antigem.domain.model.AgentRunPhase.COMPLETED)
     return (showActive || showFinishing) && !waitingForUser
