@@ -55,6 +55,12 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 该入口不注册到 MCP、SSH 或 ADB 隧道，不改无线调试状态。无障碍设置助手保留独立事务和确认。验证脚本为 `core-platform/src/test/resources/linux/test_shizuku_client.py`。新版授权后在本机 Linux 以 `AGCLIO_TEST_SHIZUKU=1` 运行同一脚本核对 UID、双流和退出码。真机验收需覆盖首次拒绝、授权、断网执行、服务重启恢复、切换远程模式、关闭后拒绝、超时及大输出。
 
+### Android 自动化
+
+本机 Codex 预设向当前本地用户配置写入回环地址和设备请求头，校验配置版本，重载后核对工具。Android MCP 客户端共用 `AutomationControl`，串行执行工具。默认根据当前节点标签与操作类型判断风险，通知和设置页通过一次性请求 ID 共用审批。切换策略、暂停、停止或解绑使等待中的请求失效。模式与暂停状态跨重启保存。全自动仅省去应用内操作确认。
+
+系统命令单独选择 Shizuku，复用 shell UID 校验和流式回调。未启用或不可用时可使用已连接的 ADB。命令发出后不切换通道重试。Linux 终端的 Shizuku 授权与此开关独立。
+
 ### UI 管理
 
 当前设计系统采用四层独立管理，公共实现集中在 `core-designsystem`，跨业务复合组件由 `core-ui-components` 管理。

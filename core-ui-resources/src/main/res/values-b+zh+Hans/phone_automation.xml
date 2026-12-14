@@ -1,0 +1,37 @@
+<resources>
+    <string name="phone_waiting">手机操控 · 等待确认</string>
+    <string name="phone_running">手机操控 · %1$s</string>
+    <string name="phone_policy">智能体操作权限</string>
+    <string name="phone_safe">高风险操作确认</string>
+    <string name="phone_auto">全自动</string>
+    <string name="phone_safe_note">普通操作直接执行。识别到敏感按钮、未知目标、提交输入、外部跳转、应用管理或系统命令时，在通知或本页确认，45 秒内有效。识别结果取决于界面标签。</string>
+    <string name="phone_auto_note">所有已接入 Android MCP 的智能体将直接操作手机，Agclio 不再逐次询问。系统授权仍由 Android 管理，设置持续生效。</string>
+    <string name="phone_auto_title">允许全自动操控手机？</string>
+    <string name="phone_auto_warning">已接入 Android MCP 的所有智能体都可以直接发送消息、删除数据、支付或执行已授权的命令。你可以随时改回高风险操作确认。</string>
+    <string name="phone_enable">开启</string>
+    <string name="phone_cancel">取消</string>
+    <string name="phone_system">通过 Shizuku 执行系统命令</string>
+    <string name="phone_system_note">允许 Android MCP 使用 Shizuku 执行按键、应用管理及系统命令。该权限与 Linux 终端独立。</string>
+    <string name="phone_system_offline">请先启动并授权 Shizuku</string>
+    <string name="phone_connect">接入本机 Codex</string>
+    <string name="phone_reconnect">刷新 Codex 工具</string>
+    <string name="phone_busy">正在接入…</string>
+    <string name="phone_connected">已连接 · %1$d 个工具</string>
+    <string name="phone_saved">已保存配置。请刷新工具或新开会话。</string>
+    <string name="phone_failed">接入失败，请检查本机 Codex 服务和 MCP 设置中的 Android 预设。</string>
+    <string name="phone_local">仅适用于本机 Codex</string>
+    <string name="phone_connect_note">添加 Android MCP 预设并重新加载工具</string>
+    <string name="phone_connect_access">开启无障碍并接入本机 Codex</string>
+    <string name="phone_needs_access">请先在上方开启无障碍服务</string>
+    <string name="phone_controls">手机操控</string>
+    <string name="phone_pause">暂停</string>
+    <string name="phone_resume">继续</string>
+    <string name="phone_restart">重新开启手机操控</string>
+    <string name="phone_stop">停止手机操控</string>
+    <string name="phone_controls_note">暂停会阻止后续操作。停止后需在本页重新开启。已交给 Android 的动作可能仍会完成。</string>
+    <string name="phone_review">确认手机操作</string>
+    <string name="phone_once">允许一次</string>
+    <string name="phone_reject">拒绝</string>
+    <string name="phone_guide">本机 Codex 可在本页接入。Claude Code、OpenCode 和 Antigravity 可在 MCP 设置中添加 Android 预设。刷新工具后，用 /automation 发起任务。</string>
+    <string name="phone_guide_shell">系统命令可使用 Shizuku 或 ADB。直接安装 Linux 路径中的 APK 仍需 ADB。</string>
+</resources>

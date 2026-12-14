@@ -60,6 +60,9 @@ class AndroidLocalBridgeServer private constructor() {
         private set
 
     @Synchronized
+    fun listeningPort(): Int? = serverSocket?.takeIf { it.isBound && !it.isClosed }?.localPort
+
+    @Synchronized
     fun start(context: Context, port: Int = DEFAULT_PORT) {
         if (serverJob?.isActive == true) return
         appContext = context.applicationContext

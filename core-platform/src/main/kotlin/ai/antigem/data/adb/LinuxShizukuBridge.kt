@@ -6,9 +6,6 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.net.LocalServerSocket
 import android.net.LocalSocket
-import android.os.Binder
-import android.os.IBinder
-import android.os.Parcel
 import android.os.Process
 import android.system.Os
 import android.system.OsConstants
@@ -144,37 +141,11 @@ object LinuxShizukuBridge {
 }
 
 /** Small synchronous Binder chunks apply backpressure and preserve binary stdout/stderr. */
-private class ShellOutput(socket: LocalSocket) : Binder() {
+private class ShellOutput(socket: LocalSocket) : ShellCallback() {
     private val stream = DataOutputStream(socket.outputStream)
     private var finished = false
 
-    fun run(service: IBinder, command: String): Int {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-            request.writeInterfaceToken(ShizukuShellService.DESCRIPTOR)
-            request.writeString(command)
-            request.writeStrongBinder(this)
-            check(service.transact(ShizukuShellService.EXEC, request, reply, 0))
-            reply.readException()
-            return reply.readInt()
-        } finally {
-            request.recycle()
-            reply.recycle()
-        }
-    }
-
-    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-        if (code != ShizukuShellService.STDOUT && code != ShizukuShellService.STDERR)
-            return super.onTransact(code, data, reply, flags)
-        if (getCallingUid() != ShizukuShellService.SHELL_UID) throw SecurityException("Invalid shell sender")
-        data.enforceInterface(ShizukuShellService.DESCRIPTOR)
-        write(code, checkNotNull(data.createByteArray()))
-        reply?.writeNoException()
-        return true
-    }
-
-    @Synchronized private fun write(channel: Int, bytes: ByteArray) {
+    @Synchronized override fun write(channel: Int, bytes: ByteArray) {
         check(!finished && bytes.size in 1..ShizukuShellService.MAX_COMMAND)
         stream.writeByte(channel)
         stream.writeInt(bytes.size)

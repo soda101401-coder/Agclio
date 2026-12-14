@@ -113,3 +113,14 @@ The **Configured Servers** section lists all active connections:
 - **How to fix**:
   1. If approval mode is set to require confirmation for all commands, watch for approval bottom sheets or toast alerts when the AI attempts a tool call.
   2. Tap **Approve** on the prompt to allow the action to proceed.
+
+## Control this phone
+
+Open **Settings → Android Automation**. Enable the accessibility service and choose **Connect local Codex**. With authorized Shizuku, you can enable accessibility during connection. If only the configuration was saved, refresh tools or start a new chat. Other clients can add the Android Automation preset in MCP settings. Use `/automation` to describe the task.
+
+- **Confirm high-risk actions** is the default. Routine navigation runs directly. Review sensitive or unidentified taps, submissions, intents, app management and shell commands within 45 seconds in the notification or settings. Detection relies on screen labels and can miss actions. Returning to a different screen may invalidate approval.
+- **Fully automatic** persists for all connected Android MCP clients. They can send messages, pay or delete data without another Agclio prompt. Android and client permission prompts can still appear.
+- **Pause** blocks subsequent calls until resumed. After **Stop**, re-enable control in settings. Android may finish actions already dispatched.
+- Shizuku for Android MCP has its own switch, independent of Linux terminal access. ADB remains available and is required for APK files in the Linux guest.
+
+For UI actions with a known result, supply `expected_text` to check for visible text for up to five seconds. Inspect the screen if verification fails before repeating an action.

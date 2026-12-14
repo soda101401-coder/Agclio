@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke?, onOpenAdbConnect: () -> Unit) {
+fun AndroidAutomationScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend?, cardBg: Color, cardBorder: BorderStroke?, onOpenAdbConnect: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { AdbConnectManager.init(context); AdbConnectManager.refresh() }
@@ -74,9 +74,32 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke?, onOpenAdbC
     var enablingViaRoot by remember { mutableStateOf(false) }
     var pendingEnableAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showGuide by remember { mutableStateOf(false) }
-    var showAuthorization by remember { mutableStateOf(false) }
+    var showAuthorization by remember { mutableStateOf(!running) }
     val enabling = enablingViaAdb || enablingViaShizuku || enablingViaRoot
     val adbDevice = adb.connectedDevice
+
+    fun enableService(after: () -> Unit) {
+        if (enabling) return
+        pendingEnableAction = {
+            enablingViaShizuku = true
+            shizukuError = null
+            scope.launch {
+                try {
+                    val result = ShizukuAutomation.enable(context)
+                    val failure = result.exceptionOrNull() ?:
+                        AndroidAutomation.awaitAccessibilityEnabled(context).exceptionOrNull()
+                    running = AndroidAutomation.isServiceRunning()
+                    if (failure == null && running) after()
+                    else {
+                        showAuthorization = true
+                        shizukuError = failure?.message ?: "Android 未开启无障碍服务，请在系统设置中确认。"
+                    }
+                } finally {
+                    enablingViaShizuku = false
+                }
+            }
+        }
+    }
 
     SettingsPageBody {
         val (tint, title) = when {
@@ -149,26 +172,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke?, onOpenAdbC
                             title = if (enablingViaShizuku) "正在开启…" else "通过 Shizuku 开启",
                             enabled = !enabling,
                             busy = enablingViaShizuku,
-                            onClick = {
-                                pendingEnableAction = {
-                                    enablingViaShizuku = true
-                                    shizukuError = null
-                                    scope.launch {
-                                        try {
-                                            val result = ShizukuAutomation.enable(context)
-                                            shizukuError = if (result.isSuccess) {
-                                                AndroidAutomation.awaitAccessibilityEnabled(context).exceptionOrNull()?.let {
-                                                    "Android 未开启无障碍服务，请在系统设置中确认。"
-                                                }
-                                            } else {
-                                                result.exceptionOrNull()?.message ?: "无法通过 Shizuku 开启无障碍服务。"
-                                            }
-                                        } finally {
-                                            enablingViaShizuku = false
-                                        }
-                                    }
-                                }
-                            }
+                            onClick = { enableService {} }
                         )
                         else -> Unit
                     }
@@ -230,6 +234,8 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke?, onOpenAdbC
             }
         }
 
+        PhoneAutomationSettings(codex, running, shizuku, ::enableService)
+
         FeatureGuideRow(
             title = "Android 自动化使用指南",
             subtitle = "MCP 接入方式、可用工具列表与受限设置排查",
@@ -257,7 +263,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke?, onOpenAdbC
             DsGroupedCard {
                 Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsSectionHeader("接入智能体（MCP）")
-                    Hint("在「设置 → MCP 服务器（Antigravity）」或「Claude Code → MCP 服务器」中点击「Android」预设即可添加。未开启无障碍服务前，MCP 服务器会拒绝连接并提示缺失权限。")
+                    Hint(stringResource(R.string.phone_guide))
                 }
             }
             DsGroupedCard {
@@ -276,7 +282,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke?, onOpenAdbC
                     DsSectionHeader("权限与排查")
                     Hint("• Android 13+ 侧载安装的应用默认受限：前往系统「应用信息 → 右上角 ⋮ → 允许受限设置」后再开启无障碍服务。")
                     Hint("• 截图功能依赖 Android 11+ 无障碍截图能力，受 FLAG_SECURE 保护的页面无法截取。")
-                    Hint("• 可选连接 ADB 以补充无障碍无法执行的系统按键或 shell 操作。")
+                    Hint(stringResource(R.string.phone_guide_shell))
                 }
             }
         }

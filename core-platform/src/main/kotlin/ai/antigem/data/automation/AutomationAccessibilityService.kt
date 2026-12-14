@@ -27,6 +27,7 @@ class AutomationAccessibilityService : AccessibilityService() {
         private set
 
     override fun onServiceConnected() {
+        AutomationControl.initialize(this)
         instance = this
     }
 
@@ -42,12 +43,18 @@ class AutomationAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        if (instance === this) instance = null
+        if (instance === this) {
+            instance = null
+            AutomationControl.disconnect(this)
+        }
         super.onDestroy()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
-        if (instance === this) instance = null
+        if (instance === this) {
+            instance = null
+            AutomationControl.disconnect(this)
+        }
         return super.onUnbind(intent)
     }
 

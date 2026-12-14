@@ -1,0 +1,22 @@
+<resources>
+    <string name="phone_notice_control">手机操控</string>
+    <string name="phone_notice_review">等待确认手机操作</string>
+    <string name="phone_notice_paused">手机操控已暂停</string>
+    <string name="phone_notice_once">允许一次</string>
+    <string name="phone_notice_reject">拒绝</string>
+    <string name="phone_notice_pause">暂停</string>
+    <string name="phone_notice_resume">继续</string>
+    <string name="phone_notice_stop">停止</string>
+    <string name="phone_notice_tap">点击屏幕</string>
+    <string name="phone_notice_scroll">滑动屏幕</string>
+    <string name="phone_notice_type">输入文字</string>
+    <string name="phone_notice_read">读取屏幕</string>
+    <string name="phone_notice_open">打开应用或链接</string>
+    <string name="phone_notice_force">强行停止应用</string>
+    <string name="phone_notice_install">安装应用</string>
+    <string name="phone_notice_uninstall">卸载应用</string>
+    <string name="phone_notice_command">执行系统命令</string>
+    <string name="phone_notice_key">系统操作</string>
+    <string name="phone_notice_check">检查设备状态</string>
+    <string name="phone_notice_details">请在设置 → Android 自动化中查看详情并确认</string>
+</resources>

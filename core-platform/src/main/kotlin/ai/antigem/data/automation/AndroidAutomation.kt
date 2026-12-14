@@ -31,22 +31,24 @@ import java.util.concurrent.TimeUnit
 
 /**
  * android_automation_mcp: lets the model see and drive the phone through the accessibility service,
- * with a few adb-only extras (keys, install, uninstall, force stop, shell). Served by AndroidLocalBridgeServer at /android.
+ * with optional Shizuku or ADB system commands. Served by AndroidLocalBridgeServer at /android.
  */
 object AndroidAutomation {
 
     const val INSTRUCTIONS = "Controls this Android phone. Look first: android_get_ui_tree lists on-screen elements with ids like e12 and their centers; " +
         "android_screenshot shows what it looks like. Then act on element ids (android_tap, android_type_text, android_scroll), or on screen-pixel " +
         "coordinates when an element has no id. Ids are only valid for the latest tree, so read it again after the screen changes. " +
-        "For anything the tools don't cover, use android_adb_shell (or adb in the terminal). Ask the user before anything destructive or " +
-        "outward-facing: uninstalling, deleting, sending messages, payments, changing security settings. " +
-        "If a tool says a permission or ADB is missing, tell the user exactly what to do and stop."
+        "Set expected_text when available, use android_wait_for or read the screen after an action to verify the expected outcome. " +
+        "Agclio handles approvals according to the user setting. On rejection, pause, stop or timeout, stop and wait for the user. " +
+        "Use android_get_status to check available system controls."
 
-    private const val ADB_NEEDED = "This needs ADB. Ask the user to open Agclio → Settings → ADB Connect and connect " +
-        "(pair once, with Wireless debugging on), then try again."
+    private const val ADB_NEEDED = "Enable Shizuku in Android Automation or connect ADB."
 
     /** Elements of the latest android_get_ui_tree, by id. */
     private val elements = ConcurrentHashMap<String, AccessibilityNodeInfo>()
+
+    private val elementSequence = java.util.concurrent.atomic.AtomicLong()
+    internal fun forgetElements() = elements.clear()
 
     // ---------------- readiness ----------------
 
@@ -122,115 +124,7 @@ object AndroidAutomation {
         return if (isServiceEnabledInSettings(context)) Result.success(Unit) else Result.failure(IllegalStateException("Android didn't accept the change"))
     }
 
-    // ---------------- tool list ----------------
-
-    private fun prop(type: String, description: String, enum: List<String>? = null) = JSONObject().apply {
-        put("type", type); put("description", description)
-        enum?.let { put("enum", JSONArray(it)) }
-    }
-
-    private fun tool(name: String, description: String, required: List<String> = emptyList(), vararg props: Pair<String, JSONObject>) = JSONObject().apply {
-        put("name", name)
-        put("description", description)
-        put("inputSchema", JSONObject().apply {
-            put("type", "object")
-            put("properties", JSONObject().apply { props.forEach { (k, v) -> put(k, v) } })
-            if (required.isNotEmpty()) put("required", JSONArray(required))
-        })
-    }
-
-    private val elementId = "element_id" to prop("string", "Element id from the latest android_get_ui_tree, e.g. e12")
-
-    fun tools(): JSONArray = JSONArray().apply {
-        put(tool("android_get_status", "Phone state: screen size, app in front, screen on/locked, and whether screenshots and ADB are available."))
-        put(tool("android_get_device_info",
-            "Device details: battery (level, charging, temperature, health), device and Android build, RAM, storage, CPU, display, " +
-                "network, audio volumes and ringer mode, brightness, airplane/Do Not Disturb/location state, locale, time zone and uptime.",
-            emptyList(),
-            "sections" to prop("string", "Comma-separated subset: battery, device, memory, storage, display, network, audio, system (default: all)")
-        ))
-        put(tool("android_get_ui_tree",
-            "List the on-screen elements (text, description, resource id, type, center point, bounds, and clickable/editable/scrollable/checked flags), " +
-                "each with an id like e12 for the other tools. Ids are replaced on every call.",
-            emptyList(),
-            "filter" to prop("string", "Only list elements whose text, description, hint or resource id contains this (case-insensitive)"),
-            "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app), not just the active one. Default false"),
-            "max_elements" to prop("integer", "Maximum elements to list (default 300)")
-        ))
-        put(tool("android_screenshot",
-            "Screenshot of the whole screen as an image. Black if the app blocks screenshots. Tap coordinates are screen pixels; the result says how to convert if the image was scaled.",
-            emptyList(),
-            "max_width" to prop("integer", "Scale down to at most this width in pixels (default 1080)"),
-            "quality" to prop("integer", "JPEG quality 10-100 (default 70)")
-        ))
-        put(tool("android_tap", "Tap (or long-press) an element by id, or a point in screen pixels.", emptyList(),
-            elementId,
-            "x" to prop("number", "Screen x in pixels, when no element_id"),
-            "y" to prop("number", "Screen y in pixels, when no element_id"),
-            "long_press" to prop("boolean", "Long-press instead of tap")
-        ))
-        put(tool("android_type_text", "Type into a text field: the given element, or the focused field. Replaces its text unless append is true.",
-            listOf("text"),
-            "text" to prop("string", "Text to type"),
-            elementId,
-            "append" to prop("boolean", "Add to the existing text instead of replacing it"),
-            "submit" to prop("boolean", "Press the keyboard's enter/search/send action afterwards")
-        ))
-        put(tool("android_scroll", "Scroll a list or page. direction is where to move the view: down shows content further down.",
-            listOf("direction"),
-            "direction" to prop("string", "Which way to scroll", listOf("up", "down", "left", "right")),
-            elementId.first to prop("string", "Scrollable element (or a child of one) from the latest tree; omit to swipe across the middle of the screen"),
-            "distance" to prop("number", "When swiping: fraction of the screen to move, 0.1-0.9 (default 0.5)")
-        ))
-        put(tool("android_swipe", "Swipe from one point to another in screen pixels (drag, pull to refresh, sliders).",
-            listOf("x1", "y1", "x2", "y2"),
-            "x1" to prop("number", "Start x"), "y1" to prop("number", "Start y"),
-            "x2" to prop("number", "End x"), "y2" to prop("number", "End y"),
-            "duration_ms" to prop("integer", "How long the swipe takes (default 300; longer = slower drag)")
-        ))
-        put(tool("android_global_action", "System navigation: back, home, recent apps, notification shade, quick settings, power menu, lock screen, split screen.",
-            listOf("action"),
-            "action" to prop("string", "Action", listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen", "split_screen"))
-        ))
-        put(tool("android_list_apps", "List installed apps that can be opened, as label and package name.", emptyList(),
-            "filter" to prop("string", "Only apps whose label or package contains this")
-        ))
-        put(tool("android_launch_app", "Open an app by package name or by its label.", emptyList(),
-            "package" to prop("string", "Package name, e.g. com.android.settings"),
-            "name" to prop("string", "App label as shown in the launcher, e.g. Settings")
-        ))
-        put(tool("android_open_intent", "Start an activity with an intent: open a link or deep link (https:, tel:, geo:, market:…) or a settings page (action android.settings.WIFI_SETTINGS).",
-            emptyList(),
-            "action" to prop("string", "Intent action (default android.intent.action.VIEW)"),
-            "uri" to prop("string", "Data URI"),
-            "package" to prop("string", "Only open in this app")
-        ))
-        put(tool("android_wait_for", "Wait until text appears (or disappears) on screen, or, without text, until the screen stops changing.", emptyList(),
-            "text" to prop("string", "Text or description to wait for"),
-            "gone" to prop("boolean", "Wait for the text to disappear instead"),
-            "timeout_ms" to prop("integer", "Give up after this long (default 5000, max 30000)")
-        ))
-        put(tool("android_press_key", "Press a hardware or keyboard key, e.g. ENTER, DEL, VOLUME_UP, POWER, MEDIA_PLAY_PAUSE, or a key code number. BACK, HOME and APP_SWITCH work without ADB; other keys need ADB.",
-            listOf("key"),
-            "key" to prop("string", "Key name (KEYCODE_ prefix optional) or key code")
-        ))
-        put(tool("android_install_apk", "Install an APK file from the terminal's storage. Needs ADB.", listOf("path"),
-            "path" to prop("string", "APK path, absolute or relative to the terminal home")
-        ))
-        put(tool("android_uninstall_app", "Uninstall an app. With ADB it's removed directly; without, Android's uninstall dialog opens and you must tap OK. Always ask the user first.",
-            listOf("package"),
-            "package" to prop("string", "Package name"),
-            "keep_data" to prop("boolean", "Keep the app's data and cache (ADB only)")
-        ))
-        put(tool("android_force_stop_app", "Force-stop an app. Needs ADB.", listOf("package"),
-            "package" to prop("string", "Package name")
-        ))
-        put(tool("android_adb_shell", "Run a command in `adb shell` on this phone (shell user: pm, am, settings, dumpsys, input, cmd, svc, wm…). Needs ADB.",
-            listOf("command"),
-            "command" to prop("string", "Shell command"),
-            "timeout_seconds" to prop("integer", "Default 30, max 300")
-        ))
-    }
+    fun tools(): JSONArray = AutomationTools.tools()
 
     // ---------------- results ----------------
 
@@ -243,54 +137,80 @@ object AndroidAutomation {
     suspend fun call(context: Context, name: String, args: JSONObject): JSONObject {
         notReadyMessage(context)?.let { return error(it) }
         val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
-        return runCatching {
-            when (name) {
-                "android_get_status" -> status(context, svc)
-                "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-                "android_get_ui_tree" -> text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000)))
-                "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100))
-                "android_tap" -> tap(svc, args)
-                "android_type_text" -> typeText(svc, args)
-                "android_scroll" -> scroll(context, svc, args)
-                "android_swipe" -> {
-                    val path = Path().apply {
-                        moveTo(args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat())
-                        lineTo(args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat())
+        return try {
+            AutomationControl.execute(svc, name, args, { element(args).second }) {
+                val result = dispatch(context, svc, name, args)
+                val expected = args.optString("expected_text")
+                if (result.optBoolean("isError") || expected.isBlank() || name !in AutomationTools.verifiable) result
+                else {
+                    val verification = waitFor(svc, JSONObject().put("text", expected))
+                    if (verification.optBoolean("isError")) {
+                        error("Action dispatched, expected text not observed. Inspect the screen before retrying.")
+                    } else {
+                        result.getJSONArray("content").put(verification.getJSONArray("content").get(0))
+                        result
                     }
-                    if (!svc.gesture(path, args.optLong("duration_ms", 300))) return error("The swipe was cancelled (the screen may be off or locked).")
-                    svc.awaitIdle()
-                    text("Swiped. ${foreground(svc)}")
                 }
-                "android_global_action" -> globalAction(svc, args.getString("action"))
-                "android_list_apps" -> listApps(context, args.optString("filter"))
-                "android_launch_app" -> launchApp(context, svc, args)
-                "android_open_intent" -> openIntent(svc, args)
-                "android_wait_for" -> waitFor(svc, args)
-                "android_press_key" -> pressKey(svc, args.getString("key"))
-                "android_install_apk" -> withAdb { d ->
-                    val out = AdbConnectManager.runAdb(d, "install -r ${AdbConnectManager.shellQuote(args.getString("path"))}", 240).output.trim()
-                    if (out.contains("Success")) text("Installed.\n$out") else error(out.ifBlank { "adb install failed" })
-                }
-                "android_uninstall_app" -> uninstall(context, svc, args)
-                "android_force_stop_app" -> withAdb { d ->
-                    val pkg = packageArg(args)
-                    AdbConnectManager.deviceShell(d, "am force-stop $pkg")
-                    text("Force-stopped $pkg.")
-                }
-                "android_adb_shell" -> withAdb { d ->
-                    val seconds = args.optInt("timeout_seconds", 30).coerceIn(1, 300)
-                    val result = AdbConnectManager.deviceShell(d, args.getString("command"), seconds)
-                    val out = result.output.ifBlank { "(no output)" }.let { if (it.length > 60_000) it.take(60_000) + "\n…(truncated)" else it }
-                    if (result.exitCode == 0) text(out) else error("Exit code ${result.exitCode}\n$out")
-                }
-                else -> error("Unknown tool $name")
             }
-        }.getOrElse { error("$name failed: ${it.message ?: it.javaClass.simpleName}") }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error("$name failed: ${failure.message ?: failure.javaClass.simpleName}")
+        }
     }
 
-    private suspend fun withAdb(block: suspend (AdbConnectManager.Device) -> JSONObject): JSONObject {
-        val device = AdbConnectManager.ensureConnected() ?: return error(ADB_NEEDED)
-        return block(device)
+    private suspend fun dispatch(context: Context, svc: AutomationAccessibilityService,
+                                 name: String, args: JSONObject): JSONObject {
+        return when (name) {
+            "android_get_status" -> status(context, svc)
+            "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
+            "android_get_ui_tree" -> text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000)))
+            "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100))
+            "android_tap" -> tap(svc, args)
+            "android_type_text" -> typeText(svc, args)
+            "android_scroll" -> scroll(context, svc, args)
+            "android_swipe" -> {
+                val path = Path().apply {
+                    moveTo(args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat())
+                    lineTo(args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat())
+                }
+                if (!svc.gesture(path, args.optLong("duration_ms", 300))) return error("The swipe was cancelled (the screen may be off or locked).")
+                svc.awaitIdle()
+                text("Swiped. ${foreground(svc)}")
+            }
+            "android_global_action" -> globalAction(svc, args.getString("action"))
+            "android_list_apps" -> listApps(context, args.optString("filter"))
+            "android_launch_app" -> launchApp(context, svc, args)
+            "android_open_intent" -> openIntent(svc, args)
+            "android_wait_for" -> waitFor(svc, args)
+            "android_press_key" -> pressKey(svc, args.getString("key"))
+            "android_install_apk" -> {
+                val path = args.getString("path")
+                val quoted = AdbConnectManager.shellQuote(path)
+                val out = if (AutomationShell.ready() && path.startsWith("/data/local/tmp/") &&
+                    ".." !in path.split('/')) {
+                    AutomationShell.run(context, "pm install -r $quoted", 60)?.output
+                } else {
+                    val d = AdbConnectManager.ensureConnected()
+                        ?: return error("Provide a Shizuku-readable APK in /data/local/tmp or connect ADB for guest files.")
+                    AdbConnectManager.runAdb(d, "install -r $quoted", 240).output
+                }.orEmpty().trim()
+                if (out.contains("Success")) text("Installed.") else error(out.ifBlank { "Install failed" })
+            }
+            "android_uninstall_app" -> uninstall(context, svc, args)
+            "android_force_stop_app" -> {
+                val pkg = packageArg(args)
+                val result = AutomationShell.run(context, "am force-stop $pkg") ?: return error(ADB_NEEDED)
+                if (result.code == 0) text("Force-stopped $pkg.") else error(result.output.ifBlank { "Force stop failed" })
+            }
+            "android_adb_shell" -> {
+                val seconds = args.optInt("timeout_seconds", 30).coerceIn(1, 300)
+                val result = AutomationShell.run(context, args.getString("command"), seconds) ?: return error(ADB_NEEDED)
+                val out = result.output.ifBlank { "(no output)" }.take(60000)
+                if (result.code == 0) text(out) else error("Exit code ${result.code}\n$out")
+            }
+            else -> error("Unknown tool $name")
+        }
     }
 
     private fun packageArg(args: JSONObject): String {
@@ -324,8 +244,10 @@ object AndroidAutomation {
             put("locked", keyguard.isKeyguardLocked)
             put("foreground_package", svc.rootInActiveWindow?.packageName ?: svc.foregroundPackage ?: JSONObject.NULL)
             put("foreground_activity", svc.foregroundClass ?: JSONObject.NULL)
-            put("screenshots", if (canTakeScreenshots()) "yes" else if (adb != null) "via ADB" else "no (needs Android 11+ or ADB)")
-            put("adb", adb?.serial ?: "not connected (adb-only tools will fail)")
+            put("screenshots", if (canTakeScreenshots()) "yes" else if (adb != null) "via ADB" else "no (needs Android 11+, Shizuku or ADB)")
+            put("adb", adb?.serial ?: "not connected")
+            put("shizuku", AutomationShell.ready())
+            put("approval", AutomationControl.status.value.mode.name)
         }.toString(2))
     }
 
@@ -507,7 +429,7 @@ object AndroidAutomation {
 
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
             if (!node.isVisibleToUser) return
-            val label = node.text?.toString()?.trim().orEmpty()
+            val label = if (node.isPassword) "" else node.text?.toString()?.trim().orEmpty()
             val desc = node.contentDescription?.toString()?.trim().orEmpty()
             val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim().orEmpty() else ""
             val resId = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
@@ -516,7 +438,8 @@ object AndroidAutomation {
             var childDepth = depth
             if ((actionable || label.isNotEmpty() || desc.isNotEmpty()) && matches) {
                 if (count >= max) { truncated = true; return }
-                val id = "e${++count}"
+                count++
+                val id = "e${elementSequence.incrementAndGet()}"
                 elements[id] = node
                 node.getBoundsInScreen(rect)
                 out.append("  ".repeat(depth)).append('[').append(id).append("] ").append(node.className?.toString()?.substringAfterLast('.') ?: "View")
@@ -566,7 +489,7 @@ object AndroidAutomation {
 
     private fun element(args: JSONObject): Pair<String?, AccessibilityNodeInfo?> {
         val id = args.optString("element_id").trim().ifBlank { null } ?: return null to null
-        return id to elements[id]?.takeIf { it.refresh() }
+        return id to elements[id]?.takeIf { it.refresh() && it.isVisibleToUser }
     }
 
     // ---------------- actions ----------------
@@ -618,8 +541,8 @@ object AndroidAutomation {
                 target.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
             note = when {
                 submitted -> " Submitted."
-                AdbConnectManager.ensureConnected()?.let { AdbConnectManager.deviceShell(it, "input keyevent 66").exitCode == 0 } == true -> " Pressed enter."
-                else -> " Couldn't press enter (needs Android 11+ or ADB); tap the send/search button instead."
+                AutomationShell.run(svc, "input keyevent 66")?.code == 0 -> " Pressed enter."
+                else -> " Couldn't press enter (needs Android 11+, Shizuku or ADB); tap the send/search button instead."
             }
         }
         svc.awaitIdle()
@@ -745,19 +668,16 @@ object AndroidAutomation {
     private suspend fun pressKey(svc: AutomationAccessibilityService, key: String): JSONObject {
         val name = key.trim().uppercase().removePrefix("KEYCODE_")
         if (!Regex("^[A-Z0-9_]+$").matches(name)) return error("Invalid key \"$key\".")
-        val device = AdbConnectManager.ensureConnected()
-        if (device == null) {
-            val global = when (name) {
-                "BACK", "4" -> AccessibilityService.GLOBAL_ACTION_BACK
-                "HOME", "3" -> AccessibilityService.GLOBAL_ACTION_HOME
-                "APP_SWITCH", "187" -> AccessibilityService.GLOBAL_ACTION_RECENTS
-                else -> return error("Pressing $name needs ADB. ${ADB_NEEDED.substringAfter("This needs ADB. ")}")
-            }
-            svc.performGlobalAction(global)
-        } else {
+        val global = when (name) {
+            "BACK", "4" -> AccessibilityService.GLOBAL_ACTION_BACK
+            "HOME", "3" -> AccessibilityService.GLOBAL_ACTION_HOME
+            "APP_SWITCH", "187" -> AccessibilityService.GLOBAL_ACTION_RECENTS
+            else -> null
+        }
+        if (global == null || !svc.performGlobalAction(global)) {
             val code = if (name.all(Char::isDigit)) name else "KEYCODE_$name"
-            val result = AdbConnectManager.deviceShell(device, "input keyevent $code", 15)
-            if (result.exitCode != 0) return error(result.output.ifBlank { "input keyevent failed" })
+            val result = AutomationShell.run(svc, "input keyevent $code", 15) ?: return error(ADB_NEEDED)
+            if (result.code != 0) return error(result.output.ifBlank { "input keyevent failed" })
         }
         svc.awaitIdle()
         return text("Pressed $name. ${foreground(svc)}")
@@ -766,11 +686,11 @@ object AndroidAutomation {
     private suspend fun uninstall(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
         val pkg = packageArg(args)
         if (pkg == context.packageName) return error("Refusing to uninstall Agclio itself.")
-        val device = AdbConnectManager.ensureConnected()
-        if (device != null) {
-            val keep = if (args.optBoolean("keep_data")) "-k " else ""
-            val out = AdbConnectManager.deviceShell(device, "pm uninstall $keep$pkg", 60).output.trim()
-            return if (out.contains("Success")) text("Uninstalled $pkg.") else error(out.ifBlank { "pm uninstall failed" })
+        val keep = if (args.optBoolean("keep_data")) "-k " else ""
+        AutomationShell.run(context, "pm uninstall $keep$pkg", 60)?.let { result ->
+            val out = result.output.trim()
+            return if (result.code == 0 && out.contains("Success")) text("Uninstalled $pkg.")
+                else error(out.ifBlank { "pm uninstall failed" })
         }
         @Suppress("DEPRECATION")
         svc.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -785,7 +705,7 @@ object AndroidAutomation {
             svc.screenshot().getOrElse { return error("Screenshot failed: ${it.message}") }
         } else {
             val device = AdbConnectManager.ensureConnected()
-                ?: return error("Screenshots need Android 11+ or ADB. ${ADB_NEEDED.substringAfter("This needs ADB. ")}")
+                ?: return error("Screenshots need Android 11+ or ADB.")
             val b64 = AdbConnectManager.runAdb(device, "exec-out screencap -p | base64 | tr -d '\\n'", 30).output.trim()
             val bytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
             bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: return error("adb screencap failed")

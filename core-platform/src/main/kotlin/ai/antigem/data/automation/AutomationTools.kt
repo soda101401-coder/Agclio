@@ -1,0 +1,121 @@
+package ai.antigem.data.automation
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal object AutomationTools {
+    val verifiable = setOf("android_tap", "android_type_text", "android_scroll", "android_swipe",
+        "android_launch_app", "android_open_intent", "android_global_action", "android_press_key")
+
+    private fun prop(type: String, description: String, enum: List<String>? = null) = JSONObject().apply {
+        put("type", type); put("description", description)
+        enum?.let { put("enum", JSONArray(it)) }
+    }
+
+    private fun tool(name: String, description: String, required: List<String> = emptyList(), vararg props: Pair<String, JSONObject>) = JSONObject().apply {
+        put("name", name)
+        put("description", description)
+        put("inputSchema", JSONObject().apply {
+            put("type", "object")
+            put("properties", JSONObject().apply {
+                props.forEach { (k, v) -> put(k, v) }
+                if (name in verifiable) put("expected_text",
+                    prop("string", "Visible text to check after acting. Waits up to five seconds without repeating the action."))
+            })
+            if (required.isNotEmpty()) put("required", JSONArray(required))
+        })
+    }
+
+    private val elementId = "element_id" to prop("string", "Element id from the latest android_get_ui_tree, e.g. e12")
+
+    fun tools(): JSONArray = JSONArray().apply {
+        put(tool("android_get_status", "Phone state: screen size, app in front, screen on/locked, and whether screenshots and ADB are available."))
+        put(tool("android_get_device_info",
+            "Device details: battery (level, charging, temperature, health), device and Android build, RAM, storage, CPU, display, " +
+                "network, audio volumes and ringer mode, brightness, airplane/Do Not Disturb/location state, locale, time zone and uptime.",
+            emptyList(),
+            "sections" to prop("string", "Comma-separated subset: battery, device, memory, storage, display, network, audio, system (default: all)")
+        ))
+        put(tool("android_get_ui_tree",
+            "List the on-screen elements (text, description, resource id, type, center point, bounds, and clickable/editable/scrollable/checked flags), " +
+                "each with an id like e12 for the other tools. Ids are replaced on every call.",
+            emptyList(),
+            "filter" to prop("string", "Only list elements whose text, description, hint or resource id contains this (case-insensitive)"),
+            "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app), not just the active one. Default false"),
+            "max_elements" to prop("integer", "Maximum elements to list (default 300)")
+        ))
+        put(tool("android_screenshot",
+            "Screenshot of the whole screen as an image. Black if the app blocks screenshots. Tap coordinates are screen pixels; the result says how to convert if the image was scaled.",
+            emptyList(),
+            "max_width" to prop("integer", "Scale down to at most this width in pixels (default 1080)"),
+            "quality" to prop("integer", "JPEG quality 10-100 (default 70)")
+        ))
+        put(tool("android_tap", "Tap (or long-press) an element by id, or a point in screen pixels.", emptyList(),
+            elementId,
+            "x" to prop("number", "Screen x in pixels, when no element_id"),
+            "y" to prop("number", "Screen y in pixels, when no element_id"),
+            "long_press" to prop("boolean", "Long-press instead of tap")
+        ))
+        put(tool("android_type_text", "Type into a text field: the given element, or the focused field. Replaces its text unless append is true.",
+            listOf("text"),
+            "text" to prop("string", "Text to type"),
+            elementId,
+            "append" to prop("boolean", "Add to the existing text instead of replacing it"),
+            "submit" to prop("boolean", "Press the keyboard's enter/search/send action afterwards")
+        ))
+        put(tool("android_scroll", "Scroll a list or page. direction is where to move the view: down shows content further down.",
+            listOf("direction"),
+            "direction" to prop("string", "Which way to scroll", listOf("up", "down", "left", "right")),
+            elementId.first to prop("string", "Scrollable element (or a child of one) from the latest tree; omit to swipe across the middle of the screen"),
+            "distance" to prop("number", "When swiping: fraction of the screen to move, 0.1-0.9 (default 0.5)")
+        ))
+        put(tool("android_swipe", "Swipe from one point to another in screen pixels (drag, pull to refresh, sliders).",
+            listOf("x1", "y1", "x2", "y2"),
+            "x1" to prop("number", "Start x"), "y1" to prop("number", "Start y"),
+            "x2" to prop("number", "End x"), "y2" to prop("number", "End y"),
+            "duration_ms" to prop("integer", "How long the swipe takes (default 300; longer = slower drag)")
+        ))
+        put(tool("android_global_action", "System navigation: back, home, recent apps, notification shade, quick settings, power menu, lock screen, split screen.",
+            listOf("action"),
+            "action" to prop("string", "Action", listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen", "split_screen"))
+        ))
+        put(tool("android_list_apps", "List installed apps that can be opened, as label and package name.", emptyList(),
+            "filter" to prop("string", "Only apps whose label or package contains this")
+        ))
+        put(tool("android_launch_app", "Open an app by package name or by its label.", emptyList(),
+            "package" to prop("string", "Package name, e.g. com.android.settings"),
+            "name" to prop("string", "App label as shown in the launcher, e.g. Settings")
+        ))
+        put(tool("android_open_intent", "Start an activity with an intent: open a link or deep link (https:, tel:, geo:, market:…) or a settings page (action android.settings.WIFI_SETTINGS).",
+            emptyList(),
+            "action" to prop("string", "Intent action (default android.intent.action.VIEW)"),
+            "uri" to prop("string", "Data URI"),
+            "package" to prop("string", "Only open in this app")
+        ))
+        put(tool("android_wait_for", "Wait until text appears (or disappears) on screen, or, without text, until the screen stops changing.", emptyList(),
+            "text" to prop("string", "Text or description to wait for"),
+            "gone" to prop("boolean", "Wait for the text to disappear instead"),
+            "timeout_ms" to prop("integer", "Give up after this long (default 5000, max 30000)")
+        ))
+        put(tool("android_press_key", "Press a hardware or keyboard key, e.g. ENTER, DEL, VOLUME_UP, POWER, MEDIA_PLAY_PAUSE, or a key code number. BACK, HOME and APP_SWITCH work without ADB; other keys use Shizuku or ADB.",
+            listOf("key"),
+            "key" to prop("string", "Key name (KEYCODE_ prefix optional) or key code")
+        ))
+        put(tool("android_install_apk", "Install an APK via ADB or a Shizuku-readable file in /data/local/tmp.", listOf("path"),
+            "path" to prop("string", "APK path, absolute or relative to the terminal home")
+        ))
+        put(tool("android_uninstall_app", "Uninstall an app. Uses Shizuku or ADB, otherwise opens the system dialog.",
+            listOf("package"),
+            "package" to prop("string", "Package name"),
+            "keep_data" to prop("boolean", "Keep the app's data and cache (Shizuku or ADB)")
+        ))
+        put(tool("android_force_stop_app", "Force-stop an app. Uses Shizuku or ADB.", listOf("package"),
+            "package" to prop("string", "Package name")
+        ))
+        put(tool("android_adb_shell", "Run an Android shell command on this phone (shell user: pm, am, settings, dumpsys, input, cmd, svc, wm…). Uses Shizuku or ADB.",
+            listOf("command"),
+            "command" to prop("string", "Shell command"),
+            "timeout_seconds" to prop("integer", "Default 30, max 60 via Shizuku or 300 via ADB")
+        ))
+    }
+}

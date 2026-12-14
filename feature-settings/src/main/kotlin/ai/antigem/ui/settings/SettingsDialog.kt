@@ -685,6 +685,7 @@ fun SettingsDialog(
                         SettingsSection.ADB_CONNECT -> AdbConnectScreen(cardBg = cardBg)
 
                         SettingsSection.ANDROID_AUTOMATION -> AndroidAutomationScreen(
+                            codex = codex.takeIf { ai.antigem.domain.model.AgentKind.CODEX in enabledAgents },
                             cardBg = cardBg,
                             cardBorder = cardBorder,
                             onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT }

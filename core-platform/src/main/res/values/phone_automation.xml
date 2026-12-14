@@ -1,0 +1,22 @@
+<resources>
+    <string name="phone_notice_control">Android automation</string>
+    <string name="phone_notice_review">Review phone action</string>
+    <string name="phone_notice_paused">Phone control paused</string>
+    <string name="phone_notice_once">Allow once</string>
+    <string name="phone_notice_reject">Deny</string>
+    <string name="phone_notice_pause">Pause</string>
+    <string name="phone_notice_resume">Resume</string>
+    <string name="phone_notice_stop">Stop</string>
+    <string name="phone_notice_tap">Tap screen</string>
+    <string name="phone_notice_scroll">Scroll or swipe</string>
+    <string name="phone_notice_type">Enter text</string>
+    <string name="phone_notice_read">Read screen</string>
+    <string name="phone_notice_open">Open app or link</string>
+    <string name="phone_notice_force">Force stop app</string>
+    <string name="phone_notice_install">Install APK</string>
+    <string name="phone_notice_uninstall">Uninstall app</string>
+    <string name="phone_notice_command">Execute shell command</string>
+    <string name="phone_notice_key">System action</string>
+    <string name="phone_notice_check">Check device</string>
+    <string name="phone_notice_details">Review the full request in Settings → Android Automation</string>
+</resources>

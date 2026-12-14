@@ -36,14 +36,14 @@ object CustomSlashCommands {
 
                 1. Check that you have the Android Automation MCP: its tools start with android_ (server android_automation_mcp), such as android_get_ui_tree, android_screenshot and android_tap. It might not be set up yet. If you don't have these tools, or they return an error saying a permission is missing, stop and tell the user how to set it up:
                    - Allow it: open Agclio → Settings → Android Automation, tap "Open Accessibility" and turn on "Agclio Android Automation". On Android 13+, if the switch is greyed out ("Restricted setting"), tap "Open App info" on that page, then ⋮ (top right) → Allow restricted settings, and try again. If ADB is connected, "Turn on with ADB" on that page does it in one tap.
-                   - Optional: for key presses, installing, uninstalling, force-stopping apps and adb shell commands, connect ADB in AntiGem → Settings → ADB Connect.
-                   - Add the MCP. For Antigravity: Settings → MCP Servers & Tools, tap the "Android Automation" preset, and save. For Claude Code: Settings → Claude Code → MCP servers, and tap the "Android Automation" preset.
+                   - For local Codex use Settings → Android Automation → Connect Codex. For other agents add the Android preset in MCP settings.
+                   - For system commands enable Shizuku in Android Automation or connect ADB.
                    - Then reload the tools or start a new chat, and send this command again.
                    Don't try to do the task another way while the tools are missing.
                 2. Start with android_get_status. If the screen is off or locked, ask the user to unlock the phone.
                 3. Look before you act: android_get_ui_tree for elements and their ids, android_screenshot when you need to see the screen. Open apps with android_launch_app (android_list_apps to find the package).
-                4. Act with element ids from the latest tree (android_tap, android_type_text, android_scroll), and read the tree again after each step, since ids change whenever the screen does. If a tool says ADB is needed, tell the user how to connect it as above.
-                5. Ask the user before anything destructive or outward-facing: uninstalling apps, deleting data, sending messages or emails, calls, payments, or changing security settings.
+                4. Act with element ids from the latest tree (android_tap, android_type_text, android_scroll), and read the tree again after each step, since ids change whenever the screen does. Verify the expected result with android_wait_for or a fresh UI tree.
+                5. Respect the Android Automation permission mode. The app handles approval requests. Stop on refusal, timeout, pause or stop.
                 6. Finish with what you did and the state the phone is in now.
             """.trimIndent()
         )
@@ -68,7 +68,16 @@ object CustomSlashCommands {
         }
         val seeded = prefs.getStringSet(SEEDED, emptySet()).orEmpty()
         val fresh = DEFAULTS.filter { it.name !in seeded }
-        if (fresh.isEmpty()) return
+        // Upgrade only the unedited original. Deleted or customized commands stay untouched.
+        val legacy = commands.indexOfFirst { cmd ->
+            cmd.name == "automation" && cmd.pluginId.isEmpty() && cmd.skill.isEmpty() &&
+                java.security.MessageDigest.getInstance("SHA-256").digest(cmd.expansion.toByteArray())
+                    .joinToString("") { "%02x".format(it) } == "1c6c77f5a92b46be24d2098c5fa9e40040a0ed81cae271938cc65e02b9601e43"
+        }
+        if (legacy >= 0) commands[legacy] = commands[legacy].copy(
+            expansion = DEFAULTS.first { it.name == "automation" }.expansion
+        )
+        if (fresh.isEmpty() && legacy < 0) return
         fresh.filter { d -> commands.none { it.name.equals(d.name, ignoreCase = true) } }.forEach { commands.add(it) }
         prefs.edit().putStringSet(SEEDED, seeded + fresh.map { it.name }).apply()
         persist()

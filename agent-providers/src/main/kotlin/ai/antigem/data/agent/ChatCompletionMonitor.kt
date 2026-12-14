@@ -159,7 +159,7 @@ object ChatCompletionMonitor {
             source.systemConnectionState.map { it.isHubOnline }.distinctUntilChanged(),
             source.activeRunStates,
             frontendFlow,
-            combine(island, xiaomiCustomIsland) { a, b -> a to b }
+            combine(island, xiaomiCustomIsland, ai.antigem.data.automation.AutomationControl.status) { a, b, phone -> Triple(a, b, phone) }
         ) { convs, hubOnline, runStates, frontend, _ ->
             Quad(convs, hubOnline, runStates, frontend)
         }.collect { (convs, hubOnline, runStates, frontend) ->

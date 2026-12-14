@@ -178,6 +178,8 @@
                 android:value="Background terminal and AI language server execution" />
         </service>
 
+        <receiver android:name="ai.antigem.data.automation.AutomationActionReceiver" android:exported="false" />
+
         <!-- Android Automation (android_automation_mcp): screen reading, gestures and screenshots -->
         <service
             android:name="ai.antigem.data.automation.AutomationAccessibilityService"

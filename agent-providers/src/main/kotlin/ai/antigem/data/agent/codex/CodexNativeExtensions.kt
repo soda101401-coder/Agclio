@@ -598,7 +598,7 @@ internal suspend fun CodexChatBackend.configuredMcpServersImpl(binding: RustCode
 }
 
 internal suspend fun CodexChatBackend.writeMcp(name: String, value: JsonElement, expectedTarget: String, threadId: String?,
-        editing: Boolean = false) : Result<Unit> = runCatching {
+        editing: Boolean = false, phonePreset: Boolean = false) : Result<Unit> = runCatching {
     val binding = mcpBinding(threadId, expectedTarget)
     val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
         timeoutMs = 10_000, binding = binding).getOrThrow().obj() ?: error("Invalid config response")
@@ -611,6 +611,16 @@ internal suspend fun CodexChatBackend.writeMcp(name: String, value: JsonElement,
     val version = user.str("version")?.takeIf { it.isNotBlank() } ?: error("Missing config version")
     val old = user.o("config").o("mcp_servers")?.get(name) as? JsonObject
     val effective = response.o("config").o("mcp_servers")?.get(name)
+    if (phonePreset) {
+        check(binding != null && !AuthPreferences.isRemoteEndpoint()) { "Local Codex required" }
+        if (old != null) {
+            val local = Regex("""http://127\.0\.0\.1:[0-9]+/android""")
+            check(local.matches(old.str("url").orEmpty()) && "command" !in old &&
+                old.o("http_headers").orEmpty().keys.all { it.equals("X-Device-Id", true) }) {
+                "android_automation_mcp already has a custom configuration"
+            }
+        }
+    }
     val replacement = if (value is JsonObject) {
         if (editing || old != null) check(old != null) { "该服务不属于用户配置层，请编辑其原生来源。" }
         else check(effective == null || effective == JsonNull) { "同名服务来自其他配置层，请使用不同名称。" }

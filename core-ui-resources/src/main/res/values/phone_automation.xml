@@ -1,0 +1,37 @@
+<resources>
+    <string name="phone_waiting">Phone · Waiting for approval</string>
+    <string name="phone_running">Phone · %1$s</string>
+    <string name="phone_policy">Agent permissions</string>
+    <string name="phone_safe">Confirm high-risk actions</string>
+    <string name="phone_auto">Fully automatic</string>
+    <string name="phone_safe_note">Routine actions run directly. Review detected sensitive taps, unknown targets, form submissions, intents, app changes and shell commands in notifications or here within 45 seconds. Detection depends on screen labels.</string>
+    <string name="phone_auto_note">All connected Android MCP agents act without an Agclio prompt. Android permission dialogs still apply. This setting stays active until changed.</string>
+    <string name="phone_auto_title">Allow fully automatic phone control?</string>
+    <string name="phone_auto_warning">Agents may send messages, delete data, make purchases and run authorized commands without asking again. This applies to every connected Android MCP client.</string>
+    <string name="phone_enable">Enable</string>
+    <string name="phone_cancel">Cancel</string>
+    <string name="phone_system">System commands via Shizuku</string>
+    <string name="phone_system_note">Allow Android MCP to use the Shizuku shell for keys, app management and commands. This permission is independent of the Linux terminal.</string>
+    <string name="phone_system_offline">Start Shizuku and grant access first</string>
+    <string name="phone_connect">Connect local Codex</string>
+    <string name="phone_reconnect">Refresh Codex tools</string>
+    <string name="phone_busy">Connecting…</string>
+    <string name="phone_connected">Connected · %1$d tools</string>
+    <string name="phone_saved">Configuration saved. Refresh tools or open a new conversation.</string>
+    <string name="phone_failed">Unable to connect. Check the local Codex service and the Android preset in MCP settings.</string>
+    <string name="phone_local">Available with local Codex</string>
+    <string name="phone_connect_note">Add the Android MCP preset and reload tools</string>
+    <string name="phone_connect_access">Enable accessibility and connect local Codex</string>
+    <string name="phone_needs_access">Enable accessibility above to connect</string>
+    <string name="phone_controls">Phone control</string>
+    <string name="phone_pause">Pause</string>
+    <string name="phone_resume">Resume</string>
+    <string name="phone_restart">Enable phone control</string>
+    <string name="phone_stop">Stop phone control</string>
+    <string name="phone_controls_note">Pause blocks new actions. Stop keeps control disabled until you enable it here. Actions already sent to Android may finish.</string>
+    <string name="phone_review">Review phone action</string>
+    <string name="phone_once">Allow once</string>
+    <string name="phone_reject">Deny</string>
+    <string name="phone_guide">Connect local Codex here. For Claude Code, OpenCode and Antigravity, add Android in MCP settings. Refresh the tools and use /automation to start a task.</string>
+    <string name="phone_guide_shell">Use Shizuku or ADB for system commands. Installing APKs from Linux paths requires ADB.</string>
+</resources>
