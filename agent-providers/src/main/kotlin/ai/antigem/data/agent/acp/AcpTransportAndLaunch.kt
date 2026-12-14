@@ -327,6 +327,7 @@ internal fun AcpChatBackend.executionUnavailable(runtime: RuntimeEnvironment, re
 }
 
 internal fun AcpChatBackend.runtimeForSession(id: String): RuntimeEnvironment? {
+    localTeamOwner(id)?.let { return it.runtime.takeIf { _ -> it.active() } }
     val executor = executors[id]
     executor?.runtime?.let { bound ->
         // A live transport owns its launch plan. Reconnect to the same distro with its new executor.
@@ -353,6 +354,7 @@ internal suspend fun AcpChatBackend.effectiveMcpServers(
     agent: AgentKind,
     client: AcpClient,
     runtimeId: String,
+    teamMcpEndpoint: ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint? = null,
 ): JsonArray {
     if (provider.id == "agy") return JsonArray(emptyList())
     val withShared = if (AuthPreferences.isRemoteEndpoint()) provider.mcpServers
@@ -363,20 +365,30 @@ internal suspend fun AcpChatBackend.effectiveMcpServers(
         supportsSse = client.supportsSseMcp,
         existingServers = provider.mcpServers
     )
+    val entries = withShared.toMutableList()
     val shouldAttach = ai.antigem.data.memory.AgentMemory.shouldAutoAttachMcp(
         agent,
         AcpPreferences.get(app).memoryMcpAutoInject,
     )
-    if (!shouldAttach || AuthPreferences.isRemoteEndpoint() || !client.supportsHttpMcp) {
-        return withShared
+    if (shouldAttach && !AuthPreferences.isRemoteEndpoint() && client.supportsHttpMcp) {
+        val alreadyPresent = entries.any { (it as? JsonObject)?.str("name") ==
+            ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME }
+        if (!alreadyPresent) {
+            val readOnly = ai.antigem.data.memory.AgentMemory.isMcpReadOnly(agent)
+            val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(app, runtimeId, readOnly = readOnly)
+            if (endpoint != null) {
+                entries.add(ai.antigem.data.agent.extensions.memoryMcpAcpEntry(endpoint))
+            }
+        }
     }
-    val alreadyPresent = withShared.any { (it as? JsonObject)?.str("name") ==
-        ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME }
-    if (alreadyPresent) return withShared
-    val readOnly = ai.antigem.data.memory.AgentMemory.isMcpReadOnly(agent)
-    val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(app, runtimeId, readOnly = readOnly)
-        ?: return withShared
-    return JsonArray(withShared + ai.antigem.data.agent.extensions.memoryMcpAcpEntry(endpoint))
+    if (teamMcpEndpoint != null && client.supportsHttpMcp) {
+        val teamAlreadyPresent = entries.any { (it as? JsonObject)?.str("name") ==
+            ai.antigem.data.agent.extensions.AGCLIO_TEAM_MCP_NAME }
+        if (!teamAlreadyPresent) {
+            entries.add(ai.antigem.data.agent.extensions.teamMcpAcpEntry(teamMcpEndpoint))
+        }
+    }
+    return JsonArray(entries)
 }
 
 internal fun AcpChatBackend.launchConfig(

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_local_team_mode">Local team</string>
+    <string name="chat_local_team_paseo_mode">Paseo team</string>
+    <string name="chat_local_team_unavailable">Local team runtime is unavailable.</string>
+    <string name="chat_local_team_workspace">Choose a shared workspace before starting a local team.</string>
+    <string name="chat_local_team_delivery_unconfirmed">Could not confirm delivery of the AGY result. Check the child chat. It will not be sent again.</string>
+    <string name="chat_local_team_new_draft">Start a new Codex chat to change local team mode.</string>
+    <string name="chat_local_team_idle">Idle</string>
+    <string name="chat_local_team_cancel_requested">Cancel requested</string>
+    <string name="chat_local_team_cancel_child">Cancel child task: %1$s</string>
+    <string name="chat_local_team_cancel_unconfirmed">Could not confirm cancellation. Check the child conversation.</string>
+    <string name="chat_local_team_wake_unconfirmed">Result queued. Codex didn’t confirm automatic resume. Check this chat’s queue instead of sending it again.</string>
+</resources>

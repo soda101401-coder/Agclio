@@ -77,6 +77,7 @@ import ai.antigem.data.agent.acp.AcpChatBackend.Companion.replaceLast
 
 internal fun AcpChatBackend.sendPromptWithReceiptImpl(conversationId: String, content: String, attachments: List<ChatAttachment>,
     onNotSent: (String) -> Unit): Boolean {
+    if (hasLocalTeamOwner(conversationId)) return false // A team owns its child turn until it settles.
     val session = stateOrNull(conversationId) ?: return false
     if (session.elicitations.isNotEmpty() || (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty()) ||
         executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false

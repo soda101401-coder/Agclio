@@ -9,6 +9,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.pressScaleFeedback
@@ -74,6 +75,11 @@ internal fun ChatComposerAgentBanners(
     val isActivelyRunning = state.isActivelyRunning
     val openClaudeSetup = callbacks.openClaudeSetup
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
+
+    if (!isReadOnlyChat && currentConv != null && currentConv.agent == AgentKind.CODEX &&
+        !currentConv.paseo && !currentConv.isCloud && currentConv.acpProvider == null) {
+        ChatLocalTeamStatus(viewModel, currentConv.id, callbacks.showToast)
+    }
 
     if (isOpenCodeChat && !isReadOnlyChat) {
         val focusedInteractions = remember(openCodeBackend, currentConv?.id) {

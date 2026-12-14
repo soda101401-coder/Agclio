@@ -188,6 +188,14 @@ internal fun ChatComposerModelControls(
         return !switchingTeam
     }
     val enabledAgents by viewModel.enabledAgents.collectAsStateWithLifecycle()
+    val localTeamSelectedIds by viewModel.codexBackend.localTeam.selected.collectAsStateWithLifecycle()
+    val isLocalTeam = currentConv?.id?.let { it in localTeamSelectedIds } == true
+    val canOfferLocalTeam = !isPaseoChat && primaryAgent == AgentKind.CODEX &&
+        currentConv?.acpProvider == null && currentConv?.isCloud != true &&
+        (isLocalTeam || (AgentKind.AGY in enabledAgents && viewModel.codexBackend.localTeam.available() &&
+            (currentConv == null || currentConv.id.startsWith("codex-new-"))))
+    val localTeamLabel = stringResource(R.string.chat_local_team_mode)
+    val paseoTeamLabel = stringResource(R.string.chat_local_team_paseo_mode)
     val paseoProvidersList = state.paseoProviders
     val acpProviderId = currentConv?.acpProvider?.takeIf { it.isNotBlank() }
     val matchingPaseoAcpProvider = acpProviderId?.let { id ->
@@ -236,15 +244,28 @@ internal fun ChatComposerModelControls(
             }
         } else {
             val canEnterTeam = isPaseoChat || ((teamSupported || matchingPaseoAcpProvider != null) && currentConv?.isCloud != true)
-            if (canEnterTeam && (!isPaseoChat || primaryAgent != null)) {
-                add(ComposerControlOption("native-solo", "Solo", !isPaseoChat) {
-                    if (canSwitchOwner() && isPaseoChat) {
-                        if (viewModel.leaveTeamMode(currentConv?.id)) callbacks.onSetModelPopoverOpen(false)
+            if ((canEnterTeam || canOfferLocalTeam) && (!isPaseoChat || primaryAgent != null)) {
+                add(ComposerControlOption("native-solo", "Solo", !isPaseoChat && !isLocalTeam) {
+                    if (canSwitchOwner()) {
+                        val changed = when {
+                            isPaseoChat -> viewModel.leaveTeamMode(currentConv?.id)
+                            isLocalTeam -> viewModel.chooseLocalTeam(currentConv?.id, enabled = false)
+                            else -> false
+                        }
+                        if (changed) callbacks.onSetModelPopoverOpen(false)
+                    }
+                })
+            }
+            if (canOfferLocalTeam) {
+                add(ComposerControlOption("native-local-team", localTeamLabel, isLocalTeam) {
+                    if (!isLocalTeam && canSwitchOwner() && viewModel.chooseLocalTeam(currentConv?.id, enabled = true)) {
+                        callbacks.onSetModelPopoverOpen(false)
                     }
                 })
             }
             if (canEnterTeam) {
-                add(ComposerControlOption("paseo-team", if (switchingTeam) "Team…" else "Team", isPaseoChat) {
+                val teamLabel = if (canOfferLocalTeam) paseoTeamLabel else "Team"
+                add(ComposerControlOption("paseo-team", if (switchingTeam) "$teamLabel…" else teamLabel, isPaseoChat) {
                     if (canSwitchOwner()) {
                         switchingTeam = true
                         teamSwitchScope.launch {

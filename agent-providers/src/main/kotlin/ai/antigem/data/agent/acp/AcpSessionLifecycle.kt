@@ -544,7 +544,7 @@ internal suspend fun AcpChatBackend.connect(id: String, executor: Executor): Acp
     val record = state(id).transcript
     if (record.provider.id != "agy") return connectSession(id, executor)
     val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
-    val key = agyTransportKey(runtime, selectedDirectory(record.conversation))
+    val key = agyTransportKey(runtime, selectedDirectory(record.conversation)).copy(localTeamChild = id.takeIf(::hasLocalTeamOwner))
     return agyTransportLocks.getOrPut(key) { Mutex() }.withLock {
         suspend fun attempt(includeUnverified: Boolean): AcpClient {
             val transport = getAgyTransport(runtime, key, retryRejected = true, includeUnverified = includeUnverified)

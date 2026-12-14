@@ -148,6 +148,7 @@ internal fun CodexChatBackend.startImpl() {
                 RuntimeEnvironments.observeCurrent(application)
             ) { _, _, _, _, _ -> Unit }
             combine(trigger, foregroundReconnectRevision) { _, reconnectRev -> reconnectRev }.collect { reconnectRev ->
+                localTeam.onBindingsChanged()
                 val forceReconnect = reconnectRev != handledReconnectRev
                 if (forceReconnect) {
                     handledReconnectRev = reconnectRev

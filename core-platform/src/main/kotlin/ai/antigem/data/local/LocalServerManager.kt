@@ -50,6 +50,7 @@ object LocalServerManager {
     internal val rustHostLock = Mutex()
     internal val hubProjectionLock = Any()
     @Volatile internal var rustHost: RustLocalBridge.Session? = null
+    internal val teamHost = MutableStateFlow<RustLocalBridge.Session?>(null)
     @Volatile internal var rustHostPaused = false
 
     // The UI projects one foreground Hub; native execution belongs to its runtime.

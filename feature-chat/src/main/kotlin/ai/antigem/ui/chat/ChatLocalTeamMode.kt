@@ -1,0 +1,168 @@
+package ai.antigem.ui.chat
+
+import android.app.Application
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsStatusContentColor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Select only through the existing run-mode picker, before the first native Codex turn. */
+internal fun ChatViewModel.chooseLocalTeam(expectedId: String?, enabled: Boolean): Boolean {
+    val current = store.currentConversation.value
+    if (current?.id != expectedId) return false
+    val isEligibleDraft = current == null || (current.agent == AgentKind.CODEX &&
+        !current.paseo && current.acpProvider == null && !current.isCloud &&
+        current.id.startsWith("codex-new-"))
+    if (!isEligibleDraft || messages.value.isNotEmpty() || isCurrentChatActivelyRunning.value ||
+        isLoadingConversation.value || _attachments.value.isNotEmpty() || _isUploadingAttachment.value) {
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_local_team_new_draft))
+        return false
+    }
+    val team = codexBackend.localTeam
+    if (enabled && (!team.available() || AgentKind.AGY !in enabledAgents.value)) {
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_local_team_unavailable))
+        return false
+    }
+    if (current == null && enabled) startNewChatInternal(AgentKind.CODEX, nativeOnly = true)
+    val draft = store.currentConversation.value?.id ?: return false
+    return team.choose(draft, enabled)
+}
+
+/** The root chat mirrors native child state; approvals and questions stay in the child conversation. */
+@Composable
+internal fun ChatLocalTeamStatus(
+    viewModel: ChatViewModel,
+    rootId: String,
+    showToast: (String, ChatToastType?) -> Unit,
+) {
+    val team = viewModel.codexBackend.localTeam
+    val sessions by team.sessions.collectAsStateWithLifecycle()
+    val unconfirmedWakeRoots by team.unconfirmedWakeRoots.collectAsStateWithLifecycle()
+    if (rootId in unconfirmedWakeRoots) {
+        DsHintBanner(
+            text = stringResource(R.string.chat_local_team_wake_unconfirmed),
+            tone = DsStatusTone.WARNING,
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+        )
+    }
+    val children = remember(sessions, rootId) {
+        sessions.filter { it.rootSessionId == rootId && it.parentSessionId != null && it.sessionId != rootId }
+    }
+    if (children.isEmpty()) return
+
+    var cancelingIds by remember(rootId) { mutableStateOf(emptySet<String>()) }
+    val notConfirmed = stringResource(R.string.chat_local_team_cancel_unconfirmed)
+    DsSettingsGroup(
+        count = children.size,
+        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
+            .heightIn(max = 192.dp).verticalScroll(rememberScrollState()),
+    ) { index ->
+        val child = children[index]
+        key(child.sessionId) {
+            val title = child.title.ifBlank { child.agentKind.label() }
+            val status = child.status
+            val canCancel = status.canRequestCancel
+            val canceling = child.sessionId in cancelingIds
+            val cancelAction: (@Composable () -> Unit)? = if (canCancel) {
+                {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Stop,
+                        label = stringResource(R.string.chat_local_team_cancel_child, title),
+                        loading = canceling,
+                        onClick = {
+                            if (viewModel.store.currentConversation.value?.id == rootId &&
+                                child.sessionId !in cancelingIds) {
+                                cancelingIds = cancelingIds + child.sessionId
+                                viewModel.viewModelScope.launch {
+                                    try {
+                                        val confirmed = try {
+                                            team.cancelChild(rootId, child.sessionId)
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            false
+                                        }
+                                        if (!confirmed && viewModel.store.currentConversation.value?.id == rootId) {
+                                            showToast(notConfirmed, ChatToastType.ERROR)
+                                        }
+                                    } finally {
+                                        cancelingIds = cancelingIds - child.sessionId
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            } else null
+            DsSettingsRow(
+                title = title,
+                subtitle = stringResource(status.labelRes),
+                leading = { Icon(DsRoundedIcons.Agent, contentDescription = null, tint = dsStatusContentColor(status.tone)) },
+                showChevron = true,
+                onClick = {
+                    if (viewModel.store.currentConversation.value?.id == rootId) {
+                        viewModel.selectConversation(child.sessionId)
+                    }
+                },
+                trailing = cancelAction,
+            )
+        }
+    }
+}
+
+private val TeamSessionStatus.canRequestCancel: Boolean
+    get() = when (this) {
+        TeamSessionStatus.PENDING, TeamSessionStatus.RUNNING, TeamSessionStatus.IDLE,
+        TeamSessionStatus.WAITING_APPROVAL, TeamSessionStatus.WAITING_INPUT -> true
+        TeamSessionStatus.CANCEL_REQUESTED, TeamSessionStatus.CANCELLED, TeamSessionStatus.COMPLETED,
+        TeamSessionStatus.FAILED, TeamSessionStatus.REJECTED -> false
+    }
+
+private val TeamSessionStatus.labelRes: Int
+    get() = when (this) {
+        TeamSessionStatus.PENDING -> R.string.agclio_execution_state_queued
+        TeamSessionStatus.RUNNING -> R.string.agclio_execution_state_running
+        TeamSessionStatus.IDLE -> R.string.chat_local_team_idle
+        TeamSessionStatus.WAITING_APPROVAL -> R.string.agclio_execution_state_waiting_approval
+        TeamSessionStatus.WAITING_INPUT -> R.string.agclio_execution_state_waiting_input
+        TeamSessionStatus.CANCEL_REQUESTED -> R.string.chat_local_team_cancel_requested
+        TeamSessionStatus.CANCELLED -> R.string.agclio_execution_state_canceled
+        TeamSessionStatus.COMPLETED -> R.string.agclio_execution_state_success
+        TeamSessionStatus.FAILED -> R.string.agclio_execution_state_failed
+        TeamSessionStatus.REJECTED -> R.string.agclio_execution_state_rejected
+    }
+
+private val TeamSessionStatus.tone: DsStatusTone
+    get() = when (this) {
+        TeamSessionStatus.WAITING_APPROVAL, TeamSessionStatus.WAITING_INPUT -> DsStatusTone.WARNING
+        TeamSessionStatus.FAILED -> DsStatusTone.DANGER
+        TeamSessionStatus.COMPLETED -> DsStatusTone.SUCCESS
+        else -> DsStatusTone.NEUTRAL
+    }

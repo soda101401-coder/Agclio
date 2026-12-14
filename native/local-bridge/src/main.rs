@@ -488,10 +488,15 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         protected = protected
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))
-            .merge(auth_callback::routes())
-            .merge(
-                services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone()).routes(),
-            );
+            .merge(auth_callback::routes());
+        let services = services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone());
+        if host_core.is_some() && address.ip().is_loopback() && !server_managed {
+            let (model_routes, app_routes) = services.team_routes();
+            app = app.merge(model_routes);
+            protected = protected.merge(app_routes);
+            capabilities.push("mcp-team");
+        }
+        protected = protected.merge(services.routes());
         if let Some((core,binary,hub_port))=agy_hub_arg {
             if hub_port==address.port() {return Err("Hub port cannot be bridge port".into());}
             let (routes,cleanup)=agy_hub_host::remote_routes(PathBuf::from(core),PathBuf::from(binary),

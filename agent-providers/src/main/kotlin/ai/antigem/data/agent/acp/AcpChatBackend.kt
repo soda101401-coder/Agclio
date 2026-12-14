@@ -312,9 +312,13 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val executors = mutableMapOf<String, Executor>()
 
+    internal fun changeLocalTeamSessions(conversation: Conversation, provider: AcpProvider, runtimeId: String) {
+        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtimeId))
+    }
+
     // A guest can expose a private host workspace only through its launch-time
     // mount. Ordinary sessions in the same runtime share a single ACP transport.
-    internal data class AgyTransportKey(val runtimeId: String, val mountedWorkspace: String?)
+    internal data class AgyTransportKey(val runtimeId: String, val mountedWorkspace: String?, val localTeamChild: String? = null)
     internal class AgyTransport(val key: AgyTransportKey) {
         var client: AcpClient? = null
         var feedback: AgyNativeFeedbackLease? = null

@@ -43,6 +43,8 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 ### 运行与数据
 
+- 聊天「本机组队」由 Rust 回环团队 MCP 和单一 Kotlin TeamOrchestrator 管理。模型只获当前会话凭据；注册、状态与回执不依赖 Agent 类型。首条实接为 Codex → AGY ACP，复用原生审批和原运行环境；未适配的成员不显示可用。退出或 Host 替换不重派、不跨会话补发。
+
 - APP 负责环境、CLI 安装库存、用户操作与展示；通过公共桥接及 Agent 原生协议调用执行能力。Rust 负责底层执行与必要的连接管理；原生 CLI 负责自身业务及状态。
 - 当前支持独立 Linux 和远程环境；本机提供 Burrow、Crest、PRoot。自动模式保留已有执行器归属和硬链接格式；无归属且格式中性的环境依次预检 Burrow、Crest、PRoot。Termux 和 rooted chroot 已退役，旧环境数据仍须保留或迁移。环境管理位于 `core-platform`，受管 daemon 按 `runtimeId` 隔离。
 - Crest 的受限 `openat2` 在内核直接解析和逐级解析时均保留目录范围。末项指向当前 rootfs 私有硬链接存储时，校验普通文件、inode 与计数标记后通过固定的描述符打开。

@@ -52,6 +52,10 @@ object RustPublicServices {
         val url: String,
         val headers: Map<String, String> = emptyMap(),
     )
+    data class TeamMcpEndpoint(
+        val url: String,
+        val headers: Map<String, String> = emptyMap(),
+    )
     object AttachmentRequest
     @Volatile internal var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
@@ -87,6 +91,38 @@ object RustPublicServices {
         runtimeId: String? = null,
         readOnly: Boolean = false,
     ): MemoryMcpEndpoint? = localMemoryMcpEndpointImpl(context, runtimeId, readOnly)
+
+    /** Resolves the loopback `/api/mcp/team` endpoint and caller auth headers for local agents. */
+    suspend fun localTeamMcpEndpoint(
+        context: Context,
+        callerSessionId: String,
+        callerToken: String,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): TeamMcpEndpoint? = localTeamMcpEndpointImpl(context, callerSessionId, callerToken, expectedHost)
+
+    suspend fun registerTeamMcpToken(
+        context: Context,
+        sessionId: String,
+        token: String,
+        depth: Int,
+        allowSpawn: Boolean,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): Boolean = registerTeamMcpTokenImpl(context, sessionId, token, depth, allowSpawn, expectedHost)
+
+    suspend fun revokeTeamMcpToken(
+        context: Context,
+        sessionId: String,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): Boolean = revokeTeamMcpTokenImpl(context, sessionId, expectedHost)
+
+    suspend fun respondTeamMcpRequest(
+        context: Context,
+        requestId: String,
+        ok: Boolean,
+        text: String,
+        structured: JSONObject? = null,
+        expectedHost: RustLocalBridge.Session? = null,
+    ): Boolean = respondTeamMcpRequestImpl(context, requestId, ok, text, structured, expectedHost)
 
     /** Stable runtime-visible location for a new app-owned attachment. */
     fun chatUploadFolder(id: String, runtimeId: String? = null): String? {

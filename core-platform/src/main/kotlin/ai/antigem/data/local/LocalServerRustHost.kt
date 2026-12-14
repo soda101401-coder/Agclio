@@ -175,6 +175,7 @@ private fun LocalServerManager.stopRustHostLocked() {
         val clean = session.shutdown()
         check(session.processExited) { "Rust host process exit is not confirmed" }
         rustHost = null
+        teamHost.value = null
         if (clean) {
             runCatching { RustClaudeRuntime.recordHostRetirement(session) }
                 .onFailure { Log.w(TAG, "Claude cleanup receipt unavailable", it) }
@@ -205,11 +206,13 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
         retired?.close()
         val session = RustLocalBridge.start(context.applicationContext)
         rustHost = session
+        teamHost.value = session.takeIf { "mcp-team" in it.capabilities }
         publishRustHostStatus(LocalServerStatus.Running())
         managerScope.launch {
             session.awaitExit()
             rustHostLock.withLock {
                 if (rustHost === session && session.processExited) {
+                    teamHost.value = null
                     publishRustHostStatus(LocalServerStatus.Error("Rust host exited unexpectedly"))
                 }
             }
@@ -222,6 +225,7 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
         runCatching { rustHost?.close() }
             .onFailure { failure.addSuppressed(it) }
         if (rustHost?.processExited != false) rustHost = retired
+        teamHost.value = null
         publishRustHostStatus(LocalServerStatus.Error(failure.message ?: "Rust host startup failed"))
         throw failure
     }

@@ -16,3 +16,7 @@ Start with [First launch](01-getting-started-and-onboarding.md). For errors, ope
 | Connect to a remote server | [Remote access](12-server-mode-and-remote-access.md) |
 | Find a setting or manage backups | [Settings](13-settings-reference.md) |
 | Look up a term | [FAQ](15-faq-and-glossary.md) |
+
+### 本机组队
+
+在新建 Codex 聊天的「运行方式」选择本机组队。子任务在同一工作区运行，需要审批时从父聊天状态点进对应原生会话。取消后等原生会话确认；退出 App 不会自动重复派工。

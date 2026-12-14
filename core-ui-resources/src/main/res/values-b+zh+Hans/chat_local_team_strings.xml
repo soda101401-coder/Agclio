@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_local_team_mode">本机组队</string>
+    <string name="chat_local_team_paseo_mode">Paseo 组队</string>
+    <string name="chat_local_team_unavailable">本机团队的运行环境不可用。</string>
+    <string name="chat_local_team_workspace">先选一个工作区，再开始本机组队。</string>
+    <string name="chat_local_team_delivery_unconfirmed">AGY 结果未确认送达，可查看子会话。不会重复发送。</string>
+    <string name="chat_local_team_new_draft">新建 Codex 会话后，再切换本机组队。</string>
+    <string name="chat_local_team_idle">空闲</string>
+    <string name="chat_local_team_cancel_requested">已请求取消</string>
+    <string name="chat_local_team_cancel_child">取消子任务：%1$s</string>
+    <string name="chat_local_team_cancel_unconfirmed">未能确认取消，请查看子会话。</string>
+    <string name="chat_local_team_wake_unconfirmed">结果已排队，Codex 未确认自动继续。请查看当前会话的队列，不要重发。</string>
+</resources>

@@ -55,6 +55,7 @@ class CodexChatBackend(
 ) : AgentChatBackend, AgentChatOptionsBackend {
 
     override val kind = AgentKind.CODEX
+    val localTeam = CodexLocalTeam(this)
 
     internal val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     override val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
@@ -376,7 +377,10 @@ class CodexChatBackend(
     /** Stops a chat's turn, open or not. */
     suspend fun interrupt(threadId: String) : Result<Unit> = interruptImpl(threadId)
 
-    override fun stopStreaming() = stopStreamingImpl()
+    override fun stopStreaming() {
+        localTeam.cancel(currentConversation.value?.id)
+        stopStreamingImpl()
+    }
 
     override fun deleteConversation(id: String) = deleteConversationImpl(id)
 

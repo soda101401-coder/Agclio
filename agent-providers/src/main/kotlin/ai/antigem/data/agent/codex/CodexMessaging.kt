@@ -522,12 +522,12 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
             }.first
-            val r = client.rpc("thread/start", buildJsonObject {
+            val r = localTeam.start(conv, binding, buildJsonObject {
                 cwd?.let { put("cwd", it) }
                 selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
                 threadPermParams.forEach { (k, v) -> put(k, v) }
                 put("serviceName", "Agclio")
-            }, binding = binding)
+            })
             val tid = r.getOrNull().obj().o("thread").str("id")
             if (tid == null) {
                 onNotSent(conv.id)
@@ -808,6 +808,7 @@ internal fun CodexChatBackend.deleteConversationImpl(id: String) {
                 _toasts.tryEmit("无法删除聊天：${r.exceptionOrNull()?.message}")
                 return@launch
             }
+            localTeam.onThreadDeleted(id)
         }
         backendScope.launch(worker) {
             conversationCatalog.localRows.remove(id)
@@ -910,12 +911,12 @@ internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: 
     ensureMemoryMcpAttached(newSessionBinding).onFailure {
         Log.w("CodexChatBackend", "Unable to attach shared memory MCP", it)
     }
-    val r = client.rpc("thread/start", buildJsonObject {
+    val r = localTeam.start(conv, newSessionBinding, buildJsonObject {
         executionDirectory(conv, newSessionBinding?.runtime)?.let { put("cwd", it) }
         _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
         threadPermParams.forEach { (k, v) -> put(k, v) }
         put("serviceName", "Agclio")
-    }, binding = newSessionBinding)
+    })
     val tid = r.getOrNull().obj().o("thread").str("id")
     if (tid == null) {
         _toasts.tryEmit("无法启动 Codex 聊天：${r.exceptionOrNull()?.message}")

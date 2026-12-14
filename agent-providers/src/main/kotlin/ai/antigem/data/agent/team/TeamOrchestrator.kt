@@ -1,0 +1,632 @@
+package ai.antigem.data.agent.team
+
+import ai.antigem.domain.model.AgentKind
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import java.util.concurrent.ConcurrentHashMap
+
+data class TeamMemberProfile(
+    val id: String,
+    val displayName: String,
+    val agentKind: AgentKind,
+    val modelId: String,
+    val roleDescription: String = "",
+    val available: Boolean = true,
+)
+
+enum class TeamSessionStatus {
+    PENDING,
+    RUNNING,
+    IDLE,
+    WAITING_APPROVAL,
+    WAITING_INPUT,
+    CANCEL_REQUESTED,
+    REJECTED,
+    COMPLETED,
+    FAILED,
+    CANCELLED;
+
+    val isTerminal: Boolean
+        get() = this == COMPLETED || this == FAILED || this == CANCELLED || this == REJECTED
+}
+
+enum class TeamDeliveryMode {
+    STEER,
+    QUEUE,
+    INTERRUPT,
+}
+
+data class TeamSessionNode(
+    val sessionId: String,
+    val parentSessionId: String?,
+    val rootSessionId: String,
+    val depth: Int,
+    val profileId: String,
+    val agentKind: AgentKind,
+    val modelId: String,
+    val title: String,
+    val worktreePath: String?,
+    val readOnly: Boolean,
+    val status: TeamSessionStatus,
+    val lastSummary: String,
+    val turnCount: Int,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+)
+
+data class TeamGuardrails(
+    val maxDepth: Int = 2,
+    val maxChildrenPerParent: Int = 4,
+    val maxTotalActive: Int = 8,
+    val maxTurnsPerChild: Int = 12,
+    val summaryMaxChars: Int = 2000,
+)
+
+data class TeamToolResult(
+    val ok: Boolean,
+    val text: String,
+    val structured: JsonObject? = null,
+)
+
+data class TeamChildSpawnRequest(
+    val parentSessionId: String,
+    val rootSessionId: String,
+    val depth: Int,
+    val profile: TeamMemberProfile,
+    val title: String,
+    val prompt: String,
+    val worktreePath: String? = null,
+    val readOnly: Boolean = false,
+)
+
+data class TeamSpawnedSession(
+    val sessionId: String,
+    val worktreePath: String? = null,
+    val initialStatus: TeamSessionStatus = TeamSessionStatus.RUNNING,
+    val start: (() -> Unit)? = null,
+)
+
+interface TeamProfileDirectory {
+    suspend fun listProfiles(providerFilter: AgentKind? = null): List<TeamMemberProfile>
+    suspend fun forSession(sessionId: String, provider: AgentKind?): List<TeamMemberProfile> = listProfiles(provider)
+}
+
+interface TeamSessionDriver {
+    suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession
+    suspend fun deliverMessage(sessionId: String, message: String, mode: TeamDeliveryMode): Boolean
+    suspend fun cancelSession(sessionId: String, reason: String?): Boolean
+}
+
+/**
+ * Pure JVM native team orchestration engine.
+ * Coordinates hierarchical agent delegation, guardrails, ownership checks,
+ * cascade cancellation, and parent wake-up on child turn completion.
+ */
+class TeamOrchestrator(
+    private val directory: TeamProfileDirectory,
+    private val driver: TeamSessionDriver,
+    private val guardrails: TeamGuardrails = TeamGuardrails(),
+    private val clockMs: () -> Long = System::currentTimeMillis,
+) {
+    private val registryMutex = Mutex()
+    private val sessionLanes = ConcurrentHashMap<String, Mutex>()
+    private val nodes = LinkedHashMap<String, TeamSessionNode>()
+    private val requestedChildren = HashMap<DelegationKey, String>()
+
+    private data class DelegationKey(val caller: String, val profile: String, val prompt: String, val path: String?, val readOnly: Boolean, val idempotencyKey: String?)
+    private val _sessions = MutableStateFlow<List<TeamSessionNode>>(emptyList())
+    val sessions: StateFlow<List<TeamSessionNode>> = _sessions.asStateFlow()
+
+    suspend fun registerRootSession(
+        sessionId: String,
+        agentKind: AgentKind,
+        modelId: String,
+        title: String = "Main",
+    ): TeamSessionNode {
+        require(sessionId.isNotBlank()) { "sessionId must not be blank" }
+        return registryMutex.withLock {
+            val now = clockMs()
+            val node = TeamSessionNode(
+                sessionId = sessionId,
+                parentSessionId = null,
+                rootSessionId = sessionId,
+                depth = 0,
+                profileId = "root",
+                agentKind = agentKind,
+                modelId = modelId,
+                title = title.ifBlank { "Main" },
+                worktreePath = null,
+                readOnly = false,
+                status = TeamSessionStatus.RUNNING,
+                lastSummary = "",
+                turnCount = 0,
+                createdAtMs = now,
+                updatedAtMs = now,
+            )
+            nodes[sessionId] = node
+            publishSnapshotLocked()
+            node
+        }
+    }
+
+    suspend fun markChildPhase(id: String, phase: TeamSessionStatus) {
+        registryMutex.withLock {
+            val current = nodes[id] ?: return@withLock
+            if (current.parentSessionId == null || current.status.isTerminal || phase.isTerminal ||
+                current.status == TeamSessionStatus.CANCEL_REQUESTED || current.status == phase) return@withLock
+            nodes[id] = current.copy(status = phase, updatedAtMs = clockMs())
+            publishSnapshotLocked()
+        }
+    }
+
+    suspend fun closeRoot(id: String, includeChildren: Boolean = true) {
+        registryMutex.withLock {
+            nodes[id]?.takeIf { it.parentSessionId == null } ?: return@withLock
+            nodes.replaceAll { _, node ->
+                if ((node.sessionId == id || includeChildren && node.rootSessionId == id) && !node.status.isTerminal)
+                    node.copy(status = TeamSessionStatus.FAILED, updatedAtMs = clockMs())
+                else node
+            }
+            requestedChildren.keys.removeIf { nodes[it.caller]?.rootSessionId == id }
+            publishSnapshotLocked()
+        }
+    }
+
+    suspend fun handleMcpToolCall(
+        callerSessionId: String,
+        toolName: String,
+        arguments: JsonObject,
+    ): TeamToolResult {
+        val caller = registryMutex.withLock { nodes[callerSessionId] }
+            ?: return TeamToolResult(ok = false, text = "Unknown caller session: $callerSessionId")
+        return when (toolName) {
+            TOOL_LIST_PROFILES -> handleListProfiles(caller, arguments)
+            TOOL_CREATE_CHILD_AGENT -> handleCreateChildAgent(caller, arguments)
+            TOOL_SEND_TO_AGENT -> handleSendToAgent(caller, arguments)
+            TOOL_GET_AGENT_STATUS -> handleGetAgentStatus(caller, arguments)
+            TOOL_CANCEL_AGENT -> handleCancelAgent(caller, arguments)
+            else -> TeamToolResult(ok = false, text = "Unknown team tool: $toolName")
+        }
+    }
+
+    suspend fun onChildTurnFinished(
+        sessionId: String,
+        status: TeamSessionStatus,
+        rawSummary: String,
+    ) {
+        val clipped = clipSummary(rawSummary)
+        val wakeTarget: Pair<String, TeamSessionNode>? = laneFor(sessionId).withLock {
+            registryMutex.withLock {
+                val existing = nodes[sessionId] ?: return@withLock null
+                if (existing.parentSessionId == null || existing.status.isTerminal || !status.isTerminal) return@withLock null
+                val updated = existing.copy(
+                    status = status,
+                    lastSummary = clipped,
+                    updatedAtMs = clockMs(),
+                )
+                nodes[sessionId] = updated
+                publishSnapshotLocked()
+                val parentId = updated.parentSessionId ?: return@withLock null
+                val parent = nodes[parentId] ?: return@withLock null
+                if (parent.status.isTerminal) null else (parentId to updated)
+            }
+        }
+        if (wakeTarget != null) {
+            val (parentId, child) = wakeTarget
+            laneFor(parentId).withLock {
+                val parentStillActive = registryMutex.withLock {
+                    nodes[parentId]?.status?.isTerminal == false
+                }
+                if (parentStillActive) {
+                    val wakeMessage = buildString {
+                        append("[Team Child Update] session=")
+                        append(child.sessionId)
+                        append(" title=")
+                        append(child.title)
+                        append(" status=")
+                        append(child.status.name)
+                        if (child.lastSummary.isNotBlank()) {
+                            append("\n")
+                            append(child.lastSummary)
+                        }
+                    }
+                    driver.deliverMessage(parentId, wakeMessage, TeamDeliveryMode.QUEUE)
+                }
+            }
+        }
+    }
+
+    fun subtreeForRoot(rootSessionId: String): List<TeamSessionNode> =
+        _sessions.value
+            .filter { it.rootSessionId == rootSessionId }
+            .sortedBy { it.createdAtMs }
+
+    private suspend fun handleListProfiles(caller: TeamSessionNode, arguments: JsonObject): TeamToolResult {
+        val rawProvider = arguments.stringArg("provider")
+        val providerFilter = if (!rawProvider.isNullOrBlank()) {
+            parseAgentKind(rawProvider)
+                ?: return TeamToolResult(ok = false, text = "Unknown provider: $rawProvider")
+        } else {
+            null
+        }
+        val includeUnavailable = arguments.booleanArg("include_unavailable") ?: false
+        val profiles = directory.forSession(caller.sessionId, providerFilter)
+            .filter { includeUnavailable || it.available }
+        val structured = buildJsonObject {
+            put("profiles", JsonArray(profiles.map { it.toJson() }))
+        }
+        val text = if (profiles.isEmpty()) {
+            "No matching team member profiles found."
+        } else {
+            profiles.joinToString("\n") { p ->
+                "- ${p.id} (${p.displayName}, ${p.agentKind.name}/${p.modelId})${if (p.roleDescription.isNotBlank()) ": ${p.roleDescription}" else ""}"
+            }
+        }
+        return TeamToolResult(ok = true, text = text, structured = structured)
+    }
+
+    private suspend fun handleCreateChildAgent(
+        callerSnapshot: TeamSessionNode,
+        arguments: JsonObject,
+    ): TeamToolResult {
+        val profileId = arguments.stringArg("profile_id")?.trim().orEmpty()
+        if (profileId.isBlank()) {
+            return TeamToolResult(ok = false, text = "Missing required argument: profile_id")
+        }
+        val rawPrompt = (arguments.stringArg("prompt") ?: arguments.stringArg("task"))?.trim().orEmpty()
+        if (rawPrompt.isBlank()) {
+            return TeamToolResult(ok = false, text = "Missing required argument: prompt")
+        }
+        val requestedTitle = (arguments.stringArg("title") ?: arguments.stringArg("name"))?.trim().orEmpty()
+        val worktreePath = (arguments.stringArg("worktree_path") ?: arguments.stringArg("workspace"))?.trim()?.takeIf { it.isNotBlank() }
+        val readOnly = arguments.booleanArg("read_only") ?: false
+
+        return laneFor(callerSnapshot.rootSessionId).withLock {
+            val key = DelegationKey(callerSnapshot.sessionId, profileId, rawPrompt, worktreePath, readOnly, arguments.stringArg("idempotency_key"))
+            val prior = registryMutex.withLock { requestedChildren[key]?.let(nodes::get) }
+            if (prior != null) return@withLock TeamToolResult(true, "Already delegated to ${prior.sessionId}.", prior.toJson())
+            val validationError = registryMutex.withLock {
+                val caller = nodes[callerSnapshot.sessionId]
+                    ?: return@withLock "Unknown caller session: ${callerSnapshot.sessionId}"
+                if (caller.status.isTerminal) {
+                    return@withLock "Caller session ${caller.sessionId} is already ${caller.status.name}"
+                }
+                if (caller.depth >= guardrails.maxDepth) {
+                    return@withLock "Max delegation depth (${guardrails.maxDepth}) reached"
+                }
+                val activeChildren = nodes.values.count {
+                    it.parentSessionId == caller.sessionId && !it.status.isTerminal
+                }
+                if (activeChildren >= guardrails.maxChildrenPerParent) {
+                    return@withLock "Max active children per parent (${guardrails.maxChildrenPerParent}) reached"
+                }
+                val totalActive = nodes.values.count {
+                    it.rootSessionId == caller.rootSessionId && !it.status.isTerminal
+                }
+                if (totalActive >= guardrails.maxTotalActive) {
+                    return@withLock "Max total active team sessions (${guardrails.maxTotalActive}) reached"
+                }
+                null
+            }
+            if (validationError != null) {
+                return@withLock TeamToolResult(ok = false, text = validationError)
+            }
+
+            val profile = directory.forSession(callerSnapshot.sessionId, null).firstOrNull { it.id == profileId }
+                ?: return@withLock TeamToolResult(ok = false, text = "Profile not found: $profileId")
+            if (!profile.available) {
+                return@withLock TeamToolResult(ok = false, text = "Profile is unavailable: $profileId")
+            }
+
+            val finalPrompt = if (readOnly) rawPrompt + READ_ONLY_PROMPT_SUFFIX else rawPrompt
+            val title = requestedTitle.ifBlank { profile.displayName }
+            val spawned = driver.spawnChild(
+                TeamChildSpawnRequest(
+                    parentSessionId = callerSnapshot.sessionId,
+                    rootSessionId = callerSnapshot.rootSessionId,
+                    depth = callerSnapshot.depth + 1,
+                    profile = profile,
+                    title = title,
+                    prompt = finalPrompt,
+                    worktreePath = worktreePath,
+                    readOnly = readOnly,
+                ),
+            )
+            if (spawned.sessionId.isBlank()) {
+                return@withLock TeamToolResult(ok = false, text = "Driver returned blank child sessionId")
+            }
+
+            val createdNode = registryMutex.withLock {
+                val now = clockMs()
+                val node = TeamSessionNode(
+                    sessionId = spawned.sessionId,
+                    parentSessionId = callerSnapshot.sessionId,
+                    rootSessionId = callerSnapshot.rootSessionId,
+                    depth = callerSnapshot.depth + 1,
+                    profileId = profile.id,
+                    agentKind = profile.agentKind,
+                    modelId = profile.modelId,
+                    title = title,
+                    worktreePath = spawned.worktreePath ?: worktreePath,
+                    readOnly = readOnly,
+                    status = spawned.initialStatus,
+                    lastSummary = "",
+                    turnCount = 1,
+                    createdAtMs = now,
+                    updatedAtMs = now,
+                )
+                check(node.sessionId !in nodes) { "Duplicate child session identity" }
+                nodes[node.sessionId] = node
+                requestedChildren[key] = node.sessionId
+                publishSnapshotLocked()
+                node
+            }
+            spawned.start?.invoke()
+
+            TeamToolResult(
+                ok = true,
+                text = "Created child agent ${createdNode.sessionId} (${createdNode.title}) using ${profile.agentKind.name}/${profile.modelId}.",
+                structured = createdNode.toJson(),
+            )
+        }
+    }
+
+    private suspend fun handleSendToAgent(
+        caller: TeamSessionNode,
+        arguments: JsonObject,
+    ): TeamToolResult {
+        val targetId = arguments.targetSessionId()
+            ?: return TeamToolResult(ok = false, text = "Missing required argument: target_session_id")
+        val message = arguments.stringArg("message")?.trim().orEmpty()
+        if (message.isBlank()) {
+            return TeamToolResult(ok = false, text = "Missing required argument: message")
+        }
+        val mode = parseDeliveryMode(arguments.stringArg("mode"))
+            ?: return TeamToolResult(ok = false, text = "Invalid delivery mode: ${arguments.stringArg("mode")}")
+
+        return laneFor(targetId).withLock {
+            val checkError = registryMutex.withLock {
+                val target = nodes[targetId]
+                    ?: return@withLock "Target session not found: $targetId"
+                if (!isStrictDescendantLocked(caller.sessionId, targetId)) {
+                    return@withLock "Access denied: session $targetId is not a descendant of ${caller.sessionId}"
+                }
+                if (target.status.isTerminal) {
+                    return@withLock "Target session $targetId is already ${target.status.name}"
+                }
+                if (target.turnCount >= guardrails.maxTurnsPerChild) {
+                    return@withLock "Target session $targetId reached max turns (${guardrails.maxTurnsPerChild})"
+                }
+                null
+            }
+            if (checkError != null) {
+                return@withLock TeamToolResult(ok = false, text = checkError)
+            }
+
+            val delivered = driver.deliverMessage(targetId, message, mode)
+            if (!delivered) {
+                return@withLock TeamToolResult(ok = false, text = "Failed to deliver message to $targetId")
+            }
+
+            val updated = registryMutex.withLock {
+                val current = nodes[targetId] ?: return@withLock null
+                val next = current.copy(
+                    status = TeamSessionStatus.RUNNING,
+                    turnCount = current.turnCount + 1,
+                    updatedAtMs = clockMs(),
+                )
+                nodes[targetId] = next
+                publishSnapshotLocked()
+                next
+            }
+            TeamToolResult(
+                ok = true,
+                text = "Delivered message to $targetId via ${mode.name}.",
+                structured = updated?.toJson(),
+            )
+        }
+    }
+
+    private suspend fun handleGetAgentStatus(
+        caller: TeamSessionNode,
+        arguments: JsonObject,
+    ): TeamToolResult {
+        val targetId = arguments.targetSessionId()
+        return registryMutex.withLock {
+            if (targetId != null) {
+                val target = nodes[targetId]
+                    ?: return@withLock TeamToolResult(ok = false, text = "Target session not found: $targetId")
+                if (target.rootSessionId != caller.rootSessionId) {
+                    return@withLock TeamToolResult(
+                        ok = false,
+                        text = "Access denied: session $targetId is outside caller's team tree",
+                    )
+                }
+                val text = buildString {
+                    append("${target.sessionId} (${target.title}): ${target.status.name}, turns=${target.turnCount}")
+                    if (target.lastSummary.isNotBlank()) {
+                        append("\n")
+                        append(target.lastSummary)
+                    }
+                }
+                TeamToolResult(ok = true, text = text, structured = target.toJson())
+            } else {
+                val tree = nodes.values
+                    .filter { it.rootSessionId == caller.rootSessionId }
+                    .sortedBy { it.createdAtMs }
+                val structured = buildJsonObject {
+                    put("root_session_id", caller.rootSessionId)
+                    put("sessions", JsonArray(tree.map { it.toJson() }))
+                }
+                val text = tree.joinToString("\n") { n ->
+                    "- ${n.sessionId} (depth=${n.depth}, ${n.title}): ${n.status.name}, turns=${n.turnCount}"
+                }
+                TeamToolResult(ok = true, text = text, structured = structured)
+            }
+        }
+    }
+
+    private suspend fun handleCancelAgent(
+        caller: TeamSessionNode,
+        arguments: JsonObject,
+    ): TeamToolResult {
+        val targetId = arguments.targetSessionId()
+            ?: return TeamToolResult(ok = false, text = "Missing required argument: target_session_id")
+        val reason = arguments.stringArg("reason")?.trim()?.takeIf { it.isNotBlank() }
+
+        val toCancel = registryMutex.withLock {
+            if (targetId !in nodes) {
+                return TeamToolResult(ok = false, text = "Target session not found: $targetId")
+            }
+            if (!isStrictDescendantLocked(caller.sessionId, targetId)) {
+                return TeamToolResult(
+                    ok = false,
+                    text = "Access denied: session $targetId is not a descendant of ${caller.sessionId}",
+                )
+            }
+            collectActiveSubtreePostOrderLocked(targetId)
+        }
+
+        val cancelledIds = mutableListOf<String>()
+        for (id in toCancel) {
+            laneFor(id).withLock {
+                val stillActive = registryMutex.withLock {
+                    nodes[id]?.status?.let { !it.isTerminal && it != TeamSessionStatus.CANCEL_REQUESTED } == true
+                }
+                if (!stillActive) return@withLock
+                if (!driver.cancelSession(id, reason)) return@withLock
+                registryMutex.withLock {
+                    val current = nodes[id] ?: return@withLock
+                    val summary = current.lastSummary.ifBlank {
+                        reason?.let { clipSummary("Cancellation requested: $it") } ?: "Cancellation requested"
+                    }
+                    nodes[id] = current.copy(
+                        status = TeamSessionStatus.CANCEL_REQUESTED,
+                        lastSummary = summary,
+                        updatedAtMs = clockMs(),
+                    )
+                    publishSnapshotLocked()
+                }
+                cancelledIds.add(id)
+            }
+        }
+
+        val structured = buildJsonObject {
+            put("target_session_id", targetId)
+            put("cancellation_requested_session_ids", JsonArray(cancelledIds.map { JsonPrimitive(it) }))
+        }
+        val text = if (cancelledIds.isEmpty()) {
+            "Cancellation was not accepted by the native session."
+        } else {
+            "Cancellation requested for ${cancelledIds.size} session(s)."
+        }
+        return TeamToolResult(ok = cancelledIds.isNotEmpty(), text = text, structured = structured)
+    }
+
+    private fun laneFor(sessionId: String): Mutex =
+        sessionLanes.computeIfAbsent(sessionId) { Mutex() }
+
+    private fun publishSnapshotLocked() {
+        _sessions.value = nodes.values.sortedBy { it.createdAtMs }
+    }
+
+    private fun isStrictDescendantLocked(ancestorId: String, targetId: String): Boolean {
+        var cursor = nodes[targetId]?.parentSessionId
+        while (cursor != null) {
+            if (cursor == ancestorId) return true
+            cursor = nodes[cursor]?.parentSessionId
+        }
+        return false
+    }
+
+    private fun collectActiveSubtreePostOrderLocked(rootId: String): List<String> {
+        val result = mutableListOf<String>()
+        fun dfs(id: String) {
+            val children = nodes.values
+                .filter { it.parentSessionId == id }
+                .sortedBy { it.createdAtMs }
+            for (child in children) {
+                dfs(child.sessionId)
+            }
+            val node = nodes[id]
+            if (node != null && !node.status.isTerminal) {
+                result.add(id)
+            }
+        }
+        dfs(rootId)
+        return result
+    }
+
+    private fun clipSummary(raw: String): String {
+        val trimmed = raw.trim()
+        val limit = guardrails.summaryMaxChars.coerceAtLeast(1)
+        if (trimmed.length <= limit) return trimmed
+        if (limit <= 1) return trimmed.take(limit)
+        return trimmed.take(limit - 1).trimEnd() + "…"
+    }
+
+    private fun parseAgentKind(raw: String): AgentKind? =
+        AgentKind.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+
+    private fun parseDeliveryMode(raw: String?): TeamDeliveryMode? {
+        if (raw.isNullOrBlank()) return TeamDeliveryMode.QUEUE
+        return TeamDeliveryMode.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+    }
+
+    private fun JsonObject.stringArg(key: String): String? =
+        (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonObject.booleanArg(key: String): Boolean? =
+        (this[key] as? JsonPrimitive)?.booleanOrNull
+
+    private fun JsonObject.targetSessionId(): String? =
+        (stringArg("target_session_id") ?: stringArg("agent_id") ?: stringArg("session_id"))?.trim()?.takeIf { it.isNotBlank() }
+
+    private fun TeamMemberProfile.toJson(): JsonObject = buildJsonObject {
+        put("id", id)
+        put("display_name", displayName)
+        put("agent_kind", agentKind.name)
+        put("model_id", modelId)
+        put("role_description", roleDescription)
+        put("available", available)
+    }
+
+    private fun TeamSessionNode.toJson(): JsonObject = buildJsonObject {
+        put("session_id", sessionId)
+        if (parentSessionId != null) put("parent_session_id", parentSessionId)
+        put("root_session_id", rootSessionId)
+        put("depth", depth)
+        put("profile_id", profileId)
+        put("agent_kind", agentKind.name)
+        put("model_id", modelId)
+        put("title", title)
+        if (worktreePath != null) put("worktree_path", worktreePath)
+        put("read_only", readOnly)
+        put("status", status.name)
+        put("last_summary", lastSummary)
+        put("turn_count", turnCount)
+        put("created_at_ms", createdAtMs)
+        put("updated_at_ms", updatedAtMs)
+    }
+
+    companion object {
+        const val TOOL_LIST_PROFILES = "list_profiles"
+        const val TOOL_CREATE_CHILD_AGENT = "create_child_agent"
+        const val TOOL_SEND_TO_AGENT = "send_to_agent"
+        const val TOOL_GET_AGENT_STATUS = "get_agent_status"
+        const val TOOL_CANCEL_AGENT = "cancel_agent"
+
+        internal const val READ_ONLY_PROMPT_SUFFIX =
+            "\n\n[READ-ONLY MODE] Do not modify files, run mutating commands, or commit changes. Inspect and report findings only."
+    }
+}

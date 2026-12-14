@@ -158,6 +158,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         // in parallel with MainActivity creation and first-frame rendering.
         applicationScope.launch {
             runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(applicationContext) }
+            runStartupStep("NativeTeamEvents") { ai.antigem.data.agent.team.NativeTeamRuntime.get(this@AgclioApplication) }
             runStartupStep("LocalServerManagerPrewarm") {
                 ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
             }

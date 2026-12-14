@@ -225,7 +225,11 @@ internal fun AcpChatBackend.resolveApprovalImpl(id: String, request: JsonObject,
     }
     val options = approval.request.obj("params")?.get("options") as? JsonArray
     if (optionId == null || options.orEmpty().filterIsInstance<JsonObject>().any { it.str("optionId") == optionId }) {
-        approval.reply.complete(permissionResult(optionId))
+        approval.reply.complete(permissionResult(optionId)).let { accepted ->
+            if (accepted && (optionId == null || options.orEmpty().filterIsInstance<JsonObject>().any {
+                it.str("optionId") == optionId && it.str("kind").orEmpty().startsWith("reject_")
+            })) localTeamOwner(id)?.permissionRejected = true
+        }
     }
 }
 

@@ -11,6 +11,7 @@ mod fs_guest;
 pub mod git;
 mod git_runtime;
 pub mod mcp_memory;
+pub mod mcp_team;
 mod shared_mcp;
 mod skills_catalog;
 pub mod projects;
@@ -38,6 +39,11 @@ impl PublicServices {
             projects_dir,
             ws_hub: ws_hub::WsHub::new(),
         }
+    }
+
+    pub fn team_routes<S: Clone + Send + Sync + 'static>(&self) -> (Router<S>, Router<S>) {
+        let state = mcp_team::TeamMcpState::new(self.ws_hub.clone());
+        (mcp_team::model_routes(state.clone()), mcp_team::app_routes(state))
     }
 
     pub fn routes<S>(self) -> Router<S>
