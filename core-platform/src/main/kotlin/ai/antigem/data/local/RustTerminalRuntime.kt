@@ -114,23 +114,6 @@ internal object RustTerminalRuntime {
         listOf(it.absolutePath, "-N", "-f", "/dev/null", "-S", tmuxSocket(runtime).absolutePath)
     }
 
-    internal fun foregroundServerPlan(runtime: RuntimeEnvironment.Termux): LocalPtyLaunch {
-        val binary = tmux(runtime) ?: throw IOException("Persistent terminal requires tmux")
-        val socket = tmuxSocket(runtime)
-        check(Files.notExists(socket.toPath(), NOFOLLOW_LINKS)) {
-            "Existing tmux socket must be reconnected or explicitly recovered"
-        }
-        val shell = File(LocalEnvironmentManager.getBinDir(runtime.context), "bash").takeIf(File::canExecute)
-            ?.absolutePath ?: "/system/bin/sh"
-        val defaults = runtime.processEnvironmentDefaults()
-        val env = TermuxProcessEnvironment.variables(runtime.context) +
-            TermuxProcessEnvironment.networkEnvironment(runtime.context, defaults) + defaults +
-            mapOf("SHELL" to shell)
-        return LocalPtyLaunch(binary.absolutePath, runtime.homePath,
-            arrayOf(binary.absolutePath, "-D", "-f", "/dev/null", "-S", socket.absolutePath),
-            env.map { "${it.key}=${it.value}" }.toTypedArray())
-    }
-
     fun persistentAvailable(runtime: RuntimeEnvironment): Boolean =
         runtime is RuntimeEnvironment.Termux && runtime.isInstalled && RustProcessRuntime.packaged(runtime.context) && tmux(runtime) != null
 

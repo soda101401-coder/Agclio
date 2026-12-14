@@ -48,19 +48,13 @@ private fun SharedTools.completeCodexPackage(release: File, elf: RuntimeElf, exp
 
 internal fun SharedTools.installedEnvironmentImpl(context: Context, runtimeId: String): EnvironmentTarget? {
     val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "arm64-v8a"
-    if (runtimeId == "app:termux") {
-        if (!LocalEnvironmentManager.isTermuxInstalled(context)) return null
-        val hasGlibc = File(LocalEnvironmentManager.getPrefixDir(context), "glibc/lib/${LocalEnvironmentManager.GLIBC_LOADER}").isFile
-        return EnvironmentTarget(runtimeId, "Termux", RuntimeLibc.BIONIC, abi, supportsGlibcLoader = hasGlibc)
-    }
     val distro = LinuxTerminalRuntime.entries.firstOrNull { runtimeId == "app:linux:${it.container}" } ?: return null
     if (!LinuxEnvironmentManager.installed(context, distro)) return null
     return EnvironmentTarget(runtimeId, distro.title, distro.libc, abi, supportsGlibcLoader = false, distro = distro)
 }
 
 internal fun SharedTools.installedEnvironmentsImpl(context: Context): List<EnvironmentTarget> =
-    (listOf("app:termux") + LinuxTerminalRuntime.entries.map { "app:linux:${it.container}" })
-        .mapNotNull { installedEnvironment(context, it) }
+    LinuxTerminalRuntime.entries.mapNotNull { installedEnvironment(context, "app:linux:${it.container}") }
 
 private fun SharedTools.hostHomeDir(context: Context, env: EnvironmentTarget): File? = when {
     env.id == "app:termux" -> LocalEnvironmentManager.getHomeDir(context).takeIf { it.isDirectory }
@@ -427,7 +421,6 @@ internal suspend fun SharedTools.importCliBatchImpl(
     val results = mutableListOf<ImportOutcome>()
     for (envId in envIds.distinct()) {
         for (toolId in toolIds.distinct()) {
-            // A preceding import may have installed the Termux loader.
             val env = installedEnvironment(context, envId)
             results += if (env != null) importCliToEnvironment(context, toolId, env, versionOverrides[toolId])
                 else ImportOutcome(toolId, envId, envId, false, message = "目标环境不存在或不支持导入")

@@ -13,18 +13,6 @@ import java.nio.file.LinkOption
  */
 internal object GuestNodeLauncher {
 
-    fun computeNodeOldSpaceMb(context: Context): Int {
-        val totalBytes = runCatching {
-            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val info = ActivityManager.MemoryInfo()
-            am?.getMemoryInfo(info)
-            info.totalMem
-        }.getOrDefault(0L)
-        if (totalBytes <= 0L) return 768
-        val quarterMb = totalBytes / (1024L * 1024L) / 4L
-        return ((quarterMb / 128L) * 128L).coerceIn(512L, 1536L).toInt()
-    }
-
     /**
      * Compact V8 memory budget for long-lived background Node daemons (dsh web, Paseo):
      * keeps agent switching instant (no teardown) while preventing V8 from letting idle
