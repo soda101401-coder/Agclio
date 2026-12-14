@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_hub_controls_authenticated">Authenticated</string>
+    <string name="agclio_hub_controls_pending_login">Started · sign-in required</string>
+    <string name="agclio_hub_controls_starting">Starting</string>
+    <string name="agclio_hub_controls_unconfirmed_owner">Unconfirmed · ownership protection retained</string>
+    <string name="agclio_hub_controls_start_failed">Could not start</string>
+    <string name="agclio_hub_controls_connection_unconfirmed">Native connection not confirmed</string>
+    <string name="agclio_hub_controls_exited">Exited</string>
+    <string name="agclio_hub_controls_stopped">Stopped</string>
+    <string name="agclio_hub_controls_runtime">Runtime</string>
+    <string name="agclio_hub_controls_language_server">Language server</string>
+    <string name="agclio_hub_controls_exit_code">Exit code</string>
+    <string name="agclio_hub_controls_exited_at">Exit time</string>
+    <string name="agclio_hub_controls_hub_cli_path">Hub CLI path</string>
+    <string name="agclio_hub_controls_restart">Restart Rust Hub</string>
+    <string name="agclio_hub_controls_start">Start Rust Hub</string>
+    <string name="agclio_hub_controls_stop">Stop Rust Hub</string>
+    <string name="agclio_hub_controls_confirmation_required">Confirmation required</string>
+    <string name="agclio_hub_controls_wait_confirmation">Waiting for native service confirmation…</string>
+    <string name="agclio_hub_controls_continue">Continue</string>
+    <string name="agclio_hub_controls_remote_running">The bridge is running on the server</string>
+    <string name="agclio_hub_controls_remote_starting">Starting…</string>
+    <string name="agclio_hub_controls_remote_stopping">Stopping…</string>
+    <string name="agclio_hub_controls_remote_stopped">The bridge has stopped</string>
+    <string name="agclio_hub_controls_remote_idle">Not started</string>
+    <string name="agclio_hub_controls_remote_stop_title">Stop the remote bridge service?</string>
+    <string name="agclio_hub_controls_remote_stop_message">This will close the current SSH tunnel and disconnect the server bridge.</string>
+    <string name="agclio_hub_controls_start_message">Start an independent AGY Hub in %1$s. Other environments are not affected.</string>
+    <string name="agclio_hub_controls_scope_message">Only the Hub in %1$s is affected. Existing accounts and session files are kept.</string>
+    <string name="agclio_hub_controls_active_tasks">AGY still has running tasks. Stop them first.</string>
+    <string name="agclio_hub_controls_hub_action_unconfirmed">Hub operation not confirmed.</string>
+</resources>

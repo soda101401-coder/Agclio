@@ -1,6 +1,8 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.RuntimeEnvironments
@@ -186,6 +188,8 @@ internal fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<I
 @Composable
 internal fun AgyHubOwnerControls() {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
     val scope = rememberCoroutineScope()
     val statuses by LocalServerManager.agyHubStatuses.collectAsState()
     val currentRuntime by RuntimeEnvironments.observeCurrent(context).collectAsState(
@@ -204,23 +208,23 @@ internal fun AgyHubOwnerControls() {
     var action by remember(currentRuntime.id) { mutableStateOf<String?>(null) }
     var error by remember(currentRuntime.id) { mutableStateOf<String?>(null) }
     val phase = when (state.phase) {
-        LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) "已认证" else "已启动 · 待登录"
-        LocalServerManager.AgyHubPreviewPhase.STARTING -> "正在启动"
-        LocalServerManager.AgyHubPreviewPhase.FAILED -> if (state.selected) "未确认 · 保留所有权保护" else "启动失败"
-        LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> "原生连接未确认"
-        LocalServerManager.AgyHubPreviewPhase.EXITED -> "已退出"
-        LocalServerManager.AgyHubPreviewPhase.STOPPED -> "已停止"
+        LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) stringResource(R.string.agclio_hub_controls_authenticated) else stringResource(R.string.agclio_hub_controls_pending_login)
+        LocalServerManager.AgyHubPreviewPhase.STARTING -> stringResource(R.string.agclio_hub_controls_starting)
+        LocalServerManager.AgyHubPreviewPhase.FAILED -> if (state.selected) stringResource(R.string.agclio_hub_controls_unconfirmed_owner) else stringResource(R.string.agclio_hub_controls_start_failed)
+        LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> stringResource(R.string.agclio_hub_controls_connection_unconfirmed)
+        LocalServerManager.AgyHubPreviewPhase.EXITED -> stringResource(R.string.agclio_hub_controls_exited)
+        LocalServerManager.AgyHubPreviewPhase.STOPPED -> stringResource(R.string.agclio_hub_controls_stopped)
     }
     val metaRows = buildList {
         state.runtimeLabel?.let { label ->
             val exec = state.executor?.let { " · $it" }.orEmpty()
-            add("运行环境" to "$label$exec")
+            add(stringResource(R.string.agclio_hub_controls_runtime) to "$label$exec")
         }
         state.componentVersion?.let { add("AGY CLI" to it) }
-        state.lsVersion?.let { add("语言服务" to it) }
-        state.exitCode?.let { add("退出码" to it.toString()) }
+        state.lsVersion?.let { add(stringResource(R.string.agclio_hub_controls_language_server) to it) }
+        state.exitCode?.let { add(stringResource(R.string.agclio_hub_controls_exit_code) to it.toString()) }
         state.exitedAtMs?.let { time ->
-            add("退出时间" to java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)))
+            add(stringResource(R.string.agclio_hub_controls_exited_at) to java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM, locale).format(java.util.Date(time)))
         }
     }
     DsGroupedCard {
@@ -263,7 +267,7 @@ internal fun AgyHubOwnerControls() {
         state.cliPath?.takeIf { it.isNotBlank() }?.let { cliPath ->
             DsHairlineDivider()
             AgentSettingsDetails(
-                title = "Hub CLI 路径",
+                title = stringResource(R.string.agclio_hub_controls_hub_cli_path),
                 icon = DsRoundedIcons.Terminal,
                 standalone = false,
             ) {
@@ -274,7 +278,7 @@ internal fun AgyHubOwnerControls() {
             hasRowAbove = true
         }
         if (available || state.selected) {
-            val startLabel = if (state.selected) "重启 Rust Hub" else "启动 Rust Hub"
+            val startLabel = if (state.selected) stringResource(R.string.agclio_hub_controls_restart) else stringResource(R.string.agclio_hub_controls_start)
             if (hasRowAbove) DsInsetDivider() else DsHairlineDivider()
             DsSettingsRow(
                 title = startLabel,
@@ -286,9 +290,9 @@ internal fun AgyHubOwnerControls() {
             if (state.selected) {
                 DsInsetDivider()
                 DsDangerRow(
-                    label = "停止 Rust Hub",
+                    label = stringResource(R.string.agclio_hub_controls_stop),
                     icon = DsRoundedIcons.Stop,
-                    detail = "需确认",
+                    detail = stringResource(R.string.agclio_hub_controls_confirmation_required),
                     enabled = !busy,
                     standalone = false,
                     onClick = { action = "stop" },
@@ -296,25 +300,25 @@ internal fun AgyHubOwnerControls() {
             }
         }
     }
-    if (busy) DsLoadingRow(label = "等待原生服务确认…")
+    if (busy) DsLoadingRow(label = stringResource(R.string.agclio_hub_controls_wait_confirmation))
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     action?.let { requested ->
         DsConfirmDialog(title = when {
-            requested == "stop" -> "停止 Rust Hub"
-            state.selected -> "重启 Rust Hub"
-            else -> "启动 Rust Hub"
+            requested == "stop" -> stringResource(R.string.agclio_hub_controls_stop)
+            state.selected -> stringResource(R.string.agclio_hub_controls_restart)
+            else -> stringResource(R.string.agclio_hub_controls_start)
         }, message = if (!state.selected && requested != "stop") {
-            "在 $currentRuntimeLabel 启动独立 AGY Hub，其他环境不受影响。"
+            stringResource(R.string.agclio_hub_controls_start_message, currentRuntimeLabel)
         } else {
-            "仅操作 $currentRuntimeLabel 的 Hub，现有账户和会话文件保留。"
+            stringResource(R.string.agclio_hub_controls_scope_message, currentRuntimeLabel)
         },
-            confirmLabel = "继续", dismissLabel = "取消", destructive = requested == "stop",
+            confirmLabel = stringResource(R.string.agclio_hub_controls_continue), dismissLabel = stringResource(R.string.accounts_ui_cancel), destructive = requested == "stop",
             confirmEnabled = !busy, onDismiss = { action = null },
             onConfirm = {
                 action = null
                 if (ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime(currentRuntime.id) ||
                     ai.antigem.data.remote.AgyAccounts.busyForRuntime(currentRuntime.id)) {
-                    error = "AGY 仍有运行任务，请先停止任务。"
+                    error = resources.getString(R.string.agclio_hub_controls_active_tasks)
                 } else {
                     pageOperation.launch(scope, onStart = { error = null }) {
                         try {
@@ -322,7 +326,7 @@ internal fun AgyHubOwnerControls() {
                             else LocalServerManager.restartSelectedAgyHub(context, currentRuntime)
                         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (failure: Exception) {
-                            error = failure.message?.take(200) ?: "Hub 操作未确认"
+                            error = failure.message?.take(200) ?: resources.getString(R.string.agclio_hub_controls_hub_action_unconfirmed)
                         }
                     }
                 }
@@ -438,12 +442,12 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
     val tunnels by RemoteServerManager.tunnels.collectAsState()
 
     val label = when (val s = status) {
-        is LocalServerStatus.Running -> "桥接正在服务器上运行"
-        is LocalServerStatus.Starting -> "启动中…"
-        is LocalServerStatus.Stopping -> "停止中…"
-        is LocalServerStatus.Stopped -> "桥接已停止"
+        is LocalServerStatus.Running -> stringResource(R.string.agclio_hub_controls_remote_running)
+        is LocalServerStatus.Starting -> stringResource(R.string.agclio_hub_controls_remote_starting)
+        is LocalServerStatus.Stopping -> stringResource(R.string.agclio_hub_controls_remote_stopping)
+        is LocalServerStatus.Stopped -> stringResource(R.string.agclio_hub_controls_remote_stopped)
         is LocalServerStatus.Error -> s.message
-        is LocalServerStatus.Idle -> "未启动"
+        is LocalServerStatus.Idle -> stringResource(R.string.agclio_hub_controls_remote_idle)
     }
     val tone = status.toDsStatusTone()
 
@@ -495,7 +499,7 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
             DsInsetDivider()
             DsDangerRow(
                 label = stringResource(R.string.chat_input_bar_stop),
-                detail = "需确认",
+                detail = stringResource(R.string.agclio_hub_controls_confirmation_required),
                 icon = DsRoundedIcons.Stop,
                 enabled = status !is LocalServerStatus.Stopping,
                 standalone = false,
@@ -503,8 +507,8 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
             )
             if (confirmStopServer) {
                 DsConfirmDialog(
-                    title = "停止远程桥接服务？",
-                    message = "将断开当前 SSH 隧道与服务器桥接连接。",
+                    title = stringResource(R.string.agclio_hub_controls_remote_stop_title),
+                    message = stringResource(R.string.agclio_hub_controls_remote_stop_message),
                     confirmLabel = stringResource(R.string.chat_input_bar_stop),
                     dismissLabel = stringResource(R.string.accounts_ui_cancel),
                     destructive = true,

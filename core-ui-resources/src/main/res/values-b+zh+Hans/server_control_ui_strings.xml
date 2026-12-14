@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_hub_controls_authenticated">已认证</string>
+    <string name="agclio_hub_controls_pending_login">已启动 · 待登录</string>
+    <string name="agclio_hub_controls_starting">正在启动</string>
+    <string name="agclio_hub_controls_unconfirmed_owner">未确认 · 保留所有权保护</string>
+    <string name="agclio_hub_controls_start_failed">启动失败</string>
+    <string name="agclio_hub_controls_connection_unconfirmed">原生连接未确认</string>
+    <string name="agclio_hub_controls_exited">已退出</string>
+    <string name="agclio_hub_controls_stopped">已停止</string>
+    <string name="agclio_hub_controls_runtime">运行环境</string>
+    <string name="agclio_hub_controls_language_server">语言服务</string>
+    <string name="agclio_hub_controls_exit_code">退出码</string>
+    <string name="agclio_hub_controls_exited_at">退出时间</string>
+    <string name="agclio_hub_controls_hub_cli_path">Hub CLI 路径</string>
+    <string name="agclio_hub_controls_restart">重启 Rust Hub</string>
+    <string name="agclio_hub_controls_start">启动 Rust Hub</string>
+    <string name="agclio_hub_controls_stop">停止 Rust Hub</string>
+    <string name="agclio_hub_controls_confirmation_required">需确认</string>
+    <string name="agclio_hub_controls_wait_confirmation">等待原生服务确认…</string>
+    <string name="agclio_hub_controls_continue">继续</string>
+    <string name="agclio_hub_controls_remote_running">桥接正在服务器上运行</string>
+    <string name="agclio_hub_controls_remote_starting">启动中…</string>
+    <string name="agclio_hub_controls_remote_stopping">停止中…</string>
+    <string name="agclio_hub_controls_remote_stopped">桥接已停止</string>
+    <string name="agclio_hub_controls_remote_idle">未启动</string>
+    <string name="agclio_hub_controls_remote_stop_title">停止远程桥接服务？</string>
+    <string name="agclio_hub_controls_remote_stop_message">将断开当前 SSH 隧道与服务器桥接连接。</string>
+    <string name="agclio_hub_controls_start_message">在 %1$s 启动独立 AGY Hub，其他环境不受影响。</string>
+    <string name="agclio_hub_controls_scope_message">仅操作 %1$s 的 Hub，现有账户和会话文件保留。</string>
+    <string name="agclio_hub_controls_active_tasks">AGY 仍有运行任务，请先停止任务。</string>
+    <string name="agclio_hub_controls_hub_action_unconfirmed">Hub 操作未确认</string>
+</resources>
