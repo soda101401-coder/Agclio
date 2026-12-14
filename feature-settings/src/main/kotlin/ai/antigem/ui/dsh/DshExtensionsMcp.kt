@@ -1,5 +1,8 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalResources
+
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshMcpProbeResult
 import ai.antigem.theme.AgclioDesign
@@ -50,6 +53,7 @@ import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @Composable
 internal fun DshMcpPageContent(backend: DshChatBackend) {
+    val resources = LocalResources.current
     val connected by backend.connected.collectAsState()
     val liveServers by backend.mcpServers.collectAsState()
     val scope = rememberCoroutineScope()
@@ -69,7 +73,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
             loading = true
             backend.configuredMcpServers()
                 .onSuccess { configured = it }
-                .onFailure { feedback = (it.message ?: "读取 MCP 配置失败") to false }
+                .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_read_failed)) to false }
             loading = false
         }
     }
@@ -89,7 +93,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             DsButton(
-                text = "添加 MCP",
+                text = resources.getString(R.string.agclio_dsh_mcp_add_action),
                 leadingIcon = DsRoundedIcons.Add,
                 onClick = { showAddDialog = true },
                 modifier = Modifier.weight(1f)
@@ -102,13 +106,13 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                 text = msg,
                 icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                actionLabel = "关闭",
+                actionLabel = resources.getString(R.string.agclio_dsh_mcp_close),
                 onAction = { feedback = null }
             )
         }
 
         if (loading && liveServers.isEmpty() && configured.isEmpty()) {
-            DsLoadingRow("正在读取 DSH MCP 服务器…")
+            DsLoadingRow(resources.getString(R.string.agclio_dsh_mcp_loading))
         }
 
         val liveByName = remember(liveServers) { liveServers.associateBy { it.name } }
@@ -126,15 +130,15 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Agclio 共享记忆 MCP", style = AgclioDesign.typography.rowTitle)
+                        Text(resources.getString(R.string.agclio_dsh_mcp_memory_title), style = AgclioDesign.typography.rowTitle)
                         Text(
-                            "接入本地共享记忆库（~/.agclio/memory），与其他智能体互通偏好与项目约定。",
+                            resources.getString(R.string.agclio_dsh_mcp_memory_description),
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     DsButton(
-                        text = if (memoryBusy) "接入中…" else "一键接入",
+                        text = if (memoryBusy) resources.getString(R.string.agclio_dsh_mcp_memory_connecting) else resources.getString(R.string.agclio_dsh_mcp_memory_attach),
                         kind = DsButtonKind.PRIMARY,
                         enabled = !memoryBusy && !loading,
                         onClick = {
@@ -142,10 +146,10 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                                 busyServer = "agclio-memory"
                                 backend.ensureMemoryMcpAttached(force = true)
                                     .onSuccess {
-                                        feedback = "已接入并启用 Agclio 共享记忆 MCP" to true
+                                        feedback = resources.getString(R.string.agclio_dsh_mcp_memory_connected) to true
                                         reload()
                                     }
-                                    .onFailure { feedback = (it.message ?: "接入记忆 MCP 失败") to false }
+                                    .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_memory_failed)) to false }
                                 busyServer = null
                             }
                         }
@@ -157,9 +161,9 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
         if (!loading && allNames.isEmpty()) {
             DsEmptyState(
                 icon = DsRoundedIcons.Mcp,
-                title = "暂无 MCP 服务器",
-                subtitle = "支持热添加 stdio 或 streamable-http 服务器，也可在「设置 › 扩展 › 共享 MCP」一键同步到 DSH。",
-                actionLabel = "添加 MCP",
+                title = resources.getString(R.string.agclio_dsh_mcp_empty),
+                subtitle = resources.getString(R.string.agclio_dsh_mcp_empty_help),
+                actionLabel = resources.getString(R.string.agclio_dsh_mcp_add_action),
                 onAction = { showAddDialog = true }
             )
         } else {
@@ -175,21 +179,21 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                         val args = (cfg["args"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
                         (listOf(cmd) + args).joinToString(" ")
                     }
-                    ?: "由插件注册"
+                    ?: resources.getString(R.string.agclio_dsh_mcp_registered_by_plugin)
                 val probe = probeResults[name]
                 val isBusy = busyServer == name
 
                 val stateLabel = when {
-                    live?.isConnected == true -> live.toolCount?.let { "已连接 · $it 工具" } ?: "已连接"
-                    live?.isConnecting == true -> "连接中"
-                    live?.isFailed == true -> "异常"
-                    !enabled || live?.isDisabled == true -> "已停用"
+                    live?.isConnected == true -> live.toolCount?.let { resources.getString(R.string.agclio_dsh_mcp_connected_tools, it) } ?: resources.getString(R.string.agclio_dsh_mcp_connected)
+                    live?.isConnecting == true -> resources.getString(R.string.agclio_dsh_mcp_connecting)
+                    live?.isFailed == true -> resources.getString(R.string.agclio_dsh_mcp_error)
+                    !enabled || live?.isDisabled == true -> resources.getString(R.string.agclio_dsh_mcp_disabled)
                     else -> transport
                 }
                 ai.antigem.ui.designsystem.DsObjectCard(
                     title = name,
                     meta = "$endpoint · $stateLabel",
-                    menuLabel = "服务器操作",
+                    menuLabel = resources.getString(R.string.agclio_dsh_mcp_operations),
                     checked = if (isConfigured) enabled else null,
                     onCheckedChange = if (isConfigured) {
                         { next ->
@@ -197,17 +201,17 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                                 busyServer = name
                                 backend.setMcpServerEnabled(name, next)
                                     .onSuccess {
-                                        feedback = (if (next) "已启用 $name" else "已停用 $name") to true
+                                        feedback = (if (next) resources.getString(R.string.agclio_dsh_mcp_enabled_named, name) else resources.getString(R.string.agclio_dsh_mcp_disabled_named, name)) to true
                                         reload()
                                     }
-                                    .onFailure { feedback = (it.message ?: "切换失败") to false }
+                                    .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_toggle_failed)) to false }
                                 busyServer = null
                             }
                         }
                     } else null,
                     menu = {
                         ai.antigem.ui.designsystem.DsActionItem(
-                            text = { Text(if (isBusy) "处理中…" else "测试连接") },
+                            text = { Text(if (isBusy) resources.getString(R.string.agclio_dsh_mcp_working) else resources.getString(R.string.agclio_dsh_mcp_test_connection)) },
                             leadingIcon = { Icon(DsRoundedIcons.Play, null) },
                             enabled = !isBusy,
                             onClick = {
@@ -215,22 +219,22 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                                     busyServer = name
                                     backend.probeMcpServer(name)
                                         .onSuccess { res -> probeResults = probeResults + (name to res) }
-                                        .onFailure { feedback = (it.message ?: "探测失败") to false }
+                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_probe_failed)) to false }
                                     busyServer = null
                                 }
                             },
                         )
                         if (enabled) {
                             ai.antigem.ui.designsystem.DsActionItem(
-                                text = { Text("重启") },
+                                text = { Text(resources.getString(R.string.agclio_dsh_mcp_restart)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
                                 enabled = !isBusy,
                                 onClick = {
                                     scope.launch {
                                         busyServer = name
                                         backend.restartMcpServer(name)
-                                            .onSuccess { feedback = "已重启 $name" to true }
-                                            .onFailure { feedback = (it.message ?: "重启失败") to false }
+                                            .onSuccess { feedback = resources.getString(R.string.agclio_dsh_mcp_restarted_named, name) to true }
+                                            .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_restart_failed)) to false }
                                         busyServer = null
                                     }
                                 },
@@ -238,13 +242,13 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                         }
                         if (isConfigured) {
                             ai.antigem.ui.designsystem.DsActionItem(
-                                text = { Text("编辑") },
+                                text = { Text(resources.getString(R.string.agclio_dsh_mcp_edit)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
                                 enabled = !isBusy,
                                 onClick = { cfg?.let { editServer = name to it } },
                             )
                             ai.antigem.ui.designsystem.DsActionItem(
-                                text = { Text("删除") },
+                                text = { Text(resources.getString(R.string.agclio_dsh_mcp_remove_action)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
                                 destructive = true,
                                 enabled = !isBusy,
@@ -263,10 +267,10 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                         probe?.let { p ->
                             val text = if (p.ok) {
                                 val title = listOfNotNull(p.serverName, p.serverVersion).joinToString(" ")
-                                val toolsText = if (p.toolNames.isNotEmpty()) "发现 ${p.toolNames.size} 个工具" else "连接成功"
-                                if (title.isNotBlank()) "探测成功：$title · $toolsText" else "探测成功：$toolsText"
+                                val toolsText = if (p.toolNames.isNotEmpty()) resources.getString(R.string.agclio_dsh_mcp_tools_found, p.toolNames.size) else resources.getString(R.string.agclio_dsh_mcp_connected_success)
+                                if (title.isNotBlank()) resources.getString(R.string.agclio_dsh_mcp_test_passed_title, title, toolsText) else resources.getString(R.string.agclio_dsh_mcp_test_passed, toolsText)
                             } else {
-                                "探测失败：${p.errorMessage ?: p.stage ?: "未知错误"}"
+                                resources.getString(R.string.agclio_dsh_mcp_test_failed, p.errorMessage ?: p.stage ?: resources.getString(R.string.agclio_dsh_mcp_unknown_error))
                             }
                             Text(
                                 text = text,
@@ -289,10 +293,10 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                     busyServer = name
                     backend.upsertMcpServer(name, config)
                         .onSuccess {
-                            feedback = "已保存并热加载 MCP：$name" to true
+                            feedback = resources.getString(R.string.agclio_dsh_mcp_saved_named, name) to true
                             reload()
                         }
-                        .onFailure { feedback = (it.message ?: "保存 MCP 失败") to false }
+                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_save_failed)) to false }
                     busyServer = null
                 }
             }
@@ -313,17 +317,17 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                             var removeError: String? = null
                             if (name != originalName) {
                                 backend.removeMcpServer(originalName)
-                                    .onFailure { removeError = it.message ?: "重命名后移除旧配置失败" }
+                                    .onFailure { removeError = it.message ?: resources.getString(R.string.agclio_dsh_mcp_rename_remove_failed) }
                             }
                             probeResults = probeResults - originalName - name
                             feedback = if (removeError != null) {
                                 removeError!! to false
                             } else {
-                                "已更新并热加载 MCP：$name" to true
+                                resources.getString(R.string.agclio_dsh_mcp_updated_named, name) to true
                             }
                             reload()
                         }
-                        .onFailure { feedback = (it.message ?: "更新 MCP 失败") to false }
+                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_update_failed)) to false }
                     busyServer = null
                 }
             }
@@ -332,10 +336,10 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
 
     confirmDelete?.let { target ->
         DsConfirmDialog(
-            title = "删除 MCP 服务器",
-            message = "确定要从 DSH 移除「$target」吗？这会立即卸载该服务器提供的工具。",
-            confirmLabel = "删除",
-            dismissLabel = "取消",
+            title = resources.getString(R.string.agclio_dsh_mcp_remove_title),
+            message = resources.getString(R.string.agclio_dsh_mcp_remove_message, target),
+            confirmLabel = resources.getString(R.string.agclio_dsh_mcp_remove_action),
+            dismissLabel = resources.getString(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
                 confirmDelete = null
@@ -343,10 +347,10 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                     busyServer = target
                     backend.removeMcpServer(target)
                         .onSuccess {
-                            feedback = "已删除 $target" to true
+                            feedback = resources.getString(R.string.agclio_dsh_mcp_removed_named, target) to true
                             reload()
                         }
-                        .onFailure { feedback = (it.message ?: "删除失败") to false }
+                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_delete_failed)) to false }
                     busyServer = null
                 }
             },
@@ -362,6 +366,7 @@ private fun DshAddMcpDialog(
     initialName: String? = null,
     initialConfig: JsonObject? = null
 ) {
+    val resources = LocalResources.current
     val initialStdio = initialConfig?.let { cfg ->
         cfg["transport"]?.toString()?.contains("stdio") == true || cfg["command"] != null
     } ?: false
@@ -388,19 +393,19 @@ private fun DshAddMcpDialog(
     val editing = initialConfig != null
 
     DsConfirmDialog(
-        title = if (editing) "编辑 DSH MCP 服务器" else "添加 DSH MCP 服务器",
-        confirmLabel = if (editing) "保存" else "保存并启用",
-        dismissLabel = "取消",
+        title = if (editing) resources.getString(R.string.agclio_dsh_mcp_edit_title) else resources.getString(R.string.agclio_dsh_mcp_add_title),
+        confirmLabel = if (editing) resources.getString(R.string.agclio_dsh_mcp_save) else resources.getString(R.string.agclio_dsh_mcp_save_enable),
+        dismissLabel = resources.getString(R.string.accounts_ui_cancel),
         onConfirm = {
             val trimmedName = name.trim()
             if (!trimmedName.matches(Regex("^[A-Za-z0-9_-]{1,32}$"))) {
-                validationError = "名称仅支持 1-32 位字母、数字、下划线或连字符"
+                validationError = resources.getString(R.string.agclio_dsh_mcp_name_validation)
                 return@DsConfirmDialog
             }
             if (transportTab == 0) {
                 val trimmedUrl = url.trim()
                 if (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://")) {
-                    validationError = "请输入有效的 http:// 或 https:// 地址"
+                    validationError = resources.getString(R.string.agclio_dsh_mcp_url_validation)
                     return@DsConfirmDialog
                 }
                 val headers = parseKeyValueLines(headersText, ':')
@@ -416,7 +421,7 @@ private fun DshAddMcpDialog(
             } else {
                 val trimmedCmd = command.trim()
                 if (trimmedCmd.isBlank()) {
-                    validationError = "请输入启动命令"
+                    validationError = resources.getString(R.string.agclio_dsh_mcp_command_validation)
                     return@DsConfirmDialog
                 }
                 val args = argsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -439,8 +444,8 @@ private fun DshAddMcpDialog(
     ) {
                 DsSlidingSelector(
                     options = listOf(
-                        DsSegmentOption(0, "远程 HTTP"),
-                        DsSegmentOption(1, "本地命令")
+                        DsSegmentOption(0, resources.getString(R.string.agclio_dsh_mcp_transport_http)),
+                        DsSegmentOption(1, resources.getString(R.string.agclio_dsh_mcp_transport_local))
                     ),
                     selected = transportTab,
                     onSelect = { transportTab = it },
@@ -450,8 +455,8 @@ private fun DshAddMcpDialog(
                 DsTextField(
                     value = name,
                     onValueChange = { name = it; validationError = null },
-                    label = "名称（字母/数字/-/_）",
-                    placeholder = "例如 github 或 vercel"
+                    label = resources.getString(R.string.agclio_dsh_mcp_name),
+                    placeholder = resources.getString(R.string.agclio_dsh_mcp_name_hint)
                 )
                 DsSegmentedContent(
                     selected = transportTab,
@@ -467,13 +472,13 @@ private fun DshAddMcpDialog(
                             DsTextField(
                                 value = url,
                                 onValueChange = { url = it; validationError = null },
-                                label = "服务器 URL",
+                                label = resources.getString(R.string.agclio_dsh_mcp_server_url),
                                 placeholder = "https://example.com/mcp"
                             )
                             DsTextField(
                                 value = headersText,
                                 onValueChange = { headersText = it },
-                                label = "请求头（可选，每行 Key: Value）",
+                                label = resources.getString(R.string.agclio_dsh_mcp_headers),
                                 placeholder = "Authorization: Bearer \${credential:TOKEN}",
                                 singleLine = false
                             )
@@ -481,20 +486,20 @@ private fun DshAddMcpDialog(
                             DsTextField(
                                 value = command,
                                 onValueChange = { command = it; validationError = null },
-                                label = "启动命令",
-                                placeholder = "npx 或 node"
+                                label = resources.getString(R.string.agclio_dsh_mcp_command),
+                                placeholder = resources.getString(R.string.agclio_dsh_mcp_command_hint)
                             )
                             DsTextField(
                                 value = argsText,
                                 onValueChange = { argsText = it },
-                                label = "参数（每行一个）",
+                                label = resources.getString(R.string.agclio_dsh_mcp_arguments),
                                 placeholder = "-y\n@modelcontextprotocol/server-github",
                                 singleLine = false
                             )
                             DsTextField(
                                 value = envText,
                                 onValueChange = { envText = it },
-                                label = "环境变量（可选，每行 KEY=VALUE）",
+                                label = resources.getString(R.string.agclio_dsh_mcp_env),
                                 placeholder = "GITHUB_TOKEN=\${credential:GITHUB_TOKEN}",
                                 singleLine = false
                             )
