@@ -446,6 +446,56 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun editFileToolCallsSurfaceSingleTurnDiffCardOutsideExecutionCapsule() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Update files"))
+        val edit1 = ChatFeedItem.AssistantBlock(
+            messageId = "a1",
+            blockIndex = 0,
+            block = MarkdownBlock.AgentTool(
+                ToolCall(
+                    id = "e1",
+                    name = "edit_file",
+                    toolType = ToolType.EDIT_FILE,
+                    command = "FileA.kt",
+                    output = "--- a/FileA.kt\n+++ b/FileA.kt\n+val a = 1\n-val a = 0",
+                    status = "SUCCESS",
+                    filePaths = listOf("/repo/FileA.kt")
+                )
+            )
+        )
+        val edit2 = ChatFeedItem.AssistantBlock(
+            messageId = "a1",
+            blockIndex = 1,
+            block = MarkdownBlock.AgentTool(
+                ToolCall(
+                    id = "e2",
+                    name = "write_file",
+                    toolType = ToolType.EDIT_FILE,
+                    command = "FileB.kt",
+                    output = "class FileB",
+                    status = "SUCCESS",
+                    filePaths = listOf("/repo/FileB.kt")
+                )
+            )
+        )
+        val answer = tool(3).copy(messageId = "a1", block = MarkdownBlock.Paragraph("Done"))
+        val footer = ChatFeedItem.AssistantFooter(ChatMessage(id = "a1", conversationId = "c", role = MessageRole.ASSISTANT, content = "Done"))
+        val result = display(listOf(prompt, edit1, edit2, answer, footer), ChatDisplayMode.STANDARD)
+        assertEquals(1, result.filterIsInstance<ChatFeedItem.CompletedTools>().size)
+        val surfacedDiffs = result.filterIsInstance<ChatFeedItem.Structured>()
+            .mapNotNull { it.block as? StructuredBlock.FileDiff }
+        assertEquals(1, surfacedDiffs.size)
+        assertEquals(listOf("/repo/FileA.kt", "/repo/FileB.kt"), surfacedDiffs.single().entries.map { it.path })
+        assertEquals(1, surfacedDiffs.single().entries.first().addedLines)
+        assertEquals(1, surfacedDiffs.single().entries.first().removedLines)
+        val answerIdx = result.indexOf(answer)
+        val diffIdx = result.indexOfFirst { it is ChatFeedItem.Structured && it.block is StructuredBlock.FileDiff }
+        val footerIdx = result.indexOf(footer)
+        assertTrue(answerIdx in 0 until diffIdx && diffIdx < footerIdx)
+    }
+
+    @Test
     fun systemErrorsAreVisibleButPrivateSystemTextIsNot() {
         val hidden = ChatMessage(id = "system", conversationId = "c", role = MessageRole.SYSTEM, content = "internal")
         assertTrue(ChatFeedCache.getOrParse(hidden).isEmpty())

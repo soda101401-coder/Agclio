@@ -274,27 +274,81 @@ private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
     else -> false
 }
 
-/** Merges [StructuredBlock.FileDiff] blocks within the same user turn into one end-of-turn summary card. */
+private val EDIT_LINE_RANGE_SUFFIX = Regex("""\s*\((?:lines\s+\d+(?:-\d+)?|multi-replace)\)\s*$""", RegexOption.IGNORE_CASE)
+
+private fun toolEditDiffEntry(tool: ToolCall): ai.antigem.domain.model.FileDiffEntry? {
+    if (tool.toolType != ToolType.EDIT_FILE) return null
+    val state = ExecutionState.fromLegacyStatus(tool.status)
+    if (state == ExecutionState.REJECTED || state == ExecutionState.CANCELED) return null
+    val rawPath = tool.filePaths.firstOrNull { it.isNotBlank() }?.trim()
+        ?: tool.command.replace(EDIT_LINE_RANGE_SUFFIX, "").trim().takeIf {
+            it.isNotBlank() &&
+                !it.equals(tool.name, ignoreCase = true) &&
+                !it.contains('\n') &&
+                (it.contains('/') || it.contains('.'))
+        }
+        ?: return null
+    val changeType = when (tool.name.lowercase()) {
+        "write_file", "write_to_file", "create_file" -> "add"
+        else -> "modify"
+    }
+    val preview = tool.output.trimEnd()
+    var added = 0
+    var removed = 0
+    var hasUnified = false
+    if (preview.isNotBlank()) {
+        preview.lineSequence().forEach { line ->
+            when {
+                line.startsWith("+++") || line.startsWith("---") -> Unit
+                line.startsWith("+") -> { added++; hasUnified = true }
+                line.startsWith("-") -> { removed++; hasUnified = true }
+            }
+        }
+    }
+    return ai.antigem.domain.model.FileDiffEntry(
+        path = rawPath,
+        changeType = changeType,
+        addedLines = if (hasUnified) added else null,
+        removedLines = if (hasUnified) removed else null,
+        diffPreview = preview
+    )
+}
+
+/** Merges [StructuredBlock.FileDiff] blocks (and edit-file tool calls when no native diff covers them)
+ * within the same user turn into one end-of-turn summary card. */
 internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedItem> {
-    if (items.none { it is ChatFeedItem.Structured && it.block is StructuredBlock.FileDiff }) return items
+    val hasAnyDiffOrEdit = items.any { item ->
+        (item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff) ||
+            (item is ChatFeedItem.AssistantBlock && (item.block as? MarkdownBlock.AgentTool)?.toolCall?.toolType == ToolType.EDIT_FILE)
+    }
+    if (!hasAnyDiffOrEdit) return items
     val out = ArrayList<ChatFeedItem>(items.size)
     var index = 0
     while (index < items.size) {
         var end = index
         val diffIndices = mutableListOf<Int>()
+        val editToolItems = mutableListOf<Pair<ChatFeedItem.AssistantBlock, ToolCall>>()
         while (end < items.size) {
             val item = items[end]
             if (end > index && ((item is ChatFeedItem.User && !item.message.isSupplement) ||
                     item is ChatFeedItem.Summary || item is ChatFeedItem.Divider)) break
             if (item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff) {
                 diffIndices.add(end)
+            } else if (item is ChatFeedItem.AssistantBlock) {
+                val tool = (item.block as? MarkdownBlock.AgentTool)?.toolCall
+                if (tool != null && tool.toolType == ToolType.EDIT_FILE) {
+                    editToolItems.add(item to tool)
+                }
             }
             end++
         }
-        if (diffIndices.isEmpty()) {
+        val toolDiffEntries = editToolItems.mapNotNull { (item, tool) ->
+            toolEditDiffEntry(tool)?.let { entry -> Triple(item, tool, entry) }
+        }
+        if (diffIndices.isEmpty() && toolDiffEntries.isEmpty()) {
             for (i in index until end) out.add(items[i])
         } else {
-            val summaryItem: ChatFeedItem = if (diffIndices.size == 1) {
+            val summaryItem: ChatFeedItem = if (diffIndices.size == 1 && toolDiffEntries.isEmpty()) {
                 items[diffIndices.single()]
             } else {
                 val diffPairs = diffIndices.map { i ->
@@ -302,9 +356,17 @@ internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedI
                     structured to (structured.block as StructuredBlock.FileDiff)
                 }
                 val grouped = LinkedHashMap<String, MutableList<ai.antigem.domain.model.FileDiffEntry>>()
+                val nativePaths = HashSet<String>()
                 diffPairs.forEach { (_, diff) ->
                     diff.entries.forEach { entry ->
                         val key = entry.path.trim().ifBlank { "未命名文件" }
+                        nativePaths.add(key)
+                        grouped.getOrPut(key) { mutableListOf() }.add(entry)
+                    }
+                }
+                toolDiffEntries.forEach { (_, _, entry) ->
+                    val key = entry.path.trim().ifBlank { "未命名文件" }
+                    if (key !in nativePaths) {
                         grouped.getOrPut(key) { mutableListOf() }.add(entry)
                     }
                 }
@@ -327,24 +389,45 @@ internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedI
                         diffPreview = previews.joinToString("\n")
                     )
                 }
-                val firstItem = diffPairs.first().first
-                val firstBlock = diffPairs.first().second
-                val lastBlock = diffPairs.last().second
-                val mergedStatus = when {
-                    diffPairs.any { it.second.status.isActive } -> ExecutionState.RUNNING
-                    diffPairs.any { it.second.status == ExecutionState.FAILED } -> ExecutionState.FAILED
-                    else -> lastBlock.status
-                }
-                firstItem.copy(
-                    block = StructuredBlock.FileDiff(
-                        id = "merged_diff_${firstBlock.id}",
-                        sequence = firstBlock.sequence,
-                        timestampMs = lastBlock.timestampMs,
-                        status = mergedStatus,
-                        entries = mergedEntries,
-                        summary = "代码改动 · ${mergedEntries.size} 个文件"
+                if (diffPairs.isNotEmpty()) {
+                    val firstItem = diffPairs.first().first
+                    val firstBlock = diffPairs.first().second
+                    val lastBlock = diffPairs.last().second
+                    val mergedStatus = when {
+                        diffPairs.any { it.second.status.isActive } ||
+                            toolDiffEntries.any { ExecutionState.fromLegacyStatus(it.second.status).isActive } -> ExecutionState.RUNNING
+                        diffPairs.any { it.second.status == ExecutionState.FAILED } ||
+                            toolDiffEntries.any { ExecutionState.fromLegacyStatus(it.second.status) == ExecutionState.FAILED } -> ExecutionState.FAILED
+                        else -> lastBlock.status
+                    }
+                    firstItem.copy(
+                        block = StructuredBlock.FileDiff(
+                            id = "merged_diff_${firstBlock.id}",
+                            sequence = firstBlock.sequence,
+                            timestampMs = lastBlock.timestampMs,
+                            status = mergedStatus,
+                            entries = mergedEntries,
+                            summary = "代码改动 · ${mergedEntries.size} 个文件"
+                        )
                     )
-                )
+                } else {
+                    val firstToolItem = toolDiffEntries.first().first
+                    val mergedStatus = when {
+                        toolDiffEntries.any { ExecutionState.fromLegacyStatus(it.second.status).isActive } -> ExecutionState.RUNNING
+                        toolDiffEntries.any { ExecutionState.fromLegacyStatus(it.second.status) == ExecutionState.FAILED } -> ExecutionState.FAILED
+                        else -> ExecutionState.SUCCESS
+                    }
+                    ChatFeedItem.Structured(
+                        messageId = firstToolItem.messageId,
+                        block = StructuredBlock.FileDiff(
+                            id = "tool_diff_${firstToolItem.messageId}_${toolDiffEntries.first().second.id}",
+                            sequence = firstToolItem.blockIndex,
+                            status = mergedStatus,
+                            entries = mergedEntries,
+                            summary = "代码改动 · ${mergedEntries.size} 个文件"
+                        )
+                    )
+                }
             }
             val diffIndexSet = diffIndices.toHashSet()
             var insertPos = end

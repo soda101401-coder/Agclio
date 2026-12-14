@@ -93,11 +93,10 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     val active = snapshot?.isActive ?: true
     val needsAttention = snapshot?.phase?.needsAttention == true
     val isAnimating = active && !needsAttention && !AgclioDesign.reducedMotion
-    // Keep tool details in the execution history, but distinguish automatic review from user approval.
-    val label = when (snapshot?.phase) {
-        null -> stringResource(R.string.agent_working_spinner_running)
-        AgentRunPhase.WAITING_APPROVAL -> snapshot.effectiveLabel
-        else -> snapshot.phase.defaultLabel()
+    // Keep tool details in the execution history, while honoring explicit run labels (e.g. slash commands, auto-review).
+    val label = when {
+        snapshot == null -> stringResource(R.string.agent_working_spinner_running)
+        else -> snapshot.effectiveLabel
     }
     val foreground = workingForeground(active, snapshot?.phase)
     val shimmerPhase = AppMotion.repeatingPhase(isAnimating, AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE, "agent_label_shimmer")

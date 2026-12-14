@@ -111,6 +111,15 @@ internal fun TrajectoryEngine.resetImpl(newConversationId: String, force: Boolea
     _sessionUsage.value = SessionUsageSummary.EMPTY.copy(conversationId = newConversationId)
 }
 
+private val LEADING_SLASH_COMMAND_REGEX = Regex("""^/([A-Za-z][A-Za-z0-9_-]*)(?:\s|$)""")
+
+/** Extracts a leading slash command name (e.g. "/compact" -> "compact"), ignoring file paths like "/opt/foo". */
+internal fun parseLeadingSlashCommand(text: String?): String? {
+    val firstLine = text?.trimStart()?.lineSequence()?.firstOrNull()?.trim() ?: return null
+    val match = LEADING_SLASH_COMMAND_REGEX.find(firstLine) ?: return null
+    return match.groupValues[1].lowercase()
+}
+
 /**
  * Optimistically registers user prompt so UI feed never flickers or drops the user message
  * during the few milliseconds between sending and wire frame receipt.
@@ -129,10 +138,18 @@ internal fun TrajectoryEngine.submitUserPromptImpl(text: String, attachments: Li
         attachments = attachments,
         createdAt = now
     )
+    val slashCmd = parseLeadingSlashCommand(text)
+    val initialPhase = if (slashCmd == "compact") AgentRunPhase.COMPACTING else AgentRunPhase.WAITING_MODEL
+    val initialLabel = when {
+        slashCmd == "compact" -> ""
+        slashCmd != null -> "正在执行 /$slashCmd"
+        else -> ""
+    }
     _runState.value = AgentRunSnapshot(
         conversationId = conversationId,
         agent = AgentKind.AGY,
-        phase = AgentRunPhase.WAITING_MODEL,
+        phase = initialPhase,
+        label = initialLabel,
         startedAtMs = now,
         updatedAtMs = now
     )

@@ -314,7 +314,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
     val toolType = when (rawName) {
         "run_command", "bash", "terminal" -> ToolType.BASH
         "view_file" -> ToolType.VIEW_FILE
-        "write_to_file", "replace_file_content", "multi_replace_file_content", "edit_file", "code_action", "codeaction" -> ToolType.EDIT_FILE
+        "write_to_file", "write_file", "replace_file_content", "multi_replace_file_content", "edit_file", "code_action", "codeaction" -> ToolType.EDIT_FILE
         "list_dir", "list_directory" -> ToolType.LIST_DIR
         "grep_search" -> ToolType.GREP_SEARCH
         "find", "find_by_name" -> ToolType.FIND
@@ -346,6 +346,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
     var output = ""
     var exitCode: Int? = null
     var questionnaire: ChoiceQuestionnaire? = null
+    var filePaths: List<String> = emptyList()
 
     when (rawName) {
         "run_command", "bash", "terminal" -> {
@@ -359,10 +360,12 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
                 ?: runCmd?.stdout ?: ""
             exitCode = runCmd?.exit_code
         }
-        "view_file" -> {
+        "view_file", "read_file" -> {
             val rawPath = (argsMap["AbsolutePath"]
+                ?: argsMap["Path"]
                 ?: viewF?.absolute_path_uri
                 ?: "").removePrefix("file://")
+            if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             val startLine = argsMap["StartLine"]?.toIntOrNull() ?: viewF?.start_line
             val endLine = argsMap["EndLine"]?.toIntOrNull() ?: viewF?.end_line
@@ -374,31 +377,38 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
                 ?: fullOutputUri?.let { "[File content at $it]" }
                 ?: ""
         }
-        "write_to_file" -> {
+        "write_to_file", "write_file" -> {
             val rawPath = (argsMap["TargetFile"]
+                ?: argsMap["Path"]
+                ?: argsMap["path"]
                 ?: codeAct?.action_spec?.create_file?.path?.absolute_uri
                 ?: codeAct?.action_result?.edit?.absolute_uri
                 ?: "").removePrefix("file://")
+            if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
-            val codeContent = argsMap["CodeContent"] ?: ""
+            val codeContent = argsMap["CodeContent"] ?: argsMap["Content"] ?: ""
             val diff = codeAct?.action_result?.edit?.diff?.unified_diff?.lines?.joinToString("\n") { it.text }
-            command = if (fileName.isNotBlank()) fileName else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else "write_to_file"
+            command = if (fileName.isNotBlank()) fileName else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
             output = if (!diff.isNullOrBlank()) diff else codeContent
         }
-        "replace_file_content" -> {
+        "replace_file_content", "edit_file", "code_action", "codeaction" -> {
             val rawPath = (argsMap["TargetFile"]
+                ?: argsMap["Path"]
+                ?: argsMap["path"]
                 ?: codeAct?.action_spec?.command?.file_?.absolute_uri
+                ?: codeAct?.action_spec?.create_file?.path?.absolute_uri
                 ?: codeAct?.action_result?.edit?.absolute_uri
                 ?: "").removePrefix("file://")
+            if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             val startLine = argsMap["StartLine"]?.toIntOrNull() ?: codeAct?.action_spec?.command?.line_range?.start_line
             val endLine = argsMap["EndLine"]?.toIntOrNull() ?: codeAct?.action_spec?.command?.line_range?.end_line
             val lineRange = if (startLine != null && endLine != null) " (lines $startLine-$endLine)" else ""
-            command = if (fileName.isNotBlank()) "$fileName$lineRange" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else "replace_file_content"
+            command = if (fileName.isNotBlank()) "$fileName$lineRange" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
             val diff = codeAct?.action_result?.edit?.diff?.unified_diff?.lines?.joinToString("\n") { it.text }
             output = if (!diff.isNullOrBlank()) diff else run {
-                val target = argsMap["TargetContent"] ?: ""
-                val replacement = argsMap["ReplacementContent"] ?: ""
+                val target = argsMap["TargetContent"] ?: argsMap["Target"] ?: ""
+                val replacement = argsMap["ReplacementContent"] ?: argsMap["Replacement"] ?: ""
                 if (target.isNotBlank() || replacement.isNotBlank()) {
                     "--- Target (${startLine ?: 1}-${endLine ?: "?"}):\n$target\n\n+++ Replacement:\n$replacement"
                 } else ""
@@ -406,9 +416,11 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
         }
         "multi_replace_file_content" -> {
             val rawPath = (argsMap["TargetFile"]
+                ?: argsMap["Path"]
                 ?: codeAct?.action_spec?.command?.file_?.absolute_uri
                 ?: codeAct?.action_result?.edit?.absolute_uri
                 ?: "").removePrefix("file://")
+            if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             command = if (fileName.isNotBlank()) "$fileName (multi-replace)" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else "multi_replace_file_content"
             val diff = codeAct?.action_result?.edit?.diff?.unified_diff?.lines?.joinToString("\n") { it.text }
@@ -634,6 +646,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
         durationMs = toolDurationMs,
         stepIndex = stepIndex,
         trajectoryId = trajectoryId,
+        filePaths = filePaths,
         interactionType = when {
             step.requested_interaction?.permission != null -> "permission"
             step.requested_interaction?.mcp != null -> "mcp"
