@@ -313,7 +313,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
 
     val toolType = when (rawName) {
         "run_command", "bash", "terminal" -> ToolType.BASH
-        "view_file" -> ToolType.VIEW_FILE
+        "view_file", "read_file" -> ToolType.VIEW_FILE
         "write_to_file", "write_file", "replace_file_content", "multi_replace_file_content", "edit_file", "code_action", "codeaction" -> ToolType.EDIT_FILE
         "list_dir", "list_directory" -> ToolType.LIST_DIR
         "grep_search" -> ToolType.GREP_SEARCH
@@ -363,6 +363,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
         "view_file", "read_file" -> {
             val rawPath = (argsMap["AbsolutePath"]
                 ?: argsMap["Path"]
+                ?: argsMap["path"]
                 ?: viewF?.absolute_path_uri
                 ?: "").removePrefix("file://")
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)

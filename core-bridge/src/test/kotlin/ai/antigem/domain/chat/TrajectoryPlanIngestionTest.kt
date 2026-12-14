@@ -3,6 +3,7 @@ package ai.antigem.domain.chat
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.ToolType
 import exa.language_server_pb.BrainEntry
 import exa.language_server_pb.BrainEntryDelta
 import exa.language_server_pb.BrainEntryDeltaSummary
@@ -130,6 +131,20 @@ class TrajectoryPlanIngestionTest {
         assertEquals(2, plan.steps.size)
         assertEquals(1, plan.completedCount)
         assertEquals("", plan.markdownSummary)
+    }
+
+    @Test
+    fun readFileAliasKeepsReadOperationAndPath() {
+        val step = Step(
+            type = CortexStepType.CORTEX_STEP_TYPE_GENERIC,
+            status = CortexStepStatus.CORTEX_STEP_STATUS_DONE,
+            metadata = CortexStepMetadata(tool_call = ChatToolCall(name = "read_file")),
+            generic = CortexStepGeneric(args = mapOf("path" to "/workspace/README.md"))
+        )
+        val tool = requireNotNull(TrajectoryEngine().extractToolCallFromStep(step, 1))
+
+        assertEquals(ToolType.VIEW_FILE, tool.toolType)
+        assertEquals(listOf("/workspace/README.md"), tool.filePaths)
     }
 
     @Test
