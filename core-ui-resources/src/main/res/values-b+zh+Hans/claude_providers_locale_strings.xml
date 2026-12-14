@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_claude_provider_openrouter">可拉取模型，默认筛选支持工具调用的免费模型。</string>
+    <string name="agclio_claude_provider_kimi">Moonshot AI 的 Anthropic 兼容端点。</string>
+    <string name="agclio_claude_provider_deepseek">DeepSeek 的 Anthropic 兼容端点。</string>
+    <string name="agclio_claude_provider_zai">Z.ai（GLM）的 Anthropic 兼容端点。</string>
+    <string name="agclio_claude_provider_custom">使用兼容 Anthropic Messages 的端点。</string>
+    <string name="agclio_claude_provider_moved">已移入提供方。</string>
+    <string name="agclio_claude_provider_guide">提供方模型会出现在聊天模型选择器，使用各自的密钥与额度，不影响 Claude 登录。Claude 仅支持 Anthropic 兼容接口；OpenAI 兼容接口可用 OpenCode。</string>
+    <string name="agclio_claude_provider_restart_warning">新建和重新打开的对话会使用新设置。%1$s 上已打开的对话需要重启才生效，历史保留。</string>
+    <string name="agclio_claude_provider_restart_failed">重启失败：%1$s</string>
+    <string name="agclio_claude_provider_none_restarted">没有需要重启的已打开对话。</string>
+    <string name="agclio_claude_provider_unknown_context">上下文未知</string>
+    <string name="agclio_claude_provider_context_count">%1$s 上下文</string>
+    <string name="agclio_claude_provider_output_count">%1$s 输出</string>
+    <string name="agclio_claude_provider_thinking_count">思考：%1$s</string>
+    <string name="agclio_claude_provider_thinking_off">已关闭思考</string>
+    <string name="agclio_claude_provider_headers_format">请求头每行写成 NAME: value。</string>
+    <string name="agclio_claude_provider_env_format">环境变量每行写成 NAME=value。</string>
+    <string name="agclio_claude_provider_invalid_thinking">思考预算须为 0 或至少 1024。</string>
+    <string name="agclio_claude_provider_invalid_timeout">超时须用秒数填写。</string>
+    <string name="agclio_claude_provider_invalid_retries">重试次数须为 0–10 的整数。</string>
+    <string name="agclio_claude_provider_invalid_context">请输入上下文数字，例如 128k。</string>
+    <string name="agclio_claude_provider_invalid_output">请输入输出上限数字，例如 8k。</string>
+    <string name="agclio_claude_provider_provider_example">OpenRouter 或 DeepSeek</string>
+    <string name="agclio_claude_provider_show">显示</string>
+    <string name="agclio_claude_provider_hide">隐藏</string>
+    <string name="agclio_claude_provider_bearer">Bearer 令牌</string>
+    <string name="agclio_claude_provider_x_api_key">x-api-key 请求头</string>
+    <string name="agclio_claude_provider_model_below">下方填写的模型 ID</string>
+    <string name="agclio_claude_provider_fetching">正在拉取…</string>
+    <string name="agclio_claude_provider_supports_reasoning">支持推理</string>
+    <string name="agclio_claude_provider_example_id">kimi-k2-0905-preview</string>
+    <string name="agclio_claude_provider_background_model">后台模型（可选）</string>
+    <string name="agclio_claude_provider_background_help">用于标题和摘要，默认使用聊天模型。</string>
+    <string name="agclio_claude_provider_partial_fetch">仅加载了部分列表：%1$s</string>
+    <string name="agclio_claude_provider_connection">连接</string>
+    <string name="agclio_claude_provider_models_count">模型（%1$d）</string>
+    <string name="agclio_claude_provider_model_guide">填写上下文窗口，确保上下文显示和自动压缩准确。</string>
+    <string name="agclio_claude_provider_behavior">行为</string>
+    <string name="agclio_claude_provider_advanced">高级</string>
+    <string name="agclio_claude_provider_no_usable_filtered">服务器返回 %1$d 项，没有可用 ID 或被免费模型筛选排除。请查看字段映射。</string>
+    <string name="agclio_claude_provider_no_usable">服务器返回 %1$d 项，但没有可用 ID。请查看字段映射。</string>
+    <string name="agclio_claude_provider_no_models_http">没从 HTTP %1$d 响应中读到模型。请检查原始响应和字段映射。</string>
+    <string name="agclio_claude_provider_no_models">没读到模型。请检查原始响应和字段映射。</string>
+    <plurals name="agclio_claude_provider_restarted">
+        <item quantity="other">已重启 %1$d 个对话</item>
+    </plurals>
+    <plurals name="agclio_claude_provider_still_running">
+        <item quantity="other">还有 %1$d 个对话在回复</item>
+    </plurals>
+</resources>

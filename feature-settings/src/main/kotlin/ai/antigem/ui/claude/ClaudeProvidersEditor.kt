@@ -7,8 +7,6 @@ import ai.antigem.data.agent.claude.ClaudeModelsMapping
 import ai.antigem.data.agent.claude.ClaudeProvider
 import ai.antigem.data.agent.claude.ClaudeProviderModel
 import ai.antigem.data.agent.claude.ClaudeProviderTestResult
-import ai.antigem.data.agent.claude.contextLabel
-import ai.antigem.data.agent.claude.thinkingLabel
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.ui.components.AppToastHelper
@@ -75,11 +73,11 @@ internal fun parseTokens(text: String): Long? {
 private fun headersText(h: Map<String, String>) = h.entries.joinToString("\n") { "${it.key}: ${it.value}" }
 private fun envText(e: Map<String, String>) = e.entries.joinToString("\n") { "${it.key}=${it.value}" }
 
-private fun parsePairs(text: String, separator: Char, what: String): Pair<Map<String, String>, String?> {
+private fun parsePairs(text: String, separator: Char, invalidMessage: String): Pair<Map<String, String>, String?> {
     val out = linkedMapOf<String, String>()
     text.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
         val i = line.indexOf(separator)
-        if (i <= 0) return emptyMap<String, String>() to "$what：\"$line\" 应写成 NAME$separator${if (separator == ':') " value" else "value"}"
+        if (i <= 0) return emptyMap<String, String>() to invalidMessage
         out[line.substring(0, i).trim()] = line.substring(i + 1).trim()
     }
     return out to null
@@ -139,23 +137,23 @@ internal fun ProviderEditor(
 
     /** The provider as the form shows it, or the first problem with it. */
     fun build(map: ClaudeModelsMapping? = mapping): Pair<ClaudeProvider?, String?> {
-        val (h, hErr) = parsePairs(headers, ':', "请求头")
+        val (h, hErr) = parsePairs(headers, ':', context.getString(R.string.agclio_claude_provider_headers_format))
         if (hErr != null) return null to hErr
-        val (e, eErr) = parsePairs(env, '=', "环境变量")
+        val (e, eErr) = parsePairs(env, '=', context.getString(R.string.agclio_claude_provider_env_format))
         if (eErr != null) return null to eErr
         val budget = if (sendThinking) budgetText.trim().toIntOrNull() else 0
-        if (budget == null || (budget != 0 && budget < 1024)) return null to "思考预算必须是至少 1024 的数字"
-        val timeout = if (timeoutText.isBlank()) 0 else timeoutText.trim().toIntOrNull() ?: return null to "超时必须是秒数"
+        if (budget == null || (budget != 0 && budget < 1024)) return null to context.getString(R.string.agclio_claude_provider_invalid_thinking)
+        val timeout = if (timeoutText.isBlank()) 0 else timeoutText.trim().toIntOrNull() ?: return null to context.getString(R.string.agclio_claude_provider_invalid_timeout)
         val retriesRaw = retriesText.trim().toIntOrNull()
-        if (retriesText.isNotBlank() && (retriesRaw == null || retriesRaw !in 0..10)) return null to "重试次数必须是 0 到 10 的数字"
+        if (retriesText.isNotBlank() && (retriesRaw == null || retriesRaw !in 0..10)) return null to context.getString(R.string.agclio_claude_provider_invalid_retries)
         // 0 (blank) = the default, -1 = never retry
         val retries: Int = when {
             retriesText.isBlank() -> 0
             retriesRaw == 0 -> -1
             else -> retriesRaw ?: 0
         }
-        val defCtx = parseTokens(defaultCtxText) ?: return null to "默认上下文窗口必须是数字，例如 128k"
-        val defOut = parseTokens(defaultOutText) ?: return null to "默认最大输出必须是数字，例如 8k"
+        val defCtx = parseTokens(defaultCtxText) ?: return null to context.getString(R.string.agclio_claude_provider_invalid_context)
+        val defOut = parseTokens(defaultOutText) ?: return null to context.getString(R.string.agclio_claude_provider_invalid_output)
         return initial.copy(
             name = name, base_url = baseUrl, api_key = key.ifBlank { null }, auth_mode = authMode,
             models_url = if (openRouter) "" else modelsUrl, small_model = smallModel, models = models,
@@ -184,19 +182,19 @@ internal fun ProviderEditor(
                 out.models.isNotEmpty() -> {
                     fetched = out.models
                     out.raw?.paging_error?.takeIf { it.isNotBlank() }?.let {
-                        AppToastHelper.showToast("只读取了列表的一部分（$it）", longDuration = true)
+                        AppToastHelper.showToast(context.getString(R.string.agclio_claude_provider_partial_fetch, it), longDuration = true)
                     }
                 }
                 else -> {
                     val raw = out.raw
-                    fetchNote = if (raw != null && raw.entries > 0) {
-                        "服务端列出了 ${raw.entries} 条记录，但一条都用不了（没有可用的 id" +
-                            (if (openRouter && freeOnly) "，或被「只取免费模型」筛掉了" else "") +
-                            "）。打开字段映射，选一下 id 字段。"
-                    } else {
-                        "服务端有响应${raw?.status?.takeIf { it > 0 }?.let { "（HTTP $it）" }.orEmpty()}，但读不到任何模型。" +
-                            "如果原始响应里确实有模型，打开字段映射指过去；否则问题在提供商那边" +
-                            "（账号为空、权限不足或请求头不对）。"
+                    fetchNote = when {
+                        raw != null && raw.entries > 0 && openRouter && freeOnly ->
+                            context.getString(R.string.agclio_claude_provider_no_usable_filtered, raw.entries)
+                        raw != null && raw.entries > 0 ->
+                            context.getString(R.string.agclio_claude_provider_no_usable, raw.entries)
+                        raw != null && raw.status > 0 ->
+                            context.getString(R.string.agclio_claude_provider_no_models_http, raw.status)
+                        else -> context.getString(R.string.agclio_claude_provider_no_models)
                     }
                 }
             }
@@ -239,8 +237,8 @@ internal fun ProviderEditor(
                     error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
                     // ---- connection
-                    EditorSection("连接", "聊天把请求发到哪里，以及怎样鉴权。") {
-                        DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 OpenRouter 或 DeepSeek", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                    EditorSection(stringResource(R.string.agclio_claude_provider_connection)) {
+                        DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = stringResource(R.string.agclio_claude_provider_provider_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                         DsTextField(
                             value = baseUrl,
                             onValueChange = { baseUrl = it },
@@ -253,14 +251,14 @@ internal fun ProviderEditor(
                             value = key,
                             onValueChange = { key = it },
                             label = stringResource(R.string.claude_providers_page_api_key),
-                            showDescription = "显示",
-                            hideDescription = "隐藏",
+                            showDescription = stringResource(R.string.agclio_claude_provider_show),
+                            hideDescription = stringResource(R.string.agclio_claude_provider_hide),
                             supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("bearer" to "Bearer 令牌", "x-api-key" to "x-api-key 请求头").forEach { (mode, label) ->
+                            listOf("bearer" to stringResource(R.string.agclio_claude_provider_bearer), "x-api-key" to stringResource(R.string.agclio_claude_provider_x_api_key)).forEach { (mode, label) ->
                                 DsPresetChip(selected = authMode == mode, onClick = { authMode = mode }, label = label)
                             }
                         }
@@ -277,14 +275,14 @@ internal fun ProviderEditor(
                             onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) },
                         )
                         Text(
-                            stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: "下面输入的模型 ID").toString()),
+                            stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: stringResource(R.string.agclio_claude_provider_model_below)).toString()),
                             style = AgclioDesign.typography.rowSubtitle, color = muted
                         )
                         testResult?.let { TestResultView(it) }
                     }
 
                     // ---- models
-                    EditorSection("模型（${models.size}）", "这些会出现在聊天的模型选择器里。填好上下文窗口，上下文标签和自动压缩才准确。") {
+                    EditorSection(stringResource(R.string.agclio_claude_provider_models_count, models.size), stringResource(R.string.agclio_claude_provider_model_guide)) {
                         if (!openRouter) {
                             DsTextField(
                                 value = modelsUrl,
@@ -305,7 +303,7 @@ internal fun ProviderEditor(
                             when (idx) {
                                 0 -> DsSettingsRow(
                                     title = stringResource(R.string.claude_providers_page_fetch_the_provider_s_list),
-                                    subtitle = if (fetching) "正在拉取…" else null,
+                                    subtitle = if (fetching) stringResource(R.string.agclio_claude_provider_fetching) else null,
                                     icon = DsRoundedIcons.Download,
                                     showChevron = true,
                                     enabled = canFetch && !fetching && baseUrl.isNotBlank(),
@@ -342,12 +340,12 @@ internal fun ProviderEditor(
                                     Text(
                                         listOfNotNull(
                                             m.id.takeIf { !m.name.isNullOrBlank() },
-                                            m.contextLabel(draft) ?: "上下文未知（点击设置）",
-                                            m.thinkingLabel(draft),
-                                            "支持推理".takeIf { m.can_think }
+                                            m.localizedClaudeContextLabel(draft) ?: stringResource(R.string.agclio_claude_provider_unknown_context),
+                                            m.localizedClaudeThinkingLabel(draft),
+                                            stringResource(R.string.agclio_claude_provider_supports_reasoning).takeIf { m.can_think }
                                         ).joinToString(" · "),
                                         style = AgclioDesign.typography.codeInline,
-                                        color = if (m.contextLabel(draft) != null) muted else QuotaAmber, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        color = if (m.localizedClaudeContextLabel(draft) != null) muted else QuotaAmber
                                     )
                                 }
                                 DsIconButton(
@@ -365,7 +363,7 @@ internal fun ProviderEditor(
                             DsTextField(
                                 value = newModel,
                                 onValueChange = { newModel = it },
-                                placeholder = "模型 ID，例如 kimi-k2-0905-preview",
+                                placeholder = stringResource(R.string.agclio_claude_provider_example_id),
                                 modifier = Modifier.weight(1f)
                             )
                             DsIconButton(
@@ -382,10 +380,10 @@ internal fun ProviderEditor(
                     }
 
                     // ---- behaviour
-                    EditorSection("行为", "此提供商上的聊天如何运行。") {
+                    EditorSection(stringResource(R.string.agclio_claude_provider_behavior)) {
                         ModelIdField(
                             value = smallModel, onValueChange = { smallModel = it }, models = models,
-                            label = "后台模型（可选）", placeholder = "用于标题与摘要；默认使用聊天自身的模型"
+                            label = stringResource(R.string.agclio_claude_provider_background_model), placeholder = stringResource(R.string.agclio_claude_provider_background_help)
                         )
                         Text(
                             stringResource(R.string.claude_providers_page_sonnet_opus_and_subagent_requests_are_always),
@@ -408,7 +406,7 @@ internal fun ProviderEditor(
                                 label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.fillMaxWidth(),
-                                placeholder = "例如 16000",
+                                placeholder = "16000",
                                 colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                             )
                         }
@@ -460,7 +458,7 @@ internal fun ProviderEditor(
                     }
 
                     // ---- advanced
-                    EditorSection("高级", "为这个提供商上的聊天附加请求头和环境变量。") {
+                    EditorSection(stringResource(R.string.agclio_claude_provider_advanced)) {
                         DsTextField(
                             value = headers,
                             onValueChange = { headers = it },
@@ -527,7 +525,7 @@ internal fun ProviderEditor(
 }
 
 @Composable
-private fun EditorSection(title: String, subtitle: String, content: @Composable () -> Unit) {
+private fun EditorSection(title: String, subtitle: String? = null, content: @Composable () -> Unit) {
     SettingsSection(title = title, footer = subtitle) {
         SettingsContentCard {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }

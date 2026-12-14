@@ -4,8 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeProvider
 import ai.antigem.data.agent.claude.ClaudeProviderModel
 import ai.antigem.data.agent.claude.ClaudeProviderTestResult
-import ai.antigem.data.agent.claude.contextLabel
-import ai.antigem.data.agent.claude.thinkingLabel
+import ai.antigem.data.agent.claude.limitsOf
 import ai.antigem.data.agent.claude.tokenLabel
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaGreen
@@ -61,22 +60,22 @@ import androidx.compose.animation.animateContentSize
 private const val OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 
 /** A starting point for a popular Anthropic-compatible provider; everything stays editable (and testable) in the editor. */
-private class Preset(val label: String, val note: String, val provider: ClaudeProvider)
+private class Preset(val label: String, val noteRes: Int, val provider: ClaudeProvider)
 
 private val PRESETS = listOf(
     Preset(
-        "OpenRouter", "自动获取模型列表（默认只取支持工具调用的免费模型）。",
+        "OpenRouter", R.string.agclio_claude_provider_openrouter,
         ClaudeProvider(name = "OpenRouter", base_url = OPENROUTER_BASE_URL)
     ),
     Preset(
-        "Kimi", "Moonshot AI 的 Anthropic 兼容端点。",
+        "Kimi", R.string.agclio_claude_provider_kimi,
         ClaudeProvider(
             name = "Kimi", base_url = "https://api.moonshot.ai/anthropic", models_url = "https://api.moonshot.ai/v1/models",
             models = listOf(ClaudeProviderModel("kimi-k2-0905-preview", "Kimi K2", context_length = 262_144))
         )
     ),
     Preset(
-        "DeepSeek", "DeepSeek 的 Anthropic 兼容端点。",
+        "DeepSeek", R.string.agclio_claude_provider_deepseek,
         ClaudeProvider(
             name = "DeepSeek", base_url = "https://api.deepseek.com/anthropic", models_url = "https://api.deepseek.com/models",
             models = listOf(
@@ -86,13 +85,13 @@ private val PRESETS = listOf(
         )
     ),
     Preset(
-        "Z.ai", "Z.ai（GLM）的 Anthropic 兼容端点。",
+        "Z.ai", R.string.agclio_claude_provider_zai,
         ClaudeProvider(
             name = "Z.ai", base_url = "https://api.z.ai/api/anthropic", models_url = "https://api.z.ai/api/paas/v4/models",
             models = listOf(ClaudeProviderModel("glm-4.6", "GLM 4.6", context_length = 200_000))
         )
     ),
-    Preset("Custom", "任何兼容 Anthropic Messages API 的端点。", ClaudeProvider())
+    Preset("Custom", R.string.agclio_claude_provider_custom, ClaudeProvider())
 )
 
 /**
@@ -137,7 +136,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                     importing = true
                     backend.importSettingsProvider { err ->
                         importing = false
-                        AppToastHelper.showToast(err ?: "已移入提供商", if (err == null) ChatToastType.SUCCESS else ChatToastType.ERROR)
+                        AppToastHelper.showToast(err ?: context.getString(R.string.agclio_claude_provider_moved), if (err == null) ChatToastType.SUCCESS else ChatToastType.ERROR)
                     }
                 }
             )
@@ -206,19 +205,11 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
         )
     }
 
-    SettingsSectionFooter(
-        "OpenRouter、Kimi、DeepSeek、Z.ai…… 它们的模型会出现在聊天的模型选择器里，排在 Claude 自家模型之后。" +
-            "用它们的聊天会用自己的密钥、请求头和额度限制；你的 Claude 登录和其他聊天都不受影响。\n\n" +
-            stringResource(R.string.claude_providers_page_third_party_models_work_better_in_opencode) + "：" +
-            "Claude Code 只支持 Anthropic 的 API，因此这里的提供商必须提供兼容 Anthropic 的端点，工具调用和" +
-            "思考过程可能在中途出错。OpenCode 则按各家自己的格式通信：200+ 内置提供商、任何 " +
-            "兼容 OpenAI 的 API（Ollama、LM Studio、NVIDIA NIM、Groq……）以及免费模型。可在“设置 → 智能体”中开启。" +
-            "Anthropic 及兼容 Anthropic 的 API 仍可继续在此页面配置。"
-    )
+    SettingsSectionFooter(stringResource(R.string.agclio_claude_provider_guide))
 
     editing?.let { p ->
         val preset = PRESETS.firstOrNull { it.provider === p }
-        ProviderEditor(p, backend, note = preset?.note, onDismiss = { editing = null }) { saved, done ->
+        ProviderEditor(p, backend, note = preset?.let { stringResource(it.noteRes) }, onDismiss = { editing = null }) { saved, done ->
             backend.saveProvider(saved) { err ->
                 done(err)
                 if (err == null) {
@@ -233,8 +224,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     savedProvider?.let { p ->
         DsConfirmDialog(
             title = stringResource(R.string.claude_providers_page_saved, p.name.toString()),
-            message = "新聊天和你重新打开的聊天会立即使用这些设置。已经在 ${p.name} 上运行的聊天会保持" +
-                "启动时的设置，直到重启（对话内容会保留）。你也可以在聊天菜单中使用“重启聊天”。",
+            message = stringResource(R.string.agclio_claude_provider_restart_warning, p.name),
             confirmLabel = if (restarting) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.claude_providers_page_restart_idle_chats_now),
             dismissLabel = stringResource(R.string.bridge_ui_later),
             confirmEnabled = !restarting,
@@ -244,9 +234,9 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                 backend.restartProviderChats(p.id) { restarted, busy, err ->
                     restarting = false
                     savedProvider = null
-                    val msg = err?.let { "无法重启：$it" } ?: buildString {
-                        append(if (restarted == 0) "没有正在运行的聊天需要重启" else "已重启 $restarted 个聊天")
-                        if (busy > 0) append("；还有 $busy 个正在回复，等它们结束后再重启")
+                    val msg = err?.let { context.getString(R.string.agclio_claude_provider_restart_failed, it) } ?: buildString {
+                        append(if (restarted == 0) context.getString(R.string.agclio_claude_provider_none_restarted) else context.resources.getQuantityString(R.plurals.agclio_claude_provider_restarted, restarted, restarted))
+                        if (busy > 0) append(" · " + context.resources.getQuantityString(R.plurals.agclio_claude_provider_still_running, busy, busy))
                     }
                     AppToastHelper.showToast(msg, longDuration = true)
                 }
@@ -312,7 +302,7 @@ private fun ProviderCard(
                     Column(Modifier.padding(vertical = 3.dp)) {
                         Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
                         Text(
-                            listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() }, m.contextLabel(p) ?: "上下文未知", m.thinkingLabel(p)).joinToString(" · "),
+                            listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() }, m.localizedClaudeContextLabel(p) ?: stringResource(R.string.agclio_claude_provider_unknown_context), m.localizedClaudeThinkingLabel(p)).joinToString(" · "),
                             style = AgclioDesign.typography.codeInline, color = muted
                         )
                     }
@@ -367,5 +357,25 @@ internal fun TestResultView(r: ClaudeProviderTestResult) {
                 if (r.url.isNotBlank()) Text(r.url, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
+
+@Composable
+internal fun ClaudeProviderModel.localizedClaudeContextLabel(provider: ClaudeProvider? = null): String? {
+    val limits = provider?.limitsOf(this)
+    val context = limits?.context ?: context_length
+    val output = limits?.maxOutput ?: max_output_tokens
+    if (context <= 0) return null
+    val contextLabel = stringResource(R.string.agclio_claude_provider_context_count, tokenLabel(context))
+    return if (output > 0) "$contextLabel · " + stringResource(R.string.agclio_claude_provider_output_count, tokenLabel(output)) else contextLabel
+}
+
+@Composable
+internal fun ClaudeProviderModel.localizedClaudeThinkingLabel(provider: ClaudeProvider): String? {
+    val budget = provider.limitsOf(this).thinkingBudget
+    return when {
+        budget > 0 -> stringResource(R.string.agclio_claude_provider_thinking_count, tokenLabel(budget.toLong()))
+        thinking_mode == "off" -> stringResource(R.string.agclio_claude_provider_thinking_off)
+        else -> null
     }
 }

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_claude_provider_openrouter">Fetches models. Defaults to free models with tool support.</string>
+    <string name="agclio_claude_provider_kimi">Moonshot AI’s Anthropic-compatible endpoint.</string>
+    <string name="agclio_claude_provider_deepseek">DeepSeek’s Anthropic-compatible endpoint.</string>
+    <string name="agclio_claude_provider_zai">Z.ai’s Anthropic-compatible endpoint for GLM.</string>
+    <string name="agclio_claude_provider_custom">Use an Anthropic Messages-compatible endpoint.</string>
+    <string name="agclio_claude_provider_moved">Moved settings into a provider.</string>
+    <string name="agclio_claude_provider_guide">Configured models appear in the chat model picker. They use the provider’s key and limits without changing Claude sign-in. Claude needs an Anthropic-compatible API; use OpenCode for OpenAI-compatible endpoints.</string>
+    <string name="agclio_claude_provider_restart_warning">New and reopened chats use these settings. Open chats on %1$s keep theirs until restarted. Chat history is preserved.</string>
+    <string name="agclio_claude_provider_restart_failed">Restart failed: %1$s</string>
+    <string name="agclio_claude_provider_none_restarted">No open chats needed a restart.</string>
+    <string name="agclio_claude_provider_unknown_context">Context unknown</string>
+    <string name="agclio_claude_provider_context_count">%1$s context</string>
+    <string name="agclio_claude_provider_output_count">%1$s output</string>
+    <string name="agclio_claude_provider_thinking_count">Thinking: %1$s</string>
+    <string name="agclio_claude_provider_thinking_off">Thinking off</string>
+    <string name="agclio_claude_provider_headers_format">Enter one request header per line as NAME: value.</string>
+    <string name="agclio_claude_provider_env_format">Enter one environment variable per line as NAME=value.</string>
+    <string name="agclio_claude_provider_invalid_thinking">Thinking budget must be 0 or at least 1024.</string>
+    <string name="agclio_claude_provider_invalid_timeout">Enter the timeout in seconds.</string>
+    <string name="agclio_claude_provider_invalid_retries">Retries must be a whole number from 0 to 10.</string>
+    <string name="agclio_claude_provider_invalid_context">Enter context size as a number, such as 128k.</string>
+    <string name="agclio_claude_provider_invalid_output">Enter the output limit as a number, such as 8k.</string>
+    <string name="agclio_claude_provider_provider_example">OpenRouter or DeepSeek</string>
+    <string name="agclio_claude_provider_show">Show</string>
+    <string name="agclio_claude_provider_hide">Hide</string>
+    <string name="agclio_claude_provider_bearer">Bearer token</string>
+    <string name="agclio_claude_provider_x_api_key">x-api-key header</string>
+    <string name="agclio_claude_provider_model_below">the model ID below</string>
+    <string name="agclio_claude_provider_fetching">Fetching…</string>
+    <string name="agclio_claude_provider_supports_reasoning">Reasoning supported</string>
+    <string name="agclio_claude_provider_example_id">kimi-k2-0905-preview</string>
+    <string name="agclio_claude_provider_background_model">Background model (optional)</string>
+    <string name="agclio_claude_provider_background_help">Used for titles and summaries. Defaults to the chat model.</string>
+    <string name="agclio_claude_provider_partial_fetch">Only part of the list loaded: %1$s</string>
+    <string name="agclio_claude_provider_connection">Connection</string>
+    <string name="agclio_claude_provider_models_count">Models (%1$d)</string>
+    <string name="agclio_claude_provider_model_guide">Set the context window for accurate context display and auto-compaction.</string>
+    <string name="agclio_claude_provider_behavior">Behavior</string>
+    <string name="agclio_claude_provider_advanced">Advanced</string>
+    <string name="agclio_claude_provider_no_usable_filtered">The server returned %1$d entries. No usable IDs remained, or the free-model filter excluded them. Check field mapping.</string>
+    <string name="agclio_claude_provider_no_usable">The server returned %1$d entries without usable IDs. Check field mapping.</string>
+    <string name="agclio_claude_provider_no_models_http">No models found in the HTTP %1$d response. Check the raw response and field mapping.</string>
+    <string name="agclio_claude_provider_no_models">No models found. Check the raw response and field mapping.</string>
+    <plurals name="agclio_claude_provider_restarted">
+        <item quantity="one">Restarted %1$d chat</item>
+        <item quantity="other">Restarted %1$d chats</item>
+    </plurals>
+    <plurals name="agclio_claude_provider_still_running">
+        <item quantity="one">%1$d chat still replying</item>
+        <item quantity="other">%1$d chats still replying</item>
+    </plurals>
+</resources>
