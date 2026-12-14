@@ -7,6 +7,35 @@
 - **只编译**：用 [CI Verification](../.github/workflows/ci-verify.yml) 的 `release-compile`，检查 Release Kotlin/Java 和 JVM 模块，不打包、不签名、不更新下载页。本机复用这组 Gradle 任务；只查单模块才用模块任务。需要回归选 `normal`，只查 Rust 用 `cargo xtask rust-validate`，涉及 Android 原生目标再加 `--ndk "$ANDROID_NDK_HOME"`。
 - **只出包**：直接跑一次 `signed-fast`（本机 `release-fast`），它已带 Release 编译，不先另跑一轮全量编译。明确要求先编译再出包时，用同一工作区、Gradle User Home、JDK/SDK 和打包对应的原生输入及构建参数，保留已有输出。
 
+### 云机固定编译入口
+
+接入项目云机，在持久工具目录 `agclio-apk-lab` 下读取唯一的 `cloud-build.env`（已知完整路径也可通过 `AGCLIO_CLOUD_PROFILE` 指定）。它指向固定 checkout、JDK、SDK/NDK、Gradle/Cargo/Rust 缓存和日志目录；不要从 `/tmp`、旧出包目录或团队实验区选工具。配置在 Git 之外，不含签名。按要求固定本轮主线 SHA；先确认该 checkout 干净，保持缓存不动。
+
+```bash
+(
+  set -euo pipefail
+  source "${AGCLIO_CLOUD_PROFILE:-./cloud-build.env}"
+  cd "$AGCLIO_COMPILE_DIR"
+  test -z "$(git status --porcelain)"
+  sha=$(git rev-parse HEAD)
+  printf '编译提交：%s\n' "$sha"
+  "$JAVA_HOME/bin/java" -version
+  test -s "$ANDROID_HOME/platforms/android-37.2/android.jar" || { echo '固定 SDK 缺少 37.2'; exit 1; }
+  test -s "$ANDROID_HOME/platforms/android-36/android.jar"
+  test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+  grep '^Pkg.Revision.*28\.2\.13676358' "$ANDROID_NDK_HOME/source.properties"
+  test -d "$GRADLE_USER_HOME/caches/modules-2"
+  test -d "$CARGO_HOME/registry"
+  "$CARGO_HOME/bin/cargo" --version
+  mkdir -p "$AGCLIO_COMPILE_LOG_DIR"
+  ./gradlew --offline --continue --parallel --max-workers=2 --console=plain \
+    compileReleaseKotlin compileReleaseJavaWithJavac compileKotlin compileJava \
+    2>&1 | tee "$AGCLIO_COMPILE_LOG_DIR/$sha.log"
+)
+```
+
+终端和上述日志记录实际任务与退出状态；此流程不生成 APK。Backdrop 2.0.2 的 Android AAR 要求 compile SDK 37.2，不能用 37.1 或关闭依赖检查代替。缺配置、SDK 或离线依赖时先报出确切缺项，不另开工作区或清缓存；需要转到 CI 则只选 `CI Verification → release-compile`，核对该次运行 SHA。
+
 ## ARM64 APK 构建
 
 1. 固定并记录 `main` 的完整提交、干净工作区和 `version.json` 的版本号。
