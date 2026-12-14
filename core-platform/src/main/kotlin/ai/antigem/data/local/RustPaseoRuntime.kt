@@ -41,7 +41,7 @@ object RustPaseoRuntime {
                 environment = mapOf(
                     "PASEO_HOME" to guestHome,
                     "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestPaseoNodeCompileCacheDir(context, runtime),
-                    "NODE_OPTIONS" to GuestNodeLauncher.daemonNodeOptions(context),
+                    "NODE_OPTIONS" to "--max-old-space-size=${GuestNodeLauncher.computeNodeOldSpaceMb(context)}",
                     "UV_THREADPOOL_SIZE" to "2",
                 )
             ))
