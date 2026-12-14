@@ -1,5 +1,8 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
+
 import ai.antigem.data.agent.agy.AgyNativeField
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
@@ -19,23 +22,27 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 private val AGY_RULE_ACTIONS = listOf(
-    "command" to "终端命令",
-    "read_file" to "读取文件",
-    "write_file" to "修改文件",
-    "mcp" to "MCP 工具",
-    "read_url" to "读取网址",
-    "execute_url" to "访问网址",
-    "unsandboxed" to "沙箱外命令"
+    "command" to R.string.agclio_agy_permissions_rule_action_command,
+    "read_file" to R.string.agclio_agy_permissions_rule_action_read_file,
+    "write_file" to R.string.agclio_agy_permissions_rule_action_write_file,
+    "mcp" to R.string.agclio_agy_permissions_rule_action_mcp,
+    "read_url" to R.string.agclio_agy_permissions_rule_action_read_url,
+    "execute_url" to R.string.agclio_agy_permissions_rule_action_execute_url,
+    "unsandboxed" to R.string.agclio_agy_permissions_rule_action_unsandboxed
 )
 
-private fun ruleActionPlaceholder(action: String): String = when (action) {
-    "command" -> "例如 git status"
-    "read_file" -> "例如 /path/to/file"
-    "write_file" -> "例如 src/"
-    "mcp" -> "例如 server/tool"
-    "read_url", "execute_url" -> "例如 example.com"
-    "unsandboxed" -> "例如 docker ps"
-    else -> "输入匹配目标"
+@Composable
+private fun ruleActionPlaceholder(action: String): String {
+    val example = when (action) {
+        "command" -> "git status"
+        "read_file" -> "/path/to/file"
+        "write_file" -> "src/"
+        "mcp" -> "server/tool"
+        "read_url", "execute_url" -> "example.com"
+        "unsandboxed" -> "docker ps"
+        else -> null
+    }
+    return if (example == null) stringResource(R.string.agclio_agy_permissions_rule_target_hint) else stringResource(R.string.agclio_agy_permissions_rule_example, example)
 }
 
 private fun AgyNativeField?.stringOrNull(): String? =
@@ -70,12 +77,12 @@ internal fun AgyNativePermissionsPanel(
     var confirmCredits by remember { mutableStateOf(false) }
 
     if (acpFullAccess) {
-        DsHintBanner(text = "当前已开启「ACP 跳过工具审批」，下方 CLI 原生权限策略仅在关闭跳过审批后生效。")
+        DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_bypassed))
     }
 
     // 1. Execution & Review (matches AGY Native CommandsSubScreen & Claude Defaults)
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        DsSectionHeader(title = "执行与审阅")
+        DsSectionHeader(title = stringResource(R.string.agclio_agy_permissions_execution_group))
         DsGroupedCard {
             Column(
                 modifier = Modifier
@@ -89,19 +96,19 @@ internal fun AgyNativePermissionsPanel(
                 val selectedMode = if (modeEditable && rawMode in setOf("", "auto", "accept-edits", "plan")) rawMode else ""
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Text(
-                        text = "执行模式",
+                        text = stringResource(R.string.agclio_agy_permissions_execution_mode),
                         style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (!modeEditable) {
-                        DsHintBanner(text = "当前为非标准原生值，请在下方高级配置中核对。", tone = DsStatusTone.WARNING)
+                        DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
                     } else {
                         SettingsSegments(
                             options = listOf(
-                                "" to "默认",
-                                "auto" to "自动",
-                                "accept-edits" to "改文件",
-                                "plan" to "规划"
+                                "" to stringResource(R.string.agclio_agy_permissions_default),
+                                "auto" to stringResource(R.string.agclio_agy_permissions_auto),
+                                "accept-edits" to stringResource(R.string.agclio_agy_permissions_edit_files),
+                                "plan" to stringResource(R.string.agclio_agy_permissions_plan)
                             ),
                             selected = selectedMode,
                             onSelect = { next ->
@@ -112,10 +119,10 @@ internal fun AgyNativePermissionsPanel(
                         )
                         Text(
                             text = when (selectedMode) {
-                                "auto" -> "自动执行任务，需要终端沙箱及账号支持。"
-                                "accept-edits" -> "自动应用文件修改，终端命令仍按工具策略处理。"
-                                "plan" -> "仅分析和制定计划，不直接修改文件或执行命令。"
-                                else -> "遵循 AGY CLI 默认执行模式。"
+                                "auto" -> stringResource(R.string.agclio_agy_permissions_auto_detail)
+                                "accept-edits" -> stringResource(R.string.agclio_agy_permissions_edit_detail)
+                                "plan" -> stringResource(R.string.agclio_agy_permissions_plan_detail)
+                                else -> stringResource(R.string.agclio_agy_permissions_default_detail)
                             },
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -133,19 +140,19 @@ internal fun AgyNativePermissionsPanel(
                 } ?: "request-review"
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Text(
-                        text = "工具权限策略",
+                        text = stringResource(R.string.agclio_agy_permissions_tool_policy),
                         style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (!toolPermEditable) {
-                        DsHintBanner(text = "当前为非标准原生值，请在下方高级配置中核对。", tone = DsStatusTone.WARNING)
+                        DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
                     } else {
                         SettingsSegments(
                             options = listOf(
-                                "request-review" to "询问",
-                                "proceed-in-sandbox" to "沙箱",
-                                "strict" to "严格",
-                                "always-proceed" to "始终允许"
+                                "request-review" to stringResource(R.string.agclio_agy_permissions_ask),
+                                "proceed-in-sandbox" to stringResource(R.string.agclio_agy_permissions_sandbox),
+                                "strict" to stringResource(R.string.agclio_agy_permissions_strict),
+                                "always-proceed" to stringResource(R.string.agclio_agy_permissions_allow_always)
                             ),
                             selected = selectedToolPerm,
                             onSelect = { next ->
@@ -156,11 +163,11 @@ internal fun AgyNativePermissionsPanel(
                         )
                         Text(
                             text = when (selectedToolPerm) {
-                                "proceed-in-sandbox" -> "沙箱可用时自动执行；沙箱不可用时由 CLI 按询问处理。"
-                                "strict" -> "更严格地拦截并要求审批高风险操作。"
-                                "always-proceed" -> "不询问直接执行工具。"
-                                else -> if (rawToolPerm == null) "执行工具前请求你的审批（CLI 默认）。"
-                                    else "执行工具前请求你的审批。"
+                                "proceed-in-sandbox" -> stringResource(R.string.agclio_agy_permissions_sandbox_detail)
+                                "strict" -> stringResource(R.string.agclio_agy_permissions_strict_detail)
+                                "always-proceed" -> stringResource(R.string.agclio_agy_permissions_allow_always_detail)
+                                else -> if (rawToolPerm == null) stringResource(R.string.agclio_agy_permissions_ask_default_detail)
+                                    else stringResource(R.string.agclio_agy_permissions_ask_detail)
                             },
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -178,18 +185,18 @@ internal fun AgyNativePermissionsPanel(
                 } ?: "asks-for-review"
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Text(
-                        text = "Artifact 审阅",
+                        text = stringResource(R.string.agclio_agy_permissions_artifact_review),
                         style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (!artifactEditable) {
-                        DsHintBanner(text = "当前为非标准原生值，请在下方高级配置中核对。", tone = DsStatusTone.WARNING)
+                        DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
                     } else {
                         SettingsSegments(
                             options = listOf(
-                                "asks-for-review" to "始终询问",
-                                "agent-decides" to "智能审阅",
-                                "always-proceed" to "自动"
+                                "asks-for-review" to stringResource(R.string.agclio_agy_permissions_ask_always),
+                                "agent-decides" to stringResource(R.string.agclio_agy_permissions_review_agent_decides),
+                                "always-proceed" to stringResource(R.string.agclio_agy_permissions_auto)
                             ),
                             selected = selectedArtifact,
                             onSelect = { next ->
@@ -200,10 +207,10 @@ internal fun AgyNativePermissionsPanel(
                         )
                         Text(
                             text = when (selectedArtifact) {
-                                "agent-decides" -> "由助手决定是否请求审阅。"
-                                "always-proceed" -> "直接创建和修改文档，不询问。"
-                                else -> if (rawArtifact == null) "保存前暂停并请求你的审阅（CLI 默认）。"
-                                    else "保存前暂停并请求你的审阅。"
+                                "agent-decides" -> stringResource(R.string.agclio_agy_permissions_review_agent_detail)
+                                "always-proceed" -> stringResource(R.string.agclio_agy_permissions_review_auto_detail)
+                                else -> if (rawArtifact == null) stringResource(R.string.agclio_agy_permissions_review_default_detail)
+                                    else stringResource(R.string.agclio_agy_permissions_review_ask_detail)
                             },
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -217,7 +224,7 @@ internal fun AgyNativePermissionsPanel(
     // 2. Sandbox, Access & Custom Rules (matches AGY Native CommandsSubScreen section 3)
     val totalRules = denyField.stringList().size + askField.stringList().size + allowField.stringList().size
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        DsSectionHeader(title = "沙盒与高级规则")
+        DsSectionHeader(title = stringResource(R.string.agclio_agy_permissions_sandbox_rules))
         DsGroupedCard {
             Column(modifier = Modifier.fillMaxWidth()) {
                 val context = androidx.compose.ui.platform.LocalContext.current
@@ -232,10 +239,10 @@ internal fun AgyNativePermissionsPanel(
                     onPatch(listOf("enableTerminalSandbox"), JsonPrimitive(checked))
                 }
                 DsSettingsRow(
-                    title = "终端沙箱隔离",
-                    subtitle = if (!sandboxEditable) "非标准原生值 · 请在下方高级配置中核对"
-                        else if (sandboxOn) "开启后命令在 AGY 沙箱中运行（受设备环境支持限制）"
-                        else "默认关闭，命令直接执行",
+                    title = stringResource(R.string.agclio_agy_permissions_terminal_sandbox),
+                    subtitle = if (!sandboxEditable) stringResource(R.string.agclio_agy_permissions_nonstandard_short)
+                        else if (sandboxOn) stringResource(R.string.agclio_agy_permissions_sandbox_on)
+                        else stringResource(R.string.agclio_agy_permissions_sandbox_off),
                     enabled = enabled && sandboxEditable,
                     onClick = { toggleAgySandbox(!sandboxOn) },
                     trailing = {
@@ -252,10 +259,10 @@ internal fun AgyNativePermissionsPanel(
                 val nonWorkspaceOn = nonWorkspaceField.boolOrFalse()
                 val nonWorkspaceEditable = nonWorkspaceField?.structuredEditable != false
                 DsSettingsRow(
-                    title = "允许非工作区访问",
-                    subtitle = if (!nonWorkspaceEditable) "非标准原生值 · 请在下方高级配置中核对"
-                        else if (nonWorkspaceOn) "允许访问当前工作区之外的文件"
-                        else "默认仅限当前工作区",
+                    title = stringResource(R.string.agclio_agy_permissions_outside_workspace),
+                    subtitle = if (!nonWorkspaceEditable) stringResource(R.string.agclio_agy_permissions_nonstandard_short)
+                        else if (nonWorkspaceOn) stringResource(R.string.agclio_agy_permissions_outside_workspace_on)
+                        else stringResource(R.string.agclio_agy_permissions_outside_workspace_off),
                     enabled = enabled && nonWorkspaceEditable,
                     trailing = {
                         DsSwitch(
@@ -273,10 +280,10 @@ internal fun AgyNativePermissionsPanel(
                 val creditsOn = creditsField.boolOrFalse()
                 val creditsEditable = creditsField?.structuredEditable != false
                 DsSettingsRow(
-                    title = "允许使用 AI Credits",
-                    subtitle = if (!creditsEditable) "非标准原生值 · 请在下方高级配置中核对"
-                        else if (creditsOn) "套餐额度耗尽后可使用付费 Credits"
-                        else "仅使用当前套餐额度",
+                    title = stringResource(R.string.agclio_agy_permissions_credits),
+                    subtitle = if (!creditsEditable) stringResource(R.string.agclio_agy_permissions_nonstandard_short)
+                        else if (creditsOn) stringResource(R.string.agclio_agy_permissions_credits_on)
+                        else stringResource(R.string.agclio_agy_permissions_credits_off),
                     enabled = enabled && creditsEditable,
                     trailing = {
                         DsSwitch(
@@ -293,9 +300,9 @@ internal fun AgyNativePermissionsPanel(
                 DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
 
                 DsSettingsRow(
-                    title = "自定义权限规则",
-                    subtitle = "优先级：拒绝 > 询问 > 允许",
-                    trailingText = "$totalRules 条",
+                    title = stringResource(R.string.agclio_agy_permissions_rule_list),
+                    subtitle = stringResource(R.string.agclio_agy_permissions_rule_priority),
+                    trailingText = stringResource(R.string.agclio_agy_permissions_rule_count, totalRules),
                     showChevron = true,
                     onClick = { showRulesPage = true }
                 )
@@ -305,10 +312,10 @@ internal fun AgyNativePermissionsPanel(
 
     if (confirmCredits) {
         DsConfirmDialog(
-            title = "启用 AI Credits？",
-            message = "明确启用后，套餐额度耗尽时可能消耗付费 Credits。",
-            confirmLabel = "启用",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_agy_permissions_credits_confirm),
+            message = stringResource(R.string.agclio_agy_permissions_credits_confirm_detail),
+            confirmLabel = stringResource(R.string.agclio_agy_permissions_enable),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onDismiss = { confirmCredits = false },
             onConfirm = {
                 confirmCredits = false
@@ -346,16 +353,16 @@ private fun AgyNativeRulesSubPage(
 
     val fieldByKey = mapOf("allow" to allowField, "ask" to askField, "deny" to denyField)
 
-    SettingsSubPage(title = "自定义权限规则", onBack = onBack) {
+    SettingsSubPage(title = stringResource(R.string.agclio_agy_permissions_rule_list), onBack = onBack) {
         Text(
-            text = "优先级：拒绝 > 询问 > 允许。规则写入 AGY 原生 settings.json，实际裁决由 CLI 执行。",
+            text = stringResource(R.string.agclio_agy_permissions_rules_detail),
             style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         DsSettingsGroup(1) {
             DsSettingsRow(
-                title = "添加权限规则",
+                title = stringResource(R.string.agclio_agy_permissions_add_rule),
                 icon = DsRoundedIcons.Add,
                 expanded = addExpanded,
                 onClick = { addExpanded = !addExpanded }
@@ -373,7 +380,7 @@ private fun AgyNativeRulesSubPage(
                     ) {
                         AGY_RULE_ACTIONS.forEach { (key, label) ->
                             DsPresetChip(
-                                label = label,
+                                label = stringResource(label),
                                 selected = action == key,
                                 onClick = { action = key }
                             )
@@ -383,14 +390,14 @@ private fun AgyNativeRulesSubPage(
                     DsTextField(
                         value = target,
                         onValueChange = { target = it },
-                        label = "匹配目标（$action）",
+                        label = stringResource(R.string.agclio_agy_permissions_pattern, action),
                         placeholder = ruleActionPlaceholder(action),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     SettingsSegments(
-                        options = listOf("allow" to "允许", "ask" to "询问", "deny" to "拒绝"),
+                        options = listOf("allow" to stringResource(R.string.agclio_agy_permissions_allow), "ask" to stringResource(R.string.agclio_agy_permissions_ask), "deny" to stringResource(R.string.agclio_agy_permissions_deny)),
                         selected = decision,
                         onSelect = { decision = it }
                     )
@@ -402,7 +409,7 @@ private fun AgyNativeRulesSubPage(
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         DsButton(
-                            text = "添加",
+                            text = stringResource(R.string.agclio_agy_permissions_add),
                             kind = DsButtonKind.PRIMARY,
                             enabled = enabled && canEditGroup && validTarget,
                             onClick = {
@@ -424,9 +431,9 @@ private fun AgyNativeRulesSubPage(
         }
 
         val ruleGroups = listOf(
-            Triple("deny", "拒绝规则（Deny）", denyField),
-            Triple("ask", "询问规则（Ask）", askField),
-            Triple("allow", "允许规则（Allow）", allowField)
+            Triple("deny", stringResource(R.string.agclio_agy_permissions_deny_group), denyField),
+            Triple("ask", stringResource(R.string.agclio_agy_permissions_ask_group), askField),
+            Triple("allow", stringResource(R.string.agclio_agy_permissions_allow_group), allowField)
         )
         DsSettingsGroup(ruleGroups.size) { index ->
             val (key, title, field) = ruleGroups[index]
@@ -436,7 +443,7 @@ private fun AgyNativeRulesSubPage(
                 DsSettingsRow(
                     title = title,
                     icon = DsRoundedIcons.Security,
-                    trailingText = "${rules.size} 条",
+                    trailingText = stringResource(R.string.agclio_agy_permissions_rule_count, rules.size),
                     expanded = key in expandedGroups,
                     onClick = {
                         expandedGroups = if (key in expandedGroups) expandedGroups - key else expandedGroups + key
@@ -450,10 +457,10 @@ private fun AgyNativeRulesSubPage(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (!editable) {
-                            DsHintBanner(text = "此分组包含非标准原生值，请在高级配置中核对。", tone = DsStatusTone.WARNING)
+                            DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_group_nonstandard), tone = DsStatusTone.WARNING)
                         } else if (rules.isEmpty()) {
                             Text(
-                                text = "暂无规则",
+                                text = stringResource(R.string.agclio_agy_permissions_rules_empty),
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -473,7 +480,7 @@ private fun AgyNativeRulesSubPage(
                                     )
                                     DsIconButton(
                                         icon = DsRoundedIcons.Delete,
-                                        label = "删除规则",
+                                        label = stringResource(R.string.agclio_agy_permissions_delete_rule),
                                         enabled = enabled,
                                         tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
                                         onClick = {
