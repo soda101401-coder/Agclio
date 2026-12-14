@@ -144,8 +144,10 @@ internal fun ChatHistoryDrawerHost(
     onNavigateToFiles: (() -> Unit)? = null,
     isAtBottom: Boolean,
     onClearConversationBackStack: () -> Unit,
-    onRemoveConversationFromBackStack: (String) -> Unit
+    onRemoveConversationFromBackStack: (String) -> Unit,
+    isVisible: Boolean,
 ) {
+    val navigationBarReporter = rememberChatHistoryNavigationBarReporter(drawerState, isVisible)
     val activeInstances by viewModel.activeInstances.collectAsStateWithLifecycle()
     val isConversationsLoading by viewModel.isConversationsLoading.collectAsStateWithLifecycle()
     val hasReceivedInitialSync by viewModel.hasReceivedInitialSync.collectAsStateWithLifecycle()
@@ -266,6 +268,7 @@ internal fun ChatHistoryDrawerHost(
         )
     }
             ChatHistoryDrawer(
+                modifier = navigationBarReporter,
                 drawerState = drawerState,
                 conversations = conversations,
                 canForkAcp = { id -> id in acpForkSessions && viewModel.acpBackend.canFork(id) },

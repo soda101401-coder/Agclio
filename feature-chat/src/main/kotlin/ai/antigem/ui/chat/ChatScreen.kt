@@ -532,7 +532,8 @@ fun ChatScreen(
                         onNavigateToFiles = onNavigateToFiles,
                         isAtBottom = scrollState.isAtBottom,
                         onClearConversationBackStack = { conversationBackStack.clear() },
-                        onRemoveConversationFromBackStack = { id -> conversationBackStack.removeAll { it.equals(id, ignoreCase = true) } }
+                        onRemoveConversationFromBackStack = { id -> conversationBackStack.removeAll { it.equals(id, ignoreCase = true) } },
+                        isVisible = isVisible,
                     )
                 }
             ) {

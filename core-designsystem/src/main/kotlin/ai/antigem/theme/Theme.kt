@@ -130,6 +130,7 @@ fun GeminiTheme(
     }
 
     val view = LocalView.current
+    val navigationBarSurfaces = remember(view) { ActivityNavigationBarSurfaces(view) }
     if (!view.isInEditMode) {
         val activity = view.context as? Activity
         if (activity != null) {
@@ -138,9 +139,10 @@ fun GeminiTheme(
                 groupedSystemBars -> colorScheme.surfaceContainerLow
                 else -> colorScheme.background
             }
+            val navigationBarSurface = navigationBarSurfaces.current ?: barSurface
             SideEffect {
                 // A single owner for system bars. Android draws the gesture handle, the screen draws behind it.
-                applyEdgeToEdgeBars(activity.window, view, barSurface)
+                applyEdgeToEdgeBars(activity.window, view, barSurface, navigationBarSurface)
             }
             LaunchedEffect(activity, barSurface) {
                 activity.window.setBackgroundDrawable(
@@ -154,6 +156,7 @@ fun GeminiTheme(
     val radii = AppRadii()
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
+        LocalActivityNavigationBarSurfaces provides navigationBarSurfaces,
         LocalThemeColors provides themeColors,
         LocalReducedMotion provides reducedMotion,
         LocalAppSpacing provides AppSpacing(),
@@ -193,12 +196,16 @@ fun applyAgclioWindowEdgeToEdge(window: android.view.Window) {
 }
 
 /** Android owns the gesture handle; use the actual visible surface to choose its contrast. */
-private fun applyEdgeToEdgeBars(window: android.view.Window, view: android.view.View, surface: Color) {
+private fun applyEdgeToEdgeBars(
+    window: android.view.Window,
+    view: android.view.View,
+    surface: Color,
+    navigationBarSurface: Color = surface,
+) {
     applyAgclioWindowEdgeToEdge(window)
     val controller = WindowCompat.getInsetsController(window, view)
-    val lightSurface = surface.luminance() > 0.179f
-    controller.isAppearanceLightStatusBars = lightSurface
-    controller.isAppearanceLightNavigationBars = lightSurface
+    controller.isAppearanceLightStatusBars = surface.luminance() > 0.179f
+    controller.isAppearanceLightNavigationBars = navigationBarSurface.luminance() > 0.179f
 }
 
 /** Full-screen dialogs own a separate window and must not override the underlying activity bars. */
