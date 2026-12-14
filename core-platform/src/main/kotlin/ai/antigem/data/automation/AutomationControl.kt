@@ -3,6 +3,7 @@ package ai.antigem.data.automation
 import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Rect
+import android.os.PowerManager
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,16 @@ object AutomationControl {
         prefs(context).edit().putBoolean("auto", next.mode == Mode.AUTO)
             .putString("state", next.state.name).putBoolean("shell", next.shell).apply()
         clear(context, next)
+    }
+
+    /** Changes to Phone Control revoke old automatic reads, even if the user enables them again. */
+    @Synchronized fun automaticUiReadGeneration(context: Context): Long? {
+        initialize(context)
+        val current = status.value
+        if (current.mode != Mode.AUTO || current.state != State.READY ||
+            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false ||
+            context.getSystemService(PowerManager::class.java)?.isInteractive != true) return null
+        return generation
     }
 
     @Synchronized fun disconnect(context: Context) {

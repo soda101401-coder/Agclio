@@ -5,7 +5,7 @@
     <string name="phone_safe">高风险操作确认</string>
     <string name="phone_auto">全自动</string>
     <string name="phone_safe_note">普通操作直接执行。识别到敏感按钮、未知目标、提交输入、外部跳转、应用管理或系统命令时，在通知或本页确认，45 秒内有效。识别结果取决于界面标签。</string>
-    <string name="phone_auto_note">所有已接入 Android MCP 的智能体将直接操作手机，Agclio 不再逐次询问。系统授权仍由 Android 管理，设置持续生效。</string>
+    <string name="phone_auto_note">Agclio 不再逐次询问。本机 Codex 的前台界面读取在新对话或重新连接后免重复确认，其他审批不变。切换模式后请新开本机 Codex 对话。</string>
     <string name="phone_auto_title">允许全自动操控手机？</string>
     <string name="phone_auto_warning">已接入 Android MCP 的所有智能体都可以直接发送消息、删除数据、支付或执行已授权的命令。你可以随时改回高风险操作确认。</string>
     <string name="phone_enable">开启</string>

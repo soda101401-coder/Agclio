@@ -5,7 +5,7 @@
     <string name="phone_safe">Confirm high-risk actions</string>
     <string name="phone_auto">Fully automatic</string>
     <string name="phone_safe_note">Routine actions run directly. Review detected sensitive taps, unknown targets, form submissions, intents, app changes and shell commands in notifications or here within 45 seconds. Detection depends on screen labels.</string>
-    <string name="phone_auto_note">All connected Android MCP agents act without an Agclio prompt. Android permission dialogs still apply. This setting stays active until changed.</string>
+    <string name="phone_auto_note">Agclio skips its own review. For local Codex, the foreground UI tree skips its extra prompt in a new or reconnected chat. Other approvals still apply. After changing modes, open a new local Codex chat.</string>
     <string name="phone_auto_title">Allow fully automatic phone control?</string>
     <string name="phone_auto_warning">Agents may send messages, delete data, make purchases and run authorized commands without asking again. This applies to every connected Android MCP client.</string>
     <string name="phone_enable">Enable</string>

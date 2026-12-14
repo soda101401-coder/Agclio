@@ -27,12 +27,12 @@ class AndroidLocalBridgeServer private constructor() {
 
     enum class McpEndpoint(val serverName: String) {
         TERMINAL("terminal_mcp"),
-        ANDROID("android_automation_mcp"),
+        ANDROID(AndroidPhoneReadScope.SERVER),
         THEME("theme_mcp"),
     }
 
     companion object {
-        const val ANDROID_AUTOMATION_MCP_NAME = "android_automation_mcp"
+        const val ANDROID_AUTOMATION_MCP_NAME = AndroidPhoneReadScope.SERVER
         const val THEME_MCP_NAME = "theme_mcp"
         private const val TAG = "AndroidBridgeServer"
         private const val MAX_HEADER_BYTES = 64 * 1024
@@ -316,7 +316,8 @@ class AndroidLocalBridgeServer private constructor() {
             runBlocking {
                 when {
                     path == "/terminal" -> handleMcpHttp(McpEndpoint.TERMINAL, method, body, out)
-                    path == "/android" -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out)
+                    path == "/android" -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out,
+                        headers[AndroidPhoneReadScope.HEADER.lowercase()])
                     path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
                     path == "/api/health" -> {
                         val res = JSONObject().apply {
@@ -368,7 +369,8 @@ class AndroidLocalBridgeServer private constructor() {
         }
     }
 
-    private suspend fun handleMcpHttp(endpoint: McpEndpoint, method: String, body: String, out: OutputStream) {
+    private suspend fun handleMcpHttp(endpoint: McpEndpoint, method: String, body: String, out: OutputStream,
+                                      phoneReadScope: String? = null) {
         if (method != "POST") {
             sendResponse(out, 405, "application/json", jsonRpcError(null, -32600, "Use POST for MCP requests").toString(), allow = "POST, OPTIONS")
             return
@@ -388,7 +390,7 @@ class AndroidLocalBridgeServer private constructor() {
                     continue
                 }
                 if (!item.has("id")) continue
-                responses.put(runMcpRequest(item, endpoint))
+                responses.put(runMcpRequest(item, endpoint, phoneReadScope))
             }
             if (responses.length() == 0) sendResponse(out, 202, "application/json", "")
             else sendResponse(out, 200, "application/json", responses.toString())
@@ -399,14 +401,14 @@ class AndroidLocalBridgeServer private constructor() {
             req == null -> sendResponse(out, 200, "application/json", jsonRpcError(null, -32700, "Parse error").toString())
             !req.has("id") -> sendResponse(out, 202, "application/json", "")
             else -> {
-                val result = runMcpRequest(req, endpoint).toString()
+                val result = runMcpRequest(req, endpoint, phoneReadScope).toString()
                 sendResponse(out, 200, "application/json", result)
             }
         }
     }
 
-    private suspend fun runMcpRequest(req: JSONObject, endpoint: McpEndpoint): JSONObject = try {
-        handleMcpJsonRpc(req.toString(), endpoint)
+    private suspend fun runMcpRequest(req: JSONObject, endpoint: McpEndpoint, phoneReadScope: String?): JSONObject = try {
+        handleMcpJsonRpc(req.toString(), endpoint, phoneReadScope)
     } catch (e: CancellationException) {
         throw e
     } catch (t: Throwable) {
@@ -459,7 +461,7 @@ class AndroidLocalBridgeServer private constructor() {
         out.flush()
     }
 
-    private suspend fun handleMcpJsonRpc(body: String, endpoint: McpEndpoint): JSONObject {
+    private suspend fun handleMcpJsonRpc(body: String, endpoint: McpEndpoint, phoneReadScope: String?): JSONObject {
         val req = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
         val id = req.opt("id")
         val jsonrpc = req.optString("jsonrpc", "2.0")
@@ -514,7 +516,14 @@ class AndroidLocalBridgeServer private constructor() {
                     })
                 } else {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
-                    res.put("result", executeMcpToolCall(toolName, args))
+                    val result = if (endpoint == McpEndpoint.ANDROID && phoneReadScope != null &&
+                        toolName == AndroidPhoneReadScope.TOOL) {
+                        val threadId = params.optJSONObject("_meta")?.optString("threadId")
+                        ai.antigem.data.automation.AndroidAutomation.call(appContext!!, toolName, args) {
+                            AndroidPhoneReadScope.allows(phoneReadScope, threadId)
+                        }
+                    } else executeMcpToolCall(toolName, args)
+                    res.put("result", result)
                 }
             }
             else -> {

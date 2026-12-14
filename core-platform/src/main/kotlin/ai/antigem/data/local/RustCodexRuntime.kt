@@ -24,7 +24,7 @@ object RustCodexRuntime {
         val runtime: RuntimeEnvironment,
         val executable: String,
         val environment: Map<String, String>,
-        internal val componentVersion: String?,
+        val componentVersion: String?,
         val sharedServerUrl: String? = null,
         val generation: Long,
         val bindingId: String = java.util.UUID.randomUUID().toString(),

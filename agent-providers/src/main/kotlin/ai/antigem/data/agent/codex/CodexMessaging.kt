@@ -504,6 +504,14 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             }
             return@launch
         }
+        if (!isNew) {
+            resumeColdThreadWithPhoneRead(conv, binding, cwd, requestedMode)
+            if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id ||
+                permissionScopeError(conv, requestedMode) != null) {
+                restoreBeforeSend("会话、权限或服务已切换，消息未发送。")
+                return@launch
+            }
+        }
         // images show as previews, other files sent by the app by name; files by path come from the text's list
         val inline = atts.filter { !it.base64.isNullOrBlank() }
         transcript.addLocalPrompt(
@@ -522,7 +530,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
             }.first
-            val r = localTeam.start(conv, binding, buildJsonObject {
+            val r = startThreadWithPhoneRead(conv, binding, buildJsonObject {
                 cwd?.let { put("cwd", it) }
                 selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
                 threadPermParams.forEach { (k, v) -> put(k, v) }
@@ -911,7 +919,7 @@ internal suspend fun CodexChatBackend.createThread(conv: Conversation, binding: 
     ensureMemoryMcpAttached(newSessionBinding).onFailure {
         Log.w("CodexChatBackend", "Unable to attach shared memory MCP", it)
     }
-    val r = localTeam.start(conv, newSessionBinding, buildJsonObject {
+    val r = startThreadWithPhoneRead(conv, newSessionBinding, buildJsonObject {
         executionDirectory(conv, newSessionBinding?.runtime)?.let { put("cwd", it) }
         _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
         threadPermParams.forEach { (k, v) -> put(k, v) }
