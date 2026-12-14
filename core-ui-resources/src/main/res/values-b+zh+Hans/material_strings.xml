@@ -18,4 +18,5 @@
     <string name="agclio_capsule_style_soft_mist">轻雾填充</string>
     <string name="agclio_capsule_style_monochrome_detail">高对比实心滑块，浅色下墨黑高亮、深色下反白。</string>
     <string name="agclio_capsule_style_soft_mist_detail">极细描边外槽配柔和中性灰填充，无阴影更轻盈。</string>
+    <string name="agclio_language_change_failed">无法更改应用语言。</string>
 </resources>

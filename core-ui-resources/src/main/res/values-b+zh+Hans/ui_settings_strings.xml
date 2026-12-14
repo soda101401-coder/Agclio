@@ -690,4 +690,18 @@
     <string name="ssh_test_connecting">正在连接 %1$s…</string>
     <string name="ssh_test_success">SSH 可用：%1$s</string>
     <string name="ssh_test_failure">SSH 连接失败</string>
+    <string name="agent_dsh_native_skills_title">DSH 原生技能</string>
+    <string name="agent_dsh_native_skills_footer">由所连接的 DSH 引擎提供。</string>
+    <string name="agent_dsh_native_skills_empty">暂无可显示的技能</string>
+    <string name="agent_dsh_native_skills_disconnected">连接 DSH 引擎后可查看原生技能</string>
+    <string name="agent_dsh_extensions_connect_hint">连接本地或远程 DSH 引擎后，即可管理插件、MCP 服务器并浏览插件市场。</string>
+    <string name="agent_dsh_engine_installing_title">正在安装本地 DSH 引擎</string>
+    <string name="agent_dsh_engine_starting_title">正在启动本地 DSH 引擎</string>
+    <string name="agent_dsh_engine_disconnected_title">DSH 引擎尚未连接</string>
+    <string name="agent_dsh_engine_installing_hint">正在本地运行环境中安装 @deepseek-ai/dsh，完成后将自动连接。</string>
+    <string name="agent_dsh_engine_starting_hint">本地 DSH 引擎正在后台启动，连接后会刷新此页面。</string>
+    <string name="agent_dsh_engine_recent_error">%1$s\n最近错误：%2$s</string>
+    <string name="agent_dsh_engine_installing_button">正在安装…</string>
+    <string name="agent_dsh_engine_starting_button">正在启动…</string>
+    <string name="agent_dsh_engine_connect_button">连接本地 DSH 引擎</string>
 </resources>

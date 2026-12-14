@@ -6,6 +6,8 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 
@@ -76,6 +78,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -110,7 +113,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import android.util.Log
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import java.util.zip.ZipFile
 import org.json.JSONObject
 import org.json.JSONArray
@@ -208,34 +210,36 @@ private fun AppearanceSubScreen(
                             null
                         }
                     }
-                    val currentLanguage = remember(navCtx, localeManager) {
-                        val locales = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            localeManager?.applicationLocales
-                        } else {
-                            null
-                        }
-                        when {
-                            locales == null || locales.isEmpty -> "SYSTEM"
-                            locales[0]?.language.equals("zh", ignoreCase = true) -> "zh-Hans"
-                            else -> "en"
-                        }
+                    fun appliedLanguage(): String = when (localeManager?.applicationLocales?.get(0)?.language) {
+                        "zh" -> "zh-Hans"
+                        "en" -> "en"
+                        else -> "SYSTEM"
                     }
-                    var selectedLanguage by remember(currentLanguage) { mutableStateOf(currentLanguage) }
+                    val configuration = LocalConfiguration.current
+                    var selectedLanguage by remember(localeManager, configuration) { mutableStateOf(appliedLanguage()) }
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                        selectedLanguage = appliedLanguage()
+                    }
                     val languageOptions = listOf(
                         "SYSTEM" to stringResource(R.string.agclio_language_system),
+                        // Use autonyms so the choice is recognizable in either language.
                         "zh-Hans" to "简体中文",
                         "en" to "English"
                     )
+                    val changeError = stringResource(R.string.agclio_language_change_failed)
                     SettingsSegments(languageOptions, selectedLanguage) { tag ->
-                        if (tag == selectedLanguage) return@SettingsSegments
-                        selectedLanguage = tag
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            localeManager?.applicationLocales = if (tag == "SYSTEM") {
-                                LocaleList.getEmptyLocaleList()
-                            } else {
-                                LocaleList.forLanguageTags(tag)
+                        if (tag != appliedLanguage()) {
+                            runCatching {
+                                checkNotNull(localeManager).applicationLocales = if (tag == "SYSTEM") {
+                                    LocaleList.getEmptyLocaleList()
+                                } else {
+                                    LocaleList.forLanguageTags(tag)
+                                }
+                            }.onFailure {
+                                AppToastHelper.showToast(changeError, ChatToastType.ERROR)
                             }
                         }
+                        selectedLanguage = appliedLanguage()
                     }
                 }
                 3 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {

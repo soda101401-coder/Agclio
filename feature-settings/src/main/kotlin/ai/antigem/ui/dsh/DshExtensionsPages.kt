@@ -1,5 +1,6 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
@@ -23,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
@@ -48,14 +50,14 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
     SettingsPageBody {
         if (connected) {
             SettingsSection(
-                title = "DSH 原生技能",
-                footer = "由所连接的 DSH 引擎提供。"
+                title = stringResource(R.string.agent_dsh_native_skills_title),
+                footer = stringResource(R.string.agent_dsh_native_skills_footer)
             ) {
                 SettingsContentCard {
                     if (runtimeSkills.isEmpty()) {
                         DsEmptyState(
                             icon = DsRoundedIcons.Skills,
-                            title = "暂无可显示的技能",
+                            title = stringResource(R.string.agent_dsh_native_skills_empty),
                             kind = DsEmptyStateKind.INLINE
                         )
                     } else {
@@ -86,7 +88,7 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
             SettingsContentCard {
                 DsEmptyState(
                     icon = DsRoundedIcons.Skills,
-                    title = "连接 DSH 引擎后可查看原生技能",
+                    title = stringResource(R.string.agent_dsh_native_skills_disconnected),
                     kind = DsEmptyStateKind.INLINE
                 )
             }
@@ -97,9 +99,10 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
 @Composable
 internal fun DshNotConnectedCard(
     backend: DshChatBackend,
-    subtitle: String = "插件管理、插件市场和实时 MCP 管理器需要连接到本地或远程 DSH 引擎后才能使用。",
+    subtitle: String? = null,
     fullWidthButton: Boolean = false
 ) {
+    val connectionHint = subtitle ?: stringResource(R.string.agent_dsh_extensions_connect_hint)
     val runtimeStatus by backend.runtimeStatus.collectAsState()
     val isStarting = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STARTING
     val isInstalling = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING
@@ -107,19 +110,21 @@ internal fun DshNotConnectedCard(
     SettingsContentCard {
         Text(
             text = when {
-                isInstalling -> "正在安装本地 DSH 引擎"
-                isStarting -> "正在启动本地 DSH 引擎"
-                else -> "DSH 引擎尚未连接"
+                isInstalling -> stringResource(R.string.agent_dsh_engine_installing_title)
+                isStarting -> stringResource(R.string.agent_dsh_engine_starting_title)
+                else -> stringResource(R.string.agent_dsh_engine_disconnected_title)
             },
             style = AgclioDesign.typography.rowTitle
         )
         Spacer(Modifier.height(4.dp))
         Text(
             text = when {
-                isInstalling -> "正在本地运行环境中安装 @deepseek-ai/dsh，完成后将自动连接。"
-                isStarting -> "本地 DSH 引擎正在后台预热加载，就绪后会自动连接并刷新此页面。"
-                !runtimeStatus.error.isNullOrBlank() -> "$subtitle\n最近错误：${runtimeStatus.error}"
-                else -> subtitle
+                isInstalling -> stringResource(R.string.agent_dsh_engine_installing_hint)
+                isStarting -> stringResource(R.string.agent_dsh_engine_starting_hint)
+                !runtimeStatus.error.isNullOrBlank() -> stringResource(
+                    R.string.agent_dsh_engine_recent_error, connectionHint, runtimeStatus.error.orEmpty()
+                )
+                else -> connectionHint
             },
             style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -127,9 +132,9 @@ internal fun DshNotConnectedCard(
         Spacer(Modifier.height(10.dp))
         DsButton(
             text = when {
-                isInstalling -> "正在安装…"
-                isStarting -> "正在启动…"
-                else -> "连接本地 DSH 引擎"
+                isInstalling -> stringResource(R.string.agent_dsh_engine_installing_button)
+                isStarting -> stringResource(R.string.agent_dsh_engine_starting_button)
+                else -> stringResource(R.string.agent_dsh_engine_connect_button)
             },
             leadingIcon = if (isBusy) null else DsRoundedIcons.Play,
             loading = isBusy,

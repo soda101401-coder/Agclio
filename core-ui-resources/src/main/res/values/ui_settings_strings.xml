@@ -691,4 +691,18 @@
     <string name="ssh_test_connecting">Connecting to %1$s…</string>
     <string name="ssh_test_success">SSH is available: %1$s</string>
     <string name="ssh_test_failure">SSH connection failed</string>
+    <string name="agent_dsh_native_skills_title">DSH skills</string>
+    <string name="agent_dsh_native_skills_footer">Provided by the connected DSH engine.</string>
+    <string name="agent_dsh_native_skills_empty">No skills to display</string>
+    <string name="agent_dsh_native_skills_disconnected">Connect to a DSH engine to see its skills</string>
+    <string name="agent_dsh_extensions_connect_hint">Connect to a local or remote DSH engine to manage plugins and MCP servers or browse the plugin marketplace.</string>
+    <string name="agent_dsh_engine_installing_title">Installing the local DSH engine</string>
+    <string name="agent_dsh_engine_starting_title">Starting the local DSH engine</string>
+    <string name="agent_dsh_engine_disconnected_title">DSH engine is not connected</string>
+    <string name="agent_dsh_engine_installing_hint">Installing @deepseek-ai/dsh in the local runtime. The app will connect automatically when it finishes.</string>
+    <string name="agent_dsh_engine_starting_hint">The local DSH engine is starting in the background. This page will refresh once connected.</string>
+    <string name="agent_dsh_engine_recent_error">%1$s\nLatest error: %2$s</string>
+    <string name="agent_dsh_engine_installing_button">Installing…</string>
+    <string name="agent_dsh_engine_starting_button">Starting…</string>
+    <string name="agent_dsh_engine_connect_button">Connect local DSH engine</string>
 </resources>
