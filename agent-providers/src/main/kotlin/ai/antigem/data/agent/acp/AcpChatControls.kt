@@ -171,8 +171,8 @@ internal fun AcpChatBackend.SessionState.mapControls(
     val limit = usage?.text("size")?.toLongOrNull()
     val commands = (update("available_commands_update")?.get("availableCommands") as? JsonArray)
         .orEmpty().filterIsInstance<JsonObject>().mapNotNull { command ->
-            command.text("name")?.let {
-                AgentControlChoice(it, "/$it", command.text("description").orEmpty(),
+            command.text("name")?.trimStart('/')?.takeIf { it.isNotBlank() }?.let { cleanName ->
+                AgentControlChoice(cleanName, "/$cleanName", command.text("description").orEmpty(),
                     command.obj("input")?.text("hint").orEmpty())
             }
         }

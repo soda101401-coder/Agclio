@@ -383,13 +383,22 @@ internal fun AcpChatBackend.sendImpl(id: String, text: String, attachments: List
                         (data[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.let { it >= 0 } == true
                     }
                 }?.let { data ->
+                    fun tokenInt(vararg keys: String): Int = keys.firstNotNullOfOrNull { key ->
+                        (data[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.takeIf { it >= 0 }
+                    } ?: 0
+                    val prompt = tokenInt("inputTokens", "input_tokens", "promptTokens", "prompt_tokens")
+                    val output = tokenInt("outputTokens", "output_tokens", "completionTokens", "completion_tokens")
+                    val cached = tokenInt("cachedReadTokens", "cached_read_tokens", "cacheReadTokens", "cache_read_input_tokens")
+                    val cacheWrite = tokenInt("cachedWriteTokens", "cached_write_tokens", "cacheWriteTokens", "cache_creation_input_tokens")
+                    val thought = tokenInt("thoughtTokens", "thought_tokens", "reasoningTokens", "reasoning_tokens")
+                    val total = tokenInt("totalTokens", "total_tokens")
                     TokenUsage(
-                        promptTokens = data.int("inputTokens"),
-                        outputTokens = data.int("outputTokens"),
-                        cachedTokens = data.int("cachedReadTokens"),
-                        cacheCreationTokens = data.int("cachedWriteTokens"),
-                        totalTokens = data.int("totalTokens"),
-                        reasoningTokens = data.int("thoughtTokens"),
+                        promptTokens = prompt,
+                        outputTokens = output,
+                        cachedTokens = cached,
+                        cacheCreationTokens = cacheWrite,
+                        totalTokens = if (total > 0) total else prompt + output + thought + cached + cacheWrite,
+                        reasoningTokens = thought,
                     )
                 })
             },

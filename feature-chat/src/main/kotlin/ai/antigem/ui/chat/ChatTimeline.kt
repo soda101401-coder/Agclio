@@ -770,6 +770,7 @@ private fun BoxScope.TimelineSlashSuggestions(
         if (now - lastSlashRefresh < 10_000) return@LaunchedEffect
         lastSlashRefresh = now
         when {
+            currentConv?.acpProvider != null -> currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
             isClaudeChat -> claudeBackend.refreshInfoForChat()
             isCodexChat -> codexBackend.refreshSkills(includeExtensions = true)
             isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
@@ -787,9 +788,10 @@ private fun BoxScope.TimelineSlashSuggestions(
     }
 
     val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
+    val isAcpChat = currentConv?.acpProvider != null
     val slashAgent = when {
         currentConv?.paseo == true -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
-        currentConv?.acpProvider != null -> when (currentConv?.acpProvider?.lowercase()) {
+        isAcpChat -> when (currentConv?.acpProvider?.lowercase()) {
             "agy" -> ai.antigem.domain.model.AgentKind.AGY
             "codex" -> ai.antigem.domain.model.AgentKind.CODEX
             "claude" -> ai.antigem.domain.model.AgentKind.CLAUDE
@@ -801,11 +803,11 @@ private fun BoxScope.TimelineSlashSuggestions(
     val slashLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
     val canOpenSlashPage = slash?.nothingBefore == true && !hasAttachments
     val agySlashAtStart = slash?.nothingBefore == true
-    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage, isCodexChat, isDshChat, agySlashAtStart) {
+    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage, isCodexChat, isDshChat, isAcpChat, agySlashAtStart) {
         if (!isSlashActive) emptyList()
         else {
             val custom = ai.antigem.data.remote.PromptExpansion.baseSlashItems().filterNot { candidate ->
-                (isCodexChat || isDshChat || slashAgent == ai.antigem.domain.model.AgentKind.AGY) &&
+                (isCodexChat || isDshChat || isAcpChat || slashAgent == ai.antigem.domain.model.AgentKind.AGY) &&
                     effectiveSlashCommands.any { it.command.equals(candidate.command, ignoreCase = true) }
             }
             (custom + effectiveSlashCommands).filter { item ->
@@ -817,9 +819,9 @@ private fun BoxScope.TimelineSlashSuggestions(
         }
     }
 
-    // a Claude command that needs no argument runs on tap (when nothing else is typed and no turn runs)
+    // a Claude/Codex/DSH/ACP native command that needs no argument runs on tap (when nothing else is typed and no turn runs)
     val slashRunsOnTap: (SlashCommandItem) -> Boolean = { item ->
-        (isClaudeChat || ((isCodexChat || isDshChat) && item.type == "command")) && item.type != "app" && item.type != "plugin" && item.type != "custom" && item.argumentHint.isBlank() &&
+        (isClaudeChat || ((isCodexChat || isDshChat || isAcpChat) && item.type == "command")) && item.type != "app" && item.type != "plugin" && item.type != "custom" && item.argumentHint.isBlank() &&
             (slash == null || slash.nothingBefore) && !isActivelyRunning && !hasAttachments
     }
     DsExpandableContent(

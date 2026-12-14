@@ -134,18 +134,18 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         fun contextSnapshot(): ContextWindowState {
             val controls = mapControls(connected).controls
             val ctx = controls.context
-            val native = if (transcript.provider.id == "agy") transcript.updates.asReversed().firstNotNullOfOrNull {
+            val usageUpdate = transcript.updates.asReversed().firstNotNullOfOrNull {
                 if (acpEnvelopeHasSession(it, transcript.conversation.sessionId))
                     it.obj("params")?.obj("update")?.takeIf { update -> update.str("sessionUpdate") == "usage_update" }
                 else null
-            } else null
+            }
             val compacting = transcript.provider.id == "opencode" && connected && generating &&
                 !turnPhase.isTerminal && openCodeCompactionId != null
-            if (ctx == null && native == null && !compacting && openCodeCompactionCount == 0) return ContextWindowState.EMPTY
-            fun nativeCount(key: String): Long? = (native?.get(key) as? JsonPrimitive)
+            if (ctx == null && usageUpdate == null && !compacting && openCodeCompactionCount == 0) return ContextWindowState.EMPTY
+            fun updateCount(key: String): Long? = (usageUpdate?.get(key) as? JsonPrimitive)
                 ?.takeUnless { it.isString }?.longOrNull
-            val used = (if (native != null) nativeCount("used") else ctx?.used)?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
-            val limit = (if (native != null) nativeCount("size") else ctx?.limit)?.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+            val used = (updateCount("used") ?: ctx?.used)?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+            val limit = (updateCount("size") ?: ctx?.limit)?.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
             val source = if (connected) MetricSource.EXACT else MetricSource.LAST_KNOWN
             return ContextWindowState(
                 currentTokens = MetricValue(used, if (used == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
@@ -159,34 +159,58 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         }
 
         fun sessionUsageSnapshot(): SessionUsageSummary {
-            // AGY's current prompt reply describes that turn (including its
-            // background wake-ups). Other ACP agents can have different scope.
-            if (transcript.provider.id != "agy") return SessionUsageSummary.EMPTY
+            val usageUpdate = transcript.updates.asReversed().firstNotNullOfOrNull {
+                if (acpEnvelopeHasSession(it, transcript.conversation.sessionId))
+                    it.obj("params")?.obj("update")?.takeIf { update -> update.str("sessionUpdate") == "usage_update" }
+                else null
+            }
+            val costObj = usageUpdate?.obj("cost")
+            val costAmount = (costObj?.get("amount") as? JsonPrimitive)?.doubleOrNull?.takeIf { it >= 0.0 }
+            val costCurrency = costObj?.str("currency")?.takeIf { it.isNotBlank() }
+
             val replies = transcript.messages.filter { it.role == MessageRole.ASSISTANT &&
                 (it.tokenUsage != null || it.nativeReportedTokens != null) }
             val usages = replies.mapNotNull { it.tokenUsage }
-            if (usages.isEmpty()) return SessionUsageSummary.EMPTY
-            // ACP implementations have differed in whether input includes cache
-            // and output includes thought. Only aggregate non-overlapping
-            // reported components, never infer missing request counts.
-            val valid = usages.filter { u ->
-                listOf(u.promptTokens, u.outputTokens, u.reasoningTokens, u.cachedTokens,
-                    u.cacheCreationTokens, u.totalTokens).all { it >= 0 } &&
-                    u.promptTokens.toLong() + u.outputTokens + u.reasoningTokens +
-                        u.cachedTokens + u.cacheCreationTokens == u.totalTokens.toLong()
+            val isAgy = transcript.provider.id == "agy"
+            val normalized = usages.mapNotNull { u ->
+                val components = listOf(u.promptTokens, u.outputTokens, u.reasoningTokens, u.cachedTokens,
+                    u.cacheCreationTokens, u.totalTokens)
+                if (components.any { it < 0 }) return@mapNotNull null
+                val componentSum = u.promptTokens.toLong() + u.outputTokens + u.reasoningTokens +
+                    u.cachedTokens + u.cacheCreationTokens
+                if (isAgy) {
+                    // AGY: preserve exact non-overlapping component invariant.
+                    if (componentSum != u.totalTokens.toLong()) return@mapNotNull null
+                    u
+                } else {
+                    if (componentSum == 0L && u.totalTokens <= 0) return@mapNotNull null
+                    // Some ACP agents report inputTokens inclusive of cachedReadTokens; avoid double-counting.
+                    val input = if (u.totalTokens > 0 && componentSum > u.totalTokens.toLong() && u.promptTokens >= u.cachedTokens) {
+                        u.promptTokens - u.cachedTokens
+                    } else u.promptTokens
+                    u.copy(promptTokens = input)
+                }
             }
-            if (valid.isEmpty()) return SessionUsageSummary.EMPTY
+            if (normalized.isEmpty() && costAmount == null) return SessionUsageSummary.EMPTY
+            val totalDurationMs = transcript.messages.filter { it.role == MessageRole.ASSISTANT }
+                .sumOf { it.responseDurationMs ?: 0L }
+            val updatedAt = maxOf(
+                replies.maxOfOrNull { it.createdAt } ?: 0L,
+                transcript.contextUsageAtMs,
+            )
             return SessionUsageSummary(
                 conversationId = transcript.conversation.id,
-                totalInputTokens = valid.sumOf { it.promptTokens.toLong() },
-                totalOutputTokens = valid.sumOf { it.outputTokens.toLong() },
-                totalReasoningTokens = valid.sumOf { it.reasoningTokens.toLong() },
-                totalCacheReadTokens = valid.sumOf { it.cachedTokens.toLong() },
-                totalCacheWriteTokens = valid.sumOf { it.cacheCreationTokens.toLong() },
-                // Even arithmetically additive turns are only the observed subset;
-                // prompt replacement/background invocations can have different scope.
-                source = MetricSource.LAST_KNOWN,
-                updatedAtMs = replies.maxOf { it.createdAt }
+                totalInputTokens = normalized.sumOf { it.promptTokens.toLong() },
+                totalOutputTokens = normalized.sumOf { it.outputTokens.toLong() },
+                totalReasoningTokens = normalized.sumOf { it.reasoningTokens.toLong() },
+                totalCacheReadTokens = normalized.sumOf { it.cachedTokens.toLong() },
+                totalCacheWriteTokens = normalized.sumOf { it.cacheCreationTokens.toLong() },
+                totalRequests = normalized.size,
+                totalDurationMs = totalDurationMs,
+                totalCostUsd = costAmount,
+                costCurrency = costCurrency,
+                source = if (connected) MetricSource.EXACT else MetricSource.LAST_KNOWN,
+                updatedAtMs = updatedAt
             )
         }
 

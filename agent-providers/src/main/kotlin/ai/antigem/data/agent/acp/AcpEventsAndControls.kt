@@ -627,7 +627,9 @@ internal fun AcpChatBackend.update(id: String, executor: Executor, envelope: Jso
             messages = messages, updates = recentAcpUpdates(transcript.updates + envelope),
             contextUsageAtMs = if (update?.str("sessionUpdate") == "usage_update") System.currentTimeMillis() else transcript.contextUsageAtMs)
         val now = android.os.SystemClock.elapsedRealtime()
+        val updateType = update?.str("sessionUpdate")
         if (conversation != transcript.conversation || setup != transcript.setup || selectedMode != transcript.selectedMode ||
+            updateType == "available_commands_update" || updateType == "usage_update" ||
             (messages !== transcript.messages && (!state.generating || now - executor.lastCheckpoint >= 3_000))) {
             executor.lastCheckpoint = now
             transcriptStore.save(next)

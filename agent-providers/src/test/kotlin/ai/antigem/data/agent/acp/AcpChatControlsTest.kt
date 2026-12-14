@@ -3,7 +3,10 @@ package ai.antigem.data.agent.acp
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.TokenUsage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -308,6 +311,46 @@ class AcpChatControlsTest {
         assertEquals(listOf("auto"), choices.first { it.id == "other" }.choices.map { it.id })
         assertEquals("default", agy.transcript.setup!!.agyNonSandboxMode())
         assertEquals(listOf("auto", "default", "plan"), initial.mapControls(true).controls.options.first { it.id == "mode" }.choices.map { it.id })
+    }
+
+    @Test
+    fun genericAcpSessionUsageAggregatesTokensAndCostWithoutProviderWhitelist() {
+        val base = state(
+            "{}",
+            listOf(
+                """{"params":{"sessionId":"native","update":{"sessionUpdate":"usage_update","used":4200,"size":128000,"cost":{"amount":0.025,"currency":"USD"}}}}""",
+                """{"params":{"sessionId":"native","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"/compact","description":"Compact context"}]}}}""",
+            ),
+        )
+        val withReplies = base.copy(
+            connected = true,
+            transcript = base.transcript.copy(
+                messages = listOf(
+                    ChatMessage(
+                        conversationId = base.transcript.conversation.id,
+                        role = MessageRole.ASSISTANT,
+                        content = "done",
+                        responseDurationMs = 1500L,
+                        tokenUsage = TokenUsage(
+                            promptTokens = 1000,
+                            outputTokens = 250,
+                            cachedTokens = 400,
+                            totalTokens = 1250,
+                        ),
+                    )
+                )
+            )
+        )
+        val usage = withReplies.sessionUsageSnapshot()
+        assertEquals(600L, usage.totalInputTokens)
+        assertEquals(250L, usage.totalOutputTokens)
+        assertEquals(400L, usage.totalCacheReadTokens)
+        assertEquals(1250L, usage.totalTokens)
+        assertEquals(1, usage.totalRequests)
+        assertEquals(1500L, usage.totalDurationMs)
+        assertEquals(0.025, usage.totalCostUsd ?: 0.0, 1e-6)
+        assertEquals("USD", usage.costCurrency)
+        assertEquals("/compact", withReplies.mapControls(true).controls.commands.single().label)
     }
 
     private fun state(setup: String, updates: List<String> = emptyList()) = AcpChatBackend.SessionState(
