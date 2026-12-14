@@ -193,10 +193,12 @@ private fun IndependentLinuxDetail(
                         LinuxEnvironmentManager.start(context, distro)
                 }
             } catch (_: TimeoutCancellationException) {
+                report = null
                 pendingInstall = false
                 diagnosticError = context.getString(R.string.linux_inspect_environment_timeout)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
+                report = null
                 pendingInstall = false
                 diagnosticError = error.message ?: context.getString(R.string.linux_inspect_environment_failed)
             }
@@ -251,7 +253,14 @@ private fun IndependentLinuxDetail(
         )
         if (!supported) DsHintBanner(text = stringResource(R.string.linux_independent_unavailable), tone = DsStatusTone.WARNING)
         val inspected = report?.takeIf { it.first == selected }?.second
-        diagnosticError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+        diagnosticError?.let {
+            DsHintBanner(
+                text = it,
+                tone = DsStatusTone.WARNING,
+                actionLabel = stringResource(R.string.shared_tools_retry),
+                onAction = { refresh++ }
+            )
+        }
         val status = inspected?.let { info ->
             when (info.state) {
                 "NOT_INSTALLED" -> stringResource(R.string.linux_maintenance_absent)
@@ -266,7 +275,9 @@ private fun IndependentLinuxDetail(
                 "INTERRUPTED" -> stringResource(R.string.linux_maintenance_interrupted)
                 else -> info.state
             }
-        } ?: stringResource(R.string.linux_settings_reading)
+        } ?: stringResource(
+            if (diagnosticError == null) R.string.linux_settings_reading else R.string.linux_inspect_environment_failed
+        )
         val statusLabel = linuxInstallLabel(selectedStatus, status)
         val installing = selectedStatus?.phase?.busy == true
         DsSettingsGroup(1, containerColor = cardBg) {
@@ -403,7 +414,9 @@ private fun IndependentLinuxDetail(
                 }
             }
         }
-        if (!busy && !installed && (inspected == null || inspected.state == "NOT_INSTALLED") && actions.isEmpty()) {
+        if (diagnosticError == null && !busy && !installed &&
+            (inspected == null || inspected.state == "NOT_INSTALLED") && actions.isEmpty()
+        ) {
             DsSettingsGroup(1, containerColor = cardBg) {
                 DsSettingsRow(title = stringResource(R.string.linux_independent_install),
                     subtitle = if (!canInstall) stringResource(R.string.linux_catalog_unsupported) else statusLabel,
