@@ -10,21 +10,24 @@
 
 时间、缓动、弹簧及循环参数只查 `AppMotion`；页面从主题读取 `AgclioDesign.reducedMotion`，不复制数字。跟手、回弹及循环沿用所属公共组件的契约。
 
+- 常用原语：`standardTween`、`AppMotion.Springs`（通用 `snappy`/`gentle`、按压 `pressFeedback`/`tactileHighlightEnter/Exit`/`liquidGlassPress`、胶囊与果冻 `capsuleStretchX/Y/Velocity`/`jellyLead/Trail`、下拉与回弹 `chatPullWidth/Height/Badge`/`overscrollReturn`、折叠 `disclosureSize/Float`）。
+- 统一循环原语：`repeatingFloat`、`repeatingPhase`、`statusPulseAlpha`，替代各页散落的 `rememberInfiniteTransition`；不可见、结束或减少动效时自动停止。
+
 ### 2. 基础交互动效（14 类）
 
 | 编号 | 用途 | 公共入口与现有动效 |
 | --- | --- | --- |
-| M01 | 按压 | `DsPressIndication` / `AppMotion.Press`：高光裁在轮廓内，可叠加触点柔光，不用水波纹。静态行不缩放；悬浮胶囊及滑选指示可轻弹，减少动效时停用位移和缩放。 |
-| M02 | 选中与取消 | `selectionEnter/Exit`、`dsAnimatedSelectionFill`；背景和勾选共用选中状态。 |
+| M01 | 按压 | `DsPressIndication` / `AppMotion.Press` / `Modifier.pressScaleFeedback`（`Modifier.Node` 级无重组反馈）：高光裁在轮廓内，可叠加触点柔光，不用水波纹。静态行不缩放；悬浮胶囊及滑选指示可轻弹，减少动效时停用位移和缩放。 |
+| M02 | 选中与取消 | `selectionEnter/Exit`、`selectionSwap`、`dsAnimatedSelectionFill`；背景和勾选共用选中状态。 |
 | M03 | 展开与折叠 | `DsExpandableContent` 与 `AppMotion.disclosureRotation`；可中断，不丢用户展开状态。 |
-| M04 | 胶囊内容切换 | `capsuleContent`，在同一胶囊内切换内容。 |
+| M04 | 胶囊与容器内容切换 | `capsuleContent`（同一胶囊内切换）、`morphSwap`（分段 Tab / 底部面板 / 浮层同步容器变形与内容切换）、`searchBarSwitch`、`tickerSlide`。 |
 | M05 | 锚点菜单 | `DsAnchoredPopupMotion`；围绕真实锚点缩放，同步阴影和位移。 |
-| M06 | 紧凑浮层 | `DsCompactPopoverMotion` / `DsFloatingPopover`；关闭回调一次，保留锚点与 IME。 |
+| M06 | 紧凑浮层与底部面板 | `DsCompactPopoverMotion` / `DsFloatingPopover`（`popoverScale/Alpha`、`popoverReveal`）；底部面板走 `AppMotion.Sheet`（`enterSpec`/`exitSpec`/`settleSpec`/`scrimAlpha`/`upwardOverdrag`）。关闭回调一次，保留锚点与 IME。 |
 | M07 | 模态确认与内容弹窗 | `DsConfirmDialog` / `DsContentDialog` / `DsModalDialog`；统一显隐，保留原生窗口生命周期。 |
 | M08 | 顶部通知 | `DsToastNotice`；从顶部进出，通知队列及无障碍时长不变。 |
 | M09 | 页面切换 | `pageSwitch`；普通同级页面过渡。 |
-| M10 | 页面推进与翻页 | `horizontalPush`；按前进或后退方向移动。 |
-| M11 | 预测返回 | `AppPageNavDisplay` / `predictivePop`；见[页面级预测返回](#页面级预测返回)。 |
+| M10 | 页面推进与翻页 | `horizontalPush` / `pagePush`；按前进或后退方向移动。 |
+| M11 | 预测返回 | `AppPageNavDisplay` / `predictivePopForStyle`（配合 `BackTransitionStyle`）；见[页面级预测返回](#页面级预测返回)。 |
 | M12 | 侧栏进出 | `sidePanelEnter/Exit`；拖动时用真实手势进度。 |
 | M13 | 侧栏及浮层遮罩 | `sidePanelScrimEnter/Exit`；与所属面板同步，退出结束再卸载。 |
 | M14 | 多选操作栏 | `DsSelectionToolbar`；按选中状态升起或收起。 |
@@ -71,11 +74,14 @@ M17–M20 的尺寸与周期见[反馈与加载](feedback.md#反馈加载折叠�
 | 全屏图片预览预测返回（B） | 图片从当前显示区域随手势连续缩放、位移至真实来源缩略图，背景与工具栏同步淡出；取消恢复原始查看状态。无可见来源缩略图时使用已有 M11；普通全屏阅读和视频不改变现有交互契约 |
 ### 6. 管理与验收
 
-动效从 `AppMotion` 引用，不新增局部硬编码。平台例外按[公共规则](governance.md#公共组件治理与验收范围)标注。
+- 动效从 `AppMotion` 引用，不新增局部硬编码；平台例外按[公共规则](governance.md#公共组件治理与验收范围)标注。
+- 高刷与热路径：应用请求设备峰值屏幕刷新率；高频动画、滚动与按压状态读取必须延迟到 `draw` 或 `graphicsLayer` Lambda 内，禁止在 Composable 顶层逐帧触发重组。
+- 变更不回退：修改既有 UI 页面（双语、文案、样式、局部修复）时采用最小 diff，严禁整块重写外层容器或移除/降级已有的 `AppMotion` 动效、过渡状态与触觉反馈（除非任务明确要求移除）。
 
 ### 页面级预测返回
 
 - 前景不透明并跟手缩放、位移；底页不动，裁剪按设备四角。停手不自动推进，反向可撤销；系统决定确认/取消，旧手势不得影响新手势。
+- 支持多风格切换（`BackTransitionStyle`：`IOS_PARALLAX` 视差滑出、`RECEDE_CARD` 微缩退让、`VERTICAL_SHEET` 下拉收起，由 `BackTransitionStylePrefs` 持久化），手势曲线与落位统一使用 `AppMotion` 的 `predictiveBackProgress`/`Scale`/`TranslationX`/`PreviewOffset` 及 `predictiveBackSettle`/`Cancel`。
 - 常驻页面共享 `rememberAppPredictiveBackProgress`。Navigation 3 设置子页由框架处理确认和复位，不另播退出；聊天与 IDE 侧栏保留原生预测返回。减少动效时禁用缩放/位移。
 - 只测量参与预览的页面，读取绘制状态避免逐帧重组。
 
