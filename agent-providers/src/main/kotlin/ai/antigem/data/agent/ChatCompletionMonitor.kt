@@ -59,6 +59,22 @@ object ChatCompletionMonitor {
         _island.value = enabled
     }
 
+    private val _xiaomiCustomIsland = MutableStateFlow(false)
+    /** Opt-in Xiaomi HyperOS custom focus island (`miui.focus.*`); off by default so standard Android native Live Update is used unless enabled. */
+    val xiaomiCustomIsland: StateFlow<Boolean> = _xiaomiCustomIsland.asStateFlow()
+
+    fun setXiaomiCustomIsland(enabled: Boolean) {
+        prefs?.edit()?.putBoolean("xiaomi_custom_island", enabled)?.apply()
+        _xiaomiCustomIsland.value = enabled
+    }
+
+    fun isXiaomiDevice(): Boolean =
+        Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
+            Build.BRAND.equals("Redmi", ignoreCase = true)
+
+    fun isXiaomiFocusAuthorized(context: Context): Boolean =
+        AgentLiveUpdateLayout(context).focusPresentation().allowed
+
     private val _events = MutableSharedFlow<Conversation>(extraBufferCapacity = 8)
     /** A chat that has just finished working. */
     val events: SharedFlow<Conversation> = _events.asSharedFlow()
@@ -91,6 +107,7 @@ object ChatCompletionMonitor {
         prefs = application.getSharedPreferences("chat_alerts", Context.MODE_PRIVATE)
         _vibrate.value = prefs?.getBoolean("vibrate_on_complete", true) ?: true
         _island.value = prefs?.getBoolean("task_island", true) ?: true
+        _xiaomiCustomIsland.value = prefs?.getBoolean("xiaomi_custom_island", false) ?: false
         AgentLiveUpdateNotification.initialize(application)
         scope.launch { loop(source) }
     }
@@ -142,7 +159,7 @@ object ChatCompletionMonitor {
             source.systemConnectionState.map { it.isHubOnline }.distinctUntilChanged(),
             source.activeRunStates,
             frontendFlow,
-            island
+            combine(island, xiaomiCustomIsland) { a, b -> a to b }
         ) { convs, hubOnline, runStates, frontend, _ ->
             Quad(convs, hubOnline, runStates, frontend)
         }.collect { (convs, hubOnline, runStates, frontend) ->

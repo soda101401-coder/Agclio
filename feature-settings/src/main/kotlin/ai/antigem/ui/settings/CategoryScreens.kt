@@ -188,6 +188,11 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
     val context = LocalContext.current
     val island by ChatCompletionMonitor.island.collectAsStateWithLifecycle()
     val vibrateOnDone by ChatCompletionMonitor.vibrate.collectAsStateWithLifecycle()
+    val xiaomiCustomIsland by ChatCompletionMonitor.xiaomiCustomIsland.collectAsStateWithLifecycle()
+    val isXiaomi = remember { ChatCompletionMonitor.isXiaomiDevice() }
+    var xiaomiFocusAuthorized by remember {
+        mutableStateOf(if (isXiaomi) ChatCompletionMonitor.isXiaomiFocusAuthorized(context) else false)
+    }
     var notificationsEnabled by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
@@ -196,46 +201,73 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                if (isXiaomi) {
+                    xiaomiFocusAuthorized = ChatCompletionMonitor.isXiaomiFocusAuthorized(context)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    DsSettingsGroup(3, containerColor = cardBg) { index ->
-        if (index == 0) {
-            DsSettingsRow(
-                title = stringResource(R.string.task_island_title),
-                subtitle = stringResource(if (notificationsEnabled) R.string.task_island_summary else R.string.task_island_blocked),
-                icon = DsRoundedIcons.Notifications,
-                trailing = { DsSwitch(island, ChatCompletionMonitor::setIsland) }
-            )
-        } else if (index == 1) {
-            DsSettingsRow(
-                title = stringResource(R.string.agclio_notify_vibrate),
-                icon = DsRoundedIcons.Vibrate,
-                trailing = { DsSwitch(vibrateOnDone, { ChatCompletionMonitor.setVibrate(it) }) }
-            )
-        } else {
-            DsSettingsRow(
-                title = stringResource(R.string.agclio_notify_permission),
-                icon = DsRoundedIcons.Notifications,
-                trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(7.dp).background(
-                            if (notificationsEnabled) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            CircleShape))
-                        Text(stringResource(if (notificationsEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
-                            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val rowCount = if (isXiaomi) 4 else 3
+    DsSettingsGroup(rowCount, containerColor = cardBg) { index ->
+        when {
+            index == 0 -> {
+                DsSettingsRow(
+                    title = stringResource(R.string.task_island_title),
+                    subtitle = stringResource(if (notificationsEnabled) R.string.task_island_summary else R.string.task_island_blocked),
+                    icon = DsRoundedIcons.Notifications,
+                    trailing = { DsSwitch(island, ChatCompletionMonitor::setIsland) }
+                )
+            }
+            isXiaomi && index == 1 -> {
+                DsSettingsRow(
+                    title = "小米澎湃自定义灵动岛",
+                    subtitle = if (xiaomiFocusAuthorized) {
+                        "已授权系统焦点通知，开启后使用自定义液态玻璃卡片（默认走安卓原生）"
+                    } else {
+                        "需系统焦点通知权限（当前未授权，开启后将自动回退安卓原生）"
+                    },
+                    icon = DsRoundedIcons.Notifications,
+                    enabled = island,
+                    trailing = {
+                        DsSwitch(
+                            checked = xiaomiCustomIsland,
+                            enabled = island,
+                            onCheckedChange = ChatCompletionMonitor::setXiaomiCustomIsland,
+                        )
                     }
-                },
-                onClick = {
-                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                }
-            )
+                )
+            }
+            (isXiaomi && index == 2) || (!isXiaomi && index == 1) -> {
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_notify_vibrate),
+                    icon = DsRoundedIcons.Vibrate,
+                    trailing = { DsSwitch(vibrateOnDone, { ChatCompletionMonitor.setVibrate(it) }) }
+                )
+            }
+            else -> {
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_notify_permission),
+                    icon = DsRoundedIcons.Notifications,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(7.dp).background(
+                                if (notificationsEnabled) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                CircleShape))
+                            Text(stringResource(if (notificationsEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
+                                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                )
+            }
         }
     }
 }

@@ -180,7 +180,8 @@ internal object AgentLiveUpdateNotification {
             }
             // Check OEM capability on existing state events, not on an added polling timer.
             val island = ChatCompletionMonitor.island.value
-            val focus = if (island && fixedCard) layout.focusPresentation() else null
+            val xiaomiCustom = island && ChatCompletionMonitor.xiaomiCustomIsland.value
+            val focus = if (xiaomiCustom && fixedCard) layout.focusPresentation() else null
             val useXiaomiFocus = focus?.allowed == true
             val useNativePromoted = shouldRequestNativePromotion(
                 islandEnabled = island,
@@ -328,8 +329,9 @@ internal object AgentLiveUpdateNotification {
             }
             val finColor = badgeColorOf(resolveIslandPalette(app), phase)
             val island = ChatCompletionMonitor.island.value
+            val xiaomiCustom = island && ChatCompletionMonitor.xiaomiCustomIsland.value
             val finLayout = AgentLiveUpdateLayout(app)
-            val focus = if (island) finLayout.focusPresentation() else null
+            val focus = if (xiaomiCustom) finLayout.focusPresentation() else null
             val useXiaomiFocus = focus?.allowed == true
             val useNativePromoted = shouldRequestNativePromotion(
                 islandEnabled = island,
