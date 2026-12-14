@@ -1,5 +1,6 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshConfigurableProvider
 import ai.antigem.protocol.dsh.DshSettingsNamespace
@@ -39,6 +40,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +65,7 @@ fun DshModelsSettingsPage(
     backend: DshChatBackend,
     onBack: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val connected by backend.connected.collectAsState()
     val scope = rememberCoroutineScope()
 
@@ -89,11 +94,11 @@ fun DshModelsSettingsPage(
 
                 val registered = providersDef.await().getOrElse { emptyList() }
                 val directory = configDef.await().getOrElse { err ->
-                    feedback = (err.message ?: "读取模型提供方列表失败") to false
+                    feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_read_failed)) to false
                     emptyList()
                 }
                 val nsMap = settingsDef.await().getOrElse { err ->
-                    feedback = (err.message ?: "读取模型配置命名空间失败") to false
+                    feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_config_failed)) to false
                     emptyList()
                 }.associateBy { it.ns }
                 namespaces = nsMap
@@ -188,7 +193,7 @@ fun DshModelsSettingsPage(
         if (!connected) {
             DshNotConnectedCard(
                 backend = backend,
-                subtitle = "接入和管理第三方模型提供方需要先连接本地或远程 DSH 引擎。"
+                subtitle = stringResource(R.string.agclio_dsh_models_needs_connection)
             )
             return@SettingsPageBody
         }
@@ -200,7 +205,7 @@ fun DshModelsSettingsPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             DsStatusPill(
-                label = if (loading) "同步中…" else "已接入 ${configuredRows.size} 个提供方",
+                label = if (loading) stringResource(R.string.agclio_dsh_models_syncing) else pluralStringResource(R.plurals.agclio_dsh_models_configured_count, configuredRows.size, configuredRows.size),
                 tone = when {
                     loading -> DsStatusTone.WARNING
                     configuredRows.isNotEmpty() -> DsStatusTone.SUCCESS
@@ -209,7 +214,7 @@ fun DshModelsSettingsPage(
             )
             Spacer(Modifier.weight(1f))
             DsButton(
-                text = if (showAddCard) "收起" else "添加提供方",
+                text = if (showAddCard) stringResource(R.string.agclio_dsh_models_collapse) else stringResource(R.string.agclio_dsh_models_add),
                 kind = if (showAddCard) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
                 leadingIcon = if (showAddCard) DsRoundedIcons.Close else DsRoundedIcons.Add,
                 enabled = !busy,
@@ -225,27 +230,27 @@ fun DshModelsSettingsPage(
                 text = msg,
                 icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                actionLabel = "关闭",
+                actionLabel = stringResource(R.string.agclio_dsh_models_close),
                 onAction = { feedback = null }
             )
         }
 
         if (loading && rows.isEmpty()) {
-            DsLoadingRow("正在读取模型提供方与凭证状态…")
+            DsLoadingRow(stringResource(R.string.agclio_dsh_models_loading))
             return@SettingsPageBody
         }
 
         // Configured providers list
         SettingsSection(
-            title = "已配置的模型提供方",
-            footer = "接入的厂商和自定义中转 API 会自动同步到聊天页顶部模型选择器，也可在“引擎与运行参数”里分配给子 Agent。"
+            title = stringResource(R.string.agclio_dsh_models_configured),
+            footer = stringResource(R.string.agclio_dsh_models_guide)
         ) {
             if (configuredRows.isEmpty()) {
                 SettingsContentCard {
                     DsEmptyState(
                         icon = DsRoundedIcons.Model,
-                        title = "暂无已启用的模型提供方",
-                        subtitle = "点击上方「添加提供方」接入 OpenAI、Anthropic、Gemini 或任意兼容中转站。",
+                        title = stringResource(R.string.agclio_dsh_models_none),
+                        subtitle = stringResource(R.string.agclio_dsh_models_none_detail),
                         kind = DsEmptyStateKind.INLINE
                     )
                 }
@@ -269,13 +274,12 @@ fun DshModelsSettingsPage(
         if (dormantCatalogRows.isNotEmpty()) {
             val preview = dormantCatalogRows.take(8).joinToString(" · ") { it.entry.displayName }
             SettingsSection(
-                title = "可一键接入的内置厂商（${dormantCatalogRows.size}）",
-                footer = "DSH 内置支持主流厂商目录，填入 API Key 即可直接使用，无需手写协议与端点。"
+                title = stringResource(R.string.agclio_dsh_models_catalog_count, dormantCatalogRows.size),
             ) {
                 DsGroupedCard {
                     DsSettingsRow(
-                        title = "从内置目录接入",
-                        subtitle = if (dormantCatalogRows.size > 8) "$preview 等" else preview,
+                        title = stringResource(R.string.agclio_dsh_models_add_catalog),
+                        subtitle = if (dormantCatalogRows.size > 8) stringResource(R.string.agclio_dsh_models_and_more, preview) else preview,
                         icon = DsRoundedIcons.Add,
                         showChevron = true,
                         enabled = !busy,
@@ -339,10 +343,10 @@ fun DshModelsSettingsPage(
     // Confirm remove dialog
     pendingRemove?.let { target ->
         DsConfirmDialog(
-            title = "移除提供方「${target.entry.displayName}」？",
-            message = "将清除该提供方的用户配置以及通过设置页保存的 API Key，移除后可随时重新添加。",
-            confirmLabel = "确认移除",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_dsh_models_remove_title, target.entry.displayName),
+            message = stringResource(R.string.agclio_dsh_models_remove_warning),
+            confirmLabel = stringResource(R.string.agclio_dsh_models_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             confirmEnabled = !busy,
             onConfirm = {
@@ -365,10 +369,10 @@ fun DshModelsSettingsPage(
                         if (editingProvider?.entry?.provider == target.entry.provider) {
                             editingProvider = null
                         }
-                        feedback = "已移除「${target.entry.displayName}」" to true
+                        feedback = context.getString(R.string.agclio_dsh_models_removed, target.entry.displayName) to true
                         reload(refreshCatalog = true)
                     }.onFailure { err ->
-                        feedback = (err.message ?: "移除提供方失败") to false
+                        feedback = (err.message ?: context.getString(R.string.agclio_dsh_models_remove_failed)) to false
                     }
                 }
             },
@@ -386,27 +390,27 @@ private fun ProviderSummaryRow(
     onRemove: () -> Unit
 ) {
     val stateLabel = when {
-        !row.entry.error.isNullOrBlank() -> "配置异常"
-        row.credential?.configured == true -> "已配 Key"
-        row.active -> "已就绪"
-        else -> "待配 Key"
+        !row.entry.error.isNullOrBlank() -> stringResource(R.string.agclio_dsh_models_config_error)
+        row.credential?.configured == true -> stringResource(R.string.agclio_dsh_models_key_ready)
+        row.active -> stringResource(R.string.main_ui_ready)
+        else -> stringResource(R.string.agclio_dsh_models_key_missing)
     }
+    val modelCount = pluralStringResource(R.plurals.agclio_dsh_models_custom_count, row.currentModels.size, row.currentModels.size)
     val meta = buildString {
         append(row.entry.provider)
         row.currentProtocol?.let { append(" · ").append(protocolDisplayName(it)) }
-        if (row.currentModels.isNotEmpty()) append(" · ${row.currentModels.size} 个自定义模型")
+        if (row.currentModels.isNotEmpty()) append(" · " + modelCount)
         append(" · ").append(stateLabel)
     }
     ai.antigem.ui.designsystem.DsObjectCard(
         title = row.entry.displayName,
-        meta = meta,
-        menuLabel = "提供方操作",
+        menuLabel = stringResource(R.string.agclio_dsh_models_actions),
         onClick = if (canEdit && !busy) onEdit else null,
         menu = if (canEdit || row.removable) {
             {
                 if (canEdit) {
                     ai.antigem.ui.designsystem.DsActionItem(
-                        text = { Text("编辑配置") },
+                        text = { Text(stringResource(R.string.agclio_dsh_models_edit)) },
                         leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
                         enabled = !busy,
                         onClick = onEdit,
@@ -414,7 +418,7 @@ private fun ProviderSummaryRow(
                 }
                 if (row.removable) {
                     ai.antigem.ui.designsystem.DsActionItem(
-                        text = { Text("移除") },
+                        text = { Text(stringResource(R.string.agclio_dsh_models_remove)) },
                         leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
                         destructive = true,
                         enabled = !busy,
@@ -424,6 +428,11 @@ private fun ProviderSummaryRow(
             }
         } else null,
         footer = {
+            Text(
+                text = meta,
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             row.currentBaseUrl?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     text = "Base URL: $it",
@@ -435,7 +444,7 @@ private fun ProviderSummaryRow(
             }
             row.credential?.masked?.let { masked ->
                 Text(
-                    text = "凭证: $masked${row.credential.source?.let { src -> " ($src)" }.orEmpty()}",
+                    text = stringResource(R.string.agclio_dsh_models_credential_masked, masked + row.credential.source?.let { src -> " ($src)" }.orEmpty()),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

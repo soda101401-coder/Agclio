@@ -1,5 +1,6 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
@@ -10,7 +11,7 @@ import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
@@ -30,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -54,6 +57,7 @@ internal fun AddProviderSubPage(
     onError: (String) -> Unit,
     onCancel: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     // Catalog mode state
@@ -83,11 +87,11 @@ internal fun AddProviderSubPage(
         val trimmedKey = catalogKey.trim()
         val trimmedUrl = catalogBaseUrl.trim()
         if (trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey)) {
-            onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
+            onError(context.getString(R.string.agclio_dsh_models_invalid_key))
             return
         }
         if (trimmedUrl.isNotEmpty() && !isValidHttpUrl(trimmedUrl)) {
-            onError("Base URL 必须以 http:// 或 https:// 开头")
+            onError(context.getString(R.string.agclio_dsh_models_invalid_url))
             return
         }
         val validModels = catalogModels.filter { it.id.isNotBlank() }
@@ -107,15 +111,15 @@ internal fun AddProviderSubPage(
             var errMsg: String? = null
             if (ops.isNotEmpty()) {
                 backend.mutateSettings(selected.entry.settingsNs, ops, ns.revision)
-                    .onFailure { errMsg = it.message ?: "写入厂商配置失败" }
+                    .onFailure { errMsg = it.message ?: context.getString(R.string.agclio_dsh_models_write_failed) }
             }
             if (errMsg == null && trimmedKey.isNotEmpty()) {
                 backend.setCredential(keyRef, trimmedKey)
-                    .onFailure { errMsg = it.message ?: "保存 API Key 失败" }
+                    .onFailure { errMsg = it.message ?: context.getString(R.string.agclio_dsh_models_save_key_failed) }
             }
             onBusyChange(false)
             if (errMsg != null) onError(errMsg!!)
-            else onSuccess("已启用模型提供方「${selected.entry.displayName}」")
+            else onSuccess(context.getString(R.string.agclio_dsh_models_provider_enabled, selected.entry.displayName))
         }
     }
 
@@ -126,27 +130,27 @@ internal fun AddProviderSubPage(
         val validModels = customModels.filter { it.id.isNotBlank() }
         when {
             !ROUTE_ID_REGEX.matches(trimmedRoute) -> {
-                onError("路由 ID 必须以小写字母开头，仅含小写字母、数字和连字符")
+                onError(context.getString(R.string.agclio_dsh_models_invalid_route))
                 return
             }
             trimmedRoute in takenRoutes -> {
-                onError("路由 ID「$trimmedRoute」已存在，请换一个名称")
+                onError(context.getString(R.string.agclio_dsh_models_route_exists, trimmedRoute))
                 return
             }
             !isValidHttpUrl(trimmedUrl) -> {
-                onError("请填写以 http:// 或 https:// 开头的 Base URL")
+                onError(context.getString(R.string.agclio_dsh_models_invalid_url))
                 return
             }
             protocol == PROTOCOL_GEMINI && trimmedKey.isEmpty() -> {
-                onError("Google Gemini 协议必须填写 API Key")
+                onError(context.getString(R.string.agclio_dsh_models_gemini_key))
                 return
             }
             trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey) -> {
-                onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
+                onError(context.getString(R.string.agclio_dsh_models_invalid_key))
                 return
             }
             validModels.isEmpty() -> {
-                onError("请至少拉取或手动添加一个模型 ID")
+                onError(context.getString(R.string.agclio_dsh_models_models_required))
                 return
             }
         }
@@ -166,20 +170,20 @@ internal fun AddProviderSubPage(
                 ns = NS_PI_AI,
                 ops = listOf(DshSettingsOp.Set(listOf("providers", trimmedRoute), profile)),
                 expectedRevision = piAiNs?.revision
-            ).onFailure { errMsg = it.message ?: "创建自定义提供方失败" }
+            ).onFailure { errMsg = it.message ?: context.getString(R.string.agclio_dsh_models_create_failed) }
 
             if (errMsg == null && trimmedKey.isNotEmpty()) {
                 backend.setCredential(keyRef, trimmedKey)
-                    .onFailure { errMsg = it.message ?: "提供方已创建，但保存 API Key 失败" }
+                    .onFailure { errMsg = it.message ?: context.getString(R.string.agclio_dsh_models_created_key_failed) }
             }
             onBusyChange(false)
             if (errMsg != null) onError(errMsg!!)
-            else onSuccess("已创建自定义提供方「${displayName.trim().ifBlank { trimmedRoute }}」")
+            else onSuccess(context.getString(R.string.agclio_dsh_models_created, displayName.trim().ifBlank { trimmedRoute }))
         }
     }
 
     SettingsSubPage(
-        title = "添加模型提供方",
+        title = stringResource(R.string.agclio_dsh_models_add),
         onBack = { if (!busy) onCancel() },
         onSave = { if (isCatalogMode) submitCatalog() else submitCustom() },
         canSave = !busy && (!isCatalogMode || selectedCatalogNs != null)
@@ -189,16 +193,16 @@ internal fun AddProviderSubPage(
                 text = msg,
                 icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                actionLabel = "关闭",
+                actionLabel = stringResource(R.string.agclio_dsh_models_close),
                 onAction = onDismissFeedback
             )
         }
 
         if (dormantCatalogRows.isNotEmpty()) {
-            DsSlidingSelector(
+            DsAdaptiveSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(AddProviderMode.CATALOG, "内置厂商目录"),
-                    DsSegmentOption(AddProviderMode.CUSTOM, "自定义兼容 API")
+                    DsSegmentOption(AddProviderMode.CATALOG, stringResource(R.string.agclio_dsh_models_catalog)),
+                    DsSegmentOption(AddProviderMode.CUSTOM, stringResource(R.string.agclio_dsh_models_custom_api))
                 ),
                 selected = mode,
                 onSelect = onModeChange,
@@ -218,12 +222,12 @@ internal fun AddProviderSubPage(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
         if (catalogActive && selectedCatalog != null) {
-            SettingsSection(title = "选择内置厂商") {
+            SettingsSection(title = stringResource(R.string.agclio_dsh_models_pick_catalog)) {
                 DsGroupedCard {
                     DsSettingsRow(
                         title = selectedCatalog.entry.displayName,
                         subtitle = selectedCatalog.entry.provider,
-                        trailingText = "切换",
+                        trailingText = stringResource(R.string.agclio_dsh_models_change),
                         icon = DsRoundedIcons.Model,
                         showChevron = true,
                         enabled = !busy,
@@ -232,16 +236,16 @@ internal fun AddProviderSubPage(
                 }
             }
 
-            SettingsSection(title = "连接与鉴权") {
+            SettingsSection(title = stringResource(R.string.agclio_dsh_models_connection)) {
                 SettingsContentCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         DsPasswordField(
                             value = catalogKey,
                             onValueChange = { catalogKey = it },
                             label = "API Key",
-                            showDescription = "显示密钥",
-                            hideDescription = "隐藏密钥",
-                            supportingText = "粘贴该厂商的 API Key，将写入本机安全存储",
+                            showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                            hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
+                            supportingText = stringResource(R.string.agclio_dsh_models_key_storage),
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -249,8 +253,8 @@ internal fun AddProviderSubPage(
                         DsTextField(
                             value = catalogBaseUrl,
                             onValueChange = { catalogBaseUrl = it },
-                            label = "自定义 Base URL（可选）",
-                            placeholder = selectedCatalog.entry.defaultBaseURL ?: "留空使用官方默认地址",
+                            label = stringResource(R.string.agclio_dsh_models_optional_url),
+                            placeholder = selectedCatalog.entry.defaultBaseURL ?: stringResource(R.string.agclio_dsh_models_default_url),
                             singleLine = true,
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
@@ -274,26 +278,27 @@ internal fun AddProviderSubPage(
                         )
                         onBusyChange(false)
                         res.onSuccess { list ->
-                            if (list.isEmpty()) onError("端点未返回可用模型列表")
+                            if (list.isEmpty()) onError(context.getString(R.string.agclio_dsh_models_fetch_empty))
                             else catalogModels = mergeDiscoveredModels(catalogModels, list)
                         }.onFailure { err ->
-                            onError(err.message ?: "拉取模型列表失败")
+                            onError(err.message ?: context.getString(R.string.agclio_dsh_models_fetch_failed))
                         }
                     }
                 }
             )
         } else {
             SettingsSection(
-                title = "连接与鉴权",
-                footer = "接入中转站、Ollama / vLLM 或任意 OpenAI / Anthropic / Gemini 兼容端点。"
+                title = stringResource(R.string.agclio_dsh_models_connection),
+                footer = stringResource(R.string.agclio_dsh_models_connect_guide)
             ) {
                 SettingsContentCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         DsTextField(
                             value = routeId,
                             onValueChange = { routeId = it.lowercase() },
-                            label = "路由 ID（必填，小写字母/数字/连字符）",
-                            placeholder = "例如：my-relay、ollama-local",
+                            label = stringResource(R.string.agclio_dsh_models_route),
+                            placeholder = "my-relay",
+                            supportingText = stringResource(R.string.agclio_dsh_models_route_format),
                             singleLine = true,
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
@@ -302,8 +307,8 @@ internal fun AddProviderSubPage(
                         DsTextField(
                             value = displayName,
                             onValueChange = { displayName = it },
-                            label = "显示名称（可选）",
-                            placeholder = "例如：自建中转站",
+                            label = stringResource(R.string.agclio_dsh_models_display_name),
+                            placeholder = stringResource(R.string.agclio_dsh_models_display_example),
                             singleLine = true,
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
@@ -311,11 +316,11 @@ internal fun AddProviderSubPage(
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                "接口协议",
+                                stringResource(R.string.agclio_dsh_models_protocol),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            DsSlidingSelector(
+                            DsAdaptiveSlidingSelector(
                                 options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
                                 selected = protocol,
                                 onSelect = { protocol = it },
@@ -327,12 +332,13 @@ internal fun AddProviderSubPage(
                         DsTextField(
                             value = customBaseUrl,
                             onValueChange = { customBaseUrl = it },
-                            label = "Base URL（必填）",
+                            label = stringResource(R.string.agclio_dsh_models_url),
                             placeholder = when (protocol) {
-                                PROTOCOL_ANTHROPIC -> "https://api.example.com（SDK 自动拼接 /v1/messages）"
+                                PROTOCOL_ANTHROPIC -> "https://api.example.com"
                                 PROTOCOL_GEMINI -> "https://generativelanguage.googleapis.com/v1beta"
                                 else -> "https://api.example.com/v1"
                             },
+                            supportingText = if (protocol == PROTOCOL_ANTHROPIC) stringResource(R.string.agclio_dsh_models_anthropic_path) else null,
                             singleLine = true,
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
@@ -341,10 +347,10 @@ internal fun AddProviderSubPage(
                         DsPasswordField(
                             value = customKey,
                             onValueChange = { customKey = it },
-                            label = if (protocol == PROTOCOL_GEMINI) "API Key（必填）" else "API Key（可选）",
-                            showDescription = "显示密钥",
-                            hideDescription = "隐藏密钥",
-                            supportingText = if (protocol == PROTOCOL_GEMINI) "Google Gemini 协议必须填写 API Key" else "本地无鉴权端点可留空",
+                            label = if (protocol == PROTOCOL_GEMINI) stringResource(R.string.agclio_dsh_models_required_key) else stringResource(R.string.agclio_dsh_models_optional_key),
+                            showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                            hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
+                            supportingText = if (protocol == PROTOCOL_GEMINI) stringResource(R.string.agclio_dsh_models_gemini_key) else stringResource(R.string.agclio_dsh_models_key_optional_guide),
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -359,7 +365,7 @@ internal fun AddProviderSubPage(
                 onDiscover = {
                     val trimmedUrl = customBaseUrl.trim()
                     if (!isValidHttpUrl(trimmedUrl)) {
-                        onError("请先填写合法的 Base URL 再拉取模型")
+                        onError(context.getString(R.string.agclio_dsh_models_url_before_fetch))
                         return@ModelListSection
                     }
                     scope.launch {
@@ -372,10 +378,10 @@ internal fun AddProviderSubPage(
                         )
                         onBusyChange(false)
                         res.onSuccess { list ->
-                            if (list.isEmpty()) onError("端点未返回模型列表，可手动添加模型 ID")
+                            if (list.isEmpty()) onError(context.getString(R.string.agclio_dsh_models_fetch_empty_manual))
                             else customModels = mergeDiscoveredModels(customModels, list)
                         }.onFailure { err ->
-                            onError(err.message ?: "拉取模型失败，请检查 Base URL、协议与 Key")
+                            onError(err.message ?: context.getString(R.string.agclio_dsh_models_fetch_error))
                         }
                     }
                 }
@@ -387,7 +393,7 @@ internal fun AddProviderSubPage(
 
     if (showCatalogPicker && dormantCatalogRows.isNotEmpty()) {
         SettingsPickerSubPage(
-            title = "选择内置模型厂商",
+            title = stringResource(R.string.agclio_dsh_models_pick_catalog),
             items = dormantCatalogRows.withIndex().toList(),
             onBack = { showCatalogPicker = false },
             onSelect = { indexed ->
@@ -397,8 +403,8 @@ internal fun AddProviderSubPage(
             itemTitle = { it.value.entry.displayName },
             itemSubtitle = { it.value.entry.provider },
             isSelected = { it.index == selectedCatalogIdx },
-            searchPlaceholder = "搜索模型厂商",
-            emptyTitle = "没有匹配的模型厂商"
+            searchPlaceholder = stringResource(R.string.agclio_dsh_models_search),
+            emptyTitle = stringResource(R.string.agclio_dsh_models_no_matches)
         )
     }
 }
