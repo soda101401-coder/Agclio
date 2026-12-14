@@ -520,6 +520,15 @@ class AgyChatBackend(
 
     override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean = sendMessageWithReceiptImpl(content, onNotSent, onAccepted)
 
+    fun requestContextCompaction(scope: ai.antigem.data.remote.SlashCommandsCache.Scope, onNotSent: (String) -> Unit): Boolean {
+        val conv = _currentConversation.value ?: return false
+        if (scope.cascadeId.isBlank() || scope.cascadeId != conv.id || conv.readOnly || conv.acpProvider != null ||
+            conv.paseo || conv.id in unstartedCascadeIds || _attachments.value.isNotEmpty() ||
+            isCurrentChatActivelyRunning.value || isCurrentChatBackgroundActive.value ||
+            (conv.id !in knownDaemonCascadeIds && conv.stepCount <= 0)) return false
+        return sendMessageWithReceiptImpl("/compact", onNotSent, {}, scope)
+    }
+
     /**
      * Legacy single-entry promotion is a send followed by delete, NOT an atomic
      * native reprioritize operation. Never retry an ambiguous send or hide the

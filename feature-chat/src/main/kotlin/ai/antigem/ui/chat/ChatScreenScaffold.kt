@@ -146,6 +146,17 @@ internal fun ChatScreenScaffold(
                                 currentConv = currentConv,
                                 conversations = conversations,
                                 messages = messages,
+                                compact = contextCompact(
+                                    currentConv, timelineUiState.canonicalMessages, timelineUiState.effectiveSlashCommands,
+                                    busy = isActivelyRunning || composerUiState.isBackgroundActive ||
+                                        activeContextState.isCompacting || timelineUiState.attachments.isNotEmpty() ||
+                                        viewModel.isUploadingAttachment.collectAsState().value,
+                                    controls = composerUiState.routedControls,
+                                    acp = if (mode.isAcp) viewModel.activeAcp.collectAsState().value else null,
+                                    hubScope = if (mode.isAgy) agyCommandScope(
+                                        timelineUiState.agyHubUrl, currentConv, currentConv?.id
+                                    ) else null,
+                                ),
                                 isPaseoChat = mode.isPaseo,
                                 paseoDraft = paseoDraft,
                                 boundPaseoWorkspace = boundPaseoWorkspace,

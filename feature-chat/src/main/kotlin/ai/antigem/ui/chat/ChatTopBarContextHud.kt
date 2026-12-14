@@ -112,6 +112,7 @@ internal class TopBarContextHudState(
     var sessionUsage by mutableStateOf(SessionUsageSummary.EMPTY)
     var agentStatus by mutableStateOf<AgentStatusEntry?>(null)
     var canCompact by mutableStateOf(false)
+    var compactBusy by mutableStateOf(false)
     var collapsedWidthDp by mutableStateOf(128.dp)
     var isDragging by mutableStateOf(false)
     var settleJob: kotlinx.coroutines.Job? = null
@@ -651,7 +652,7 @@ internal fun TopBarMorphingContextHudOverlay(
                                             .clickable(
                                                 interactionSource = compactInteraction,
                                                 indication = LocalIndication.current,
-                                                enabled = bodyInteractive && !ctx.isCompacting,
+                                                enabled = bodyInteractive && !state.compactBusy && !ctx.isCompacting,
                                                 role = Role.Button,
                                             ) {
                                                 dismissHud()

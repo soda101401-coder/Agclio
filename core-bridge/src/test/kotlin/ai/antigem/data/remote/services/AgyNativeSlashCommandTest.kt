@@ -22,6 +22,18 @@ class AgyNativeSlashCommandTest {
         assertEquals("", items.single().text)
     }
 
+    @Test fun compactNeverFallsBackToASameNamedSkillOnRefresh() {
+        val skill = SlashCommandDefinition(info = SlashCommandInfo(
+            name = "compact", type = SlashCommandType.SLASH_COMMAND_TYPE_SKILL
+        ))
+        assertEquals(skill.info, AgyChatService.nativeSlashItems("/compact", listOf(skill)).single().item?.slash_command?.info)
+        assertTrue(runCatching { AgyChatService.nativeSlashItems("/compact", listOf(skill), compactAction = true) }.isFailure)
+        val system = definition("compact")
+        assertTrue(runCatching { AgyChatService.nativeSlashItems("/compact", listOf(skill, system), compactAction = true) }.isFailure)
+        assertEquals(system.info, AgyChatService.nativeSlashItems("/compact", listOf(system), compactAction = true)
+            .single().item?.slash_command?.info)
+    }
+
     @Test fun taskIsPassedAsNativeArgument() {
         val command = definition("goal", SlashCommandArgument(name = "objective", required = true))
         val scope = AgyChatService.nativeSlashItems("/goal finish the tests", listOf(command))

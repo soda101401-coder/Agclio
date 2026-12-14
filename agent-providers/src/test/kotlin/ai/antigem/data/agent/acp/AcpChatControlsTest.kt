@@ -353,6 +353,33 @@ class AcpChatControlsTest {
         assertEquals("/compact", withReplies.mapControls(true).controls.commands.single().label)
     }
 
+    @Test
+    fun compactIsBoundToTheCurrentLiveCatalogAndExactNativeSession() {
+        fun catalog(session: String, commands: String) =
+            """{"method":"session/update","params":{"sessionId":"$session","update":{"sessionUpdate":"available_commands_update","availableCommands":[$commands]}}}"""
+        val add = catalog("native", """{"name":"compact"}""")
+        val remove = catalog("native", "")
+        val child = catalog("child", """{"name":"/compact"}""")
+        val usage = """{"params":{"sessionId":"native","update":{"sessionUpdate":"usage_update","used":9,"size":10}}}"""
+        val base = state("{}", listOf(child)).transcript
+        assertNull(base.compactCommand("native"))
+        val active = state("{}", listOf(add, usage, catalog("child", ""))).transcript
+        assertEquals("/compact", active.compactCommand("native"))
+        assertEquals(Json.parseToJsonElement("""[{"type":"text","text":"/compact"}]"""), compactPromptBlocks())
+        val hinted = catalog("native", """{"name":"compact","description":"Compact","input":{"hint":"focus"}}""")
+        assertEquals("/compact", state("{}", listOf(hinted)).transcript.compactCommand("native"))
+        assertNull(active.compactCommand("other"))
+        assertNull(active.copy(continuationPending = true).compactCommand("native"))
+        assertNull(active.copy(conversation = active.conversation.copy(readOnly = true)).compactCommand("native"))
+        assertNull(state("{}", listOf(add, remove, child)).transcript.compactCommand("native"))
+        assertNull(state("{}", listOf(catalog("native", """{"name":"compact-history"}"""))).transcript.compactCommand("native"))
+        assertNull(state("{}", listOf(catalog("native", """{"name":"compact"},{"name":"/compact"}"""))).transcript.compactCommand("native"))
+        assertEquals("/compact", state("{}", listOf(remove, catalog("native", """{"name":"/compact"}"""))).transcript.compactCommand("native"))
+        val reconnected = active.withoutCommandCatalog()
+        assertNull(reconnected.compactCommand("native"))
+        assertEquals(listOf(objectOf(usage)), reconnected.updates)
+    }
+
     private fun state(setup: String, updates: List<String> = emptyList()) = AcpChatBackend.SessionState(
         AcpChatBackend.Transcript(
             Conversation(sessionId = "native"),

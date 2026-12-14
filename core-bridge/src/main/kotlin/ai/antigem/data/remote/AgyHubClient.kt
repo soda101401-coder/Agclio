@@ -204,9 +204,10 @@ class AgyHubClient {
         clientMessageId: String? = null,
         rawMedia: List<exa.language_server_pb.Media> = emptyList(),
         cloud: Boolean = false,
-        isSupplement: Boolean = false
+        isSupplement: Boolean = false,
+        compactScope: SlashCommandsCache.Scope? = null,
     ): Result<Unit> =
-        chatService.sendUserPrompt(cascadeId, text, modelEnum, autoExecutionPolicy, media, hubUrl, deliveryStrategy, clientMessageId, rawMedia, cloud, isSupplement)
+        chatService.sendUserPrompt(cascadeId, text, modelEnum, autoExecutionPolicy, media, hubUrl, deliveryStrategy, clientMessageId, rawMedia, cloud, isSupplement, compactScope)
 
     suspend fun deleteAgentMessage(cascadeId: String, messageId: String,
         hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> =

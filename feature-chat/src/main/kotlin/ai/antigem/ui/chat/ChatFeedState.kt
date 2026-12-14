@@ -149,14 +149,7 @@ internal fun rememberChatSlashCommands(
         mode.isOpenCode -> viewModel.openCodeBackend.slashCommands.collectAsStateWithLifecycle().value
         mode.isDsh -> viewModel.dshBackend.slashCommands.collectAsStateWithLifecycle().value
         mode.isAgy -> {
-            val agySlashScope = ai.antigem.data.remote.SlashCommandsCache.Scope(
-                agyHubUrl,
-                cascadeId = listedConversationId.takeIf { conversation?.title != "New Chat" }.orEmpty(),
-                workspaceUri = conversation?.workspaceUri.orEmpty().let {
-                    if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
-                },
-                projectId = conversation?.cloudProjectId.orEmpty()
-            )
+            val agySlashScope = agyCommandScope(agyHubUrl, conversation, listedConversationId)
             val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsStateWithLifecycle()
             val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
             LaunchedEffect(agySlashScope, hubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {

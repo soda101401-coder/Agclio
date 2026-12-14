@@ -82,7 +82,10 @@ class AgyChatService {
             Regex("""^/([A-Za-z0-9_.:-]+)(?=\s|$)""").find(text.trimStart())?.groupValues?.get(1)
 
         /** Keep the Hub's actual command metadata, rather than asking the model to interpret /name. */
-        internal fun nativeSlashItems(text: String, definitions: List<SlashCommandDefinition>): List<TextOrScopeItem> {
+        internal fun nativeSlashItems(
+            text: String, definitions: List<SlashCommandDefinition>, compactAction: Boolean = false,
+        ): List<TextOrScopeItem> {
+            if (compactAction) require(text == "/compact")
             val name = slashName(text) ?: return listOf(TextOrScopeItem(text = text))
             val definition = definitions.singleOrNull { command ->
                 command.info?.let { info ->
@@ -91,6 +94,11 @@ class AgyChatService {
                             info.type == SlashCommandType.SLASH_COMMAND_TYPE_SKILL)
                 } == true
             } ?: error("当前 AGY Hub 会话不支持 /$name；请使用原生终端或选择已支持的命令。")
+            if (compactAction) {
+                // A refreshed catalog must not turn the context action into a same-named skill.
+                require(definition.info?.type == SlashCommandType.SLASH_COMMAND_TYPE_SYSTEM &&
+                    definition.info?.plugin?.name.isNullOrBlank()) { "AGY Hub 未提供原生 /compact" }
+            }
             val tail = text.trimStart().substring(name.length + 1).trim()
             val arguments = definition.arguments
             val values = linkedMapOf<String, String>()
@@ -190,7 +198,8 @@ class AgyChatService {
         // a cloud chat (Remote Agents) ignores requested_model after its start; it switches models by plan_model
         cloud: Boolean = false,
         // Only an explicit in-flight instruction is a supplement, regardless of delivery strategy.
-        isSupplement: Boolean = false
+        isSupplement: Boolean = false,
+        compactScope: ai.antigem.data.remote.SlashCommandsCache.Scope? = null,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val resolvedModelStr = resolveModelEnum(modelEnum)
         val modelProto = toModelProto(resolvedModelStr)
@@ -255,12 +264,20 @@ class AgyChatService {
         )
 
         withAgyHubCascade(hubUrl, cascadeId) { client ->
+            if (compactScope != null) require(promptText == "/compact" && media.isEmpty() && rawMedia.isEmpty() &&
+                compactScope.cascadeId == cascadeId && compactScope.hubUrl == hubUrl && cascadeId.isNotBlank())
             val items = if (slashName(promptText) == null) req.items else {
                 val definitions = client.GetSlashCommands().execute(GetSlashCommandsRequest(
                     cascade_id = cascadeId,
+                    workspace_uris = compactScope?.let { scope ->
+                        listOf(scope.workspaceUri).filter { it.isNotBlank() && scope.projectId.isBlank() }
+                    }.orEmpty(),
+                    project_id = compactScope?.projectId.orEmpty(),
                     enable_personal = true
                 )).commands
-                nativeSlashItems(promptText, definitions)
+                if (compactScope != null) check(ai.antigem.data.remote.SlashCommandsCache.getCachedSync(compactScope)
+                    .any { it.command == "/compact" && it.type == "command" && it.pluginName.isNullOrBlank() })
+                nativeSlashItems(promptText, definitions, compactAction = compactScope != null)
             }
             client.SendUserCascadeMessage().execute(req.copy(items = items))
             Unit

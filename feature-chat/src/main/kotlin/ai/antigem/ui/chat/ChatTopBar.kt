@@ -61,6 +61,7 @@ internal fun ChatTopBar(
     currentConv: Conversation?,
     conversations: List<Conversation>,
     messages: List<ChatMessage>,
+    compact: ContextCompact?,
     isPaseoChat: Boolean,
     paseoDraft: Boolean,
     boundPaseoWorkspace: ai.antigem.data.agent.paseo.PaseoWorkspace?,
@@ -305,11 +306,9 @@ internal fun ChatTopBar(
                         showWorkspaceDropdown = false
                     },
                 )
-                val canCompactContext = currentConv != null && messages.isNotEmpty() &&
-                    !currentConv.readOnly && !isPaseoChat &&
-                    (currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX ||
-                        currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE ||
-                        currentConv.agent == ai.antigem.domain.model.AgentKind.DSH)
+                val requestCompact: () -> Unit = {
+                    if (compact?.enabled == true) viewModel.requestContextCompact(compact)
+                }
                 val activeModelId = contextState.modelId?.takeIf { it.isNotBlank() }
                     ?: currentConv?.modelId?.takeIf { it.isNotBlank() }
                 if (contextHudState != null) {
@@ -325,8 +324,9 @@ internal fun ChatTopBar(
                         contextHudState.contextState = contextState
                         contextHudState.sessionUsage = sessionUsage
                         contextHudState.agentStatus = currentAgentStatus
-                        contextHudState.canCompact = canCompactContext
-                        contextHudState.onCompact = { viewModel.sendMessage("/compact") }
+                        contextHudState.canCompact = compact?.available == true
+                        contextHudState.compactBusy = compact?.busy == true
+                        contextHudState.onCompact = requestCompact
                         contextHudState.onOpenModelPicker = {
                             onDismissSessionStats()
                             onOpenModelPicker()
@@ -342,7 +342,8 @@ internal fun ChatTopBar(
                         viewModel = viewModel,
                         currentConv = currentConv,
                         messages = messages,
-                        isPaseoChat = isPaseoChat,
+                        compact = compact,
+                        onCompact = requestCompact,
                         contextState = contextState,
                         sessionUsage = sessionUsage,
                         reportedUsage = reportedUsage,

@@ -17,6 +17,37 @@ internal data class AcpChatControlMapping(
     val values: Map<String, Map<String, JsonPrimitive>>,
 )
 
+internal fun compactPromptBlocks() = buildJsonArray {
+    add(buildJsonObject { put("type", "text"); put("text", "/compact") })
+}
+
+// v1 slash commands are a replaceable session capability, not part of saved history.
+internal fun AcpChatBackend.Transcript.withoutCommandCatalog(): AcpChatBackend.Transcript =
+    copy(updates = updates.filterNot {
+        it.obj("params")?.obj("update")?.text("sessionUpdate") == "available_commands_update"
+    })
+
+internal fun AcpChatBackend.Transcript.compactCommand(nativeId: String): String? {
+    if (nativeId.isBlank() || nativeId != conversation.sessionId || continuationPending ||
+        conversation.readOnly || conversation.paseo) return null
+    val command = nativeCommands().singleOrNull { it.id == "compact" } ?: return null
+    return command.label
+}
+
+private fun AcpChatBackend.Transcript.nativeCommands(): List<AgentControlChoice> {
+    val latest = updates.asReversed().firstNotNullOfOrNull {
+        if (acpEnvelopeHasSession(it, conversation.sessionId))
+            it.obj("params")?.obj("update")?.takeIf { update -> update.text("sessionUpdate") == "available_commands_update" }
+        else null
+    }
+    return (latest?.get("availableCommands") as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { command ->
+        command.text("name")?.removePrefix("/")?.takeIf { it.isNotBlank() && !it.startsWith("/") }?.let { name ->
+            AgentControlChoice(name, "/$name", command.text("description").orEmpty(),
+                command.obj("input")?.text("hint").orEmpty())
+        }
+    }
+}
+
 internal fun AcpChatBackend.SessionState.mapControls(
     connected: Boolean,
     allowAgySandboxMode: Boolean = false,
@@ -169,13 +200,7 @@ internal fun AcpChatBackend.SessionState.mapControls(
     val usage = update("usage_update")
     val used = usage?.text("used")?.toLongOrNull()
     val limit = usage?.text("size")?.toLongOrNull()
-    val commands = (update("available_commands_update")?.get("availableCommands") as? JsonArray)
-        .orEmpty().filterIsInstance<JsonObject>().mapNotNull { command ->
-            command.text("name")?.trimStart('/')?.takeIf { it.isNotBlank() }?.let { cleanName ->
-                AgentControlChoice(cleanName, "/$cleanName", command.text("description").orEmpty(),
-                    command.obj("input")?.text("hint").orEmpty())
-            }
-        }
+    val commands = transcript.nativeCommands()
     val approval = approval?.request?.let { request ->
         val params = request.obj("params") ?: return@let null
         val tool = params.obj("toolCall")

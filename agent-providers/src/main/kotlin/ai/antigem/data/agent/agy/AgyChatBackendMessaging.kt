@@ -46,7 +46,10 @@ import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.domain.model.PendingToolApproval
 import kotlinx.coroutines.CoroutineScope
 
-internal fun AgyChatBackend.sendMessageWithReceiptImpl(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
+internal fun AgyChatBackend.sendMessageWithReceiptImpl(
+    content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit,
+    compactScope: ai.antigem.data.remote.SlashCommandsCache.Scope? = null,
+): Boolean {
     if (content.isBlank() && _attachments.value.isEmpty()) return false
     if (!AuthPreferences.currentRemoteMode && ai.antigem.data.remote.AgyAccounts.versionChanging) {
         ai.antigem.data.remote.DataUiBridge.showToast("AGY 正在切换版本，请稍后再试", false, false)
@@ -217,6 +220,7 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(content: String, onNotSen
             clientMessageId = clientMessageId,
             onAccepted = onAccepted,
             pinnedOperation = pinned,
+            compactScope = compactScope,
             onNotSent = onNotSent
         )
     }

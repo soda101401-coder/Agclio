@@ -398,6 +398,7 @@ internal suspend fun AgyChatBackend.executeStream(
     clientMessageId: String? = null,
     onAccepted: ((String) -> Unit)? = null,
     pinnedOperation: AgyHubPinnedOperation? = null,
+    compactScope: ai.antigem.data.remote.SlashCommandsCache.Scope? = null,
     onNotSent: ((String) -> Unit)? = null
 ) {
     val pinned = try {
@@ -464,6 +465,7 @@ internal suspend fun AgyChatBackend.executeStream(
         var deliveryAttempted = false
         try {
             pinned.verify()
+            if (compactScope != null) check(isKnownOnDaemon && !queued && compactScope.cascadeId == conv.id)
             checkCascadeOwner(conv, newAllowed = !isKnownOnDaemon && conv.id in unstartedCascadeIds && pinnedOperation != null, runtimeId = pinned.runtimeId)
             val workspaceUri = if (isKnownOnDaemon || convWorkspace.isBlank() || conv.isCloud) "" else {
                 val path = convWorkspace.removePrefix("file://")
@@ -552,7 +554,7 @@ internal suspend fun AgyChatBackend.executeStream(
 
             // project checkpoint (when on): the files right before Antigravity gets the message (local projects
             // only: a cloud chat's files are not on the bridge's machine). A queued one never holds anything up.
-            if (clientMessageId != null && !conv.isCloud) {
+            if (compactScope == null && clientMessageId != null && !conv.isCloud) {
                 val ws = _currentConversation.value?.takeIf { it.id == conv.id }?.workspaceUri?.takeIf { it.isNotBlank() } ?: conv.workspaceUri
                 val title = promptText ?: userPrompt
                 val checkpointRuntime = if (AuthPreferences.isRemoteEndpoint()) null else nativeRuntimeId(conv.id)
@@ -573,7 +575,8 @@ internal suspend fun AgyChatBackend.executeStream(
                 hubUrl = hubUrl,
                 deliveryStrategy = deliveryStrategy,
                 clientMessageId = clientMessageId,
-                cloud = conv.isCloud
+                cloud = conv.isCloud,
+                compactScope = compactScope,
             )
 
             if (sendRes.isFailure) {
@@ -583,7 +586,7 @@ internal suspend fun AgyChatBackend.executeStream(
                 // attempt to re-start cascade and retry sending the prompt once!
                 // Never recreate a lost local trajectory automatically: it may
                 // belong to another HOME or service generation.
-                if (!ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
+                if (compactScope == null && !ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
                     (err.contains("trajectory not found", ignoreCase = true) || err.contains("not found", ignoreCase = true))) {
                     Log.i("ChatViewModel", "Trajectory not found on daemon. Attempting to restart cascade ${conv.id} and retry...")
                     val restartRes = agyHubClient.startCascade(

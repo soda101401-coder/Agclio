@@ -231,7 +231,9 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
 
 /** Additional native controls inside the shared context/usage surface. */
 @Composable
-fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String) {
+fun OpenCodeNativeContextActions(
+    backend: OpenCodeChatBackend, sessionId: String, blocked: Boolean = false, compacting: Boolean = false,
+) {
     var snapshot by remember(sessionId) { mutableStateOf<OpenCodeChatBackend.NativeContextSnapshot?>(null) }
     var failed by remember(sessionId) { mutableStateOf(false) }
     var loading by remember(sessionId) { mutableStateOf(false) }
@@ -258,6 +260,12 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         val currentSnapshot = snapshot
+        ai.antigem.ui.chat.ContextCompactButton(
+            available = currentSnapshot?.canCompact == true,
+            busy = blocked || busy || run || loading,
+            compacting = compacting || request == sessionId,
+            nativeApi = true,
+        ) { confirmation = true }
         when {
             loading -> DsLoadingRow(label = stringResource(R.string.agclio_native_chat_opencode_context_loading))
             currentSnapshot != null -> {
@@ -332,17 +340,6 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
                     }
                 }
             }
-            if (value.canCompact) {
-                DsButton(
-                    text = stringResource(R.string.agclio_native_chat_opencode_compact),
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    enabled = !busy && !run && !loading,
-                    loading = request == sessionId,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { confirmation = true }
-                )
-            }
         }
     }
     if (confirmation) {
@@ -354,7 +351,7 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
             onDismiss = { confirmation = false },
             onConfirm = {
                 confirmation = false
-                if (!busy && !run && !loading) snapshot?.let { backend.requestNativeCompaction(it) }
+                if (!blocked && !compacting && !busy && !run && !loading) snapshot?.let { backend.requestNativeCompaction(it) }
             }
         )
     }

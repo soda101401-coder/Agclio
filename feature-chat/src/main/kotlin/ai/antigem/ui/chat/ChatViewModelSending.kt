@@ -112,12 +112,32 @@ internal fun ChatViewModel.sendMessageImpl(
 }
 
 
-internal fun ChatViewModel.sendNow(
-    content: String,
-    paseoTurnBehavior: String? = null,
-    origin: SendOrigin = currentSendOrigin(),
-    onUndelivered: ((String, String) -> Unit)? = null
-): SendMessageResult {
+internal fun ChatViewModel.requestContextCompact(target: ContextCompact) {
+    fun declined() {
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(ai.antigem.core.resources.R.string.context_compact_not_sent))
+    }
+    if (!target.enabled || target != currentCompact()) return declined()
+    val origin = currentSendOrigin()
+    if (origin.conversationId != target.id || origin.agent != target.agent || origin.acpProvider != target.provider ||
+        origin.paseo || origin.attachmentIds.isNotEmpty() ||
+        origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) == null } == true) {
+        return declined()
+    }
+    if (checkSendOrigin(origin) != null) return
+    // Dedicated action: do not consume a draft, expand a shortcut, or attach staged files/history.
+    val accepted = runCatching {
+        if (target.provider != null) {
+            acpBackend.requestContextCompaction(target.id, target.session) { declined() }
+        } else if (target.hubScope != null) {
+            agyBackend.requestContextCompaction(target.hubScope) { declined() }
+        } else {
+            backendRegistry.backendOf(target.agent).sendMessageWithReceipt("/compact", onNotSent = { declined() }) {}
+        }
+    }.getOrDefault(false)
+    if (!accepted) declined()
+}
+
+private fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResult? {
     if (nativeTerminalOpen || !origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) {
         return SendMessageResult.CANCELLED_ORIGIN_CHANGED
     }
@@ -134,6 +154,17 @@ internal fun ChatViewModel.sendNow(
         agentUiHooks.onErrorMessage("权限正在确认，请确认完成后重新发送。")
         return SendMessageResult.REJECTED
     }
+    return null
+}
+
+internal fun ChatViewModel.sendNow(
+    content: String,
+    paseoTurnBehavior: String? = null,
+    origin: SendOrigin = currentSendOrigin(),
+    onUndelivered: ((String, String) -> Unit)? = null
+): SendMessageResult {
+    checkSendOrigin(origin)?.let { return it }
+    val sendBackend = nativeChatOptionsBackend(store.currentConversation.value, newChatAgent.value)
     val batchAttachments = _attachments.value.filter { it.id in origin.attachmentIds }
     val stagedThreadContexts = _pendingThreadContexts.value
     val stagedThreadBlock = stagedThreadContexts
@@ -269,15 +300,9 @@ internal fun ChatViewModel.sendNow(
     }
     val agyCommands = if (origin.agent == AgentKind.AGY) {
         val conv = store.currentConversation.value
-        ai.antigem.data.remote.SlashCommandsCache.getCachedSync(
-            ai.antigem.data.remote.SlashCommandsCache.Scope(
-                AuthPreferences.currentHubUrl,
-                cascadeId = conv?.id?.takeIf { id -> conv.title != "New Chat" && conversations.value.any { it.id == id } }.orEmpty(),
-                workspaceUri = conv?.workspaceUri.orEmpty().let {
-                    if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
-                },
-                projectId = conv?.cloudProjectId.orEmpty()
-            ))
+        ai.antigem.data.remote.SlashCommandsCache.getCachedSync(agyCommandScope(
+            AuthPreferences.currentHubUrl, conv, conv?.id?.takeIf { id -> conversations.value.any { it.id == id } }
+        ))
     } else emptyList()
     val typed = runCatching {
         if (origin.agent == AgentKind.CODEX)

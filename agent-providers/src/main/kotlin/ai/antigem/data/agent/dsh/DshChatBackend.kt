@@ -652,6 +652,10 @@ class DshChatBackend(
                 }
             }
             if (atts.isEmpty() && isKnownHostSlash()) {
+                if (text == "/compact" && targetConversationId != service.currentConversation.value?.id) {
+                    onNotSent(targetConversationId)
+                    return@launch
+                }
                 service.slashCommandUnavailableReason(text)?.let { reason ->
                     failSend(reason)
                     return@launch

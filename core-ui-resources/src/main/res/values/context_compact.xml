@@ -1,0 +1,4 @@
+<resources>
+    <string name="context_compact_unavailable">Compact · Unavailable</string>
+    <string name="context_compact_not_sent">Could not start compaction. Check this session and try again.</string>
+</resources>

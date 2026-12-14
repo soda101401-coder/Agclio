@@ -19,6 +19,37 @@ import org.junit.Test
 
 class AcpConnectionTest {
     @Test
+    fun nativeCompactIsASingleTextBlockAndCancellationIsNotSuccess() = runBlocking {
+        val process = shell("""
+            read -r init
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}'
+            read -r first
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"a"}}'
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"a","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact context"}]}}}'
+            read -r prompt
+            case "${'$'}prompt" in *'"method":"session/prompt"'*'"sessionId":"a"'*'"prompt":[{"type":"text","text":"/compact"}]'*) ;; *) exit 15 ;; esac
+            read -r cancel
+            case "${'$'}cancel" in *'"method":"session/cancel"'*'"sessionId":"a"'*) ;; *) exit 16 ;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"cancelled"}}'
+            read -r done
+        """)
+        val catalog = CompletableDeferred<Unit>()
+        connect(process, { catalog.complete(Unit) }, { error("Unexpected permission request") }, {}).use { connection ->
+            val client = AcpClient.initialize(connection)
+            client.newSession("/tmp")
+            kotlinx.coroutines.withTimeout(5_000) {
+                catalog.await()
+                val dispatched = CompletableDeferred<Unit>()
+                val message = JsonObject(mapOf("type" to JsonPrimitive("text"), "text" to JsonPrimitive("/compact")))
+                val result = async { client.prompt("a", JsonArray(listOf(message))) { dispatched.complete(Unit) } }
+                dispatched.await()
+                client.cancel("a")
+                assertEquals(JsonPrimitive("cancelled"), result.await()["stopReason"])
+            }
+        }
+    }
+
+    @Test
     fun oneInitializationCarriesTwoIndependentSessions() = runBlocking {
         val process = shell("""
             read -r init

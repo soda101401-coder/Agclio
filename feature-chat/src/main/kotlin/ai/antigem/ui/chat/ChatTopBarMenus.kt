@@ -64,7 +64,8 @@ internal fun ChatTopBarSessionStatsSheet(
     viewModel: ChatViewModel,
     currentConv: Conversation?,
     messages: List<ChatMessage>,
-    isPaseoChat: Boolean,
+    compact: ContextCompact?,
+    onCompact: () -> Unit,
     contextState: ContextWindowState,
     sessionUsage: SessionUsageSummary,
     reportedUsage: ai.antigem.domain.model.ReportedTokenUsage?,
@@ -129,35 +130,20 @@ internal fun ChatTopBarSessionStatsSheet(
                 headerActions = nativeHeaderActions,
                 focusMessage = focusTelemetryMessage,
                 onViewRawPayload = onViewRawPayload,
-                nativeContextActions = when {
-                    currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
-                        !isPaseoChat && currentConv.acpProvider == null &&
-                        !currentConv.readOnly && !currentConv.isCloud && !currentConv.sessionId.isNullOrBlank() -> {
-                        { ai.antigem.ui.opencode.OpenCodeNativeContextActions(viewModel.openCodeBackend, currentConv.id) }
-                    }
-                    // 空对话不提供压缩：此时没有 sessionId，执行命令会先创建一个空会话，
-                    // 宿主随即以「会话没有消息」拒绝，留下一个被选中的空会话。
-                    currentConv != null && messages.isNotEmpty() &&
-                        !currentConv.readOnly && !isPaseoChat &&
-                        (currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX ||
-                            currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE ||
-                            currentConv.agent == ai.antigem.domain.model.AgentKind.DSH) -> {
-                        {
-                            Spacer(Modifier.height(6.dp))
-                            ai.antigem.ui.designsystem.DsButton(
-                                text = if (contextState.isCompacting) stringResource(R.string.agclio_context_compacting) else stringResource(R.string.agclio_context_compact_action),
-                                kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
-                                enabled = !contextState.isCompacting,
-                                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    onDismissSessionStats()
-                                    viewModel.sendMessage("/compact")
-                                }
+                nativeContextActions = if (compact == null) null else {
+                    {
+                        Spacer(Modifier.height(6.dp))
+                        if (compact.openCodeSnapshot && compact.session.isNotBlank() && currentConv?.isCloud == false) {
+                            ai.antigem.ui.opencode.OpenCodeNativeContextActions(
+                                viewModel.openCodeBackend, compact.id, compact.busy, contextState.isCompacting
                             )
+                        } else {
+                            ContextCompactButton(compact.available, compact.busy, contextState.isCompacting) {
+                                onCompact()
+                                onDismissSessionStats()
+                            }
                         }
                     }
-                    else -> null
                 },
                 activeTurnUsage = remember(messages) {
                     messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage

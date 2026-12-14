@@ -423,6 +423,7 @@ internal fun AcpChatBackend.run(
     onNotSent: ((String) -> Unit)? = null,
     onStarted: (() -> Unit)? = null,
     onRollback: (() -> Unit)? = null,
+    requiredClient: AcpClient? = null,
     block: suspend (Executor, AcpClient, () -> Unit) -> Unit,
 ): Boolean {
     executionUnavailable(id)?.let { message ->
@@ -452,6 +453,7 @@ internal fun AcpChatBackend.run(
             resolveDirectory(selectedDirectory(state(id).transcript.conversation),
                 checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" })
             val existing = executor.client?.takeIf { it.isOpen }
+            if (requiredClient != null && existing !== requiredClient) return@launch
             val client = existing ?: connect(id, executor)
             if (existing != null && executor.sharedAgy == null &&
                 !state(id).transcript.provider.usesManagedAgyAccount &&
@@ -575,6 +577,8 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
     val conversation = record.conversation
     if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
     val revision = ++executor.connectionRevision
+    // Drop only the previous connection's command catalog, before any NEW/LOAD/RESUME events.
+    change(id) { it.copy(connected = false, transcript = it.transcript.withoutCommandCatalog()) }
     executor.feedbackJob?.cancel()
     executor.sharedAgy = shared
     shared?.members?.set(id, executor to revision)

@@ -106,7 +106,10 @@ internal suspend fun AcpChatBackend.agyWirePrompt(id: String, text: String): Str
     return expansion.expand(text, nativeCommands(), plugins)
 }
 
-internal fun AcpChatBackend.sendImpl(id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {}): Boolean {
+internal fun AcpChatBackend.sendImpl(
+    id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {},
+    compactClient: AcpClient? = null, compactSession: String = "",
+): Boolean {
     val optimisticUser = ChatMessage(
         conversationId = id,
         role = MessageRole.USER,
@@ -123,6 +126,7 @@ internal fun AcpChatBackend.sendImpl(id: String, text: String, attachments: List
     return run(
         id = id,
         generating = true,
+        requiredClient = compactClient,
         onNotSent = onNotSent,
         onStarted = {
             change(id, persist = false) {
@@ -148,7 +152,7 @@ internal fun AcpChatBackend.sendImpl(id: String, text: String, attachments: List
         }
     ) { executor, client, retained ->
     val current = state(id).transcript
-    val wireText = if (current.provider.id == "agy") agyWirePrompt(id, text) else text
+    val wireText = if (compactClient == null && current.provider.id == "agy") agyWirePrompt(id, text) else text
     val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
     val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(runtime, it, client.capabilities) } }
     val embedded = if (client.capabilities.obj("promptCapabilities")?.get("embeddedContext") == JsonPrimitive(true)) {
@@ -273,7 +277,7 @@ internal fun AcpChatBackend.sendImpl(id: String, text: String, attachments: List
         attachments = prepared.map { if (it.path.isBlank()) it else it.copy(base64 = null) }
     )
     val checkpointStorage = ProjectCheckpoints.storageScope(runtimeForSession(id)?.id ?: "unavailable")
-    val checkpointEligible = !AuthPreferences.isRemoteEndpoint() &&
+    val checkpointEligible = compactClient == null && !AuthPreferences.isRemoteEndpoint() &&
         ProjectCheckpoints.mayCheckpoint(current.conversation.workspaceUri, checkpointStorage)
     val checkpointUser = if (checkpointEligible) {
         ProjectCheckpoints.beforeTurn(current.conversation.agent, id, current.conversation.workspaceUri,
@@ -283,6 +287,12 @@ internal fun AcpChatBackend.sendImpl(id: String, text: String, attachments: List
     currentCoroutineContext().ensureActive()
     checkAccount(id)
     executionUnavailable(id)?.let { error(it) }
+    // No fallback to an ordinary prompt if the provider withdrew the command during preparation.
+    if (compactClient != null && (client !== compactClient || !client.isOpen ||
+            state(id).transcript.compactCommand(compactSession) != text ||
+            blocks != compactPromptBlocks() ||
+            state(id).approvals.isNotEmpty() || state(id).elicitations.isNotEmpty() ||
+            executor.cancel?.isActive == true)) return@run
     change(id, persist = true) {
         val conversation = it.transcript.conversation
         val withoutOptimistic = it.transcript.messages.filterNot { message -> message.id in optimisticIds }

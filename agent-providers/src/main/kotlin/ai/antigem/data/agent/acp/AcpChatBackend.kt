@@ -650,6 +650,18 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         onNotSent: (String) -> Unit,
     ): Boolean = sendPromptWithReceiptImpl(conversationId, content, attachments, onNotSent)
 
+    /** ACP v1: invoke the advertised command in this live root session, never as a steer or resumed draft. */
+    fun requestContextCompaction(id: String, nativeId: String, onNotSent: (String) -> Unit): Boolean {
+        val state = stateOrNull(id) ?: return false
+        val executor = executors[id] ?: return false
+        val client = executor.client?.takeIf { it.isOpen } ?: return false
+        val command = state.transcript.compactCommand(nativeId) ?: return false
+        if (!state.connected || state.connecting || state.busy || state.generating || state.approvals.isNotEmpty() ||
+            state.elicitations.isNotEmpty() || executor.cancel?.isActive == true || controls(id)?.canSend != true ||
+            state.transcript.messages.none { it.role == MessageRole.USER }) return false
+        return sendImpl(id, command, emptyList(), onNotSent, client, nativeId)
+    }
+
     /** Explicit read-only inspection. Never opens/prompts a child session. */
     suspend fun inspectAgyNativeChildren(id: String, childId: String? = null): AgyNativeChildSnapshot =
         inspectAgyNativeChildrenImpl(id, childId)
