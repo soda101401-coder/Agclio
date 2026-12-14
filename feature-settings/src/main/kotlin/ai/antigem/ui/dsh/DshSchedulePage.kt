@@ -22,7 +22,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -95,7 +95,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
         scope.launch {
             loading = true
             backend.refreshSchedules()
-                .onFailure { feedback = (it.message ?: "读取定时任务失败") to false }
+                .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_schedule_read_failed)) to false }
             loading = false
         }
     }
@@ -108,14 +108,14 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
         if (!connected) {
             DshNotConnectedCard(
                 backend = backend,
-                subtitle = "定时任务需要连接到本地或远程 DSH 引擎后才能查看与管理。",
+                subtitle = stringResource(R.string.agclio_dsh_schedule_connect_first),
                 fullWidthButton = true
             )
             return@SettingsPageBody
         }
 
         DsButton(
-            text = "新建定时任务",
+            text = stringResource(R.string.agclio_dsh_schedule_new),
             leadingIcon = Icons.Outlined.Add,
             onClick = { showCreateDialog = true },
             modifier = Modifier.fillMaxWidth()
@@ -128,29 +128,29 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                 text = msg,
                 icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                actionLabel = "关闭",
+                actionLabel = stringResource(R.string.agclio_dsh_schedule_close),
                 onAction = { feedback = null }
             )
         }
 
         if (loading && schedules.isEmpty()) {
-            DsLoadingRow("正在读取 DSH 定时任务…")
+            DsLoadingRow(stringResource(R.string.agclio_dsh_schedule_loading))
         } else if (schedules.isEmpty()) {
             DsEmptyState(
                 icon = DsRoundedIcons.Notifications,
-                title = "暂无定时任务",
-                subtitle = "可配置每天、周期、延迟单次或 Cron 定时触发提示词，自动向指定或新建会话投递执行结果。",
-                actionLabel = "新建定时任务",
+                title = stringResource(R.string.agclio_dsh_schedule_empty),
+                subtitle = stringResource(R.string.agclio_dsh_schedule_empty_detail),
+                actionLabel = stringResource(R.string.agclio_dsh_schedule_new),
                 onAction = { showCreateDialog = true }
             )
         } else {
             schedules.forEach { entry ->
                 val isBusy = busyId == entry.id
                 val statusLabel = when {
-                    entry.executionActive -> "执行中"
-                    entry.isActive -> "已启用"
-                    entry.isPaused -> "已暂停"
-                    else -> "已结束"
+                    entry.executionActive -> stringResource(R.string.agclio_dsh_schedule_running)
+                    entry.isActive -> stringResource(R.string.agclio_dsh_schedule_active)
+                    entry.isPaused -> stringResource(R.string.agclio_dsh_schedule_paused)
+                    else -> stringResource(R.string.agclio_dsh_schedule_ended)
                 }
                 val statusTone = when {
                     entry.executionActive || entry.isActive -> DsStatusTone.SUCCESS
@@ -173,28 +173,10 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                 Text(
                                     text = entry.title,
                                     style = AgclioDesign.typography.rowTitle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 DsStatusPill(label = statusLabel, tone = statusTone)
                             }
-                            val targetDesc = if (entry.targetKind == "session" && !entry.targetSessionId.isNullOrBlank()) {
-                                "投递到会话 ${entry.targetSessionId!!.take(8)}"
-                            } else {
-                                "投递到新会话"
-                            }
-                            Text(
-                                text = listOfNotNull(
-                                    entry.summary.takeIf { it.isNotBlank() },
-                                    targetDesc,
-                                    entry.lastDeliveredAt?.takeIf { it.isNotBlank() }?.let { "上次执行：$it" }
-                                ).joinToString(" · "),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                         if (!entry.isEnded) {
                             DsSwitch(
@@ -205,15 +187,30 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                         busyId = entry.id
                                         backend.setScheduleActive(entry.id, enabled, entry.updatedAt)
                                             .onSuccess {
-                                                feedback = (if (enabled) "已启用「${entry.title}」" else "已暂停「${entry.title}」") to true
+                                                feedback = context.getString(if (enabled) R.string.agclio_dsh_schedule_enabled_title else R.string.agclio_dsh_schedule_paused_title, entry.title) to true
                                             }
-                                            .onFailure { feedback = (it.message ?: "更新状态失败") to false }
+                                            .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_schedule_status_failed)) to false }
                                         busyId = null
                                     }
                                 }
                             )
                         }
                     }
+
+                    val targetDesc = if (entry.targetKind == "session" && !entry.targetSessionId.isNullOrBlank()) {
+                        stringResource(R.string.agclio_dsh_schedule_session_target, entry.targetSessionId!!.take(8))
+                    } else {
+                        stringResource(R.string.agclio_dsh_schedule_new_chat)
+                    }
+                    Text(
+                        text = listOfNotNull(
+                            entry.summary.takeIf { it.isNotBlank() },
+                            targetDesc,
+                            entry.lastDeliveredAt?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.agclio_dsh_schedule_last_run, it) }
+                        ).joinToString(" · "),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
 
                     if (entry.prompt.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -236,7 +233,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                         Box {
                             DsIconButton(
                                 icon = DsRoundedIcons.More,
-                                label = "更多操作",
+                                label = stringResource(R.string.agclio_dsh_schedule_more),
                                 enabled = !isBusy,
                                 onClick = { schedMenuOpen = true }
                             )
@@ -246,7 +243,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                 fitContent = true
                             ) {
                                 DsActionItem(
-                                    text = { Text("立即执行") },
+                                    text = { Text(stringResource(R.string.agclio_dsh_schedule_run_now)) },
                                     leadingIcon = { Icon(DsRoundedIcons.Play, contentDescription = null) },
                                     enabled = !isBusy && !entry.executionActive,
                                     onClick = {
@@ -254,14 +251,14 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                         scope.launch {
                                             busyId = entry.id
                                             backend.runScheduleNow(entry.id)
-                                                .onSuccess { feedback = "已触发「${entry.title}」立即执行" to true }
-                                                .onFailure { feedback = (it.message ?: "触发执行失败") to false }
+                                                .onSuccess { feedback = context.getString(R.string.agclio_dsh_schedule_triggered, entry.title) to true }
+                                                .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_schedule_trigger_failed)) to false }
                                             busyId = null
                                         }
                                     }
                                 )
                                 DsActionItem(
-                                    text = { Text(if (isHistoryExpanded) "收起记录" else "投递记录") },
+                                    text = { Text(if (isHistoryExpanded) stringResource(R.string.agclio_dsh_schedule_hide_history) else stringResource(R.string.agclio_dsh_schedule_history)) },
                                     leadingIcon = { Icon(DsRoundedIcons.History, contentDescription = null) },
                                     onClick = {
                                         schedMenuOpen = false
@@ -273,7 +270,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                                 historyLoadingId = entry.id
                                                 backend.scheduleHistory(entry.id, limit = 10)
                                                     .onSuccess { list -> historyMap = historyMap + (entry.id to list) }
-                                                    .onFailure { feedback = (it.message ?: "读取投递记录失败") to false }
+                                                    .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_schedule_history_failed)) to false }
                                                 if (historyLoadingId == entry.id) historyLoadingId = null
                                             }
                                         }
@@ -281,7 +278,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                 )
                                 DsHairlineDivider()
                                 DsActionItem(
-                                    text = { Text("删除定时任务") },
+                                    text = { Text(stringResource(R.string.agclio_dsh_schedule_delete)) },
                                     leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
                                     destructive = true,
                                     enabled = !isBusy,
@@ -311,9 +308,9 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                             label = "dsh_schedule_history"
                         ) { phase ->
                             when (phase) {
-                                0 -> DsLoadingRow("正在读取投递记录…")
+                                0 -> DsLoadingRow(stringResource(R.string.agclio_dsh_schedule_history_loading))
                                 1 -> Text(
-                                    text = "暂无投递记录",
+                                    text = stringResource(R.string.agclio_dsh_schedule_history_empty),
                                     style = AgclioDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -322,12 +319,10 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                         Text(
                                             text = listOfNotNull(
                                                 d.deliveredAt.takeIf { it.isNotBlank() } ?: d.scheduledAt.takeIf { it.isNotBlank() },
-                                                d.targetSessionId.takeIf { it.isNotBlank() }?.let { "会话 ${it.take(8)}" }
+                                                d.targetSessionId.takeIf { it.isNotBlank() }?.let { stringResource(R.string.agclio_dsh_schedule_chat_id, it.take(8)) }
                                             ).joinToString(" · "),
                                             style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -340,7 +335,6 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
         if (endedCount > 0) {
             DsDangerRow(
                 label = stringResource(R.string.dsh_schedule_cleanup_action),
-                detail = "需确认",
                 icon = DsRoundedIcons.Delete,
                 enabled = busyId == null,
                 onClick = { confirmCleanup = true }
@@ -363,9 +357,9 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                         timing = timing,
                         targetSessionId = targetSessionId
                     ).onSuccess {
-                        feedback = "已创建定时任务「$title」" to true
+                        feedback = context.getString(R.string.agclio_dsh_schedule_created, title) to true
                     }.onFailure {
-                        feedback = (it.message ?: "创建定时任务失败") to false
+                        feedback = (it.message ?: context.getString(R.string.agclio_dsh_schedule_create_failed)) to false
                     }
                     busyId = null
                 }
@@ -403,18 +397,18 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
 
     confirmDelete?.let { entry ->
         DsConfirmDialog(
-            title = "删除定时任务",
-            message = "确定要删除定时任务「${entry.title}」吗？删除后将不再触发。",
-            confirmLabel = "删除",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_dsh_schedule_delete),
+            message = stringResource(R.string.agclio_dsh_schedule_delete_warning, entry.title),
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
                 confirmDelete = null
                 scope.launch {
                     busyId = entry.id
                     backend.deleteSchedule(entry.id, entry.updatedAt)
-                        .onSuccess { feedback = "已删除「${entry.title}」" to true }
-                        .onFailure { feedback = (it.message ?: "删除失败") to false }
+                        .onSuccess { feedback = context.getString(R.string.agclio_dsh_schedule_deleted, entry.title) to true }
+                        .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_schedule_delete_failed)) to false }
                     busyId = null
                 }
             },
@@ -439,21 +433,19 @@ private fun CreateDshScheduleDialog(
     var cronExpr by remember { mutableStateOf("0 9 * * 1-5") }
     var useCurrentSession by remember { mutableStateOf(false) }
 
-    val kinds = remember {
-        listOf(
-            DsSegmentOption("daily", "每天"),
-            DsSegmentOption("every", "周期"),
-            DsSegmentOption("after", "单次"),
+    val kinds = listOf(
+            DsSegmentOption("daily", stringResource(R.string.agclio_dsh_schedule_daily)),
+            DsSegmentOption("every", stringResource(R.string.agclio_dsh_schedule_interval)),
+            DsSegmentOption("after", stringResource(R.string.agclio_dsh_schedule_once)),
             DsSegmentOption("cron", "Cron")
-        )
-    }
+    )
 
     val tz = remember { TimeZone.getDefault().id.ifBlank { "Asia/Shanghai" } }
 
     DsConfirmDialog(
-        title = "新建定时任务",
-        confirmLabel = "创建",
-        dismissLabel = "取消",
+        title = stringResource(R.string.agclio_dsh_schedule_new),
+        confirmLabel = stringResource(R.string.agclio_dsh_schedule_create),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
         confirmEnabled = prompt.isNotBlank(),
         onDismiss = onDismiss,
         onConfirm = {
@@ -504,18 +496,18 @@ private fun CreateDshScheduleDialog(
                 DsTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = "任务名称（可选）",
-                    placeholder = "例如：每日热点简报",
+                    label = stringResource(R.string.agclio_dsh_schedule_name),
+                    placeholder = stringResource(R.string.agclio_dsh_schedule_name_example),
                     singleLine = true
                 )
                 DsTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
-                    label = "执行提示词",
-                    placeholder = "输入定时触发时发送给 DeepSeek 的指令…",
+                    label = stringResource(R.string.agclio_dsh_schedule_prompt),
+                    placeholder = stringResource(R.string.agclio_dsh_schedule_prompt_example),
                     singleLine = false
                 )
-                DsSlidingSelector(
+                DsAdaptiveSlidingSelector(
                     options = kinds,
                     selected = kind,
                     onSelect = { kind = it },
@@ -532,28 +524,28 @@ private fun CreateDshScheduleDialog(
                         "daily" -> DsTextField(
                             value = dailyTime,
                             onValueChange = { dailyTime = it },
-                            label = "每天执行时间 (HH:mm)",
+                            label = stringResource(R.string.agclio_dsh_schedule_time),
                             placeholder = "09:00",
                             singleLine = true
                         )
                         "every" -> DsTextField(
                             value = intervalMinutes,
                             onValueChange = { intervalMinutes = it.filter(Char::isDigit) },
-                            label = "间隔分钟数",
+                            label = stringResource(R.string.agclio_dsh_schedule_minutes),
                             placeholder = "60",
                             singleLine = true
                         )
                         "after" -> DsTextField(
                             value = afterMinutes,
                             onValueChange = { afterMinutes = it.filter(Char::isDigit) },
-                            label = "多少分钟后执行（单次）",
+                            label = stringResource(R.string.agclio_dsh_schedule_after_minutes),
                             placeholder = "10",
                             singleLine = true
                         )
                         "cron" -> DsTextField(
                             value = cronExpr,
                             onValueChange = { cronExpr = it },
-                            label = "Cron 表达式（5 段）",
+                            label = stringResource(R.string.agclio_dsh_schedule_cron_format),
                             placeholder = "0 9 * * 1-5",
                             singleLine = true
                         )
@@ -566,7 +558,7 @@ private fun CreateDshScheduleDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("投递到当前会话", style = AgclioDesign.typography.rowTitle)
+                            Text(stringResource(R.string.agclio_dsh_schedule_current_chat), style = AgclioDesign.typography.rowTitle)
                             Text(
                                 text = currentSessionTitle?.takeIf { it.isNotBlank() } ?: currentSessionId.take(8),
                                 style = AgclioDesign.typography.rowSubtitle,
