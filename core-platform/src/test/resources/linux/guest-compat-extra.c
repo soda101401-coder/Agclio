@@ -1,6 +1,6 @@
 /* Optional standalone Linux guest acceptance fixture. Not run at app startup.
  * Compile with: cc -O2 -pthread guest-compat-extra.c -o guest-compat-extra
- * Usage: guest-compat-extra [--ro-dir <readonly-dir>]
+ * Usage: guest-compat-extra [--ro-dir <readonly-dir>] [--bind-dir <empty-dir>]
  * Reports each compatibility area individually as <name>=<status>.
  */
 #define _GNU_SOURCE
@@ -79,22 +79,31 @@ static int read_first_byte(int fd, char *out) {
     return n == 1 ? 0 : -1;
 }
 
-static void probe_scoped_hardlink(const char *base_dir) {
+static void probe_scoped_hardlink(const char *base_dir, const char *key) {
 #ifndef SYS_openat2
     (void)base_dir;
-    report_str("openat2-hardlink", "enosys");
+    report_str(key, "enosys");
 #else
     const char *result = "failed:setup";
     int dir = open(base_dir, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
     if (dir < 0) {
-        report_str("openat2-hardlink", result);
+        report_str(key, result);
         return;
     }
     struct stat original;
     if (create_file(dir, "one", "H", 1) ||
-        fstatat(dir, "one", &original, 0) ||
-        linkat(dir, "one", dir, "two", 0) ||
+        fstatat(dir, "one", &original, 0)) goto done;
+    struct open_how plain = {.flags = O_RDONLY | O_CLOEXEC, .resolve = RESOLVE_BENEATH};
+    int initial = (int)syscall(SYS_openat2, dir, "one", &plain, sizeof(plain));
+    if (initial < 0) {
+        result = errno == ENOSYS ? "enosys" : "failed:plain_beneath";
+        goto done;
+    }
+    close(initial);
+    result = "failed:link";
+    if (linkat(dir, "one", dir, "two", 0) ||
         symlinkat("one", dir, "real-link")) goto done;
+    result = "failed:unlink";
 
     const uint64_t scopes[] = {RESOLVE_NO_SYMLINKS, RESOLVE_BENEATH,
                                RESOLVE_IN_ROOT, RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS};
@@ -134,6 +143,21 @@ static void probe_scoped_hardlink(const char *base_dir) {
         if (fd >= 0) close(fd);
         goto done;
     }
+    /* Even a verified store member cannot make an absolute BENEATH
+     * request valid. Use a real target so ENOENT cannot mask a bypass. */
+    char absolute[PATH_MAX];
+    int n = snprintf(absolute, sizeof(absolute), "%s/one", base_dir);
+    result = "failed:absolute_beneath";
+    if (n < 0 || (size_t)n >= sizeof(absolute)) goto done;
+    if (absolute[0] == '/') {
+        how.resolve = RESOLVE_BENEATH;
+        fd = (int)syscall(SYS_openat2, dir, absolute, &how, sizeof(how));
+        if (fd >= 0 || errno != EXDEV) {
+            if (fd >= 0) close(fd);
+            goto done;
+        }
+    }
+    how.resolve = RESOLVE_NO_SYMLINKS;
     how.flags = O_CREAT | O_EXCL | O_WRONLY;
     fd = (int)syscall(SYS_openat2, dir, "one", &how, sizeof(how));
     result = fd < 0 && errno == EEXIST ? "available" : "failed:exclusive";
@@ -143,7 +167,7 @@ done:
     unlinkat(dir, "two", 0);
     unlinkat(dir, "one", 0);
     close(dir);
-    report_str("openat2-hardlink", result);
+    report_str(key, result);
 #endif
 }
 
@@ -706,12 +730,14 @@ static void probe_page_16k_extra(const char *base_dir) {
 
 int main(int argc, char **argv) {
     alarm(30);
-    const char *ro_dir = NULL;
+    const char *ro_dir = NULL, *bind_dir = NULL;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--ro-dir") == 0 && i + 1 < argc) {
             ro_dir = argv[++i];
+        } else if (strcmp(argv[i], "--bind-dir") == 0 && i + 1 < argc) {
+            bind_dir = argv[++i];
         } else {
-            fprintf(stderr, "Usage: %s [--ro-dir <readonly-dir>]\n", argv[0]);
+            fprintf(stderr, "Usage: %s [--ro-dir <readonly-dir>] [--bind-dir <empty-dir>]\n", argv[0]);
             return 2;
         }
     }
@@ -723,7 +749,17 @@ int main(int argc, char **argv) {
     }
 
     probe_openat2(base_dir);
-    probe_scoped_hardlink(base_dir);
+    probe_scoped_hardlink(base_dir, "openat2-hardlink");
+    if (bind_dir && *bind_dir) {
+        char project[PATH_MAX];
+        int n = snprintf(project, sizeof(project), "%s/agclio-scope-XXXXXX", bind_dir);
+        if (n < 0 || (size_t)n >= sizeof(project) || !mkdtemp(project)) {
+            report_str("openat2-project-hardlink", "failed:mkdtemp");
+        } else {
+            probe_scoped_hardlink(project, "openat2-project-hardlink");
+            if (rmdir(project)) report_str("openat2-project-cleanup", "failed:cleanup");
+        }
+    }
     probe_ro_mount(ro_dir);
     probe_sysv_sem();
     probe_page_16k_extra(base_dir);

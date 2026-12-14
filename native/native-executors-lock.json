@@ -23,6 +23,10 @@
       {
         "file": "0004-fix-ro-mount-rdonly-creat-and-bind-boundary.patch",
         "sha256": "972e57f67fa1a77c2686bfcebfeea9eb2b741950e1677a9d43ae3f9fe97eafaf"
+      },
+      {
+        "file": "0005-open-scoped-hardlink-members.patch",
+        "sha256": "74eebcdfa70d2d14884f575587bada4b6258cd1f40b1184d6df25fe002d9e00f"
       }
     ]
   },

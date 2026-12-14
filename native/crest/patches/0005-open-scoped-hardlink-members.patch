@@ -1,0 +1,196 @@
+diff --git a/include/cng/l2s.h b/include/cng/l2s.h
+--- a/include/cng/l2s.h
++++ b/include/cng/l2s.h
+@@ -58,6 +58,10 @@
+  * refuses link(2) then reports that refusal to the guest verbatim, rather than
+  * silently substituting symlinks + hidden backing files for its hardlinks. */
+ extern int cng_g_l2s;
++
++/* Only the active store's canonical regular-file members qualify. */
++int cng_l2s_store_target(const char *target);
++long cng_l2s_open_store(const char *target, long flags);
+
+ /* CNG_L2S_FORCE=1 in the environment: route every linkat through the emulation
+  * without trying the real hardlink first. Test aid for hosts whose filesystem
+diff --git a/include/cng/monitor.h b/include/cng/monitor.h
+--- a/include/cng/monitor.h
++++ b/include/cng/monitor.h
+@@ -391,6 +391,7 @@
+     long dotdot_err;            /* that verdict, kept apart from `err` because
+                                  * it is the only one a caller acts on rather
+                                  * than letting the kernel re-derive it */
++    unsigned store_leaf : 1;    /* scoped final component is a store member */
+     unsigned track_mount : 1;   /* record resolved guest mount in `mount` */
+     unsigned has_mount : 1;     /* set when `mount` was populated */
+     int mount;                  /* mount_of(canon) before any l2s backing hop */
+diff --git a/src/monitor/l2s.c b/src/monitor/l2s.c
+--- a/src/monitor/l2s.c
++++ b/src/monitor/l2s.c
+@@ -320,6 +320,50 @@
+     }
+     sys_close((int)fd);
+     return found;
++}
++
++/* A scoped open must never accept a basename match, a stale prefix,
++ * or a path containing a traversal. Do not heal guest symlinks here. */
++int cng_l2s_store_target(const char *target) {
++    if (!cng_g_l2s || !cng_g_fs || target[0] != '/')
++        return 0;
++    char root[CNG_PATH_MAX];
++    size_t n = cng_fs_rootfs(root, sizeof root);
++    return n && n < sizeof root && !strncmp(target, root, n) &&
++           !strncmp(target + n, "/.l2s/", 6) &&
++           parse_data_exact(target + n + 6, 0);
++}
++
++long cng_l2s_open_store(const char *target, long flags) {
++    unsigned long long ino;
++    if (!cng_l2s_store_target(target) ||
++        !parse_data_exact(l2s_basename(target), &ino))
++        return -EXDEV;
++    long fd = cng_pin_open(target, CNG_O_PATH | CNG_O_NOFOLLOW | CNG_O_CLOEXEC, 0);
++    if (fd < 0)
++        return fd;
++    char st[ST_SIZE], dir[CNG_PATH_MAX];
++    unsigned long count = 0;
++    l2s_dirname(target, dir, sizeof dir);
++    long result = -EXDEV;
++    if (!sys_fstat((int)fd, st) && is_reg(st) &&
++        *(unsigned long long *)(st + ST_INO_OFF) == ino &&
++        !find_marker(dir, ino, &count) && count) {
++        if ((flags & (CNG_O_CREAT | CNG_O_EXCL)) == (CNG_O_CREAT | CNG_O_EXCL))
++            result = -EEXIST;
++        else if (flags & CNG_O_DIRECTORY)
++            result = -ENOTDIR;
++        else {
++            /* Only reopen the verified inode. Never recreate a removed
++             * backing or truncate a replacement by looking it up again. */
++            char path[40];
++            cng_snprintf(path, sizeof path, "/proc/self/fd/%d", (int)fd);
++            result = sys_openat(CNG_AT_FDCWD, path,
++                                flags & ~(long)(CNG_O_NOFOLLOW | CNG_O_CREAT), 0);
++        }
++    }
++    sys_close((int)fd);
++    return result;
+ }
+
+ /* ---- marker locking ----------------------------------------------------- */
+diff --git a/src/monitor/dispatch.c b/src/monitor/dispatch.c
+--- a/src/monitor/dispatch.c
++++ b/src/monitor/dispatch.c
+@@ -1569,6 +1569,14 @@
+         if (n <= 0)
+             continue; /* not a symlink, or missing */
+         link[n] = '\0';
++        /* The guest has reached a file inside the scope. Its physical
++         * store path is metadata, never another component to resolve. */
++        if (scoped && last && !want_dir && cng_l2s_store_target(link)) {
++            if (xdev_hit(lim, start, canon))
++                return lim->err;
++            lim->store_leaf = 1;
++            return cng_strlcpy(out, host, outsz) < outsz ? 0 : -ENAMETOOLONG;
++        }
+         if (lim && (lim->no_symlinks || (lim->track_mount && !l2s_hopped))) {
+             /* ...unless the link is the l2s emulation's own, which to the
+              * guest is a regular file and not a symlink at all: refusing it
+@@ -3341,6 +3349,49 @@
+  * Returns the syscall result. */
+ static long how_precheck(const struct cng_open_how *how);
+
++/* Preserve the original directory and every resolve bit while pinning
++ * the last component. A refused parent, an absolute BENEATH request, or
++ * an ordinary symlink must keep the kernel's own result. */
++static long scoped_leaf_open(long dirfd, long path,
++                             const struct cng_open_how *how) {
++    long flags = (long)how->flags;
++    int eligible = cng_g_l2s && !(how->resolve & CNG_RESOLVE_CACHED) &&
++                   !(flags & CNG_O_DIRECTORY) &&
++                   (flags & (CNG_O_CREAT | CNG_O_EXCL)) != (CNG_O_CREAT | CNG_O_EXCL);
++    /* IN_ROOT would reinterpret the absolute store name under dirfd.
++     * Catch it before a potentially creating or truncating lookup. */
++    int first = eligible && (how->resolve & CNG_RESOLVE_IN_ROOT);
++    long r = -EXDEV;
++    if (!first) {
++        r = cng_syscall6(dirfd, path, (long)how, (long)sizeof *how, 0, 0,
++                         __NR_openat2);
++        if (!eligible || (r != -EXDEV && r != -ELOOP &&
++            !(r >= 0 && (flags & CNG_O_PATH) && (flags & CNG_O_NOFOLLOW))))
++            return r;
++    }
++    struct cng_open_how probe = *how;
++    probe.flags = CNG_O_PATH | CNG_O_NOFOLLOW | CNG_O_CLOEXEC;
++    probe.mode = 0;
++    long leaf = r >= 0 ? r : cng_syscall6(dirfd, path, (long)&probe,
++                                           (long)sizeof probe, 0, 0, __NR_openat2);
++    if (leaf >= 0) {
++        char link[CNG_PATH_MAX];
++        long n = sys_readlinkat((int)leaf, "", link, sizeof link);
++        if (n > 0 && (size_t)n < sizeof link) {
++            link[n] = 0;
++            if (cng_l2s_store_target(link)) {
++                sys_close((int)leaf);
++                long invalid = how_precheck(how);
++                return invalid ? invalid : cng_l2s_open_store(link, flags);
++            }
++        }
++        if (r < 0)
++            sys_close((int)leaf);
++    }
++    return first ? cng_syscall6(dirfd, path, (long)how, (long)sizeof *how,
++                                0, 0, __NR_openat2) : r;
++}
++
+ static long openat2_scoped(long dirfd, long path,
+                            const struct cng_open_how *how) {
+     char hdir[CNG_PATH_MAX];
+@@ -3373,8 +3424,7 @@
+                           ((oflags & CNG_O_EXCL) ? CNG_O_NOFOLLOW
+                                                  : (oflags & CNG_O_NOFOLLOW));
+             probe.mode = 0;
+-            long e = cng_syscall6(dirfd, path, (long)&probe, (long)sizeof probe,
+-                                  0, 0, __NR_openat2);
++            long e = scoped_leaf_open(dirfd, path, &probe);
+             if (e < 0)
+                 return e == -ENOENT ? -EROFS : e;
+             char st[STAT_BUF_SIZE];
+@@ -3401,8 +3451,7 @@
+              * the number would trap. */
+             probe.flags = CNG_O_PATH | CNG_O_CLOEXEC | (oflags & CNG_O_NOFOLLOW);
+             probe.mode = 0;
+-            long e = cng_syscall6(dirfd, path, (long)&probe, (long)sizeof probe,
+-                                  0, 0, __NR_openat2);
++            long e = scoped_leaf_open(dirfd, path, &probe);
+             if (e < 0)
+                 return e; /* the lookup's own error: ENOENT, ENOTDIR, ELOOP... */
+             sys_close((int)e);
+@@ -3429,8 +3478,7 @@
+         cng_note_blocked(__NR_openat2);
+         return -ENOSYS;
+     }
+-    long r = cng_syscall6(dirfd, path, (long)use_how, (long)sizeof *use_how,
+-                          0, 0, __NR_openat2);
++    long r = scoped_leaf_open(dirfd, path, use_how);
+     if (r >= 0 && have_dir && !cng_g_no_proc && !strncmp(hdir, "/proc", 5) &&
+         (!hdir[5] || hdir[5] == '/')) {
+         char land[CNG_PATH_MAX];
+@@ -4892,6 +4940,18 @@
+                 how.mode = 0;
+             }
+         }
++        if (lim.store_leaf) {
++            if (resolve & CNG_RESOLVE_CACHED)
++                return -EAGAIN;
++            char target[CNG_PATH_MAX];
++            long n = cng_pin_readlink(p, target, sizeof target);
++            if (n < 0)
++                return n;
++            if ((size_t)n >= sizeof target)
++                return -ENAMETOOLONG;
++            target[n] = 0;
++            return cng_l2s_open_store(target, oflags);
++        }
+         if (emul) {
+             /* Every resolve bit is answered — RESOLVE_CACHED by how_validate,
+              * the rest by the walk — and how_validate has refused whatever

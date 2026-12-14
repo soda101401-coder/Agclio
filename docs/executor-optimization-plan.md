@@ -8,7 +8,7 @@
 
 | 目标执行器 | 补丁/优化领域 | 解决的具体问题 | 对应验证探针 |
 | --- | --- | --- | --- |
-| Crest & Burrow | `openat2` 解析标志与 `O_TMPFILE` 处理 | 验证 `RESOLVE_BENEATH`、`RESOLVE_IN_ROOT`、`RESOLVE_NO_SYMLINKS`、`RESOLVE_NO_MAGICLINKS`、扩展 `open_how` 校验（尾部零填充放行、非零返回 `E2BIG`）以及 `O_TMPFILE` 语义/明确 `EOPNOTSUPP` 语义，Burrow 对带 resolve 标志的请求仍返回 ENOSYS，单独记录兼容性限制 | `guest-compat-extra.c` (`compat.openat2`, `compat.openat2-tmpfile`) |
+| Crest & Burrow | `openat2` 解析标志与 `O_TMPFILE` 处理 | 验证 `RESOLVE_BENEATH`、`RESOLVE_IN_ROOT`、`RESOLVE_NO_SYMLINKS`、`RESOLVE_NO_MAGICLINKS`、扩展 `open_how` 校验（尾部零填充放行、非零返回 `E2BIG`）以及 `O_TMPFILE` 语义/明确 `EOPNOTSUPP` 语义，逐项记录受限硬链接打开和越界拒绝结果 | `guest-compat-extra.c` (`compat.openat2`, `compat.openat2-tmpfile`) |
 | Crest & Burrow | 只读挂载（RO bind/mount）强制语义 | 拦截对只读目录的 `open(O_WRONLY|O_CREAT)`、`unlink`、`chmod`、`rename` 并返回 `EROFS`，同时确保对既有文件的 `open(O_RDONLY)` 与 `open(O_RDONLY|O_CREAT)` 正常放行 | `guest-compat-extra.c` (`compat.ro-mount`) |
 | Crest & Burrow | SysV 信号量与跨进程 IPC | 验证 `semget`/`semctl(SETVAL/IPC_RMID)` 与跨 `fork()` 的 `semop` 同步，配合已有 POSIX/SysV SHM、futex、memfd、Unix Socket 探针覆盖完整 IPC 矩阵 | `guest-compat-extra.c` (`compat.sysv-sem`) + `guest-ipc-probe.c` |
 | Crest & Burrow | Android 16 KB 页大小与内存映射几何 | 除 `AT_PAGESZ` / `dlopen` / TLS 外，补充验证 `mremap(MREMAP_MAYMOVE)`、`madvise(MADV_DONTNEED)` 匿名页清零与 `mmap` 非整页尾部零填充，确保 16 KB 设备与 Android 17 无对齐异常 | `guest-compat-extra.c` (`compat.page-16k-extra`) + `guest-page-probe.c` |
@@ -94,3 +94,9 @@ sh /tmp/agclio-probes/guest-executor-suite.sh \
      - 在 16 KB 页大小真机上确认 `page_size == 16384` 且 `page.mapping-tls-dynamic=pass`、`compat.page-16k-extra=pass`。
 3. **Android 侧独立复核**：
    - 执行完硬链接探针后，在 Android 宿主机侧对 `--bind-dir` 做 `lstat` 核查，确认无残留 `.l2s` backing 且普通文件未被静默转换为符号链接。
+
+### 三执行器相对路径回归
+
+PRoot、Crest 和 Burrow 使用相同的 `guest-executor-suite.sh` 参数，`--bind-dir` 指向可写项目挂载下的独立空目录。对比 `compat.openat2-hardlink` 和 `compat.openat2-project-hardlink`。两个目录均先打开普通文件，再检查双成员、删除别名后的单成员、受限打开、inode、链接计数、内容、真实符号链接拒绝及独占创建。只有两项均为 pass 才能确认这一项一致。另保留 `compat.openat2` 对上级路径和逃逸链接的检查。
+
+Crest 0005 的设备验收要覆盖内核直接解析和设置 `CNG_OPENAT2_DENY=1` 后的模拟解析。确认普通绝对链接仍被 BENEATH 拒绝，IN_ROOT 仍以目录描述符为根。同一设备核对 APK 的 Crest 0005 与 Burrow 0013 补丁哈希后再记录结果。

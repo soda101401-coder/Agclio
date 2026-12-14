@@ -331,15 +331,18 @@ PAGE_SIZE_VAL=""
 if [ ! -f "$SCRIPT_DIR/guest-compat-extra.c" ] || [ "$HAS_CC" -ne 1 ]; then
     emit_check "compat" "openat2" "missing"
     emit_check "compat" "openat2-hardlink" "missing"
+    if [ -n "$BIND_DIR" ]; then emit_check "compat" "openat2-project-hardlink" "missing"; fi
     emit_check "compat" "openat2-tmpfile" "missing"
     emit_check "compat" "ro-mount" "missing"
     emit_check "compat" "sysv-sem" "missing"
     emit_check "compat" "page-16k-extra" "missing"
 elif compile_c "$SCRIPT_DIR/guest-compat-extra.c" "$BIN_DIR/guest-compat-extra" -pthread; then
-    if [ -n "$RO_DIR" ]; then
-        "$BIN_DIR/guest-compat-extra" --ro-dir "$RO_DIR" >"$LOG_DIR/compat-extra.log" 2>&1
-    else
-        "$BIN_DIR/guest-compat-extra" >"$LOG_DIR/compat-extra.log" 2>&1
+    set --
+    if [ -n "$RO_DIR" ]; then set -- "$@" --ro-dir "$RO_DIR"; fi
+    if [ -n "$BIND_DIR" ]; then set -- "$@" --bind-dir "$BIND_DIR"; fi
+    "$BIN_DIR/guest-compat-extra" "$@" >"$LOG_DIR/compat-extra.log" 2>&1
+    if [ -n "$BIND_DIR" ] && ! grep -q '^openat2-project-hardlink=' "$LOG_DIR/compat-extra.log"; then
+        emit_check "compat" "openat2-project-hardlink" "fail"
     fi
     while IFS= read -r line; do
         case "$line" in
@@ -356,6 +359,7 @@ elif compile_c "$SCRIPT_DIR/guest-compat-extra.c" "$BIN_DIR/guest-compat-extra" 
 else
     emit_check "compat" "openat2" "fail"
     emit_check "compat" "openat2-hardlink" "fail"
+    if [ -n "$BIND_DIR" ]; then emit_check "compat" "openat2-project-hardlink" "fail"; fi
     emit_check "compat" "openat2-tmpfile" "fail"
     emit_check "compat" "ro-mount" "fail"
     emit_check "compat" "sysv-sem" "fail"
