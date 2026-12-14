@@ -2,6 +2,9 @@ package ai.antigem.ui.codex
 import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexContextSettings
+import ai.antigem.data.agent.codex.readContextSettings
+import ai.antigem.data.agent.codex.writeContextSettings
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
@@ -24,6 +27,11 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     val scope = rememberCoroutineScope()
     var features by remember { mutableStateOf<List<CodexChatBackend.NativeFeature>?>(null) }
     var policy by remember { mutableStateOf<CodexChatBackend.NativePolicy?>(null) }
+    var contextSettings by remember { mutableStateOf<CodexContextSettings?>(null) }
+    var contextWindowInput by remember { mutableStateOf("") }
+    var autoCompactInput by remember { mutableStateOf("") }
+    var contextMessage by remember { mutableStateOf<String?>(null) }
+    var contextMessageTone by remember { mutableStateOf(DsStatusTone.SUCCESS) }
     val operation = rememberSettingsOperation(backend)
     val busy by operation.busy
     var notice by remember { mutableStateOf<String?>(null) }
@@ -40,9 +48,113 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
             policy = null
             notice = listOfNotNull(notice, it.message).joinToString("\n")
         }
+        backend.readContextSettings(settingsTarget = settingsTarget).onSuccess { loaded ->
+            contextSettings = loaded
+            contextWindowInput = loaded.modelContextWindow?.toString().orEmpty()
+            autoCompactInput = loaded.autoCompactTokenLimit?.toString().orEmpty()
+        }
     }
     LaunchedEffect(backend) { reload() }
     SettingsPageBody {
+        SettingsSection(
+            title = "上下文容量与自动压缩",
+            footer = "对应 Codex config.toml 的 model_context_window 与 model_auto_compact_token_limit，留空表示使用模型默认值。"
+        ) {
+            SettingsContentCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DsTextField(
+                        value = contextWindowInput,
+                        onValueChange = { contextWindowInput = it.filter(Char::isDigit); contextMessage = null },
+                        label = "上下文容量上限（tokens，留空为默认）",
+                        placeholder = "例如 1000000",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("默认" to "", "200K" to "200000", "400K" to "400000", "1M" to "1000000").forEach { (label, raw) ->
+                            DsButton(
+                                text = label,
+                                kind = if (contextWindowInput == raw) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
+                                enabled = !busy,
+                                onClick = { contextWindowInput = raw; contextMessage = null },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    DsTextField(
+                        value = autoCompactInput,
+                        onValueChange = { autoCompactInput = it.filter(Char::isDigit); contextMessage = null },
+                        label = "自动压缩阈值（tokens，留空为默认约 90%）",
+                        placeholder = "例如 900000",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("默认" to "", "150K" to "150000", "300K" to "300000", "800K" to "800000").forEach { (label, raw) ->
+                            DsButton(
+                                text = label,
+                                kind = if (autoCompactInput == raw) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
+                                enabled = !busy,
+                                onClick = { autoCompactInput = raw; contextMessage = null },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    contextMessage?.let { DsHintBanner(text = it, tone = contextMessageTone) }
+                    DsActionPair(
+                        secondaryLabel = "恢复默认",
+                        primaryLabel = "保存配置",
+                        secondaryEnabled = !busy && (contextWindowInput.isNotEmpty() || autoCompactInput.isNotEmpty() ||
+                            contextSettings?.modelContextWindow != null || contextSettings?.autoCompactTokenLimit != null),
+                        primaryEnabled = !busy,
+                        onSecondary = {
+                            scope.launch {
+                                operation.run {
+                                    backend.writeContextSettings(null, null, settingsTarget)
+                                        .onSuccess { saved ->
+                                            contextSettings = saved
+                                            contextWindowInput = ""
+                                            autoCompactInput = ""
+                                            contextMessageTone = DsStatusTone.SUCCESS
+                                            contextMessage = "已恢复为模型默认值"
+                                        }
+                                        .onFailure { err ->
+                                            contextMessageTone = DsStatusTone.DANGER
+                                            contextMessage = err.message ?: "重置失败"
+                                        }
+                                }
+                            }
+                        },
+                        onPrimary = {
+                            val windowVal = contextWindowInput.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+                            val compactVal = autoCompactInput.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+                            scope.launch {
+                                operation.run {
+                                    backend.writeContextSettings(windowVal, compactVal, settingsTarget)
+                                        .onSuccess { saved ->
+                                            contextSettings = saved
+                                            contextWindowInput = saved.modelContextWindow?.toString().orEmpty()
+                                            autoCompactInput = saved.autoCompactTokenLimit?.toString().orEmpty()
+                                            contextMessageTone = DsStatusTone.SUCCESS
+                                            contextMessage = "已写入 Codex config.toml 并生效"
+                                        }
+                                        .onFailure { err ->
+                                            contextMessageTone = DsStatusTone.DANGER
+                                            contextMessage = err.message ?: "保存失败"
+                                        }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
         val betaFeatures = features.orEmpty().filter { it.stage == "beta" }
         SettingsSection(
             title = "实验功能",

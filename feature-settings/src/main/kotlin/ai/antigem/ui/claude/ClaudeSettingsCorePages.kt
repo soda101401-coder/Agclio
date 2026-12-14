@@ -64,6 +64,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 private val prettyJson = Json { prettyPrint = true }
 
@@ -499,6 +500,41 @@ internal fun AdvancedPage(deps: ClaudeSettingsDeps) {
             }
             if (!supported) Hint(stringResource(R.string.claude_system_ripgrep_custom))
             else if (!clean) Hint(stringResource(R.string.claude_system_ripgrep_unsaved))
+        }
+        val compactPct = ((env as? JsonObject)?.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") as? JsonPrimitive)?.content.orEmpty()
+        SettingsContentCard {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("自动压缩触发比例")
+                Hint("写入 settings.json 的 env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE，控制上下文占用达到多少百分比时自动压缩。")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("默认" to "", "60%" to "60", "75%" to "75", "85%" to "85").forEach { (label, value) ->
+                        DsButton(
+                            text = label,
+                            kind = if (compactPct == value) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
+                            enabled = (env == null || env is JsonObject) && clean && error == null,
+                            onClick = {
+                                val nextEnv = buildJsonObject {
+                                    (env as? JsonObject)?.forEach { (k, v) ->
+                                        if (k != "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") put(k, v)
+                                    }
+                                    if (value.isNotEmpty()) put("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", JsonPrimitive(value))
+                                }
+                                val nextRoot = buildJsonObject {
+                                    snapshot.forEach { (k, v) ->
+                                        if (k != "env") put(k, v)
+                                    }
+                                    if (nextEnv.isNotEmpty()) put("env", nextEnv)
+                                }
+                                deps.config.saveSettings(nextRoot, if (value.isEmpty()) "已恢复默认自动压缩比例" else "自动压缩比例已设为 $label")
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
         }
     }
     error?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
