@@ -1,5 +1,8 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
+
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshToolTimingRow
 import ai.antigem.protocol.dsh.DshTrajectoryKind
@@ -80,8 +83,8 @@ internal fun DshTrajectoryDialog(
 
     val tabs = remember {
         listOf(
-            DsSegmentOption("trajectory", "执行轨迹"),
-            DsSegmentOption("ledger", "耗时账本")
+            DsSegmentOption("trajectory", stringResource(R.string.agclio_dsh_trajectory_trace)),
+            DsSegmentOption("ledger", stringResource(R.string.agclio_dsh_trajectory_timing))
         )
     }
 
@@ -98,12 +101,12 @@ internal fun DshTrajectoryDialog(
         ) {
             AgentSheetHeader(
                 agent = AgentKind.DSH,
-                title = "执行轨迹与耗时账本",
-                detail = if (snapshot.isEmpty) "暂无记录" else "${snapshot.records.size} 条记录",
+                title = stringResource(R.string.agclio_dsh_trajectory_screen_title),
+                detail = if (snapshot.isEmpty) stringResource(R.string.agclio_dsh_trajectory_empty) else stringResource(R.string.agclio_dsh_trajectory_records, snapshot.records.size),
                 actions = {
                     DsCircleIconButton(
                         icon = DsRoundedIcons.Close,
-                        contentDescription = "关闭",
+                        contentDescription = stringResource(R.string.accounts_ui_close),
                         onClick = onDismiss,
                         size = 36.dp,
                         iconSize = 18.dp
@@ -128,7 +131,7 @@ internal fun DshTrajectoryDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "当前会话暂无运行轨迹记录，发送消息后会自动记录每轮模型调用、工具执行与耗时账本。",
+                        text = stringResource(R.string.agclio_dsh_trajectory_empty_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -191,8 +194,8 @@ private fun TrajectoryTabContent(
     DsSearchField(
         value = searchQuery,
         onValueChange = onSearchChange,
-        placeholder = "搜索工具名、文本或错误信息…",
-        clearDescription = "清空搜索"
+        placeholder = stringResource(R.string.agclio_dsh_trajectory_search),
+        clearDescription = stringResource(R.string.agclio_dsh_trajectory_clear_search)
     )
 
     Row(
@@ -202,10 +205,10 @@ private fun TrajectoryTabContent(
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         val filters = listOf(
-            "all" to "全部 (${snapshot.records.size})",
-            "model" to "模型 (${snapshot.records.count { it.kind == DshTrajectoryKind.ASSISTANT || it.kind == DshTrajectoryKind.ERROR }})",
-            "tool" to "工具 (${snapshot.records.count { it.kind == DshTrajectoryKind.TOOL }})",
-            "error" to "错误 (${snapshot.records.count { it.isError }})"
+            "all" to stringResource(R.string.agclio_dsh_trajectory_filter_all, snapshot.records.size),
+            "model" to stringResource(R.string.agclio_dsh_trajectory_filter_model, snapshot.records.count { it.kind == DshTrajectoryKind.ASSISTANT || it.kind == DshTrajectoryKind.ERROR }),
+            "tool" to stringResource(R.string.agclio_dsh_trajectory_filter_tool, snapshot.records.count { it.kind == DshTrajectoryKind.TOOL }),
+            "error" to stringResource(R.string.agclio_dsh_trajectory_filter_error, snapshot.records.count { it.isError })
         )
         filters.forEach { (id, label) ->
             val selected = kindFilter == id
@@ -245,7 +248,7 @@ private fun TrajectoryTabContent(
     if (filtered.isEmpty()) {
         DsGroupedCard {
             Text(
-                text = "没有匹配当前筛选条件的轨迹记录。",
+                text = stringResource(R.string.agclio_dsh_trajectory_no_matches),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(AgclioDesign.spacing.lg)
@@ -257,7 +260,7 @@ private fun TrajectoryTabContent(
     val grouped = remember(filtered) { filtered.groupBy { it.turn }.toSortedMap() }
     grouped.forEach { (turn, rows) ->
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = "第 $turn 轮 · ${rows.size} 步")
+            DsSectionHeader(title = stringResource(R.string.agclio_dsh_trajectory_steps_in_turn, turn, rows.size))
             DsGroupedCard {
                 rows.forEachIndexed { index, rec ->
                     if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
@@ -291,12 +294,12 @@ private fun TrajectoryMiniTimelineCard(records: List<DshTrajectoryRecord>) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "时间线分布",
+                    text = stringResource(R.string.agclio_dsh_trajectory_timeline),
                     style = AgclioDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "活跃总计 ${formatDurationCompact(totalMs)}",
+                    text = stringResource(R.string.agclio_dsh_trajectory_active_time, formatDurationCompact(totalMs)),
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -327,9 +330,9 @@ private fun TrajectoryMiniTimelineCard(records: List<DshTrajectoryRecord>) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                TimelineLegendDot(AppColors.primary, "模型")
-                TimelineLegendDot(AppColors.warning, "工具")
-                TimelineLegendDot(AppColors.danger, "异常")
+                TimelineLegendDot(AppColors.primary, stringResource(R.string.agclio_dsh_trajectory_model))
+                TimelineLegendDot(AppColors.warning, stringResource(R.string.agclio_dsh_trajectory_tool))
+                TimelineLegendDot(AppColors.danger, stringResource(R.string.agclio_dsh_trajectory_error))
             }
         }
     }
@@ -358,13 +361,13 @@ private fun TrajectoryRecordRow(
     onClick: () -> Unit
 ) {
     val (kindLabel, tone) = when {
-        record.isError -> "异常" to DsStatusTone.DANGER
-        record.kind == DshTrajectoryKind.USER -> "用户" to DsStatusTone.NEUTRAL
-        record.kind == DshTrajectoryKind.CONTEXT -> "上下文" to DsStatusTone.NEUTRAL
-        record.kind == DshTrajectoryKind.ASSISTANT -> "模型" to DsStatusTone.SUCCESS
-        record.kind == DshTrajectoryKind.TOOL -> "工具" to DsStatusTone.WARNING
-        record.kind == DshTrajectoryKind.COMPACTED -> "压缩" to DsStatusTone.NEUTRAL
-        else -> "事件" to DsStatusTone.NEUTRAL
+        record.isError -> stringResource(R.string.agclio_dsh_trajectory_error) to DsStatusTone.DANGER
+        record.kind == DshTrajectoryKind.USER -> stringResource(R.string.agclio_dsh_trajectory_user) to DsStatusTone.NEUTRAL
+        record.kind == DshTrajectoryKind.CONTEXT -> stringResource(R.string.agclio_dsh_trajectory_context) to DsStatusTone.NEUTRAL
+        record.kind == DshTrajectoryKind.ASSISTANT -> stringResource(R.string.agclio_dsh_trajectory_model) to DsStatusTone.SUCCESS
+        record.kind == DshTrajectoryKind.TOOL -> stringResource(R.string.agclio_dsh_trajectory_tool) to DsStatusTone.WARNING
+        record.kind == DshTrajectoryKind.COMPACTED -> stringResource(R.string.agclio_dsh_trajectory_compact) to DsStatusTone.NEUTRAL
+        else -> stringResource(R.string.agclio_dsh_trajectory_event) to DsStatusTone.NEUTRAL
     }
 
     Column(
@@ -406,14 +409,14 @@ private fun TrajectoryRecordRow(
         }
 
         val metaParts = buildList {
-            record.ttftMs?.let { add("首字 ${formatDurationCompact(it)}") }
+            record.ttftMs?.let { add(stringResource(R.string.agclio_dsh_trajectory_ttft, formatDurationCompact(it))) }
             record.decodeTokPerSec?.let { add(String.format(Locale.US, "%.1f tok/s", it)) }
             val inTok = record.inputTokens ?: 0L
             val outTok = record.outputTokens ?: 0L
             val cacheTok = record.cacheReadTokens ?: 0L
             if (inTok > 0L || outTok > 0L) {
-                val cacheStr = if (cacheTok > 0L) "（缓存 ${formatTokensCompact(cacheTok)}）" else ""
-                add("入 ${formatTokensCompact(inTok)}$cacheStr / 出 ${formatTokensCompact(outTok)}")
+                val cacheStr = if (cacheTok > 0L) stringResource(R.string.agclio_dsh_trajectory_cached, formatTokensCompact(cacheTok)) else ""
+                add(stringResource(R.string.agclio_dsh_trajectory_token_compact, formatTokensCompact(inTok), cacheStr, formatTokensCompact(outTok)))
             }
         }
         if (metaParts.isNotEmpty()) {
@@ -439,7 +442,7 @@ private fun TrajectoryRecordRow(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "思考过程：\n${thinking.take(1200)}",
+                            text = stringResource(R.string.agclio_dsh_trajectory_thinking_prefix, thinking.take(1200)),
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             fontFamily = FontFamily.Monospace,
@@ -493,13 +496,13 @@ private fun TimingLedgerTabContent(snapshot: DshTrajectorySnapshot) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "会话耗时总览",
+                    text = stringResource(R.string.agclio_dsh_trajectory_overview),
                     style = AgclioDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (snapshot.totalActiveDurationMs > 0L) {
                     Text(
-                        text = "活跃总计 ${formatDurationCompact(snapshot.totalActiveDurationMs)}",
+                        text = stringResource(R.string.agclio_dsh_trajectory_active_time, formatDurationCompact(snapshot.totalActiveDurationMs)),
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -536,36 +539,36 @@ private fun TimingLedgerTabContent(snapshot: DshTrajectorySnapshot) {
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsMetricTile(
-                    label = "模型推理",
+                    label = stringResource(R.string.agclio_dsh_trajectory_model_reasoning),
                     value = formatDurationCompact(snapshot.totalModelDurationMs),
                     modifier = Modifier.weight(1f)
                 )
                 DsMetricTile(
-                    label = "工具执行",
+                    label = stringResource(R.string.agclio_dsh_trajectory_tool_execution),
                     value = formatDurationCompact(snapshot.totalToolDurationMs),
                     modifier = Modifier.weight(1f)
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsMetricTile(
-                    label = "平均首字 TTFT",
+                    label = stringResource(R.string.agclio_dsh_trajectory_avg_ttft),
                     value = snapshot.avgTtftMs?.let(::formatDurationCompact) ?: "—",
                     modifier = Modifier.weight(1f)
                 )
                 DsMetricTile(
-                    label = "平均输出速度",
+                    label = stringResource(R.string.agclio_dsh_trajectory_avg_output_speed),
                     value = snapshot.avgDecodeTokPerSec?.let { String.format(Locale.US, "%.1f tok/s", it) } ?: "—",
                     modifier = Modifier.weight(1f)
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsMetricTile(
-                    label = "总 Token (入/出)",
+                    label = stringResource(R.string.agclio_dsh_trajectory_tokens_total),
                     value = "${formatTokensCompact(snapshot.totalInputTokens)} / ${formatTokensCompact(snapshot.totalOutputTokens)}",
                     modifier = Modifier.weight(1f)
                 )
                 DsMetricTile(
-                    label = "缓存命中率",
+                    label = stringResource(R.string.agclio_dsh_trajectory_cache_hit),
                     value = cacheHitPct?.let { String.format(Locale.US, "%.0f%%", it) } ?: "—",
                     modifier = Modifier.weight(1f)
                 )
@@ -576,7 +579,7 @@ private fun TimingLedgerTabContent(snapshot: DshTrajectorySnapshot) {
     // 2. Per-turn ledger
     if (snapshot.turnLedger.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = "按轮次耗时账本")
+            DsSectionHeader(title = stringResource(R.string.agclio_dsh_trajectory_by_turn))
             DsGroupedCard {
                 snapshot.turnLedger.forEachIndexed { index, row ->
                     if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
@@ -589,7 +592,7 @@ private fun TimingLedgerTabContent(snapshot: DshTrajectorySnapshot) {
     // 3. Per-tool timing breakdown
     if (snapshot.toolLedger.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = "按工具耗时排行")
+            DsSectionHeader(title = stringResource(R.string.agclio_dsh_trajectory_by_tool))
             DsGroupedCard {
                 snapshot.toolLedger.forEachIndexed { index, row ->
                     if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
@@ -618,7 +621,7 @@ private fun TurnLedgerRow(row: DshTurnLedgerRow) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             DsStatusPill(
-                label = "第 ${row.turn} 轮",
+                label = stringResource(R.string.agclio_dsh_trajectory_turn, row.turn),
                 tone = if (row.errorCount > 0) DsStatusTone.DANGER else DsStatusTone.NEUTRAL
             )
             Text(
@@ -665,10 +668,10 @@ private fun TurnLedgerRow(row: DshTurnLedgerRow) {
         }
         Text(
             text = buildList {
-                add("模型 ${formatDurationCompact(row.modelDurationMs)}")
-                add("工具 ${formatDurationCompact(row.toolDurationMs)}")
-                row.ttftMs?.let { add("首字 ${formatDurationCompact(it)}") }
-                add("${row.assistantCalls}次模型 / ${row.toolCalls}次工具")
+                add(stringResource(R.string.agclio_dsh_trajectory_model_time, formatDurationCompact(row.modelDurationMs)))
+                add(stringResource(R.string.agclio_dsh_trajectory_tool_time, formatDurationCompact(row.toolDurationMs)))
+                row.ttftMs?.let { add(stringResource(R.string.agclio_dsh_trajectory_ttft, formatDurationCompact(it))) }
+                add(stringResource(R.string.agclio_dsh_trajectory_call_counts, row.assistantCalls, row.toolCalls))
             }.joinToString(" · "),
             style = MaterialTheme.typography.labelSmall,
             fontFamily = FontFamily.Monospace,
@@ -676,8 +679,8 @@ private fun TurnLedgerRow(row: DshTurnLedgerRow) {
         )
         if (row.inputTokens > 0L || row.outputTokens > 0L) {
             Text(
-                text = "Token：入 ${formatTokensCompact(row.inputTokens)} · 缓存 ${formatTokensCompact(row.cacheReadTokens)} · 出 ${formatTokensCompact(row.outputTokens)}" +
-                    if (row.reasoningTokens > 0L) " · 推理 ${formatTokensCompact(row.reasoningTokens)}" else "",
+                text = stringResource(R.string.agclio_dsh_trajectory_tokens_detailed, formatTokensCompact(row.inputTokens), formatTokensCompact(row.cacheReadTokens), formatTokensCompact(row.outputTokens)) +
+                    if (row.reasoningTokens > 0L) stringResource(R.string.agclio_dsh_trajectory_reasoning_suffix, formatTokensCompact(row.reasoningTokens)) else "",
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -705,9 +708,9 @@ private fun ToolTimingRow(row: DshToolTimingRow) {
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${row.callCount} 次" +
-                    (if (row.errorCount > 0) "（失败 ${row.errorCount}）" else "") +
-                    " · 均 ${formatDurationCompact(row.avgDurationMs)} · 峰值 ${formatDurationCompact(row.maxDurationMs)}",
+                text = stringResource(R.string.agclio_dsh_trajectory_tool_calls, row.callCount) +
+                    (if (row.errorCount > 0) stringResource(R.string.agclio_dsh_trajectory_tool_failed, row.errorCount) else "") +
+                    stringResource(R.string.agclio_dsh_trajectory_time_suffix, formatDurationCompact(row.avgDurationMs), formatDurationCompact(row.maxDurationMs)),
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
