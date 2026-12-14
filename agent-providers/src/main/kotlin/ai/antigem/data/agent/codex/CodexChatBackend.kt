@@ -340,6 +340,9 @@ class CodexChatBackend(
     /** The folder of the fresh chat (nothing sent yet). */
     fun setWorkspaceOfNewChat(path: String) = setWorkspaceOfNewChatImpl(path)
 
+    /** Marks the fresh Codex chat as targeting Codex Cloud (`codex exec --cloud [--env <envId>]`). */
+    fun setNewChatCloudEnv(envId: String) = setNewChatCloudEnvImpl(envId)
+
     fun canChangeWorkingDirectory(): Boolean =
         !AuthPreferences.currentRemoteMode
 

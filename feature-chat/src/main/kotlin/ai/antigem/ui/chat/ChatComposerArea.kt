@@ -310,6 +310,8 @@ internal fun ChatComposerArea(
     val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
     val cloudLabel = stringResource(R.string.main_ui_cloud)
     val bottomWorkspaceName = when {
+        currentConv?.isCloud == true && currentConv.agent == AgentKind.CODEX ->
+            ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId)
         currentConv?.isCloud == true -> ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv.cloudProjectId) ?: cloudLabel
         else -> currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { File(it).name } ?: workspaceLabel
     }

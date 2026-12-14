@@ -637,19 +637,43 @@ internal fun ChatWorkspacePicker(
     val cloudAvailable = agyWorkspace && cloudEnabled
     val nativeCodex = !isPaseoChat && currentConv?.acpProvider == null &&
         (currentConv?.agent ?: viewModel.newChatAgent.collectAsState().value) == ai.antigem.domain.model.AgentKind.CODEX
+    val codexCloudEnvs by ai.antigem.data.agent.codex.CodexCloudWorkspace.savedEnvs.collectAsState()
+    LaunchedEffect(nativeCodex) {
+        if (nativeCodex) ai.antigem.data.agent.codex.CodexCloudWorkspace.load(pickerContext)
+    }
+    val codexCloudSelected = nativeCodex && currentConv?.isCloud == true
     val cloudError = if (cloudAvailable && !nativeCodex)
         ai.antigem.data.agent.agy.AgyCloud.error.collectAsState().value else null
-    val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = if (nativeCodex || !cloudAvailable) null else fun androidx.compose.foundation.lazy.LazyListScope.() {
-        cloudProjectsSection(
-            projects = cloudProjects,
-            selectedId = chatCloudId,
-            error = cloudError,
-            onSelect = { id ->
-                viewModel.agyBackend.setNewChatCloudProject(id)
-                onDismissProjectPicker()
-            }
-        )
+    val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = when {
+        nativeCodex && !AuthPreferences.currentRemoteMode -> fun androidx.compose.foundation.lazy.LazyListScope.() {
+            codexCloudSection(
+                envs = codexCloudEnvs,
+                cloudSelected = codexCloudSelected,
+                selectedEnvId = currentConv?.cloudProjectId,
+                onSelect = { envId ->
+                    viewModel.codexBackend.setNewChatCloudEnv(envId)
+                    onDismissProjectPicker()
+                },
+                onAdded = { envId ->
+                    viewModel.codexBackend.setNewChatCloudEnv(envId)
+                    onDismissProjectPicker()
+                },
+            )
+        }
+        cloudAvailable -> fun androidx.compose.foundation.lazy.LazyListScope.() {
+            cloudProjectsSection(
+                projects = cloudProjects,
+                selectedId = chatCloudId,
+                error = cloudError,
+                onSelect = { id ->
+                    viewModel.agyBackend.setNewChatCloudProject(id)
+                    onDismissProjectPicker()
+                }
+            )
+        }
+        else -> null
     }
+    val anyCloudSelected = chatCloudId != null || codexCloudSelected
     val isAcp = currentConv?.acpProvider != null
     val acpSession = currentConv?.id?.let { id ->
         viewModel.acpBackend.sessions.collectAsState().value[id]
@@ -677,22 +701,22 @@ internal fun ChatWorkspacePicker(
     }
     if (inline) {
         ai.antigem.ui.components.ProjectPickerContent(
-            projects = usedProjects, activeProject = if (chatCloudId != null) null else activeProj,
+            projects = usedProjects, activeProject = if (anyCloudSelected) null else activeProj,
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
-            cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
+            cloudSection = cloudPickerSection, cloudSelected = anyCloudSelected,
             editable = editable, allowNoWorkspace = allowNoWorkspace,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker, inline = true
         )
     } else {
         ProjectPickerDialog(
-            projects = usedProjects, activeProject = if (chatCloudId != null) null else activeProj,
+            projects = usedProjects, activeProject = if (anyCloudSelected) null else activeProj,
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
-            cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
+            cloudSection = cloudPickerSection, cloudSelected = anyCloudSelected,
             editable = editable, allowNoWorkspace = allowNoWorkspace,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker

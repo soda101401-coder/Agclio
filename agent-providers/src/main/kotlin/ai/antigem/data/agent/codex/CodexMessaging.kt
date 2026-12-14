@@ -81,7 +81,18 @@ internal fun CodexChatBackend.startNewChatImpl() {
 internal fun CodexChatBackend.setWorkspaceOfNewChatImpl(path: String) {
     val conv = store.currentConversation.value ?: return
     if (conv.agent != AgentKind.CODEX || conv.id in created) return
-    store.currentConversation.value = conv.withDraftWorkspace(path)
+    store.currentConversation.value = conv.withDraftWorkspace(path).copy(isCloud = false, cloudProjectId = null)
+}
+
+internal fun CodexChatBackend.setNewChatCloudEnvImpl(envId: String) {
+    val conv = store.currentConversation.value ?: return
+    if (conv.agent != AgentKind.CODEX || conv.id in created) return
+    store.currentConversation.value = conv.copy(
+        workspaceUri = "",
+        workingDirectory = null,
+        isCloud = true,
+        cloudProjectId = envId.trim()
+    )
 }
 
 internal fun CodexChatBackend.updateWorkspaceImpl(path: String) : String? {
@@ -183,6 +194,11 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
     _runState.value = AgentRunSnapshot.IDLE
     _contextState.value = ContextWindowState.EMPTY
     _sessionUsage.value = SessionUsageSummary.EMPTY
+    if (conv.isCloud) {
+        _isLoadingConversation.value = false
+        store.messages.value = CodexCloudWorkspace.messagesFor(id).orEmpty()
+        return
+    }
     _messages.value = emptyList()
     backendScope.launch(worker) {
         // another chat was opened meanwhile: this one's load is no longer wanted
@@ -304,6 +320,16 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
     if (content.isBlank() && atts.isEmpty() && replayInput.isNullOrEmpty()) return false
     val conv = store.currentConversation.value ?: return false
     if (conv.agent != AgentKind.CODEX) return false
+    if (conv.isCloud) {
+        if (replayInput == null) store.attachments.value = emptyList()
+        return CodexCloudWorkspace.submitCloudTurn(
+            backend = this,
+            conv = conv,
+            prompt = content.trim(),
+            modelId = _selectedModelId.value,
+            onAccepted = onAccepted,
+        )
+    }
     // commands are read without the app's hidden notes (its global context goes in front of messages)
     if (replayInput == null && atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) return true
     if (_state.value.isBlocking && client.runtimeIdForThread(conv.id) == null) {
@@ -766,7 +792,9 @@ internal suspend fun CodexChatBackend.interruptImpl(threadId: String) : Result<U
 }
 
 internal fun CodexChatBackend.stopStreamingImpl() {
-    val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
+    val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
+    if (conv.isCloud && CodexCloudWorkspace.cancel(conv.id)) return
+    val id = conv.id
     backendScope.launch(worker) {
         interrupt(id).onFailure { _toasts.tryEmit("无法停止：${it.message}") }
     }

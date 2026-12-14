@@ -172,9 +172,11 @@ internal fun ChatTopBar(
                     else -> defaultPaseoWorkspace?.displayName
                         ?: if (usesAppProject) selectProjectLabel else "未设置工作区"
                 }
-            } else remember(currentConv?.workspaceUri, isChatStarted, currentConv?.cloudProjectId, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel) {
+            } else remember(currentConv?.workspaceUri, isChatStarted, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel) {
                 val convUri = currentConv?.workspaceUri
-                if (currentConv?.isCloud == true) {
+                if (currentConv?.isCloud == true && currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX) {
+                    ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId)
+                } else if (currentConv?.isCloud == true) {
                     // an Antigravity cloud chat: its cloud project
                     ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv?.cloudProjectId) ?: cloudLabel
                 } else if (!convUri.isNullOrBlank()) {
