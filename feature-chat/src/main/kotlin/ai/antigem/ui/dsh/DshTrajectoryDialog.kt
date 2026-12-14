@@ -81,10 +81,12 @@ internal fun DshTrajectoryDialog(
     var kindFilter by remember { mutableStateOf("all") }
     var expandedSeq by remember { mutableStateOf<Int?>(null) }
 
-    val tabs = remember {
+    val trajectoryLabel = stringResource(R.string.agclio_dsh_trajectory_trace)
+    val timingLabel = stringResource(R.string.agclio_dsh_trajectory_timing)
+    val tabs = remember(trajectoryLabel, timingLabel) {
         listOf(
-            DsSegmentOption("trajectory", stringResource(R.string.agclio_dsh_trajectory_trace)),
-            DsSegmentOption("ledger", stringResource(R.string.agclio_dsh_trajectory_timing))
+            DsSegmentOption("trajectory", trajectoryLabel),
+            DsSegmentOption("ledger", timingLabel)
         )
     }
 

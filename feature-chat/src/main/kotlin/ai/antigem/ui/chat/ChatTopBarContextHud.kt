@@ -698,13 +698,14 @@ internal fun TopBarMorphingContextHudOverlay(
                         val statusEntry = state.agentStatus
 
                         if (hasUsage) {
+                            val totalCostUsd = usage.totalCostUsd
                             val thirdLabel = when {
-                                usage.totalCostUsd != null -> stringResource(R.string.agclio_capsule_hud_estimated_cost)
+                                totalCostUsd != null -> stringResource(R.string.agclio_capsule_hud_estimated_cost)
                                 !usage.quotaDeltaLabel.isNullOrBlank() -> stringResource(R.string.agclio_capsule_hud_quota_change)
                                 else -> stringResource(R.string.agclio_capsule_hud_total_duration)
                             }
                             val thirdValue = when {
-                                usage.totalCostUsd != null -> ai.antigem.ui.components.formatTelemetryCost(usage.totalCostUsd, usage.costCurrency)
+                                totalCostUsd != null -> ai.antigem.ui.components.formatTelemetryCost(totalCostUsd, usage.costCurrency)
                                 !usage.quotaDeltaLabel.isNullOrBlank() -> usage.quotaDeltaLabel.orEmpty()
                                 usage.totalDurationMs > 0L -> formatHudDuration(usage.totalDurationMs)
                                 else -> "--"
