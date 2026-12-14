@@ -15,6 +15,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.SharedAndroidSdk
@@ -85,6 +86,7 @@ import androidx.compose.ui.window.DialogProperties
 
 @Composable
 internal fun SharedToolsScreen(cardBg: Color) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val states by SharedTools.states.collectAsState()
@@ -126,24 +128,18 @@ internal fun SharedToolsScreen(cardBg: Color) {
         val hasEnvInstall = envTool?.installed == true && envTool.compatible
         val hasStoreInstall = inventory?.get(tool)?.let { it.active != null || it.releases.isNotEmpty() } == true
         DsConfirmDialog(
-            title = "卸载并删除 ${tool.title}",
-            message = buildString {
-                when {
-                    hasStoreInstall && hasEnvInstall -> {
-                        append("将删除公共仓库中的 ${tool.title} 文件")
-                        if (sizeText != null) append("（释放约 $sizeText）")
-                        append("，并卸载当前环境中的安装")
-                    }
-                    hasEnvInstall -> append("将卸载当前环境中的 ${tool.title}（包括离线便携副本或原生软件包）")
-                    else -> {
-                        append("将停用挂载并永久删除已下载的 ${tool.title} 文件")
-                        if (sizeText != null) append("（释放约 $sizeText）")
-                    }
-                }
-                append("，之后随时可重新安装。")
+            title = resources.getString(R.string.agclio_shared_tool_ui_uninstall_title, tool.title),
+            message = when {
+                hasStoreInstall && hasEnvInstall -> resources.getString(
+                    R.string.agclio_shared_tool_ui_remove_both, tool.title, sizeText?.let { resources.getString(R.string.agclio_shared_tool_ui_remove_size, it) }.orEmpty()
+                )
+                hasEnvInstall -> resources.getString(R.string.agclio_shared_tool_ui_remove_environment, tool.title)
+                else -> resources.getString(
+                    R.string.agclio_shared_tool_ui_remove_store, tool.title, sizeText?.let { resources.getString(R.string.agclio_shared_tool_ui_remove_size, it) }.orEmpty()
+                )
             },
-            confirmLabel = "卸载并删除",
-            dismissLabel = "取消",
+            confirmLabel = resources.getString(R.string.agclio_shared_tool_ui_uninstall),
+            dismissLabel = resources.getString(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { confirmRemoveTool = null },
             onConfirm = {
@@ -210,8 +206,8 @@ internal fun SharedToolsScreen(cardBg: Color) {
         if (pendingImportTools.isNotEmpty()) {
             DsSettingsGroup(1, containerColor = cardBg) {
                 DsSettingsRow(
-                    title = "一键离线导入到 ${ai.antigem.data.local.RuntimeEnvironments.independentDistro(runtime)?.title ?: runtime.id}",
-                    subtitle = "${pendingImportTools.size} 个工具已在公共仓库就绪，可直接导入当前环境，无需重新下载",
+                    title = resources.getString(R.string.agclio_shared_tool_ui_offline_import_into, ai.antigem.data.local.RuntimeEnvironments.independentDistro(runtime)?.title ?: runtime.id),
+                    subtitle = resources.getString(R.string.agclio_shared_tool_ui_offline_import_detail, pendingImportTools.size),
                     enabled = !anyImportBusy,
                     onClick = { SharedTools.importAllStoreToolsToCurrentEnvironment(context) }
                 )
@@ -228,7 +224,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
             DsSectionHeader(stringResource(label))
             if (label == R.string.shared_tools_android) {
                 var showSdkNote by remember { mutableStateOf(false) }
-                DsDisclosureHeader(title = "Android SDK / NDK 说明", expanded = showSdkNote, onToggle = { showSdkNote = !showSdkNote }, compact = true)
+                DsDisclosureHeader(title = resources.getString(R.string.agclio_shared_tool_ui_sdk_note), expanded = showSdkNote, onToggle = { showSdkNote = !showSdkNote }, compact = true)
                 DsExpandableContent(expanded = showSdkNote) {
                     Text(stringResource(R.string.shared_tools_android_note), style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -239,8 +235,8 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 val importingSdk = states[SharedTool.ANDROID_BUILD_TOOLS]?.running == true
                 DsSettingsGroup(if (canImportSdk) 2 else 1, containerColor = cardBg) { index ->
                     if (index == 1) {
-                        DsSettingsRow(title = "离线导入 Android SDK",
-                            subtitle = "独立安装到当前 Linux 环境，包含已下载的 SDK / NDK 组件",
+                        DsSettingsRow(title = resources.getString(R.string.agclio_shared_tool_ui_sdk_import),
+                            subtitle = resources.getString(R.string.agclio_shared_tool_ui_sdk_import_detail),
                             enabled = !importingSdk && sdk != null && missing.isEmpty(),
                             onClick = { SharedTools.importAndroidSdk(context, runtime.id) })
                     } else DsSettingsRow(title = stringResource(R.string.shared_tools_sdk_view),
@@ -248,7 +244,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             sdk == null -> stringResource(R.string.shared_tools_loading)
                             sdk.error != null -> sdk.error
                             missing.isNotEmpty() -> missing.joinToString(" · ") { it.title }
-                            else -> if (sdk.assembled) "当前环境独立安装" else "仓库已就绪，请导入当前环境"
+                            else -> if (sdk.assembled) resources.getString(R.string.agclio_shared_tool_ui_sdk_installed) else resources.getString(R.string.agclio_shared_tool_ui_sdk_prepared)
                         },
                         trailingText = when {
                             sdk == null -> null
@@ -292,27 +288,27 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     val hasUpdate = latest != null && (comparison == null || comparison > 0)
                     val isChecking = check.checking
                     val baseVersionLabel = when {
-                        readyInEnv -> envTool?.version ?: version ?: "已安装"
-                        needsEnvImport -> "仓库已有 $version · 未导入当前环境"
+                        readyInEnv -> envTool?.version ?: version ?: resources.getString(R.string.agclio_shared_tool_ui_installed)
+                        needsEnvImport -> resources.getString(R.string.agclio_shared_tool_ui_store_not_imported, version.orEmpty())
                         version != null -> version
-                        else -> "已安装"
+                        else -> resources.getString(R.string.agclio_shared_tool_ui_installed)
                     }
                     val status = when {
-                        busy && extracting -> "解压中"
+                        busy && extracting -> resources.getString(R.string.agclio_shared_tool_ui_extracting)
                         busy && downloadFraction != null -> "${(downloadFraction * 100).toInt()}%"
                         busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
                             Formatter.formatFileSize(context, downloadedBytes))
                         busy -> stringResource(R.string.shared_tools_working)
-                        activeInstalled && isChecking -> "$baseVersionLabel · 检查中…"
-                        activeInstalled && checkResult?.isFailure == true -> "$baseVersionLabel · 检查失败"
+                        activeInstalled && isChecking -> resources.getString(R.string.agclio_shared_tool_ui_checking_version, baseVersionLabel)
+                        activeInstalled && checkResult?.isFailure == true -> resources.getString(R.string.agclio_shared_tool_ui_failed_version, baseVersionLabel)
                         activeInstalled && hasUpdate ->
-                            if (installedVersion != null) "$installedVersion → $latest" else "可更新至 $latest"
-                        activeInstalled && comparison == 0 -> "$baseVersionLabel · 已是最新版"
-                        activeInstalled && comparison != null && comparison < 0 -> "$baseVersionLabel · 当前版本较新"
-                        readyInEnv -> envTool?.version ?: version ?: "已安装"
+                            if (installedVersion != null) "$installedVersion → $latest" else resources.getString(R.string.agclio_shared_tool_ui_available_version, latest.orEmpty())
+                        activeInstalled && comparison == 0 -> resources.getString(R.string.agclio_shared_tool_ui_latest_version, baseVersionLabel)
+                        activeInstalled && comparison != null && comparison < 0 -> resources.getString(R.string.agclio_shared_tool_ui_newer_version, baseVersionLabel)
+                        readyInEnv -> envTool?.version ?: version ?: resources.getString(R.string.agclio_shared_tool_ui_installed)
                         version != null -> version
-                        hasReleases -> "已暂停挂载"
-                        inventoryResult?.isFailure == true -> "读取失败"
+                        hasReleases -> resources.getString(R.string.agclio_shared_tool_ui_mount_paused)
+                        inventoryResult?.isFailure == true -> resources.getString(R.string.agclio_shared_tool_ui_read_failed)
                         inventory == null -> stringResource(R.string.shared_tools_loading)
                         else -> tool.source
                     }
@@ -405,14 +401,14 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     }
                                 )
                                 needsEnvImport -> DsButton(
-                                    text = "导入当前环境",
+                                    text = resources.getString(R.string.agclio_shared_tool_ui_import_current),
                                     kind = DsButtonKind.PRIMARY,
                                     size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
                                     onClick = { SharedTools.importPortableTool(context, tool) }
                                 )
                                 version == null && hasReleases -> DsButton(
-                                    text = "恢复挂载",
+                                    text = resources.getString(R.string.agclio_shared_tool_ui_restore_mount),
                                     kind = DsButtonKind.SECONDARY,
                                     size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
@@ -423,7 +419,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     }
                                 )
                                 activeInstalled -> DsButton(
-                                    text = if (hasUpdate) "更新" else "检查更新",
+                                    text = if (hasUpdate) resources.getString(R.string.agclio_shared_tool_ui_update) else resources.getString(R.string.agclio_shared_tool_ui_check_updates),
                                     kind = if (hasUpdate) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
                                     size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
@@ -445,7 +441,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 Box {
                                     DsIconButton(
                                         icon = DsRoundedIcons.More,
-                                        label = "${tool.title} 更多操作",
+                                        label = resources.getString(R.string.agclio_shared_tool_ui_more_actions, tool.title),
                                         onClick = { menuTool = tool },
                                         modifier = Modifier.width(32.dp).height(40.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -457,7 +453,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     ) {
                                         if (installedAny) {
                                             DsActionItem(
-                                                text = { Text("重新安装最新版") },
+                                                text = { Text(resources.getString(R.string.agclio_shared_tool_ui_reinstall_latest)) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
                                                 enabled = SharedTools.supported(context),
                                                 onClick = {
@@ -471,7 +467,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                         if (info != null && info.releases.size > 1) {
                                             info.releases.forEach { release ->
                                                 DsActionItem(
-                                                    text = { Text("切换为 ${release.version}") },
+                                                    text = { Text(resources.getString(R.string.agclio_shared_tool_ui_switch_version, release.version)) },
                                                     leadingIcon = {
                                                         if (version == release.version) Icon(DsRoundedIcons.Check, null)
                                                         else Icon(DsRoundedIcons.Download, null)
@@ -488,14 +484,14 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                         }
                                         if (canSwitchToNative) {
                                             DsActionItem(
-                                                text = { Text("改用原生包安装") },
+                                                text = { Text(resources.getString(R.string.agclio_shared_tool_ui_native_package)) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                                                 onClick = { menuTool = null; SharedTools.installNative(context, tool) }
                                             )
                                         }
                                         if (cacheBytes > 0L) {
                                             DsActionItem(
-                                                text = { Text("清理缓存（${Formatter.formatFileSize(context, cacheBytes)}）") },
+                                                text = { Text(resources.getString(R.string.agclio_shared_tool_ui_clear_cache, Formatter.formatFileSize(context, cacheBytes))) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
                                                 enabled = SharedTools.supported(context),
                                                 onClick = { menuTool = null; SharedTools.clearDownloadCache(context, tool) }
@@ -504,7 +500,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                         if (installedAny) {
                                             DsHairlineDivider()
                                             DsActionItem(
-                                                text = { Text("卸载并删除", color = AppColors.danger) },
+                                                text = { Text(resources.getString(R.string.agclio_shared_tool_ui_uninstall), color = AppColors.danger) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
                                                 onClick = { menuTool = null; confirmRemoveTool = tool }
                                             )
@@ -531,7 +527,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         val checkError = checkResult?.exceptionOrNull()?.message
                         if (!busy && !checkError.isNullOrBlank()) {
                             DsHintBanner(
-                                text = "检查更新失败：$checkError",
+                                text = resources.getString(R.string.agclio_shared_tool_ui_update_check_failed, checkError),
                                 tone = DsStatusTone.DANGER,
                                 modifier = Modifier.padding(top = AgclioDesign.spacing.sm)
                             )
@@ -566,6 +562,7 @@ private fun CliRepositoryImportSection(
     runtime: ai.antigem.data.local.RuntimeEnvironment,
     refreshRevision: Int,
 ) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
@@ -629,7 +626,7 @@ private fun CliRepositoryImportSection(
 
     DsSectionHeader("Agent CLI · ${environments.firstOrNull { it.id == runtime.id }?.title ?: runtime.id}")
     cliInventoryResult?.exceptionOrNull()?.let {
-        DsHintBanner(text = it.message ?: "CLI 仓库读取失败", tone = DsStatusTone.DANGER)
+        DsHintBanner(text = it.message ?: resources.getString(R.string.agclio_shared_tool_ui_cli_read_failed), tone = DsStatusTone.DANGER)
     }
 
     DsSettingsGroup(SharedTools.cliTools.size, containerColor = cardBg) { index ->
@@ -653,36 +650,36 @@ private fun CliRepositoryImportSection(
         val hasUpdate = latest != null && (comparison == null || comparison > 0)
         val isChecking = check.checking
         val installedLabel = when {
-            installed?.installed == true -> installed.version ?: "版本未知"
-            envStatuses == null -> "读取中"
-            installed == null -> "环境未就绪"
-            else -> "未安装"
+            installed?.installed == true -> installed.version ?: resources.getString(R.string.agclio_shared_tool_ui_version_unknown)
+            envStatuses == null -> resources.getString(R.string.agclio_shared_tool_ui_reading)
+            installed == null -> resources.getString(R.string.agclio_shared_tool_ui_environment_not_ready)
+            else -> resources.getString(R.string.agclio_shared_tool_ui_not_installed)
         }
         val subtitle = when {
-            running && extracting -> "正在校验并解压…"
+            running && extracting -> resources.getString(R.string.agclio_shared_tool_ui_verifying_extracting)
             running && cliFraction != null && downloaded != null && total != null ->
-                "正在下载 · ${(cliFraction * 100).toInt()}%（${Formatter.formatFileSize(context, downloaded)} / ${Formatter.formatFileSize(context, total)}）"
+                resources.getString(R.string.agclio_shared_tool_ui_download_fraction, (cliFraction * 100).toInt(), Formatter.formatFileSize(context, downloaded), Formatter.formatFileSize(context, total))
             running && downloaded != null ->
-                "正在下载：${Formatter.formatFileSize(context, downloaded)}"
-            dshInstalling -> dshStatus.recentLogs.lastOrNull()?.take(60) ?: "正在通过当前环境 npm 安装…"
-            running -> if (job?.kind == "install") "正在安装…" else "正在更新…"
-            isDsh && !dshInstallError.isNullOrBlank() -> "安装失败：$dshInstallError"
-            installed?.installed == true && !installed.compatible -> "$installedLabel · 不兼容"
-            isChecking -> "$installedLabel · 检查中…"
-            checkResult?.isFailure == true -> "$installedLabel · 检查失败：${checkResult.exceptionOrNull()?.message.orEmpty()}"
+                resources.getString(R.string.agclio_shared_tool_ui_downloaded, Formatter.formatFileSize(context, downloaded))
+            dshInstalling -> dshStatus.recentLogs.lastOrNull()?.take(60) ?: resources.getString(R.string.agclio_shared_tool_ui_npm_installing)
+            running -> if (job?.kind == "install") resources.getString(R.string.agclio_shared_tool_ui_installing) else resources.getString(R.string.agclio_shared_tool_ui_updating)
+            isDsh && !dshInstallError.isNullOrBlank() -> resources.getString(R.string.agclio_shared_tool_ui_install_failed_detail, dshInstallError.orEmpty())
+            installed?.installed == true && !installed.compatible -> resources.getString(R.string.agclio_shared_tool_ui_version_incompatible, installedLabel)
+            isChecking -> resources.getString(R.string.agclio_shared_tool_ui_checking_version, installedLabel)
+            checkResult?.isFailure == true -> resources.getString(R.string.agclio_shared_tool_ui_failed_version_detail, installedLabel, checkResult.exceptionOrNull()?.message.orEmpty())
             comparison == null && latest != null -> stringResource(R.string.agclio_component_version_unknown, latest)
             hasUpdate -> "$installedLabel → $latest"
-            comparison == 0 -> "$installedLabel · 已是最新版"
-            comparison != null && comparison < 0 -> "$installedLabel · 当前版本较新"
+            comparison == 0 -> resources.getString(R.string.agclio_shared_tool_ui_latest_version, installedLabel)
+            comparison != null && comparison < 0 -> resources.getString(R.string.agclio_shared_tool_ui_newer_version, installedLabel)
             else -> installedLabel
         }
         val actionLabel = when {
-            running -> "进行中"
-            installed == null -> "读取中"
-            !installed.installed -> "安装"
-            !installed.compatible -> "重新安装"
-            hasUpdate -> "更新"
-            else -> "检查更新"
+            running -> resources.getString(R.string.agclio_shared_tool_ui_working)
+            installed == null -> resources.getString(R.string.agclio_shared_tool_ui_reading)
+            !installed.installed -> resources.getString(R.string.agclio_shared_tool_ui_install)
+            !installed.compatible -> resources.getString(R.string.agclio_shared_tool_ui_reinstall)
+            hasUpdate -> resources.getString(R.string.agclio_shared_tool_ui_update)
+            else -> resources.getString(R.string.agclio_shared_tool_ui_check_updates)
         }
         val mark = ai.antigem.ui.components.BrandMarks.forProvider(tool.id, tool.title)
         Column {
@@ -715,7 +712,7 @@ private fun CliRepositoryImportSection(
                                     scope.launch {
                                         DshLocalRuntime.install(context, forceUpdate = forceUpdate)
                                             .onSuccess { refreshTick++ }
-                                            .onFailure { err -> dshInstallError = err.message ?: "安装失败" }
+                                            .onFailure { err -> dshInstallError = err.message ?: resources.getString(R.string.agclio_shared_tool_ui_install_failed) }
                                     }
                                 } else if (LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install", runtime.identity) != null) {
                                     check.clear()
@@ -775,7 +772,7 @@ private fun CliRepositoryImportSection(
     if (importFeedback.isNotEmpty()) {
         val failed = importFeedback.filterNot { it.success }
         val text = importFeedback.joinToString("\n") {
-            val status = if (it.success) "成功" else "失败"
+            val status = if (it.success) resources.getString(R.string.agclio_shared_tool_ui_success) else resources.getString(R.string.agclio_shared_tool_ui_failure)
             "[$status] [${it.environmentTitle}] ${it.toolId}: ${it.message}"
         }
         DsHintBanner(
