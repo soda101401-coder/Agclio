@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_dsh_native_starting">Starting the local engine…</string>
+    <string name="agclio_dsh_native_startup_log">View startup log</string>
+    <string name="agclio_dsh_native_request_link">Requesting a DeepSeek sign-in link…</string>
+    <string name="agclio_dsh_native_browser_wait">Finish sign-in in your browser. If it reports a callback error, return here and refresh sign-in status.</string>
+    <string name="agclio_dsh_native_authorize_finishing">Completing sign-in and loading models…</string>
+    <string name="agclio_dsh_native_signing_in">Signing in to DeepSeek…</string>
+    <string name="agclio_dsh_native_refresh_auth">Refresh sign-in status</string>
+    <string name="agclio_dsh_native_reopen_auth">Reopen sign-in page</string>
+    <string name="agclio_dsh_native_cancel_auth">Cancel sign-in</string>
+    <string name="agclio_dsh_native_remote_oauth_unavailable">This remote DSH endpoint cannot use local browser sign-in. Use an API key or switch to the local engine.</string>
+    <string name="agclio_dsh_native_official_sign_in">Sign in to DeepSeek</string>
+    <string name="agclio_dsh_native_install_sign_in">Install engine and sign in</string>
+    <string name="agclio_dsh_native_usage">View usage</string>
+    <string name="agclio_dsh_native_top_up">Top up balance</string>
+    <string name="agclio_dsh_native_notice">DeepSeek notice</string>
+    <string name="agclio_dsh_native_dismiss_notice">Dismiss notice</string>
+    <string name="agclio_dsh_native_clear">Clear</string>
+    <string name="agclio_dsh_native_saving">Saving…</string>
+    <string name="agclio_dsh_native_save_key">Save API key</string>
+    <string name="agclio_dsh_native_key_saved">API key saved and models refreshed.</string>
+    <string name="agclio_dsh_native_save_failed">Could not save the API key.</string>
+    <string name="agclio_dsh_native_sign_out">Sign out</string>
+    <string name="agclio_dsh_native_clear_key_title">Clear the manual API key?</string>
+    <string name="agclio_dsh_native_clear_key_warning">DSH will stop using the DEEPSEEK_API_KEY saved here.</string>
+    <string name="agclio_dsh_native_key_cleared">Manual API key cleared.</string>
+    <string name="agclio_dsh_native_clear_failed">Could not clear the API key.</string>
+    <string name="agclio_dsh_native_sign_out_title">Sign out of DeepSeek?</string>
+    <string name="agclio_dsh_native_sign_out_warning">This removes the local DeepSeek sign-in credentials. You will need to authorize access again.</string>
+    <string name="agclio_dsh_native_update_engine">Update @deepseek-ai/dsh</string>
+    <string name="agclio_dsh_native_install_engine">Install @deepseek-ai/dsh</string>
+    <string name="agclio_dsh_native_restart_engine">Restart local engine</string>
+    <string name="agclio_dsh_native_start_engine">Start and connect</string>
+    <string name="agclio_dsh_native_refresh_engine">Refresh status and models</string>
+    <string name="agclio_dsh_native_stop_engine">Stop local engine</string>
+    <string name="agclio_dsh_native_stop_engine_title">Stop the local engine?</string>
+    <string name="agclio_dsh_native_stop_engine_warning">Stopping the local engine interrupts any running tasks.</string>
+    <string name="agclio_dsh_native_restart_required">Restart the local engine to apply startup changes.</string>
+    <string name="agclio_dsh_native_restart_now">Restart now</string>
+    <string name="agclio_dsh_native_recent_logs">Recent engine logs</string>
+    <string name="agclio_dsh_native_balance">Balance: %1$s</string>
+    <string name="agclio_dsh_native_connected">DeepSeek account connected</string>
+    <string name="agclio_dsh_native_environment">Environment: %1$s</string>
+    <string name="agclio_dsh_native_binary">Executable: %1$s</string>
+    <string name="agclio_dsh_native_loopback">Loopback: %1$s</string>
+    <string name="agclio_dsh_native_recharge_balance">Paid %1$s</string>
+    <string name="agclio_dsh_native_bonus_balance">Bonus %1$s</string>
+    <plurals name="agclio_dsh_native_available_models">
+        <item quantity="one">%1$d model available</item>
+        <item quantity="other">%1$d models available</item>
+    </plurals>
+    <plurals name="agclio_dsh_native_log_count">
+        <item quantity="one">%1$d log entry</item>
+        <item quantity="other">%1$d log entries</item>
+    </plurals>
+</resources>

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_dsh_native_starting">正在启动本地引擎…</string>
+    <string name="agclio_dsh_native_startup_log">查看启动日志</string>
+    <string name="agclio_dsh_native_request_link">正在请求 DeepSeek 登录链接…</string>
+    <string name="agclio_dsh_native_browser_wait">请在浏览器中完成登录。若回调提示失败，返回此处刷新登录状态。</string>
+    <string name="agclio_dsh_native_authorize_finishing">正在完成授权并加载模型…</string>
+    <string name="agclio_dsh_native_signing_in">正在登录 DeepSeek…</string>
+    <string name="agclio_dsh_native_refresh_auth">刷新登录状态</string>
+    <string name="agclio_dsh_native_reopen_auth">重新打开登录页面</string>
+    <string name="agclio_dsh_native_cancel_auth">取消登录</string>
+    <string name="agclio_dsh_native_remote_oauth_unavailable">此远程 DSH 端点不支持本机浏览器登录。请配置 API Key，或切换到本地引擎。</string>
+    <string name="agclio_dsh_native_official_sign_in">登录 DeepSeek 官方账号</string>
+    <string name="agclio_dsh_native_install_sign_in">安装引擎并登录</string>
+    <string name="agclio_dsh_native_usage">查看用量</string>
+    <string name="agclio_dsh_native_top_up">前往充值</string>
+    <string name="agclio_dsh_native_notice">DeepSeek 官方通知</string>
+    <string name="agclio_dsh_native_dismiss_notice">关闭通知</string>
+    <string name="agclio_dsh_native_clear">清除</string>
+    <string name="agclio_dsh_native_saving">保存中…</string>
+    <string name="agclio_dsh_native_save_key">保存 API Key</string>
+    <string name="agclio_dsh_native_key_saved">已保存 API Key 并刷新模型。</string>
+    <string name="agclio_dsh_native_save_failed">无法保存 API Key。</string>
+    <string name="agclio_dsh_native_sign_out">退出登录</string>
+    <string name="agclio_dsh_native_clear_key_title">清除手动 API Key？</string>
+    <string name="agclio_dsh_native_clear_key_warning">DSH 将不再使用此处保存的 DEEPSEEK_API_KEY。</string>
+    <string name="agclio_dsh_native_key_cleared">已清除手动 API Key。</string>
+    <string name="agclio_dsh_native_clear_failed">无法清除 API Key。</string>
+    <string name="agclio_dsh_native_sign_out_title">退出 DeepSeek 账号？</string>
+    <string name="agclio_dsh_native_sign_out_warning">这会清除本机保存的 DeepSeek 登录凭据，之后需要重新授权。</string>
+    <string name="agclio_dsh_native_update_engine">更新 @deepseek-ai/dsh</string>
+    <string name="agclio_dsh_native_install_engine">安装 @deepseek-ai/dsh</string>
+    <string name="agclio_dsh_native_restart_engine">重启本地引擎</string>
+    <string name="agclio_dsh_native_start_engine">启动并连接</string>
+    <string name="agclio_dsh_native_refresh_engine">刷新状态与模型</string>
+    <string name="agclio_dsh_native_stop_engine">停止本地引擎</string>
+    <string name="agclio_dsh_native_stop_engine_title">停止本地引擎？</string>
+    <string name="agclio_dsh_native_stop_engine_warning">停止本地引擎会中断进行中的任务。</string>
+    <string name="agclio_dsh_native_restart_required">重启本地引擎后，启动设置生效。</string>
+    <string name="agclio_dsh_native_restart_now">立即重启</string>
+    <string name="agclio_dsh_native_recent_logs">最近引擎日志</string>
+    <string name="agclio_dsh_native_balance">余额：%1$s</string>
+    <string name="agclio_dsh_native_connected">已连接 DeepSeek 账号</string>
+    <string name="agclio_dsh_native_environment">运行环境：%1$s</string>
+    <string name="agclio_dsh_native_binary">可执行文件：%1$s</string>
+    <string name="agclio_dsh_native_loopback">回环地址：%1$s</string>
+    <string name="agclio_dsh_native_recharge_balance">充值 %1$s</string>
+    <string name="agclio_dsh_native_bonus_balance">赠送 %1$s</string>
+    <plurals name="agclio_dsh_native_available_models">
+        <item quantity="other">%1$d 个可用模型</item>
+    </plurals>
+    <plurals name="agclio_dsh_native_log_count">
+        <item quantity="other">%1$d 条日志</item>
+    </plurals>
+</resources>

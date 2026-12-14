@@ -298,12 +298,12 @@ private fun DshAccountPage(backend: DshChatBackend) {
                     if (installing) {
                         ComponentTransferProgress(label = stringResource(R.string.component_transfer_dsh))
                     } else {
-                        DsLoadingRow(label = "正在启动本地 dsh 引擎…")
+                        DsLoadingRow(label = stringResource(R.string.agclio_dsh_native_starting))
                     }
                     val tailLogs = runtimeStatus.recentLogs.takeLast(6)
                     if (tailLogs.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
-                        AgentSettingsDetails("查看引擎启动日志", DsRoundedIcons.Terminal) {
+                        AgentSettingsDetails(stringResource(R.string.agclio_dsh_native_startup_log), DsRoundedIcons.Terminal) {
                             SelectionContainer {
                                 Text(
                                     text = tailLogs.joinToString("\n"),
@@ -319,10 +319,10 @@ private fun DshAccountPage(backend: DshChatBackend) {
 
                 accountState.signingIn -> {
                     val stageText = when (accountState.stage) {
-                        DshAccountManager.SignInStage.PREPARING -> "正在向 DeepSeek 申请授权链接…"
-                        DshAccountManager.SignInStage.WAITING_BROWSER -> "请在浏览器中完成 DeepSeek 登录（支持微信 / 手机号 / 密码）；若浏览器回调刷新提示授权失败，切回此处点「刷新状态」即可同步。"
-                        DshAccountManager.SignInStage.FINISHING -> "正在交换授权凭据并初始化默认模型…"
-                        null -> "正在登录 DeepSeek 账号…"
+                        DshAccountManager.SignInStage.PREPARING -> stringResource(R.string.agclio_dsh_native_request_link)
+                        DshAccountManager.SignInStage.WAITING_BROWSER -> stringResource(R.string.agclio_dsh_native_browser_wait)
+                        DshAccountManager.SignInStage.FINISHING -> stringResource(R.string.agclio_dsh_native_authorize_finishing)
+                        null -> stringResource(R.string.agclio_dsh_native_signing_in)
                     }
                     DsLoadingRow(label = stageText)
                     accountState.authorizeUrl?.takeIf { it.isNotBlank() }?.let { url ->
@@ -339,7 +339,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                     }
                     Spacer(Modifier.height(12.dp))
                     DsButton(
-                        text = "刷新登录状态",
+                        text = stringResource(R.string.agclio_dsh_native_refresh_auth),
                         kind = DsButtonKind.PRIMARY,
                         leadingIcon = DsRoundedIcons.Refresh,
                         onClick = { backend.refreshAccountInfo() },
@@ -348,7 +348,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                     Spacer(Modifier.height(10.dp))
                     DsJoinedActionPair(
                         first = DsAction(
-                            label = "重新打开授权页",
+                            label = stringResource(R.string.agclio_dsh_native_reopen_auth),
                             leadingIcon = DsRoundedIcons.External,
                             enabled = !accountState.authorizeUrl.isNullOrBlank(),
                             onClick = {
@@ -358,7 +358,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                             }
                         ),
                         second = DsAction(
-                            label = "取消登录",
+                            label = stringResource(R.string.agclio_dsh_native_cancel_auth),
                             leadingIcon = DsRoundedIcons.Close,
                             onClick = { backend.cancelOfficialSignIn() }
                         ),
@@ -368,17 +368,17 @@ private fun DshAccountPage(backend: DshChatBackend) {
 
                 accountState.signedIn -> {
                     val balanceSummary = formatDshBalance(accountState.balance)
-                    if (balanceSummary != null) {
-                        ai.antigem.ui.designsystem.DsStatusPill(
-                            label = "账号余额：$balanceSummary" +
-                                if (models.isNotEmpty()) " · ${models.size} 个可用模型" else "",
-                            tone = DsStatusTone.SUCCESS
-                        )
-                        Spacer(Modifier.height(12.dp))
-                    } else if (models.isNotEmpty()) {
-                        ai.antigem.ui.designsystem.DsStatusPill(
-                            label = "已连接 DeepSeek 官方账号 · ${models.size} 个可用模型",
-                            tone = DsStatusTone.SUCCESS
+                    if (balanceSummary != null || models.isNotEmpty()) {
+                        Text(
+                            text = listOfNotNull(
+                                balanceSummary?.let { stringResource(R.string.agclio_dsh_native_balance, it) }
+                                    ?: stringResource(R.string.agclio_dsh_native_connected),
+                                models.size.takeIf { it > 0 }?.let {
+                                    pluralStringResource(R.plurals.agclio_dsh_native_available_models, it, it)
+                                },
+                            ).joinToString(" · "),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(12.dp))
                     }
@@ -387,14 +387,14 @@ private fun DshAccountPage(backend: DshChatBackend) {
 
                 accountState.phase == DshAccountManager.Phase.UNSUPPORTED -> {
                     DsHintBanner(
-                        text = "当前连接的远程 DSH 端点不支持本机回环 OAuth 登录。请在下方配置 API Key，或切回本机 DSH 引擎。",
+                        text = stringResource(R.string.agclio_dsh_native_remote_oauth_unavailable),
                         tone = DsStatusTone.WARNING
                     )
                 }
 
                 else -> {
                     DsButton(
-                        text = if (runtimeStatus.installed) "使用 DeepSeek 官方账号登录" else "安装引擎并登录 DeepSeek",
+                        text = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_official_sign_in) else stringResource(R.string.agclio_dsh_native_install_sign_in),
                         kind = DsButtonKind.PRIMARY,
                         onClick = { backend.startOfficialSignIn(autoInstallIfMissing = true) },
                         modifier = Modifier.fillMaxWidth()
@@ -416,15 +416,13 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 DsSettingsGroup(count = 2) { idx ->
                     if (idx == 0) {
                         DsSettingsRow(
-                            title = "查看用量",
-                            subtitle = "打开 DeepSeek 控制台用量页",
+                            title = stringResource(R.string.agclio_dsh_native_usage),
                             icon = DsRoundedIcons.External,
                             onClick = { openAgentSignInBrowser(context, links.usageUrl) }
                         )
                     } else {
                         DsSettingsRow(
-                            title = "前往充值",
-                            subtitle = "管理账号余额与账单",
+                            title = stringResource(R.string.agclio_dsh_native_top_up),
                             icon = DsRoundedIcons.External,
                             onClick = { openAgentSignInBrowser(context, links.topUpUrl) }
                         )
@@ -447,7 +445,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = notice.title.ifBlank { "DeepSeek 官方通知" },
+                            text = notice.title.ifBlank { stringResource(R.string.agclio_dsh_native_notice) },
                             style = AgclioDesign.typography.rowTitle,
                             modifier = Modifier.weight(1f),
                             maxLines = 2,
@@ -455,7 +453,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         )
                         DsIconButton(
                             icon = DsRoundedIcons.Close,
-                            label = "关闭通知",
+                            label = stringResource(R.string.agclio_dsh_native_dismiss_notice),
                             onClick = { backend.dismissAccountNotification(notice.id) }
                         )
                     }
@@ -512,8 +510,8 @@ private fun DshAccountPage(backend: DshChatBackend) {
             )
             Spacer(Modifier.height(12.dp))
             DsActionPair(
-                secondaryLabel = "清除",
-                primaryLabel = if (apiKeyBusy) "保存中…" else "保存 API Key",
+                secondaryLabel = stringResource(R.string.agclio_dsh_native_clear),
+                primaryLabel = if (apiKeyBusy) stringResource(R.string.agclio_dsh_native_saving) else stringResource(R.string.agclio_dsh_native_save_key),
                 secondaryEnabled = !apiKeyBusy && connected,
                 primaryEnabled = !apiKeyBusy && apiKeyInput.isNotBlank() && connected,
                 onSecondary = { confirmClearApiKey = true },
@@ -526,9 +524,9 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         apiKeyFeedback = result.fold(
                             onSuccess = {
                                 apiKeyInput = ""
-                                "已保存 API Key 并刷新模型目录" to true
+                                context.getString(R.string.agclio_dsh_native_key_saved) to true
                             },
-                            onFailure = { err -> (err.message ?: "保存 API Key 失败") to false }
+                            onFailure = { err -> (err.message ?: context.getString(R.string.agclio_dsh_native_save_failed)) to false }
                         )
                     }
                 }
@@ -549,8 +547,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
 
         if (accountState.signedIn) {
             ai.antigem.ui.designsystem.DsDangerRow(
-                label = "退出登录",
-                detail = "需确认",
+                label = stringResource(R.string.agclio_dsh_native_sign_out),
                 onClick = { confirmSignOut = true },
             )
         }
@@ -558,10 +555,10 @@ private fun DshAccountPage(backend: DshChatBackend) {
 
     if (confirmClearApiKey) {
         DsConfirmDialog(
-            title = "清除手动 API Key？",
-            message = "清除后将不再使用此处保存的 DEEPSEEK_API_KEY。",
-            confirmLabel = "清除",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_dsh_native_clear_key_title),
+            message = stringResource(R.string.agclio_dsh_native_clear_key_warning),
+            confirmLabel = stringResource(R.string.agclio_dsh_native_clear),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { confirmClearApiKey = false },
             onConfirm = {
@@ -571,8 +568,8 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 backend.clearManualApiKey { result ->
                     apiKeyBusy = false
                     apiKeyFeedback = result.fold(
-                        onSuccess = { "已清除手动 API Key" to true },
-                        onFailure = { err -> (err.message ?: "清除失败") to false }
+                        onSuccess = { context.getString(R.string.agclio_dsh_native_key_cleared) to true },
+                        onFailure = { err -> (err.message ?: context.getString(R.string.agclio_dsh_native_clear_failed)) to false }
                     )
                 }
             }
@@ -580,10 +577,10 @@ private fun DshAccountPage(backend: DshChatBackend) {
     }
     if (confirmSignOut) {
         DsConfirmDialog(
-            title = "退出 DeepSeek 账号",
-            message = "将清除本地 DSH 保存的 DeepSeek 官方 OAuth 凭据，之后需要重新授权登录。",
-            confirmLabel = "退出登录",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_dsh_native_sign_out_title),
+            message = stringResource(R.string.agclio_dsh_native_sign_out_warning),
+            confirmLabel = stringResource(R.string.agclio_dsh_native_sign_out),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
                 confirmSignOut = false
@@ -648,7 +645,7 @@ private fun DshServerPage(backend: DshChatBackend) {
                 if (installing) {
                     ComponentTransferProgress(label = stringResource(R.string.component_transfer_dsh))
                 } else {
-                    DsLoadingRow(label = "正在启动本地引擎…")
+                    DsLoadingRow(label = stringResource(R.string.agclio_dsh_native_starting))
                 }
                 if (installing) {
                     Spacer(Modifier.height(6.dp))
@@ -675,14 +672,14 @@ private fun DshServerPage(backend: DshChatBackend) {
         DsSettingsGroup(count = 3) { index ->
             when (index) {
                 0 -> AgentSettingAction(
-                    title = if (runtimeStatus.installed) "更新 @deepseek-ai/dsh" else "安装 @deepseek-ai/dsh",
+                    title = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_update_engine) else stringResource(R.string.agclio_dsh_native_install_engine),
                     icon = DsRoundedIcons.Download,
                     enabled = !busy,
                     busy = installing,
                     onClick = { backend.installLocalEngine() }
                 )
                 1 -> AgentSettingAction(
-                    title = if (runtimeStatus.isRunning && connected) "重启本地引擎" else "启动并连接本地引擎",
+                    title = if (runtimeStatus.isRunning && connected) stringResource(R.string.agclio_dsh_native_restart_engine) else stringResource(R.string.agclio_dsh_native_start_engine),
                     icon = if (runtimeStatus.isRunning && connected)
                         DsRoundedIcons.Refresh
                     else
@@ -695,7 +692,7 @@ private fun DshServerPage(backend: DshChatBackend) {
                     }
                 )
                 else -> AgentSettingAction(
-                    title = "刷新状态与模型目录",
+                    title = stringResource(R.string.agclio_dsh_native_refresh_engine),
                     icon = DsRoundedIcons.Refresh,
                     enabled = !busy,
                     onClick = {
@@ -706,18 +703,17 @@ private fun DshServerPage(backend: DshChatBackend) {
             }
         }
         DsDangerRow(
-            label = "停止本地引擎",
-            detail = "需确认",
+            label = stringResource(R.string.agclio_dsh_native_stop_engine),
             icon = DsRoundedIcons.Stop,
             enabled = !busy && (runtimeStatus.isRunning || connected),
             onClick = { confirmStopEngine = true }
         )
         if (confirmStopEngine) {
             DsConfirmDialog(
-                title = "停止本地引擎？",
-                message = "将断开当前本地 dsh 进程，进行中的任务会中断。",
-                confirmLabel = "停止",
-                dismissLabel = "取消",
+                title = stringResource(R.string.agclio_dsh_native_stop_engine_title),
+                message = stringResource(R.string.agclio_dsh_native_stop_engine_warning),
+                confirmLabel = stringResource(R.string.chat_input_bar_stop),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 destructive = true,
                 onDismiss = { confirmStopEngine = false },
                 onConfirm = {
@@ -728,10 +724,10 @@ private fun DshServerPage(backend: DshChatBackend) {
         }
 
         val metaLines = buildList {
-            runtimeStatus.runtimeId?.let { add("运行环境：$it") }
-            runtimeStatus.binaryPath?.let { add("可执行文件：$it") }
-            runtimeStatus.baseUrl?.let { add("回环地址：$it") }
-            if (models.isNotEmpty()) add("可用模型：${models.size} 个")
+            runtimeStatus.runtimeId?.let { add(stringResource(R.string.agclio_dsh_native_environment, it)) }
+            runtimeStatus.binaryPath?.let { add(stringResource(R.string.agclio_dsh_native_binary, it)) }
+            runtimeStatus.baseUrl?.let { add(stringResource(R.string.agclio_dsh_native_loopback, it)) }
+            if (models.isNotEmpty()) add(pluralStringResource(R.plurals.agclio_dsh_native_available_models, models.size, models.size))
         }
         if (metaLines.isNotEmpty()) {
             AgentSettingsDetails(stringResource(R.string.agclio_agent_cli_details), DsRoundedIcons.Terminal) {
@@ -786,12 +782,12 @@ private fun DshServerPage(backend: DshChatBackend) {
 
         if (startupOptionsDirty && (runtimeStatus.isRunning || connected)) {
             DsHintBanner(
-                text = "启动裁剪配置已更新，重启本地 DSH 引擎后生效。",
+                text = stringResource(R.string.agclio_dsh_native_restart_required),
                 tone = DsStatusTone.WARNING
             )
             DsSettingsGroup(1) {
                 AgentSettingAction(
-                    title = "立即重启本地引擎",
+                    title = stringResource(R.string.agclio_dsh_native_restart_now),
                     icon = DsRoundedIcons.Refresh,
                     enabled = !busy,
                     busy = starting,
@@ -866,8 +862,8 @@ private fun DshServerPage(backend: DshChatBackend) {
         // 4. Recent Logs (collapsed by default to keep the settings page scannable)
         if (runtimeStatus.recentLogs.isNotEmpty()) {
             AgentSettingsDetails(
-                title = "最近引擎日志",
-                subtitle = "${runtimeStatus.recentLogs.size} 条记录",
+                title = stringResource(R.string.agclio_dsh_native_recent_logs),
+                subtitle = pluralStringResource(R.plurals.agclio_dsh_native_log_count, runtimeStatus.recentLogs.size, runtimeStatus.recentLogs.size),
                 icon = DsRoundedIcons.Terminal
             ) {
                 SelectionContainer {
@@ -882,13 +878,14 @@ private fun DshServerPage(backend: DshChatBackend) {
     }
 }
 
+@Composable
 private fun formatDshBalance(balance: DshAccountBalance?): String? {
     if (balance == null) return null
     fun List<DshAccountWallet>.fmt(): String =
         filter { it.balance.isNotBlank() }.joinToString(" / ") { "${it.balance} ${it.currency}".trim() }
     val parts = buildList {
-        balance.recharge.fmt().takeIf { it.isNotEmpty() }?.let { add("充值 $it") }
-        balance.bonus.fmt().takeIf { it.isNotEmpty() }?.let { add("赠送 $it") }
+        balance.recharge.fmt().takeIf { it.isNotEmpty() }?.let { add(stringResource(R.string.agclio_dsh_native_recharge_balance, it)) }
+        balance.bonus.fmt().takeIf { it.isNotEmpty() }?.let { add(stringResource(R.string.agclio_dsh_native_bonus_balance, it)) }
     }
     return parts.joinToString(" · ").takeIf { it.isNotEmpty() }
 }
