@@ -157,7 +157,8 @@ internal fun ChatViewModel.buildCodexQuotasFlow(): Flow<List<ModelQuota>> = comb
 
 /** On-demand presentation of existing quota state; opening a panel does not create a persistent subscription. */
 internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> {
-    ModelGroupPrefs.init(getApplication<Application>())
+    val application = getApplication<Application>()
+    ModelGroupPrefs.init(application)
     return when (backend) {
         claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(model.id).isNotEmpty()) {
             flowOf(emptyList())
@@ -166,7 +167,7 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
             ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
                 ?.headerWindows.orEmpty()
         }
-        codexBackend -> codexBackend.chatRateLimits.map { ai.antigem.ui.codex.codexQuotaWindows(it) }
+        codexBackend -> codexBackend.chatRateLimits.map { ai.antigem.ui.codex.codexQuotaWindows(it, application.resources) }
         agyBackend -> combine(agyBackend.enabledModels, agyBackend.quotaSummary, agyBackend.quotas,
             ModelGroupPrefs.overrides(QuotaAgent.AGY)) { models, summary, quotas, overrides ->
             val quotaModel = groupModelsByBaseName(models).firstOrNull { family ->

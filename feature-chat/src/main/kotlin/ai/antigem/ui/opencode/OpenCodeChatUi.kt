@@ -4,6 +4,7 @@ package ai.antigem.ui.opencode
 
 import ai.antigem.core.resources.R
 import android.content.res.Resources
+import androidx.compose.ui.res.stringResource
 
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeTranscript
@@ -104,9 +105,9 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
     var confirmation by remember(state.sessionId, state.reviewId, running, state.unavailable, state.busy) { mutableStateOf<Boolean?>(null) }
     val enabled = !running && !state.unavailable && !state.busy
     val subtitle = when {
-        state.unavailable -> "状态待同步"
-        state.files.isEmpty() -> "会话回退边界待处理"
-        else -> "${state.files.size} 个文件的回退变更待确认"
+        state.unavailable -> stringResource(R.string.agclio_native_chat_opencode_sync_pending)
+        state.files.isEmpty() -> stringResource(R.string.agclio_native_chat_opencode_revert_pending)
+        else -> stringResource(R.string.agclio_native_chat_opencode_revert_files, state.files.size)
     }
     DsGroupedCard(
         modifier = Modifier.padding(
@@ -115,12 +116,12 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
         )
     ) {
         DsSettingsRow(
-            title = "OpenCode 待确认回退",
+            title = stringResource(R.string.agclio_native_chat_opencode_revert_title),
             subtitle = subtitle,
             icon = DsRoundedIcons.Diff,
             trailing = {
                 DsButton(
-                    text = "查看",
+                    text = stringResource(R.string.agclio_native_chat_view),
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
                     onClick = { review = true }
@@ -140,8 +141,8 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 DsSheetHeader(
-                    title = "原生回退状态",
-                    subtitle = if (state.files.isNotEmpty()) "${state.files.size} 个文件" else null
+                    title = stringResource(R.string.agclio_native_chat_opencode_native_revert),
+                    subtitle = if (state.files.isNotEmpty()) stringResource(R.string.agclio_native_chat_opencode_file_count, state.files.size) else null
                 )
                 Column(
                     modifier = Modifier
@@ -151,13 +152,13 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                 ) {
                     DsHintBanner(
-                        text = "文件回退可能已经应用到工作区。确认会保留回退并提交会话边界；撤销会尝试还原暂存回退前的文件。请先检查后续编辑。",
+                        text = stringResource(R.string.agclio_native_chat_opencode_revert_detail),
                         tone = DsStatusTone.WARNING
                     )
                     if (state.files.isEmpty()) {
                         DsEmptyState(
                             icon = DsRoundedIcons.Diff,
-                            title = "服务未返回文件变更记录",
+                            title = stringResource(R.string.agclio_native_chat_opencode_revert_no_files),
                             kind = DsEmptyStateKind.INLINE
                         )
                     } else {
@@ -200,8 +201,8 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
                     }
                 }
                 DsActionPair(
-                    secondaryLabel = "撤销暂存回退",
-                    primaryLabel = "确认回退",
+                    secondaryLabel = stringResource(R.string.agclio_native_chat_opencode_undo_pending),
+                    primaryLabel = stringResource(R.string.agclio_native_chat_opencode_confirm_revert),
                     secondaryEnabled = enabled,
                     primaryEnabled = enabled,
                     onSecondary = { confirmation = false },
@@ -212,11 +213,11 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
     }
     confirmation?.let { commit ->
         DsConfirmDialog(
-            title = if (commit) "确认原生回退" else "撤销原生回退",
-            confirmLabel = if (commit) "确认" else "撤销回退",
-            dismissLabel = "取消",
-            message = if (commit) "提交会话回退边界，后续历史可能被移除。"
-            else "将尝试恢复暂存前的文件，可能覆盖回退后的编辑。",
+            title = if (commit) stringResource(R.string.agclio_native_chat_opencode_confirm_native) else stringResource(R.string.agclio_native_chat_opencode_undo_native),
+            confirmLabel = if (commit) stringResource(R.string.agclio_native_chat_confirm) else stringResource(R.string.agclio_native_chat_opencode_undo),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            message = if (commit) stringResource(R.string.agclio_native_chat_opencode_confirm_warning)
+            else stringResource(R.string.agclio_native_chat_opencode_undo_warning),
             destructive = true,
             onDismiss = { confirmation = null },
             onConfirm = {
@@ -258,11 +259,11 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
     ) {
         val currentSnapshot = snapshot
         when {
-            loading -> DsLoadingRow(label = "正在读取原生上下文…")
+            loading -> DsLoadingRow(label = stringResource(R.string.agclio_native_chat_opencode_context_loading))
             currentSnapshot != null -> {
                 DsDisclosureHeader(
-                    title = "原生上下文",
-                    summary = "${currentSnapshot.count} 条原生记录",
+                    title = stringResource(R.string.agclio_native_chat_opencode_native_context),
+                    summary = stringResource(R.string.agclio_native_chat_opencode_native_records, currentSnapshot.count),
                     expanded = expanded,
                     onToggle = { expanded = !expanded }
                 )
@@ -276,12 +277,12 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "原生上下文",
+                        text = stringResource(R.string.agclio_native_chat_opencode_native_context),
                         style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (failed) "当前不可读取" else "尚未读取",
+                        text = if (failed) stringResource(R.string.agclio_native_chat_opencode_context_unavailable) else stringResource(R.string.agclio_native_chat_opencode_context_unread),
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -295,7 +296,7 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                 ) {
                     Text(
-                        text = "最近 ${value.entries.size} 条记录 · 不含最终模型请求的全部系统指令与工具定义",
+                        text = stringResource(R.string.agclio_native_chat_opencode_recent_records, value.entries.size),
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -333,7 +334,7 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
             }
             if (value.canCompact) {
                 DsButton(
-                    text = "压缩上下文",
+                    text = stringResource(R.string.agclio_native_chat_opencode_compact),
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
                     enabled = !busy && !run && !loading,
@@ -346,10 +347,10 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
     }
     if (confirmation) {
         DsConfirmDialog(
-            title = "压缩原生上下文",
-            message = "由 OpenCode 生成会话摘要，可能消耗模型额度。不会由应用生成替代摘要。",
-            confirmLabel = "压缩",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_native_chat_opencode_native_compact),
+            message = stringResource(R.string.agclio_native_chat_opencode_compact_details),
+            confirmLabel = stringResource(R.string.agclio_native_chat_compact),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onDismiss = { confirmation = false },
             onConfirm = {
                 confirmation = false

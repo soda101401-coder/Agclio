@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_native_chat_opencode_sync_pending">Waiting for status to sync</string>
+    <string name="agclio_native_chat_opencode_revert_pending">Session revert is pending</string>
+    <string name="agclio_native_chat_opencode_revert_title">OpenCode revert awaiting confirmation</string>
+    <string name="agclio_native_chat_view">View</string>
+    <string name="agclio_native_chat_opencode_native_revert">Native revert status</string>
+    <string name="agclio_native_chat_opencode_revert_detail">File changes may already be reverted in the workspace. Confirm to keep the revert and commit the session boundary. Undo attempts to restore the files as they were before the staged revert. Check any later edits first.</string>
+    <string name="agclio_native_chat_opencode_revert_no_files">The server did not report file changes</string>
+    <string name="agclio_native_chat_opencode_undo_pending">Undo staged revert</string>
+    <string name="agclio_native_chat_opencode_confirm_revert">Confirm revert</string>
+    <string name="agclio_native_chat_opencode_confirm_native">Confirm native revert</string>
+    <string name="agclio_native_chat_opencode_undo_native">Undo native revert</string>
+    <string name="agclio_native_chat_confirm">Confirm</string>
+    <string name="agclio_native_chat_opencode_undo">Undo revert</string>
+    <string name="agclio_native_chat_opencode_confirm_warning">Commit the session revert boundary. Subsequent history may be removed.</string>
+    <string name="agclio_native_chat_opencode_undo_warning">Restore the files from before the staged revert. Changes made after the revert may be overwritten.</string>
+    <string name="agclio_native_chat_opencode_context_loading">Reading native context…</string>
+    <string name="agclio_native_chat_opencode_native_context">Native context</string>
+    <string name="agclio_native_chat_opencode_context_unavailable">Currently unavailable</string>
+    <string name="agclio_native_chat_opencode_context_unread">Not loaded</string>
+    <string name="agclio_native_chat_opencode_compact">Compact context</string>
+    <string name="agclio_native_chat_opencode_native_compact">Compact native context</string>
+    <string name="agclio_native_chat_opencode_compact_details">OpenCode creates the session summary and may use model quota. Agclio does not generate a replacement.</string>
+    <string name="agclio_native_chat_compact">Compact</string>
+    <string name="agclio_native_chat_opencode_revert_files">Files awaiting revert confirmation: %1$d</string>
+    <string name="agclio_native_chat_opencode_file_count">Files: %1$d</string>
+    <string name="agclio_native_chat_opencode_native_records">Native records: %1$d</string>
+    <string name="agclio_native_chat_opencode_recent_records">Recent records: %1$d · This does not include every system instruction or tool definition in the final model request.</string>
+    <string name="agclio_native_chat_codex_follow_session">Follow session</string>
+    <string name="agclio_native_chat_codex_standard">Standard</string>
+    <string name="agclio_native_chat_codex_tier_no_override">No extra service tier override is sent</string>
+    <string name="agclio_native_chat_codex_tier_next_only">Applies only to the next manually sent turn</string>
+    <string name="agclio_native_chat_codex_service_tier">Service tier</string>
+    <string name="agclio_native_chat_quota_default">Quota</string>
+    <plurals name="agclio_native_chat_quota_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="agclio_native_chat_quota_hours">
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
+    <plurals name="agclio_native_chat_quota_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+</resources>

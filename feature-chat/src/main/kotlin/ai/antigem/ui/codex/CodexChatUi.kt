@@ -39,6 +39,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import android.content.res.Resources
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -152,15 +155,15 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
         }
     }
 
-fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?): List<ai.antigem.domain.model.QuotaWindowUi> =
+fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?, resources: Resources): List<ai.antigem.domain.model.QuotaWindowUi> =
     listOfNotNull(limits?.primary, limits?.secondary).map { w ->
         val label = w.windowMinutes?.let { m ->
             when {
-                m >= 60 * 24 -> "${m / (60 * 24)}天"
-                m >= 60 -> "${m / 60}小时"
-                else -> "${m}分钟"
+                m >= 60 * 24 -> (m / (60 * 24)).let { count -> resources.getQuantityString(R.plurals.agclio_native_chat_quota_days, count.toInt(), count) }
+                m >= 60 -> (m / 60).let { count -> resources.getQuantityString(R.plurals.agclio_native_chat_quota_hours, count.toInt(), count) }
+                else -> (m).let { count -> resources.getQuantityString(R.plurals.agclio_native_chat_quota_minutes, count.toInt(), count) }
             }
-        } ?: "额度"
+        } ?: resources.getString(R.string.agclio_native_chat_quota_default)
         ai.antigem.domain.model.QuotaWindowUi(
             label = label,
             remaining = (1f - (w.usedPercent / 100.0).toFloat()).coerceIn(0f, 1f),
@@ -194,7 +197,9 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
         backend.refreshModels()
         refreshFocusedLimits()
     }
-    val windows = remember(limits) { codexQuotaWindows(limits) }
+    val resources = LocalResources.current
+    val locales = LocalConfiguration.current.locales
+    val windows = remember(limits, locales) { codexQuotaWindows(limits, resources) }
 
     ModelChoiceSheet(onDismiss, refreshing, modelCount = models.size, onRefresh = {
         backend.refreshModels()
@@ -232,17 +237,17 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                     val selectedOption = options.firstOrNull { it.id == selectedId }
                     val isWarning = selectedId != null && selectedId.isNotBlank() && selectedId != "default" && selectedId != "flex"
                     val segmentOptions = listOf(
-                        DsSegmentOption<String?>(value = null, label = "跟随会话")
+                        DsSegmentOption<String?>(value = null, label = stringResource(R.string.agclio_native_chat_codex_follow_session))
                     ) + options.map { option ->
                         DsSegmentOption<String?>(
                             value = option.id,
-                            label = if (option.id == "default") "标准" else option.name
+                            label = if (option.id == "default") stringResource(R.string.agclio_native_chat_codex_standard) else option.name
                         )
                     }
                     val hintText = when {
-                        selectedId == null -> "不发送额外档位覆盖"
+                        selectedId == null -> stringResource(R.string.agclio_native_chat_codex_tier_no_override)
                         selectedOption != null && selectedOption.description.isNotBlank() -> selectedOption.description
-                        else -> "仅覆盖下一次手动轮次"
+                        else -> stringResource(R.string.agclio_native_chat_codex_tier_next_only)
                     }
                     val colors = MaterialTheme.colorScheme
                     Column(
@@ -263,7 +268,7 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                         ) {
                             Text(
-                                text = "服务档位",
+                                text = stringResource(R.string.agclio_native_chat_codex_service_tier),
                                 style = AgclioDesign.typography.sectionTitle.copy(fontWeight = FontWeight.SemiBold),
                                 color = colors.onSurface,
                                 modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xxs)

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_native_chat_opencode_sync_pending">状态待同步</string>
+    <string name="agclio_native_chat_opencode_revert_pending">会话回退边界待处理</string>
+    <string name="agclio_native_chat_opencode_revert_title">OpenCode 待确认回退</string>
+    <string name="agclio_native_chat_view">查看</string>
+    <string name="agclio_native_chat_opencode_native_revert">原生回退状态</string>
+    <string name="agclio_native_chat_opencode_revert_detail">文件回退可能已经应用到工作区。确认会保留回退并提交会话边界；撤销会尝试还原暂存回退前的文件。请先检查后续编辑。</string>
+    <string name="agclio_native_chat_opencode_revert_no_files">服务未返回文件变更记录</string>
+    <string name="agclio_native_chat_opencode_undo_pending">撤销暂存回退</string>
+    <string name="agclio_native_chat_opencode_confirm_revert">确认回退</string>
+    <string name="agclio_native_chat_opencode_confirm_native">确认原生回退</string>
+    <string name="agclio_native_chat_opencode_undo_native">撤销原生回退</string>
+    <string name="agclio_native_chat_confirm">确认</string>
+    <string name="agclio_native_chat_opencode_undo">撤销回退</string>
+    <string name="agclio_native_chat_opencode_confirm_warning">提交会话回退边界，后续历史可能被移除。</string>
+    <string name="agclio_native_chat_opencode_undo_warning">将尝试恢复暂存前的文件，可能覆盖回退后的编辑。</string>
+    <string name="agclio_native_chat_opencode_context_loading">正在读取原生上下文…</string>
+    <string name="agclio_native_chat_opencode_native_context">原生上下文</string>
+    <string name="agclio_native_chat_opencode_context_unavailable">当前不可读取</string>
+    <string name="agclio_native_chat_opencode_context_unread">尚未读取</string>
+    <string name="agclio_native_chat_opencode_compact">压缩上下文</string>
+    <string name="agclio_native_chat_opencode_native_compact">压缩原生上下文</string>
+    <string name="agclio_native_chat_opencode_compact_details">由 OpenCode 生成会话摘要，可能消耗模型额度。不会由应用生成替代摘要。</string>
+    <string name="agclio_native_chat_compact">压缩</string>
+    <string name="agclio_native_chat_opencode_revert_files">%1$d 个文件的回退变更待确认</string>
+    <string name="agclio_native_chat_opencode_file_count">%1$d 个文件</string>
+    <string name="agclio_native_chat_opencode_native_records">%1$d 条原生记录</string>
+    <string name="agclio_native_chat_opencode_recent_records">最近 %1$d 条记录 · 不含最终模型请求的全部系统指令与工具定义</string>
+    <string name="agclio_native_chat_codex_follow_session">跟随会话</string>
+    <string name="agclio_native_chat_codex_standard">标准</string>
+    <string name="agclio_native_chat_codex_tier_no_override">不发送额外档位覆盖</string>
+    <string name="agclio_native_chat_codex_tier_next_only">仅覆盖下一次手动轮次</string>
+    <string name="agclio_native_chat_codex_service_tier">服务档位</string>
+    <string name="agclio_native_chat_quota_default">额度</string>
+    <plurals name="agclio_native_chat_quota_days">
+        <item quantity="other">%1$d 天</item>
+    </plurals>
+    <plurals name="agclio_native_chat_quota_hours">
+        <item quantity="other">%1$d 小时</item>
+    </plurals>
+    <plurals name="agclio_native_chat_quota_minutes">
+        <item quantity="other">%1$d 分钟</item>
+    </plurals>
+</resources>
