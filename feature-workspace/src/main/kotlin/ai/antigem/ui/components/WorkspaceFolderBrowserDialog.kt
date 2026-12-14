@@ -42,10 +42,14 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.material.icons.outlined.FolderOpen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+private class FolderListingRequest(val path: String?, val external: Boolean)
 
 @Composable
 fun WorkspaceFolderBrowserDialog(
@@ -66,49 +70,59 @@ fun WorkspaceFolderBrowserDialog(
     var directories by remember { mutableStateOf<List<ProjectItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var lastRequest by remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
+    var listingRequest by remember { mutableStateOf(FolderListingRequest(startPath, startsExternal)) }
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var isCreatingFolder by remember { mutableStateOf(false) }
 
     fun loadDir(targetPath: String?, external: Boolean = useExternalStorage) {
-        lastRequest = targetPath to external
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            if (external) {
-                PhoneSource.list(targetPath ?: "~")
-                    .onSuccess { listing ->
-                        currentPath = listing.path
-                        parentPath = if (listing.path == listing.home) "" else listing.parent
-                        directories = listing.entries
-                            .filter { it.isDir }
-                            .sortedBy { it.name.lowercase() }
-                            .map { ProjectItem(name = it.name, path = it.path) }
-                    }
-                    .onFailure {
-                        errorMessage = it.message ?: context.getString(R.string.workspace_picker_folder_read_error)
-                    }
-            } else {
-                val res = IdeApiClient.browseDirectory(targetPath)
-                if (res != null) {
-                    currentPath = res.currentPath
-                    parentPath = res.parentPath
-                    directories = res.directories
-                } else {
-                    errorMessage = context.getString(R.string.workspace_picker_folder_read_error)
-                }
-            }
-            isLoading = false
-        }
+        isLoading = true
+        errorMessage = null
+        listingRequest = FolderListingRequest(targetPath, external)
     }
 
     fun retryListing() {
-        lastRequest?.let { (path, external) -> loadDir(path, external) }
+        if (!isLoading) loadDir(listingRequest.path, listingRequest.external)
     }
 
-    LaunchedEffect(Unit) {
-        loadDir(startPath, startsExternal)
+    val request = listingRequest
+    LaunchedEffect(request) {
+        val fallbackError = context.getString(R.string.workspace_picker_folder_read_error)
+        try {
+            if (request.external) {
+                val result = PhoneSource.list(request.path ?: "~")
+                ensureActive()
+                if (listingRequest !== request) return@LaunchedEffect
+                result.onSuccess { listing ->
+                    currentPath = listing.path
+                    parentPath = if (listing.path == listing.home) "" else listing.parent
+                    directories = listing.entries
+                        .filter { it.isDir }
+                        .sortedBy { it.name.lowercase() }
+                        .map { ProjectItem(name = it.name, path = it.path) }
+                }.onFailure {
+                    errorMessage = it.message ?: fallbackError
+                }
+            } else {
+                val result = IdeApiClient.browseDirectory(request.path)
+                ensureActive()
+                if (listingRequest !== request) return@LaunchedEffect
+                if (result != null) {
+                    currentPath = result.currentPath
+                    parentPath = result.parentPath
+                    directories = result.directories
+                } else {
+                    errorMessage = fallbackError
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            ensureActive()
+            if (listingRequest === request) errorMessage = fallbackError
+        } finally {
+            if (listingRequest === request) isLoading = false
+        }
     }
 
     DsModalDialog(
@@ -131,11 +145,11 @@ fun WorkspaceFolderBrowserDialog(
                     icon = DsIconKind.Back.vector,
                     label = stringResource(R.string.file_details_dialog_parent_directory),
                     onClick = {
-                        if (parentPath.isNotBlank()) {
+                        if (!isLoading && errorMessage == null && parentPath.isNotBlank()) {
                             loadDir(parentPath)
                         }
                     },
-                    enabled = parentPath.isNotBlank() && !isLoading,
+                    enabled = parentPath.isNotBlank() && !isLoading && errorMessage == null,
                     tint = MaterialTheme.colorScheme.onSurface,
                     iconSize = DsRoundedIcons.toolbarSize
                 )
@@ -163,10 +177,12 @@ fun WorkspaceFolderBrowserDialog(
                     icon = DsRoundedIcons.FolderAdd,
                     label = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
                     onClick = {
-                        newFolderName = ""
-                        showNewFolderDialog = true
+                        if (!isLoading && errorMessage == null) {
+                            newFolderName = ""
+                            showNewFolderDialog = true
+                        }
                     },
-                    enabled = !isLoading,
+                    enabled = !isLoading && errorMessage == null,
                     tint = MaterialTheme.colorScheme.onSurface,
                     iconSize = DsRoundedIcons.toolbarSize
                 )
@@ -281,7 +297,7 @@ fun WorkspaceFolderBrowserDialog(
                                 items(directories, key = { it.path }) { dir ->
                                     DsCompactRow(
                                         title = dir.name,
-                                        onClick = { loadDir(dir.path) },
+                                        onClick = { if (!isLoading && errorMessage == null) loadDir(dir.path) },
                                         leading = {
                                             DsIcon(
                                                 kind = DsIconKind.Folder,
@@ -306,8 +322,10 @@ fun WorkspaceFolderBrowserDialog(
                 primaryLabel = stringResource(R.string.workspace_folder_browser_dialog_choose_this_folder),
                 onSecondary = onDismiss,
                 onPrimary = {
-                    val folderName = File(currentPath).name.ifBlank { "Workspace" }
-                    onSelectFolder(ProjectItem(name = folderName, path = currentPath))
+                    if (!isLoading && errorMessage == null && currentPath.isNotBlank() && currentPath != "~") {
+                        val folderName = File(currentPath).name.ifBlank { "Workspace" }
+                        onSelectFolder(ProjectItem(name = folderName, path = currentPath))
+                    }
                 },
                 primaryEnabled = !isLoading && errorMessage == null && currentPath.isNotBlank() && currentPath != "~"
             )
