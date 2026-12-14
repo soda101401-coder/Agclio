@@ -101,6 +101,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
@@ -798,21 +799,25 @@ fun ChatHistoryDrawer(
                                     onShowWorkspaceDetails = { workspaceDetails = it },
                                     onArchiveWorkspace = claudeActions?.let { actions ->
                                         { ids, targetArchived, workspaceLabel ->
-                                            ids.forEach { id -> actions.archive(id, targetArchived) }
-                                            val msgRes = if (targetArchived) {
-                                                R.string.chat_history_drawer_workspace_archived
-                                            } else {
-                                                R.string.chat_history_drawer_workspace_unarchived
+                                            // Keep the accepted action alive when the lazy row scrolls away.
+                                            drawerCoroutineScope.launch {
+                                                delay(AppMotion.Durations.resolve(AppMotion.Durations.FAST, reducedMotion).toLong())
+                                                ids.forEach { id -> actions.archive(id, targetArchived) }
+                                                val msgRes = if (targetArchived) {
+                                                    R.string.chat_history_drawer_workspace_archived
+                                                } else {
+                                                    R.string.chat_history_drawer_workspace_unarchived
+                                                }
+                                                AppToastHelper.showNotice(
+                                                    message = context.getString(msgRes, workspaceLabel),
+                                                    type = ChatToastType.SUCCESS,
+                                                    actionLabel = context.getString(R.string.browser_screen_undo),
+                                                    onAction = {
+                                                        ids.forEach { id -> actions.archive(id, !targetArchived) }
+                                                    },
+                                                    dedupeKey = "ws_archive_${ids.firstOrNull().orEmpty()}"
+                                                )
                                             }
-                                            AppToastHelper.showNotice(
-                                                message = context.getString(msgRes, workspaceLabel),
-                                                type = ChatToastType.SUCCESS,
-                                                actionLabel = context.getString(R.string.browser_screen_undo),
-                                                onAction = {
-                                                    ids.forEach { id -> actions.archive(id, !targetArchived) }
-                                                },
-                                                dedupeKey = "ws_archive_${ids.firstOrNull().orEmpty()}"
-                                            )
                                         }
                                     },
                                     onOpenWorkspaceHistory = { groupName, name ->

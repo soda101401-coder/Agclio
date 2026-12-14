@@ -792,16 +792,17 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         }
     }
 
+    fun commitArchive() {
+        val archive = latestOnArchiveWorkspace ?: return
+        if (committed || !latestCanSwipeArchive) return
+        committed = true
+        archive(latestArchivableIds, !latestShowArchived, latestName)
+    }
+
     LaunchedEffect(showArchived, groupName, committed) {
         if (!committed) return@LaunchedEffect
-        val targetIds = latestArchivableIds
-        val targetArchived = !latestShowArchived
-        val targetName = latestName
-        val exitDelayMs = AppMotion.Durations.resolve(AppMotion.Durations.FAST, reducedMotion).toLong()
-        if (exitDelayMs > 0L) delay(exitDelayMs)
-        latestOnArchiveWorkspace?.invoke(targetIds, targetArchived, targetName)
-        // Safety reset in case the workspace stays composed after archiving.
-        delay(450L)
+        // Reset the row if the operation leaves it on screen.
+        delay(AppMotion.Durations.resolve(AppMotion.Durations.FAST, reducedMotion).toLong() + 450L)
         committed = false
         dragDirection = 0
         rawDragPx = 0f
@@ -946,9 +947,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                             if (canSwipeArchive) {
                                 add(
                                     CustomAccessibilityAction(archiveActionLabel) {
-                                        if (!committed) {
-                                            committed = true
-                                        }
+                                        commitArchive()
                                         true
                                     }
                                 )
@@ -1126,8 +1125,9 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                                         val wasArmed = armed
                                         isDragging = false
                                         if (dir == -1 && wasArmed) {
-                                            committed = true
-                                        } else {
+                                            commitArchive()
+                                        }
+                                        if (!committed) {
                                             rawDragPx = 0f
                                             armed = false
                                             dragDirection = 0
