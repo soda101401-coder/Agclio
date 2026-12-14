@@ -572,6 +572,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val showArchivedChats: StateFlow<Boolean> = _showArchivedChats.asStateFlow()
     fun setShowArchivedChats(on: Boolean) { _showArchivedChats.value = on }
     fun stopStreaming() = backendRegistry.stopStreaming(store.currentConversation.value)
+    override fun stopConversationFromNotification(conversationId: String) = stopConversationFromNotificationImpl(conversationId)
+    override fun respondApprovalFromNotification(conversationId: String, approve: Boolean) = respondApprovalFromNotificationImpl(conversationId, approve)
 
     /** Messages sent while the agent was working, waiting to be delivered (queued-messages card). */
     val queuedMessages = routed({ backend -> when (backend.kind) {

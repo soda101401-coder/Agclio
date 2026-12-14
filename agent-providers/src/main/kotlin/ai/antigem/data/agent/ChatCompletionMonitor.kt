@@ -44,6 +44,8 @@ object ChatCompletionMonitor {
     private var started = false
     private var prefs: android.content.SharedPreferences? = null
     private lateinit var app: Application
+    @Volatile
+    private var observation: AgentRuntimeObservation? = null
 
     private val _vibrate = MutableStateFlow(true)
     /** A light buzz once when a chat finishes. */
@@ -70,11 +72,22 @@ object ChatCompletionMonitor {
         prefs?.edit()?.putBoolean("vibrate_on_complete", on)?.apply()
     }
 
+    internal fun handleNotificationAction(action: String, conversationId: String) {
+        if (conversationId.isBlank()) return
+        val obs = observation ?: return
+        when (action) {
+            AgentLiveUpdateNotification.ACTION_STOP -> obs.stopConversationFromNotification(conversationId)
+            AgentLiveUpdateNotification.ACTION_APPROVE_ONCE -> obs.respondApprovalFromNotification(conversationId, approve = true)
+            AgentLiveUpdateNotification.ACTION_REJECT -> obs.respondApprovalFromNotification(conversationId, approve = false)
+        }
+    }
+
     @Synchronized
     fun start(application: Application, source: AgentRuntimeObservation) {
         if (started) return
         started = true
         app = application
+        observation = source
         prefs = application.getSharedPreferences("chat_alerts", Context.MODE_PRIVATE)
         _vibrate.value = prefs?.getBoolean("vibrate_on_complete", true) ?: true
         _island.value = prefs?.getBoolean("task_island", true) ?: true

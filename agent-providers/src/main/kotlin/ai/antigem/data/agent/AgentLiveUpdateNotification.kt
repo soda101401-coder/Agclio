@@ -38,6 +38,14 @@ internal object AgentLiveUpdateNotification {
     private const val CHANNEL_ID = "agent_live_updates"
     private const val NOTIFICATION_ID = 1341
     private const val EXTRA_GENERATION = "agent_live_update_generation"
+    private const val EXTRA_LIVE_ACTION = "agent_live_update_action"
+    private const val EXTRA_CONVERSATION_ID = "agent_live_update_conversation_id"
+    internal const val ACTION_APPROVE_ONCE = "approve_once"
+    internal const val ACTION_REJECT = "reject"
+    internal const val ACTION_STOP = "stop"
+    private const val REQUEST_CODE_APPROVE = 1342
+    private const val REQUEST_CODE_REJECT = 1343
+    private const val REQUEST_CODE_STOP = 1344
     private const val THEME_PREFS_NAME = "app_themes"
 
     private data class IslandAccentPalette(
@@ -232,9 +240,35 @@ internal object AgentLiveUpdateNotification {
                     applyLiveUpdateStyle(this, active, contentText, island)
                     openPendingIntent?.let { pi ->
                         setContentIntent(pi)
-                        if (singlePhase?.needsAttention == true) {
+                        val convId = primary?.conversationId?.takeIf { it.isNotBlank() }
+                        if (singlePhase == AgentRunPhase.WAITING_APPROVAL && convId != null) {
+                            addAction(
+                                Notification.Action.Builder(
+                                    null,
+                                    "允许一次",
+                                    buildLiveActionIntent(app, ACTION_APPROVE_ONCE, convId, REQUEST_CODE_APPROVE)
+                                ).build()
+                            )
+                            addAction(
+                                Notification.Action.Builder(
+                                    null,
+                                    "拒绝",
+                                    buildLiveActionIntent(app, ACTION_REJECT, convId, REQUEST_CODE_REJECT)
+                                ).build()
+                            )
                             val actionLabel = app.getString(R.string.agent_live_update_action_review)
                             addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                        } else if (singlePhase?.needsAttention == true) {
+                            val actionLabel = app.getString(R.string.agent_live_update_action_review)
+                            addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                        } else if (singlePhase?.isActive == true && convId != null) {
+                            addAction(
+                                Notification.Action.Builder(
+                                    null,
+                                    "停止",
+                                    buildLiveActionIntent(app, ACTION_STOP, convId, REQUEST_CODE_STOP)
+                                ).build()
+                            )
                         }
                     }
                 }
@@ -615,16 +649,44 @@ internal object AgentLiveUpdateNotification {
         xiaomiFocusActive: Boolean
     ): Boolean = islandEnabled && sdkInt >= 36 && !xiaomiFocusActive
 
+    private fun buildLiveActionIntent(
+        app: Context,
+        action: String,
+        conversationId: String,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(app, AgentLiveUpdateDismissReceiver::class.java).apply {
+            putExtra(EXTRA_LIVE_ACTION, action)
+            putExtra(EXTRA_CONVERSATION_ID, conversationId)
+        }
+        return PendingIntent.getBroadcast(
+            app,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     @Synchronized
     fun dismiss(intent: Intent) {
         if (generation != null && intent.getStringExtra(EXTRA_GENERATION) == generation) {
             dismissed = true
         }
     }
+
+    fun handleReceiverIntent(intent: Intent) {
+        val action = intent.getStringExtra(EXTRA_LIVE_ACTION)
+        val conversationId = intent.getStringExtra(EXTRA_CONVERSATION_ID)
+        if (!action.isNullOrBlank() && !conversationId.isNullOrBlank()) {
+            ChatCompletionMonitor.handleNotificationAction(action, conversationId)
+            return
+        }
+        dismiss(intent)
+    }
 }
 
 class AgentLiveUpdateDismissReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        AgentLiveUpdateNotification.dismiss(intent)
+        AgentLiveUpdateNotification.handleReceiverIntent(intent)
     }
 }

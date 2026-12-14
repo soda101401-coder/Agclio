@@ -38,4 +38,8 @@ interface AgentRuntimeObservation {
         AgentKind.CODEX -> loadCodexMessages(conversation.id)
         else -> emptyList()
     }
+    /** Stops an actively running conversation from a live-update notification action. */
+    fun stopConversationFromNotification(conversationId: String) = Unit
+    /** Approves (once) or rejects the pending tool approval of a conversation from a live-update notification action. */
+    fun respondApprovalFromNotification(conversationId: String, approve: Boolean) = Unit
 }
