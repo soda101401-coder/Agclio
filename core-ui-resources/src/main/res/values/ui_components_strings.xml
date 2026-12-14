@@ -206,8 +206,6 @@
     <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"No messages found in this trajectory"</string>
     <string name="shared_chat_viewer_modal_opening_shared_chat">"Opening Shared Chat"</string>
     <string name="shared_chat_viewer_modal_don_t_open">"Don't Open"</string>
-    <string name="stem_blocks_couldn_t_compile_this_tikz_picture">"Couldn't compile this TikZ picture"</string>
-    <string name="stem_blocks_the_picture_is_still_compiling">"The picture is still compiling."</string>
     <string name="thinking_accordion_thinking">"Thinking..."</string>
     <string name="thinking_accordion_thought_for">"Thought for %1$s"</string>
     <string name="token_usage_details_sheet_model">"Model"</string>

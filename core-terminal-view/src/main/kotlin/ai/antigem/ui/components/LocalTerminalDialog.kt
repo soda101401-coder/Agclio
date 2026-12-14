@@ -7,7 +7,6 @@ import ai.antigem.data.local.RuntimeHostClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsStatusTone
 import android.view.KeyEvent
 import androidx.compose.foundation.background
@@ -45,19 +44,6 @@ enum class ModifierState {
     OFF,
     ONE_SHOT,
     LOCKED
-}
-
-@Composable
-fun LocalTerminalDialog(
-    onDismiss: () -> Unit
-) {
-    // ui-native: full-screen local Termux terminal modal window
-    DsFullScreenDialog(
-        onDismissRequest = onDismiss,
-        systemBarSurfaceColor = AppColors.terminalBg
-    ) {
-        LocalTerminalContent(onClose = onDismiss)
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

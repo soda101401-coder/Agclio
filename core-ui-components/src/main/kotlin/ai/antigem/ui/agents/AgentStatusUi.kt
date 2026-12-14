@@ -4,26 +4,15 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.ui.components.label
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsStatusPill
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,13 +25,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** One agent's health: drives the split status dot, its popup, the accounts dialog and the empty chat. */
+/** Shared agent state for the chat and account controls. */
 data class AgentStatusEntry(
     val agent: AgentKind,
     val label: String,
@@ -79,120 +66,6 @@ fun AgentStatusDot(colors: List<Color>, modifier: Modifier = Modifier, size: Dp 
                 val sweep = 360f / slices.size
                 slices.forEachIndexed { i, c -> drawArc(c, startAngle = -90f - sweep / 2 + i * sweep, sweepAngle = sweep, useCenter = true) }
             }
-        }
-    }
-}
-
-/** One agent row: mark, name, state, detail and its action. */
-@Composable
-fun AgentStatusRow(entry: AgentStatusEntry, modifier: Modifier = Modifier, onActionDone: () -> Unit = {}) {
-    val statusTextColor = if (entry.isReady || entry.pending) {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    } else {
-        entry.color
-    }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        AgentMark(entry.agent, size = 34.dp, statusColor = if (entry.isReady) null else statusTextColor)
-        Spacer(Modifier.width(AgclioDesign.spacing.listItemGap))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-            ) {
-                Text(
-                    text = entry.agent.label(),
-                    style = AgclioDesign.typography.sectionTitle.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                DsStatusPill(label = entry.label, dotColor = entry.color)
-            }
-            entry.detail?.takeIf { it.isNotBlank() }?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        entry.action?.let { action ->
-            Spacer(Modifier.width(AgclioDesign.spacing.sm))
-            DsButton(
-                text = action.label,
-                kind = DsButtonKind.TEXT,
-                size = DsButtonSize.COMPACT,
-                onClick = {
-                    action.onClick()
-                    onActionDone()
-                }
-            )
-        }
-    }
-}
-
-/**
- * The agents' status popup (each agent's state with its fix, the server logs and, with [onRestartServer], a restart
- * of the server, which many did not find inside the logs); anchored to its parent.
- */
-@Composable
-fun AgentStatusMenu(
-    entries: List<AgentStatusEntry>,
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    onOpenServerLogs: () -> Unit,
-    onRestartServer: (() -> Unit)? = null
-) {
-    DsAnchoredPopup(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        maxMenuWidth = 300.dp
-    ) {
-        Text(
-            text = "智能体",
-            style = AgclioDesign.typography.sectionTitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(
-                horizontal = AgclioDesign.spacing.md,
-                vertical = AgclioDesign.spacing.xs
-            )
-        )
-        Column(
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-        ) {
-            entries.forEach { AgentStatusRow(it) { onDismiss() } }
-        }
-        DsHairlineDivider(Modifier.padding(top = AgclioDesign.spacing.md))
-        DsActionItem(
-            text = { Text(stringResource(R.string.agent_status_ui_server_logs)) },
-            leadingIcon = { Icon(DsRoundedIcons.Terminal, null, modifier = Modifier.size(AgclioDesign.iconSizes.sm)) },
-            trailingIcon = {
-                Icon(
-                    DsRoundedIcons.Right,
-                    null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(AgclioDesign.iconSizes.sm)
-                )
-            },
-            onClick = {
-                onDismiss()
-                onOpenServerLogs()
-            }
-        )
-        if (onRestartServer != null) {
-            DsActionItem(
-                text = { Text(stringResource(R.string.agent_status_ui_restart_server)) },
-                leadingIcon = { Icon(DsRoundedIcons.Refresh, null, modifier = Modifier.size(AgclioDesign.iconSizes.sm)) },
-                onClick = {
-                    onDismiss()
-                    onRestartServer()
-                }
-            )
         }
     }
 }

@@ -375,14 +375,6 @@
     <string name="skills_and_plugins_sub_screen_no_official_google_plugins_catalog_available">"No official Google plugins catalog available."</string>
     <string name="skills_and_plugins_sub_screen_versions">"Versions:"</string>
     <string name="skills_and_plugins_sub_screen_no_markdown_content_found_in_skill_md">"No markdown content found in SKILL.md"</string>
-    <string name="stem_rendering_screen_downloading_of">"Downloading %1$s of %2$s"</string>
-    <string name="stem_rendering_screen_unpacking">"Unpacking…"</string>
-    <string name="stem_rendering_screen_clear_tikz_cache">"Clear TikZ cache (%1$s)"</string>
-    <string name="stem_rendering_screen_download_bundle">"Download bundle"</string>
-    <string name="stem_rendering_screen_guide_syntax_and_live_examples">"Guide: syntax and live examples"</string>
-    <string name="stem_rendering_screen_remove_the_bundle">"Remove the bundle?"</string>
-    <string name="stem_rendering_screen_blocks_that_need_it_show_as_code">"Blocks that need it show as code until you download it again. Compiled TikZ pictures are removed too."</string>
-    <string name="stem_rendering_screen_stem_diagrams_guide">"STEM &amp; diagrams guide"</string>
     <string name="github_screen_git_not_installed_remote">"git isn't installed on the server."</string>
     <string name="github_screen_git_not_installed_local">"git isn't installed. Run \"pkg install git\" in the terminal."</string>
     <string name="github_screen_repositories">"Repositories"</string>
@@ -392,9 +384,6 @@
     <string name="git_hub_screen_this_phone">"This phone"</string>
     <string name="agclio_ui_general">General</string>
     <string name="agclio_ui_chat">Chat</string>
-    <string name="agclio_ui_top_navigation">Top navigation</string>
-    <string name="agclio_ui_nav_single">Floating bar</string>
-    <string name="agclio_ui_nav_capsule">Collapsible capsule</string>
     <string name="agclio_ui_message_display">Execution process display</string>
     <string name="agclio_ui_display_concise">Concise</string>
     <string name="agclio_ui_display_standard">Standard</string>
@@ -472,11 +461,6 @@
     <string name="agclio_chat_memory_always">Always</string>
     <string name="agclio_chat_commands">Commands</string>
     <string name="agclio_chat_restore_commands_scope">Reset built-in commands. Custom commands are kept.</string>
-    <string name="agclio_chat_render_bundle">Offline rendering bundle</string>
-    <string name="agclio_chat_not_installed">Not installed</string>
-    <string name="agclio_chat_render_types">Rendering types</string>
-    <string name="agclio_chat_render_requires_bundle">Disabled types require the offline bundle.</string>
-    <string name="agclio_chat_render_tikz_cost">TikZ may take longer to render and use more memory.</string>
     <string name="agclio_chat_render_prompt">Provide rendering rules to agents</string>
     <string name="agclio_chat_render_scope">A2UI, Mermaid and HTML switches guide new chats; existing messages still render. Chemistry also controls local rendering.</string>
     <string name="agclio_chat_no_prompt">No content is sent.</string>
@@ -666,7 +650,6 @@
     <string name="agclio_component_up_to_date">Already up to date (%1$s)</string>
     <string name="agclio_component_current_newer">Installed version is newer than %1$s</string>
     <string name="agclio_component_version_unknown">Installed version cannot be compared. Available release: %1$s</string>
-    <string name="agclio_ui_nav_swipe_capsule">Swipe capsule</string>
     <string name="manage_space_activity_scanning">Scanning for tool and CLI leftovers…</string>
     <string name="manage_space_activity_clean_item">Clean</string>
     <string name="manage_space_activity_clean_all">Clean all</string>

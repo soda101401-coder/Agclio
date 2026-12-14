@@ -375,14 +375,6 @@
     <string name="skills_and_plugins_sub_screen_no_official_google_plugins_catalog_available">"没有可用的官方 Google 插件目录。"</string>
     <string name="skills_and_plugins_sub_screen_versions">"版本："</string>
     <string name="skills_and_plugins_sub_screen_no_markdown_content_found_in_skill_md">"SKILL.md 中未找到 Markdown 内容"</string>
-    <string name="stem_rendering_screen_downloading_of">正在下载 %1$s / %2$s</string>
-    <string name="stem_rendering_screen_unpacking">"拆箱…"</string>
-    <string name="stem_rendering_screen_clear_tikz_cache">"清除 TikZ 缓存（%1$s）"</string>
-    <string name="stem_rendering_screen_download_bundle">"下载捆绑包"</string>
-    <string name="stem_rendering_screen_guide_syntax_and_live_examples">"语法指南与实时示例"</string>
-    <string name="stem_rendering_screen_remove_the_bundle">"删除捆绑包？"</string>
-    <string name="stem_rendering_screen_blocks_that_need_it_show_as_code">"需要它的块会显示为代码，直到你再次下载为止。编译的 TikZ 图片也被删除。"</string>
-    <string name="stem_rendering_screen_stem_diagrams_guide">"STEM 和图表指南"</string>
     <string name="github_screen_git_not_installed_remote">"服务器上未安装 git。"</string>
     <string name="github_screen_git_not_installed_local">"未安装 git。请在终端运行 \"pkg install git\"。"</string>
     <string name="github_screen_repositories">"仓库"</string>
@@ -392,9 +384,6 @@
     <string name="git_hub_screen_this_phone">"这台手机"</string>
     <string name="agclio_ui_general">常规</string>
     <string name="agclio_ui_chat">聊天</string>
-    <string name="agclio_ui_top_navigation">顶部导航</string>
-    <string name="agclio_ui_nav_single">单行悬浮</string>
-    <string name="agclio_ui_nav_capsule">折叠胶囊</string>
     <string name="agclio_ui_message_display">执行过程显示</string>
     <string name="agclio_ui_display_concise">精简</string>
     <string name="agclio_ui_display_standard">标准</string>
@@ -472,11 +461,6 @@
     <string name="agclio_chat_memory_always">始终</string>
     <string name="agclio_chat_commands">命令</string>
     <string name="agclio_chat_restore_commands_scope">重置内置命令，保留自定义命令。</string>
-    <string name="agclio_chat_render_bundle">离线渲染包</string>
-    <string name="agclio_chat_not_installed">未安装</string>
-    <string name="agclio_chat_render_types">渲染类型</string>
-    <string name="agclio_chat_render_requires_bundle">置灰的渲染类型需要离线包。</string>
-    <string name="agclio_chat_render_tikz_cost">TikZ 首次渲染较慢，内存占用较高。</string>
     <string name="agclio_chat_render_prompt">向智能体提供渲染规则</string>
     <string name="agclio_chat_render_scope">A2UI、Mermaid 和 HTML 开关只影响新对话的格式提示，不影响已有消息的显示。化学方程式开关也控制本地渲染。</string>
     <string name="agclio_chat_no_prompt">未发送任何内容。</string>
@@ -665,7 +649,6 @@
     <string name="agclio_component_up_to_date">已是最新版（%1$s）</string>
     <string name="agclio_component_current_newer">当前版本比 %1$s 更新</string>
     <string name="agclio_component_version_unknown">当前版本无法比较；可用发行版本：%1$s</string>
-    <string name="agclio_ui_nav_swipe_capsule">滑动胶囊</string>
     <string name="manage_space_activity_scanning">正在扫描应用目录中的旧版 CLI 与工具残留…</string>
     <string name="manage_space_activity_clean_item">清理</string>
     <string name="manage_space_activity_clean_all">全部清理</string>
