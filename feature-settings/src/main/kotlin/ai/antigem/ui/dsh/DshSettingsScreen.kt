@@ -89,7 +89,7 @@ enum class DshSettingsPage(val title: String, val subtitle: String) {
     ENGINE("引擎与运行参数", "联网搜索、子 Agent、终端与并发上限"),
     MCP("MCP 服务器", "热管理 DSH MCP 服务器、实时状态与测试连接"),
     PLUGINS("插件与市场", "管理官方/第三方插件、实验性开关与官方插件市场"),
-    SKILLS("技能", "管理 DSH 运行时技能与 ~/.dsh/skills/ 本地技能"),
+    SKILLS("技能", "查看 DSH 引擎提供的原生技能"),
     SCHEDULES("定时任务", "创建与管理每天、周期、单次或 Cron 定时执行任务"),
     INSTRUCTIONS("原生指令", "DSH 自己的 AGENTS.md 指令文件，属于 DSH，其他引擎读不到")
 }

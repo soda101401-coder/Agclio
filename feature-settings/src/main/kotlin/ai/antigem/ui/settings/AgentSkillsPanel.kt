@@ -427,7 +427,9 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        AgentKind.entries.forEach { target ->
+                        // The local Skills service does not support assigning to DSH.
+                        val targets = AgentKind.entries.filter { skillsTarget.remoteUrl != null || it != AgentKind.DSH }
+                        targets.forEach { target ->
                             val enabled = AgentSkillsClient.agentId(target) in s.assigned
                             val label = when (target) {
                                 AgentKind.CLAUDE -> "Claude Code"

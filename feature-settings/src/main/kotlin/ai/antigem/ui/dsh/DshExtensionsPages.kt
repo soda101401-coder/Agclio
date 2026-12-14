@@ -1,33 +1,27 @@
 package ai.antigem.ui.dsh
 
 import ai.antigem.data.agent.dsh.DshChatBackend
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.settings.AgentSkillsPanel
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -54,14 +48,14 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
     SettingsPageBody {
         if (connected) {
             SettingsSection(
-                title = "DSH 运行时已加载技能",
-                footer = "包含内置技能、已启用插件技能与本地目录技能，在聊天框输入 / 可直接调用"
+                title = "DSH 原生技能",
+                footer = "由所连接的 DSH 引擎提供。"
             ) {
                 SettingsContentCard {
                     if (runtimeSkills.isEmpty()) {
                         DsEmptyState(
                             icon = DsRoundedIcons.Skills,
-                            title = "暂无运行时已加载技能",
+                            title = "暂无可显示的技能",
                             kind = DsEmptyStateKind.INLINE
                         )
                     } else {
@@ -88,9 +82,9 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
                     }
                 }
             }
+        } else {
+            DshNotConnectedCard(backend, subtitle = "连接 DSH 引擎后可查看原生技能。")
         }
-
-        AgentSkillsPanel(AgentKind.DSH, AppColors.primary)
     }
 }
 
