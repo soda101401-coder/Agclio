@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_code_saved_rules_native_unconnected">OpenCode’s native service is not connected.</string>
+    <string name="open_code_saved_rules_read_failed">Could not read project permission rules.</string>
+    <string name="open_code_saved_rules_edit">Edit</string>
+    <string name="open_code_saved_rules_revoke">Revoke</string>
+    <string name="open_code_saved_rules_unsupported">This OpenCode version does not support: %1$s. Other actions are still available.</string>
+    <string name="open_code_saved_rules_scope">Always allow saves a rule in this project. Editing or revoking a saved rule does not change the default approval mode for new chats.</string>
+    <string name="open_code_saved_rules_title">Saved permission rules</string>
+    <string name="open_code_saved_rules_count">Project rules: %1$d</string>
+    <string name="open_code_saved_rules_project_scoped">OpenCode project permissions</string>
+    <string name="open_code_saved_rules_current_workspace">Workspace: %1$s</string>
+    <string name="open_code_saved_rules_default_workspace">Default workspace</string>
+    <string name="open_code_saved_rules_loading">Reading project rules…</string>
+    <string name="open_code_saved_rules_empty">No saved permission rules</string>
+    <string name="open_code_saved_rules_allow">Allow</string>
+    <string name="open_code_saved_rules_ask">Ask every time</string>
+    <string name="open_code_saved_rules_deny">Deny</string>
+    <string name="open_code_saved_rules_any_resource">All resources</string>
+    <string name="open_code_saved_rules_more">More actions</string>
+    <string name="open_code_saved_rules_edit_title">Edit saved rule</string>
+    <string name="open_code_saved_rules_edit_message">OpenCode applies this rule to the current project.</string>
+    <string name="open_code_saved_rules_save">Save</string>
+    <string name="open_code_saved_rules_update_failed">Could not update the permission rule.</string>
+    <string name="open_code_saved_rules_action">Action</string>
+    <string name="open_code_saved_rules_resource_pattern">Resource pattern</string>
+    <string name="open_code_saved_rules_resource_hint">Leave blank to match all resources.</string>
+    <string name="open_code_saved_rules_revoke_title">Revoke saved rule?</string>
+    <string name="open_code_saved_rules_revoke_message">Remove this project rule? OpenCode will handle future requests using the current permission mode.\n\nAction: %1$s\nResource: %2$s</string>
+    <string name="open_code_saved_rules_confirm_revoke">Revoke rule</string>
+    <string name="open_code_saved_rules_keep">Keep</string>
+    <string name="open_code_saved_rules_revoke_failed">Could not revoke the permission rule.</string>
+</resources>

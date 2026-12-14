@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_code_saved_rules_native_unconnected">OpenCode 原生服务尚未连接。</string>
+    <string name="open_code_saved_rules_read_failed">无法读取项目权限规则。</string>
+    <string name="open_code_saved_rules_edit">编辑</string>
+    <string name="open_code_saved_rules_revoke">撤销</string>
+    <string name="open_code_saved_rules_unsupported">此 OpenCode 版本不支持：%1$s。其余操作仍可用。</string>
+    <string name="open_code_saved_rules_scope">审批时选「始终允许」会在当前项目保存规则。编辑或撤销不改变新对话的默认审批模式。</string>
+    <string name="open_code_saved_rules_title">已保存的权限规则</string>
+    <string name="open_code_saved_rules_count">项目规则：%1$d</string>
+    <string name="open_code_saved_rules_project_scoped">OpenCode 项目权限</string>
+    <string name="open_code_saved_rules_current_workspace">工作区：%1$s</string>
+    <string name="open_code_saved_rules_default_workspace">默认工作区</string>
+    <string name="open_code_saved_rules_loading">正在读取项目规则…</string>
+    <string name="open_code_saved_rules_empty">暂无已保存的权限规则</string>
+    <string name="open_code_saved_rules_allow">允许</string>
+    <string name="open_code_saved_rules_ask">每次询问</string>
+    <string name="open_code_saved_rules_deny">拒绝</string>
+    <string name="open_code_saved_rules_any_resource">全部资源</string>
+    <string name="open_code_saved_rules_more">更多操作</string>
+    <string name="open_code_saved_rules_edit_title">编辑已保存规则</string>
+    <string name="open_code_saved_rules_edit_message">OpenCode 会将此规则应用到当前项目。</string>
+    <string name="open_code_saved_rules_save">保存</string>
+    <string name="open_code_saved_rules_update_failed">无法更新权限规则。</string>
+    <string name="open_code_saved_rules_action">处理方式</string>
+    <string name="open_code_saved_rules_resource_pattern">资源匹配规则</string>
+    <string name="open_code_saved_rules_resource_hint">留空匹配全部资源。</string>
+    <string name="open_code_saved_rules_revoke_title">撤销已保存的规则？</string>
+    <string name="open_code_saved_rules_revoke_message">撤销此项目规则后，OpenCode 将按当前权限模式处理后续请求。\n\n处理方式：%1$s\n资源：%2$s</string>
+    <string name="open_code_saved_rules_confirm_revoke">撤销规则</string>
+    <string name="open_code_saved_rules_keep">保留</string>
+    <string name="open_code_saved_rules_revoke_failed">无法撤销权限规则。</string>
+</resources>

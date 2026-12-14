@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.core.resources.R
 import androidx.compose.material3.MaterialTheme
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -15,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -25,6 +28,7 @@ import androidx.compose.material3.Icon
 @Composable
 internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directory: String?) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var permissions by remember(directory) {
         mutableStateOf<List<OpenCodeBridgeClient.OpenCodeSavedPermission>?>(null)
     }
@@ -43,7 +47,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
         failure = null
         try {
             val current = backend.client.mcpLocation(directory)
-            if (current.isNative && !current.isNativeConnected) error("OpenCode 原生服务尚未连接。")
+            if (current.isNative && !current.isNativeConnected) error(context.getString(R.string.open_code_saved_rules_native_unconnected))
             val result = backend.client.savedPermissions(current).getOrThrow()
             location = current
             permissions = result
@@ -52,7 +56,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
         } catch (error: Exception) {
             location = null
             permissions = null
-            failure = error.message ?: "无法读取项目级权限规则。"
+            failure = error.message ?: context.getString(R.string.open_code_saved_rules_read_failed)
         } finally {
             loading = false
         }
@@ -70,13 +74,13 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
 
     val unsupportedNote = if (location?.isNative == true && (!canEdit || !canRemove) && permissions.orEmpty().isNotEmpty()) {
         val unavailable = listOfNotNull(
-            "编辑".takeIf { !canEdit },
-            "撤销".takeIf { !canRemove }
-        ).joinToString("、")
-        "当前 OpenCode 版本未声明${unavailable}接口；其余已支持的操作仍可使用。"
+            stringResource(R.string.open_code_saved_rules_edit).takeIf { !canEdit },
+            stringResource(R.string.open_code_saved_rules_revoke).takeIf { !canRemove }
+        ).joinToString(" / ")
+        stringResource(R.string.open_code_saved_rules_unsupported, unavailable)
     } else null
     val footerText = listOfNotNull(
-        "规则由审批时选择“始终允许”后写入 OpenCode 当前项目。这里可以编辑或撤销已有规则；上方权限模式仍独立控制新会话的默认审批策略。",
+        stringResource(R.string.open_code_saved_rules_scope),
         unsupportedNote
     ).joinToString("\n")
 
@@ -84,23 +88,23 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("已保存的始终允许规则", style = AgclioDesign.typography.rowTitle)
+                Text(stringResource(R.string.open_code_saved_rules_title), style = AgclioDesign.typography.rowTitle)
                 Text(
-                    permissions?.let { "${it.size} 条项目规则" } ?: "OpenCode 原生项目授权",
+                    permissions?.let { stringResource(R.string.open_code_saved_rules_count, it.size) } ?: stringResource(R.string.open_code_saved_rules_project_scoped),
                     style = AgclioDesign.typography.rowSubtitle
                 )
             }
         }
         Text(
-            directory?.let { "当前工作区 · $it" } ?: "当前默认工作区",
+            directory?.let { stringResource(R.string.open_code_saved_rules_current_workspace, it) } ?: stringResource(R.string.open_code_saved_rules_default_workspace),
             style = AgclioDesign.typography.rowSubtitle
         )
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        if (loading && permissions == null) DsLoadingRow(label = "正在读取项目权限规则…")
+        if (loading && permissions == null) DsLoadingRow(label = stringResource(R.string.open_code_saved_rules_loading))
         if (!loading && failure == null && permissions?.isEmpty() == true) {
             DsEmptyState(
                 icon = DsRoundedIcons.Security,
-                title = "暂无已保存的始终允许规则",
+                title = stringResource(R.string.open_code_saved_rules_empty),
                 kind = DsEmptyStateKind.INLINE
             )
         }
@@ -109,14 +113,14 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     val actionLabel = when (rule.action.trim().lowercase()) {
-                        "allow" -> "允许"
-                        "ask" -> "每次询问"
-                        "deny" -> "拒绝"
+                        "allow" -> stringResource(R.string.open_code_saved_rules_allow)
+                        "ask" -> stringResource(R.string.open_code_saved_rules_ask)
+                        "deny" -> stringResource(R.string.open_code_saved_rules_deny)
                         else -> rule.action
                     }
                     Text(actionLabel, style = AgclioDesign.typography.rowTitle)
                     Text(
-                        rule.resource.ifBlank { "全部资源" },
+                        rule.resource.ifBlank { stringResource(R.string.open_code_saved_rules_any_resource) },
                         style = AgclioDesign.typography.rowSubtitle
                     )
                 }
@@ -124,7 +128,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                 Box {
                     DsIconButton(
                         icon = DsRoundedIcons.More,
-                        label = "更多操作",
+                        label = stringResource(R.string.open_code_saved_rules_more),
                         enabled = !busy && (canEdit || canRemove),
                         onClick = { ruleMenuOpen = true }
                     )
@@ -135,7 +139,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                     ) {
                         if (canEdit) {
                             DsActionItem(
-                                text = { Text("编辑") },
+                                text = { Text(stringResource(R.string.open_code_saved_rules_edit)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Edit, contentDescription = null) },
                                 onClick = {
                                     ruleMenuOpen = false
@@ -147,7 +151,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                         }
                         if (canRemove) {
                             DsActionItem(
-                                text = { Text("撤销", color = MaterialTheme.colorScheme.error) },
+                                text = { Text(stringResource(R.string.open_code_saved_rules_revoke), color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = {
                                     ruleMenuOpen = false
@@ -164,10 +168,10 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
 
     editing?.let { rule ->
         DsConfirmDialog(
-            title = "编辑已保存规则",
-            message = "修改后由 OpenCode 在当前项目中应用。资源留空表示匹配全部资源。",
-            confirmLabel = "保存",
-            dismissLabel = "取消",
+            title = stringResource(R.string.open_code_saved_rules_edit_title),
+            message = stringResource(R.string.open_code_saved_rules_edit_message),
+            confirmLabel = stringResource(R.string.open_code_saved_rules_save),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = !busy && editAction.isNotBlank(),
             onDismiss = { if (!busy) editing = null },
             onConfirm = {
@@ -182,34 +186,34 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                                     editing = null
                                     readPermissions()
                                 }
-                                .onFailure { failure = it.message ?: "权限规则更新失败。" }
+                                .onFailure { failure = it.message ?: context.getString(R.string.open_code_saved_rules_update_failed) }
                         }
                     }
                 }
             },
             content = {
                 val standardActions = listOf(
-                    DsSegmentOption("allow", "允许"),
-                    DsSegmentOption("ask", "每次询问"),
-                    DsSegmentOption("deny", "拒绝")
+                    DsSegmentOption("allow", stringResource(R.string.open_code_saved_rules_allow)),
+                    DsSegmentOption("ask", stringResource(R.string.open_code_saved_rules_ask)),
+                    DsSegmentOption("deny", stringResource(R.string.open_code_saved_rules_deny))
                 )
                 val normalizedAction = editAction.trim().lowercase()
                 val isStandardAction = normalizedAction.isBlank() || standardActions.any { it.value == normalizedAction }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (isStandardAction) {
-                        DsSlidingSelector(
+                        DsAdaptiveSlidingSelector(
                             options = standardActions,
                             selected = normalizedAction.ifBlank { "allow" },
                             onSelect = { selectedAction -> editAction = selectedAction },
                             enabled = !busy,
-                            equalWidth = true,
+                            style = DsSlidingSelectorStyle.Surface,
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
                         DsTextField(
                             value = editAction,
                             onValueChange = { editAction = it },
-                            label = "处理方式",
+                            label = stringResource(R.string.open_code_saved_rules_action),
                             singleLine = true,
                             enabled = !busy,
                             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
@@ -218,8 +222,8 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                     DsTextField(
                         value = editResource,
                         onValueChange = { editResource = it },
-                        label = "资源匹配规则",
-                        placeholder = "留空表示全部资源",
+                        label = stringResource(R.string.open_code_saved_rules_resource_pattern),
+                        supportingText = stringResource(R.string.open_code_saved_rules_resource_hint),
                         singleLine = false,
                         minLines = 2,
                         maxLines = 4,
@@ -231,11 +235,18 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
     }
 
     removing?.let { rule ->
+        val actionLabel = when (rule.action.trim().lowercase()) {
+            "allow" -> stringResource(R.string.open_code_saved_rules_allow)
+            "ask" -> stringResource(R.string.open_code_saved_rules_ask)
+            "deny" -> stringResource(R.string.open_code_saved_rules_deny)
+            else -> rule.action
+        }
+        val resourceLabel = rule.resource.ifBlank { stringResource(R.string.open_code_saved_rules_any_resource) }
         DsConfirmDialog(
-            title = "撤销始终允许规则",
-            message = "将撤销对“${when (rule.action.trim().lowercase()) { "allow" -> "允许"; "ask" -> "每次询问"; "deny" -> "拒绝"; else -> rule.action }} · ${rule.resource.ifBlank { "全部资源" }}”的项目级授权。之后 OpenCode 会按当前权限模式重新处理相关操作。",
-            confirmLabel = "撤销规则",
-            dismissLabel = "保留",
+            title = stringResource(R.string.open_code_saved_rules_revoke_title),
+            message = stringResource(R.string.open_code_saved_rules_revoke_message, actionLabel, resourceLabel),
+            confirmLabel = stringResource(R.string.open_code_saved_rules_confirm_revoke),
+            dismissLabel = stringResource(R.string.open_code_saved_rules_keep),
             destructive = true,
             confirmEnabled = !busy,
             onDismiss = { if (!busy) removing = null },
@@ -249,7 +260,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                                     removing = null
                                     readPermissions()
                                 }
-                                .onFailure { failure = it.message ?: "权限规则撤销失败。" }
+                                .onFailure { failure = it.message ?: context.getString(R.string.open_code_saved_rules_revoke_failed) }
                         }
                     }
                 }
