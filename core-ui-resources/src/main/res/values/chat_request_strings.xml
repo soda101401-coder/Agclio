@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_chat_approval_allow_once">Allow once</string>
+    <string name="agclio_chat_approval_always">Always allow %1$s</string>
+    <string name="agclio_chat_opencode_approval_remember">OpenCode will remember this for the project</string>
+    <string name="agclio_chat_approval_deny_hint">Tell %1$s what to do instead (optional)</string>
+    <string name="agclio_chat_approval_run_command">Run this command?</string>
+    <string name="agclio_chat_approval_edit_file">Edit this file?</string>
+    <string name="agclio_chat_approval_create_file">Create this file?</string>
+    <string name="agclio_chat_approval_fetch_web">Fetch this web page?</string>
+    <string name="agclio_chat_approval_search_web">Search the web?</string>
+    <string name="agclio_chat_approval_read">Allow this read?</string>
+    <string name="agclio_chat_approval_external">Allow access outside the project?</string>
+    <string name="agclio_chat_approval_skill">Use this skill?</string>
+    <string name="agclio_chat_approval_write_file">Write to this file?</string>
+    <string name="agclio_chat_approval_network">Allow network access?</string>
+    <string name="agclio_chat_approval_search">Run this search?</string>
+    <string name="agclio_chat_approval_read_file">Read this file?</string>
+    <string name="agclio_chat_approval_session_auto_review">Auto-review for this session (experimental)</string>
+    <string name="agclio_chat_approval_session_full_access">Full access for this session</string>
+    <string name="agclio_chat_dsh_plan_review">Review the plan</string>
+    <string name="agclio_chat_dsh_reply_needed">DeepSeek needs your reply</string>
+    <string name="agclio_chat_approval_this_tool">this tool</string>
+    <string name="agclio_chat_approval_allow_target">Allow %1$s?</string>
+    <string name="agclio_chat_dsh_reply_prompt">Choose or enter a reply to continue.</string>
+    <string name="agclio_chat_codex_approval_decline_continue">Decline and continue</string>
+    <string name="agclio_chat_codex_approval_decline_stop">Decline and stop</string>
+    <string name="agclio_chat_codex_approval_network_allow">Always allow access to %1$s</string>
+    <string name="agclio_chat_codex_approval_network_deny">Always block access to %1$s</string>
+    <string name="agclio_chat_native_form_unsupported">This native form is not supported yet.</string>
+    <string name="agclio_chat_paseo_question_title">Paseo question</string>
+    <string name="agclio_chat_native_question_unsupported">This native question format is not supported yet.</string>
+    <string name="agclio_chat_codex_mcp_request_title">Codex MCP request</string>
+    <string name="agclio_chat_codex_mcp_request_unsupported">This request requires a native form or external interaction not supported yet.</string>
+    <string name="agclio_chat_approval_decline">Decline</string>
+</resources>

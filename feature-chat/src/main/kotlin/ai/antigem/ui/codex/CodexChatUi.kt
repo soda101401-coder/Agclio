@@ -73,12 +73,12 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                     val label = when {
                         scalar == "accept" -> context.getString(R.string.codex_chat_ui_allow)
                         scalar == "acceptForSession" -> context.getString(R.string.codex_chat_ui_allow_for_session)
-                        scalar == "decline" -> "拒绝并继续任务"
-                        scalar == "cancel" -> "拒绝并中断任务"
+                        scalar == "decline" -> context.getString(R.string.agclio_chat_codex_approval_decline_continue)
+                        scalar == "cancel" -> context.getString(R.string.agclio_chat_codex_approval_decline_stop)
                         execRule != null -> context.getString(R.string.codex_chat_ui_always_allow_rule,
                             execRule.joinToString(" ") { (it as? JsonPrimitive)?.contentOrNull ?: it.toString() })
-                        networkRule?.str("action") == "allow" -> "始终允许访问 ${networkRule.str("host").orEmpty()}"
-                        networkRule?.str("action") == "deny" -> "始终禁止访问 ${networkRule.str("host").orEmpty()}"
+                        networkRule?.str("action") == "allow" -> context.getString(R.string.agclio_chat_codex_approval_network_allow, networkRule.str("host").orEmpty())
+                        networkRule?.str("action") == "deny" -> context.getString(R.string.agclio_chat_codex_approval_network_deny, networkRule.str("host").orEmpty())
                         else -> scalar ?: decision.toString()
                     }
                     val kind = when {

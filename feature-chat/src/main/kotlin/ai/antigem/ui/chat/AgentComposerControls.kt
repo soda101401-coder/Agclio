@@ -1,5 +1,10 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsButtonKind
 
@@ -229,6 +234,8 @@ internal fun AgentComposerRequests(
     onDockedQuestionChanged: (String?) -> Unit,
 ): ai.antigem.domain.model.AgentRunPhase? {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = LocalResources.current
+    val locales = LocalConfiguration.current.locales
     val currentConv = state.currentConv
     val paseoQuestion = state.paseoPermission?.takeIf { state.isPaseoChat && it.isQuestion }
     val codexElicitation = if (state.isCodexChat && activeControls == null && !state.isPaseoChat)
@@ -254,14 +261,14 @@ internal fun AgentComposerRequests(
             }
         state.isCodexChat -> {
             val approvalMessages = if (codexApprovals.isNotEmpty()) state.messages else emptyList()
-            remember(state.activeConversationKey, codexApprovals, approvalMessages, context, viewModel) {
+            remember(state.activeConversationKey, codexApprovals, approvalMessages, context, viewModel, locales) {
                 ai.antigem.ui.codex.codexApprovalItems(context, codexApprovals, viewModel.codexBackend, approvalMessages)
             }
         }
-        state.isOpenCodeChat -> remember(state.activeConversationKey, state.openCodePending, viewModel) {
-            ai.antigem.ui.opencode.openCodeApprovalItems(state.openCodePending, viewModel.openCodeBackend)
+        state.isOpenCodeChat -> remember(state.activeConversationKey, state.openCodePending, viewModel, locales) {
+            ai.antigem.ui.opencode.openCodeApprovalItems(resources, state.openCodePending, viewModel.openCodeBackend)
         }
-        state.isClaudeChat -> remember(state.activeConversationKey, state.claudePending, context, viewModel) {
+        state.isClaudeChat -> remember(state.activeConversationKey, state.claudePending, context, viewModel, locales) {
             ai.antigem.ui.claude.claudeApprovalItems(context, state.claudePending, viewModel.claudeBackend)
         }
         state.isDshChat -> {
@@ -269,11 +276,11 @@ internal fun AgentComposerRequests(
                 val sid = currentConv?.id
                 state.dshPendingApprovals.filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
             }
-            remember(state.activeConversationKey, dshApprovals, viewModel) {
-                ai.antigem.ui.dsh.dshApprovalItems(dshApprovals, viewModel.dshBackend)
+            remember(state.activeConversationKey, dshApprovals, viewModel, locales) {
+                ai.antigem.ui.dsh.dshApprovalItems(resources, dshApprovals, viewModel.dshBackend)
             }
         }
-        else -> remember(state.activeConversationKey, pendingApprovals, context, viewModel) {
+        else -> remember(state.activeConversationKey, pendingApprovals, context, viewModel, locales) {
             ai.antigem.ui.agents.agyApprovalItems(
                 context,
                 pendingApprovals,
@@ -388,9 +395,9 @@ internal fun AgentComposerRequests(
                 }
             } else {
                 ai.antigem.ui.components.AgentRequestFrame(
-                    title = request.title, subtitle = "暂不支持此原生表单格式。",
+                    title = request.title, subtitle = stringResource(R.string.agclio_chat_native_form_unsupported),
                     actions = {
-                        ai.antigem.ui.designsystem.DsButton(text = "取消", enabled = !submitting,
+                        ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), enabled = !submitting,
                             onClick = { viewModel.openCodeBackend.replyNativeForm(request, null) })
                     }
                 ) {}
@@ -414,10 +421,10 @@ internal fun AgentComposerRequests(
                 )
             } else {
                 ai.antigem.ui.components.AgentRequestFrame(
-                    title = pending.request.optString("title").ifBlank { "Paseo 问答" },
-                    subtitle = "暂不支持此原生问答格式。",
+                    title = pending.request.optString("title").ifBlank { stringResource(R.string.agclio_chat_paseo_question_title) },
+                    subtitle = stringResource(R.string.agclio_chat_native_question_unsupported),
                     actions = {
-                        ai.antigem.ui.designsystem.DsButton(text = "取消", enabled = !pending.responding,
+                        ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), enabled = !pending.responding,
                             onClick = { viewModel.paseoBackend.answerQuestion(pending, null) })
                     }
                 ) {}
@@ -435,11 +442,11 @@ internal fun AgentComposerRequests(
             } else {
                 // Do not send an empty acceptance for an unsupported native request schema.
                 ai.antigem.ui.components.AgentRequestFrame(
-                    title = source ?: "Codex MCP 请求",
-                    subtitle = "此请求需要尚未接入的原生表单或外部交互。",
+                    title = source ?: stringResource(R.string.agclio_chat_codex_mcp_request_title),
+                    subtitle = stringResource(R.string.agclio_chat_codex_mcp_request_unsupported),
                     actions = {
                         ai.antigem.ui.designsystem.DsActionPair(
-                            secondaryLabel = "取消", primaryLabel = "拒绝",
+                            secondaryLabel = stringResource(R.string.accounts_ui_cancel), primaryLabel = stringResource(R.string.agclio_chat_approval_decline),
                             onSecondary = { viewModel.codexBackend.replyElicitation(request.key, "cancel", null) },
                             onPrimary = { viewModel.codexBackend.replyElicitation(request.key, "decline", null) },
                             secondaryEnabled = !submitting, primaryEnabled = !submitting,
@@ -449,8 +456,8 @@ internal fun AgentComposerRequests(
             }
         }
         dshQuestion?.let { question ->
-            val questionnaire = remember(question.eventId) {
-                ai.antigem.ui.dsh.dshQuestionToQuestionnaire(question)
+            val questionnaire = remember(question, locales) {
+                ai.antigem.ui.dsh.dshQuestionToQuestionnaire(resources, question)
             }
             ai.antigem.ui.agents.AgentQuestionPanel(
                 requestId = question.eventId,

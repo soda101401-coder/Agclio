@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_chat_approval_allow_once">允许一次</string>
+    <string name="agclio_chat_approval_always">始终允许 %1$s</string>
+    <string name="agclio_chat_opencode_approval_remember">OpenCode 会为这个项目记住</string>
+    <string name="agclio_chat_approval_deny_hint">告诉 %1$s 该怎么做（可选）</string>
+    <string name="agclio_chat_approval_run_command">要执行命令吗？</string>
+    <string name="agclio_chat_approval_edit_file">要修改文件吗？</string>
+    <string name="agclio_chat_approval_create_file">要创建文件吗？</string>
+    <string name="agclio_chat_approval_fetch_web">要抓取网页吗？</string>
+    <string name="agclio_chat_approval_search_web">要搜索网页吗？</string>
+    <string name="agclio_chat_approval_read">要读取吗？</string>
+    <string name="agclio_chat_approval_external">要在项目外操作吗？</string>
+    <string name="agclio_chat_approval_skill">要使用技能吗？</string>
+    <string name="agclio_chat_approval_write_file">要写入文件吗？</string>
+    <string name="agclio_chat_approval_network">要访问网络吗？</string>
+    <string name="agclio_chat_approval_search">要执行搜索吗？</string>
+    <string name="agclio_chat_approval_read_file">要读取文件吗？</string>
+    <string name="agclio_chat_approval_session_auto_review">本次会话自动审查（实验）</string>
+    <string name="agclio_chat_approval_session_full_access">本次会话完全访问</string>
+    <string name="agclio_chat_dsh_plan_review">请审阅执行计划</string>
+    <string name="agclio_chat_dsh_reply_needed">DeepSeek 需要你的回复</string>
+    <string name="agclio_chat_approval_this_tool">此工具</string>
+    <string name="agclio_chat_approval_allow_target">允许 %1$s？</string>
+    <string name="agclio_chat_dsh_reply_prompt">请选择或输入回复以继续当前任务。</string>
+    <string name="agclio_chat_codex_approval_decline_continue">拒绝并继续任务</string>
+    <string name="agclio_chat_codex_approval_decline_stop">拒绝并中断任务</string>
+    <string name="agclio_chat_codex_approval_network_allow">始终允许访问 %1$s</string>
+    <string name="agclio_chat_codex_approval_network_deny">始终禁止访问 %1$s</string>
+    <string name="agclio_chat_native_form_unsupported">暂不支持此原生表单格式。</string>
+    <string name="agclio_chat_paseo_question_title">Paseo 问答</string>
+    <string name="agclio_chat_native_question_unsupported">暂不支持此原生问答格式。</string>
+    <string name="agclio_chat_codex_mcp_request_title">Codex MCP 请求</string>
+    <string name="agclio_chat_codex_mcp_request_unsupported">此请求需要尚未接入的原生表单或外部交互。</string>
+    <string name="agclio_chat_approval_decline">拒绝</string>
+</resources>

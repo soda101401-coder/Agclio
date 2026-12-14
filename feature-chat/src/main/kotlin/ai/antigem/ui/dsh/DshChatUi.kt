@@ -1,5 +1,8 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
+import android.content.res.Resources
+
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChoiceOption
@@ -86,13 +89,14 @@ import kotlinx.serialization.json.contentOrNull
  * [ApprovalItem] rows rendered by [ai.antigem.ui.agents.AgentApprovalPanel].
  */
 internal fun dshApprovalItems(
+    res: Resources,
     pending: List<DshApprovalRequest>,
     backend: DshChatBackend,
 ): List<ApprovalItem> {
     val activePreset = backend.activePermissionPreset.value.lowercase()
     val canOfferAuto = activePreset != "auto" && activePreset != "danger-full-access"
     return pending.map { req ->
-        val (icon, title) = dshApprovalTitle(req.toolName)
+        val (icon, title) = dshApprovalTitle(res, req.toolName)
         val command = (req.rawPayload["command"] as? JsonPrimitive)?.contentOrNull
         val path = (req.rawPayload["path"] as? JsonPrimitive)?.contentOrNull
             ?: (req.rawPayload["filePath"] as? JsonPrimitive)?.contentOrNull
@@ -106,7 +110,7 @@ internal fun dshApprovalItems(
         val autoTargetPreset = if (hasAutoPreset) "auto" else "danger-full-access"
         val alwaysChoices = if (canOfferAuto) {
             listOf(
-                ApprovalChoice(if (hasAutoPreset) "本次会话自动审查（实验）" else "本次会话完全访问") {
+                ApprovalChoice(if (hasAutoPreset) res.getString(R.string.agclio_chat_approval_session_auto_review) else res.getString(R.string.agclio_chat_approval_session_full_access)) {
                     backend.approveAndEnableAutoPreset(req.eventId, req.sessionId, preset = autoTargetPreset)
                 }
             )
@@ -121,11 +125,11 @@ internal fun dshApprovalItems(
             subtitle = described.takeIf { it.isNotBlank() },
             target = path?.takeIf { it.isNotBlank() },
             preview = preview,
-            primary = ApprovalChoice("允许一次") {
+            primary = ApprovalChoice(res.getString(R.string.agclio_chat_approval_allow_once)) {
                 backend.respondApproval(req.eventId, allow = true)
             },
             always = alwaysChoices,
-            denyPlaceholder = "告诉 DeepSeek 该怎么做（可选）",
+            denyPlaceholder = res.getString(R.string.agclio_chat_approval_deny_hint, "DeepSeek"),
             onDeny = { reason ->
                 backend.respondApproval(
                     eventId = req.eventId,
@@ -142,7 +146,7 @@ internal fun dshApprovalItems(
  * batches and `intent.kind == "plan-review"` Markdown plans) into the shared
  * [ChoiceQuestionnaire] model rendered by [ai.antigem.ui.agents.AgentQuestionPanel].
  */
-internal fun dshQuestionToQuestionnaire(request: DshUserQuestionRequest): ChoiceQuestionnaire {
+internal fun dshQuestionToQuestionnaire(res: Resources, request: DshUserQuestionRequest): ChoiceQuestionnaire {
     val structured = request.questions
     val hasPlanReview = structured.any { it.isPlanReview }
     val mappedQuestions = if (structured.isNotEmpty()) {
@@ -153,7 +157,7 @@ internal fun dshQuestionToQuestionnaire(request: DshUserQuestionRequest): Choice
             }.joinToString("\n\n").takeIf { it.isNotBlank() }
             ChoiceQuestion(
                 id = q.id.ifBlank { request.callId.ifBlank { request.eventId } },
-                prompt = q.question.ifBlank { "请选择或输入回复以继续当前任务。" },
+                prompt = q.question.ifBlank { res.getString(R.string.agclio_chat_dsh_reply_prompt) },
                 description = desc,
                 isMultiSelect = q.multiSelect,
                 options = q.options.map { opt ->
@@ -170,7 +174,7 @@ internal fun dshQuestionToQuestionnaire(request: DshUserQuestionRequest): Choice
         listOf(
             ChoiceQuestion(
                 id = request.callId.ifBlank { request.eventId },
-                prompt = request.question.ifBlank { "请选择或输入回复以继续当前任务。" },
+                prompt = request.question.ifBlank { res.getString(R.string.agclio_chat_dsh_reply_prompt) },
                 isMultiSelect = false,
                 options = request.options.map { opt -> ChoiceOption(id = opt, label = opt) },
                 allowCustomAnswer = true,
@@ -178,30 +182,30 @@ internal fun dshQuestionToQuestionnaire(request: DshUserQuestionRequest): Choice
         )
     }
     return ChoiceQuestionnaire(
-        title = if (hasPlanReview) "请审阅执行计划" else "DeepSeek 需要你的回复",
+        title = if (hasPlanReview) res.getString(R.string.agclio_chat_dsh_plan_review) else res.getString(R.string.agclio_chat_dsh_reply_needed),
         questions = mappedQuestions,
         allowCustomNote = true,
         isBlocking = true,
     )
 }
 
-private fun dshApprovalTitle(toolName: String): Pair<ImageVector, String> {
+private fun dshApprovalTitle(res: Resources, toolName: String): Pair<ImageVector, String> {
     val lower = toolName.lowercase()
     return when {
         lower.contains("bash") || lower.contains("shell") || lower.contains("exec") || lower.contains("command") ->
-            DsRoundedIcons.Terminal to "要执行命令吗？"
+            DsRoundedIcons.Terminal to res.getString(R.string.agclio_chat_approval_run_command)
         lower.contains("edit") || lower.contains("patch") || lower.contains("replace") ->
-            DsRoundedIcons.Edit to "要修改文件吗？"
+            DsRoundedIcons.Edit to res.getString(R.string.agclio_chat_approval_edit_file)
         lower.contains("write") || lower.contains("create") ->
-            DsRoundedIcons.Add to "要写入文件吗？"
+            DsRoundedIcons.Add to res.getString(R.string.agclio_chat_approval_write_file)
         lower.contains("fetch") || lower.contains("http") || lower.contains("url") ->
-            DsRoundedIcons.Globe to "要访问网络吗？"
+            DsRoundedIcons.Globe to res.getString(R.string.agclio_chat_approval_network)
         lower.contains("search") ->
-            DsRoundedIcons.Search to "要执行搜索吗？"
+            DsRoundedIcons.Search to res.getString(R.string.agclio_chat_approval_search)
         lower.contains("read") || lower.contains("list") || lower.contains("glob") || lower.contains("grep") ->
-            DsRoundedIcons.FolderOpen to "要读取文件吗？"
+            DsRoundedIcons.FolderOpen to res.getString(R.string.agclio_chat_approval_read_file)
         else ->
-            DsRoundedIcons.Security to "允许 ${toolName.ifBlank { "工具" }}？"
+            DsRoundedIcons.Security to res.getString(R.string.agclio_chat_approval_allow_target, toolName.ifBlank { res.getString(R.string.agclio_chat_approval_this_tool) })
     }
 }
 
