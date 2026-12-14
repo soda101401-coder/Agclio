@@ -176,6 +176,8 @@ internal fun ChatTopBar(
                 val convUri = currentConv?.workspaceUri
                 if (currentConv?.isCloud == true && currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX) {
                     ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId)
+                } else if (currentConv?.isCloud == true && currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE) {
+                    ai.antigem.data.agent.claude.ClaudeCloudWorkspace.labelFor(context, currentConv.cloudProjectId)
                 } else if (currentConv?.isCloud == true) {
                     // an Antigravity cloud chat: its cloud project
                     ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv?.cloudProjectId) ?: cloudLabel

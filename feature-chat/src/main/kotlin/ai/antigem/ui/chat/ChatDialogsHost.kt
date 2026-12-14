@@ -635,14 +635,20 @@ internal fun ChatWorkspacePicker(
         currentConv?.cloudProjectId ?: ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.collectAsState().value
     } else null
     val cloudAvailable = agyWorkspace && cloudEnabled
+    val activeAgent = currentConv?.agent ?: viewModel.newChatAgent.collectAsState().value
     val nativeCodex = !isPaseoChat && currentConv?.acpProvider == null &&
-        (currentConv?.agent ?: viewModel.newChatAgent.collectAsState().value) == ai.antigem.domain.model.AgentKind.CODEX
+        activeAgent == ai.antigem.domain.model.AgentKind.CODEX
+    val nativeClaude = !isPaseoChat && currentConv?.acpProvider == null &&
+        activeAgent == ai.antigem.domain.model.AgentKind.CLAUDE
     val codexCloudEnvs by ai.antigem.data.agent.codex.CodexCloudWorkspace.savedEnvs.collectAsState()
-    LaunchedEffect(nativeCodex) {
+    val claudeCloudTargets by ai.antigem.data.agent.claude.ClaudeCloudWorkspace.savedTargets.collectAsState()
+    LaunchedEffect(nativeCodex, nativeClaude) {
         if (nativeCodex) ai.antigem.data.agent.codex.CodexCloudWorkspace.load(pickerContext)
+        if (nativeClaude) ai.antigem.data.agent.claude.ClaudeCloudWorkspace.load(pickerContext)
     }
     val codexCloudSelected = nativeCodex && currentConv?.isCloud == true
-    val cloudError = if (cloudAvailable && !nativeCodex)
+    val claudeCloudSelected = nativeClaude && currentConv?.isCloud == true
+    val cloudError = if (cloudAvailable && !nativeCodex && !nativeClaude)
         ai.antigem.data.agent.agy.AgyCloud.error.collectAsState().value else null
     val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = when {
         nativeCodex && !AuthPreferences.currentRemoteMode -> fun androidx.compose.foundation.lazy.LazyListScope.() {
@@ -660,6 +666,21 @@ internal fun ChatWorkspacePicker(
                 },
             )
         }
+        nativeClaude && !AuthPreferences.currentRemoteMode -> fun androidx.compose.foundation.lazy.LazyListScope.() {
+            claudeCloudSection(
+                targets = claudeCloudTargets,
+                cloudSelected = claudeCloudSelected,
+                selectedTargetId = currentConv?.cloudProjectId,
+                onSelect = { targetId ->
+                    viewModel.claudeBackend.setNewChatCloudTarget(targetId)
+                    onDismissProjectPicker()
+                },
+                onAdded = { targetId ->
+                    viewModel.claudeBackend.setNewChatCloudTarget(targetId)
+                    onDismissProjectPicker()
+                },
+            )
+        }
         cloudAvailable -> fun androidx.compose.foundation.lazy.LazyListScope.() {
             cloudProjectsSection(
                 projects = cloudProjects,
@@ -673,7 +694,7 @@ internal fun ChatWorkspacePicker(
         }
         else -> null
     }
-    val anyCloudSelected = chatCloudId != null || codexCloudSelected
+    val anyCloudSelected = chatCloudId != null || codexCloudSelected || claudeCloudSelected
     val isAcp = currentConv?.acpProvider != null
     val acpSession = currentConv?.id?.let { id ->
         viewModel.acpBackend.sessions.collectAsState().value[id]
