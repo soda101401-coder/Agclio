@@ -136,16 +136,19 @@ internal fun GitConfigDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val label = when (configPullRebase) {
-                                "true" -> "变基（true）"
-                                "merges" -> "保留合并（merges）"
-                                "false" -> "合并 / 默认（false）"
-                                else -> if (configPullRebase.isNotBlank()) configPullRebase else "合并 / 默认（false）"
+                                "true" -> stringResource(R.string.git_source_control_view_rebase_true)
+                                "merges" -> stringResource(R.string.git_source_control_view_preserve_merges_merges)
+                                else -> if (configPullRebase == "false" || configPullRebase.isBlank()) {
+                                    stringResource(R.string.git_source_control_view_merge_default_false)
+                                } else {
+                                    configPullRebase
+                                }
                             }
-                            Text(label, fontSize = 13.sp)
+                            Text(label, modifier = Modifier.weight(1f), fontSize = 13.sp)
                             Icon(DsRoundedIcons.Down, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                     }
@@ -267,6 +270,7 @@ internal fun GitExecutionOutputDialog(
                         }
                         Text(
                             if (isRunning) remoteTitle else executionError?.first.orEmpty(),
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -278,11 +282,12 @@ internal fun GitExecutionOutputDialog(
                             .heightIn(max = 260.dp)
                     ) {
                         Text(
-                            text = if (isRunning) remoteLog.ifBlank { "等待 Git 输出…" } else executionError?.second.orEmpty(),
+                            text = if (isRunning) remoteLog.ifBlank { stringResource(R.string.ide_git_waiting_output) } else executionError?.second.orEmpty(),
                             fontSize = 11.5.sp,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .padding(10.dp)
                                 .verticalScroll(outputScroll)
                         )

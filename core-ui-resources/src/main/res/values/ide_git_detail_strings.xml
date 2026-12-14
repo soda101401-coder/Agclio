@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ide_git_copied_sha">Copied %1$s</string>
+    <string name="ide_git_commit_unavailable_with_sha">Commit %1$s is not available in this repository.</string>
+    <string name="ide_git_commit_title">Git commit</string>
+    <string name="ide_git_copy_sha">Copy SHA</string>
+    <string name="ide_git_retry_commit">Retry</string>
+    <string name="ide_git_open_browser">Open in browser</string>
+    <string name="ide_git_open_commit_failed">Could not open the commit link.</string>
+    <string name="ide_git_close_commit">Close</string>
+    <string name="ide_git_loading_commit">Loading commit…</string>
+    <string name="ide_git_commit_unavailable">Commit not found in this repository</string>
+    <string name="ide_git_commit_unavailable_hint">It may not have been fetched, may be on another branch, or may be missing from a shallow clone.</string>
+    <string name="ide_git_open_github">Open on GitHub</string>
+    <string name="ide_git_no_commit_message">(No commit message)</string>
+    <string name="ide_git_unknown_author">Unknown author</string>
+    <string name="ide_git_commit_diff_failed">Could not load the file changes for this commit.</string>
+    <string name="ide_git_copy_full_sha">Copy full SHA</string>
+    <string name="ide_git_copied_full_sha">Full SHA copied.</string>
+    <string name="ide_git_waiting_output">Waiting for Git output…</string>
+    <string name="ide_git_status_failed">Could not read Git status</string>
+    <string name="ide_git_push_failed">Push failed</string>
+    <string name="ide_git_pull_failed">Pull failed</string>
+    <string name="ide_git_operation_failed">Git operation failed.</string>
+    <string name="ide_git_cancel_requested">Cancellation requested</string>
+    <string name="ide_git_cancel_check_remote">The remote operation may already have taken effect. Refresh the repository to check.</string>
+    <string name="ide_git_init_failed">Initialization failed</string>
+    <string name="ide_git_init_failed_detail">Could not initialize the Git repository.</string>
+    <string name="ide_git_author_required">Git needs your name and email to create a commit.</string>
+    <string name="ide_git_config_failed">Configuration update failed</string>
+    <string name="ide_git_config_failed_detail">Could not save Git settings.</string>
+    <string name="ide_git_discard_failed">Could not discard changes</string>
+    <string name="ide_git_discard_file_detail">Could not discard the selected file changes. Refresh the repository.</string>
+    <string name="ide_git_discard_unstaged_detail">Could not discard unstaged changes. Refresh the repository.</string>
+    <string name="ide_git_delete_failed">Could not delete files</string>
+    <string name="ide_git_delete_untracked_detail">Some untracked files may remain. Refresh the repository.</string>
+</resources>

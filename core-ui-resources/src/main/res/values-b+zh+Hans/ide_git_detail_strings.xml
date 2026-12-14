@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ide_git_copied_sha">已复制 %1$s</string>
+    <string name="ide_git_commit_unavailable_with_sha">当前仓库找不到提交 %1$s。</string>
+    <string name="ide_git_commit_title">Git 提交</string>
+    <string name="ide_git_copy_sha">复制 SHA</string>
+    <string name="ide_git_retry_commit">重试</string>
+    <string name="ide_git_open_browser">在浏览器打开</string>
+    <string name="ide_git_open_commit_failed">无法打开提交链接。</string>
+    <string name="ide_git_close_commit">关闭</string>
+    <string name="ide_git_loading_commit">正在读取提交详情…</string>
+    <string name="ide_git_commit_unavailable">当前仓库找不到此提交</string>
+    <string name="ide_git_commit_unavailable_hint">可能尚未拉取、在其他分支上，或不在浅克隆的历史记录里。</string>
+    <string name="ide_git_open_github">在 GitHub 打开</string>
+    <string name="ide_git_no_commit_message">（无提交说明）</string>
+    <string name="ide_git_unknown_author">未知作者</string>
+    <string name="ide_git_commit_diff_failed">无法读取该提交的文件变更。</string>
+    <string name="ide_git_copy_full_sha">复制完整 SHA</string>
+    <string name="ide_git_copied_full_sha">已复制完整 SHA。</string>
+    <string name="ide_git_waiting_output">等待 Git 输出…</string>
+    <string name="ide_git_status_failed">无法读取 Git 状态</string>
+    <string name="ide_git_push_failed">推送失败</string>
+    <string name="ide_git_pull_failed">拉取失败</string>
+    <string name="ide_git_operation_failed">Git 操作失败。</string>
+    <string name="ide_git_cancel_requested">已请求取消 Git 操作</string>
+    <string name="ide_git_cancel_check_remote">远程操作可能已经生效，请刷新仓库确认。</string>
+    <string name="ide_git_init_failed">初始化失败</string>
+    <string name="ide_git_init_failed_detail">无法初始化 Git 仓库。</string>
+    <string name="ide_git_author_required">提交需要填写 Git 作者的姓名和邮箱。</string>
+    <string name="ide_git_config_failed">配置更新失败</string>
+    <string name="ide_git_config_failed_detail">无法保存 Git 配置。</string>
+    <string name="ide_git_discard_failed">无法丢弃改动</string>
+    <string name="ide_git_discard_file_detail">无法丢弃选中的文件改动，请刷新仓库。</string>
+    <string name="ide_git_discard_unstaged_detail">无法丢弃未暂存改动，请刷新仓库。</string>
+    <string name="ide_git_delete_failed">无法删除文件</string>
+    <string name="ide_git_delete_untracked_detail">部分未跟踪文件可能未删除，请刷新仓库。</string>
+</resources>

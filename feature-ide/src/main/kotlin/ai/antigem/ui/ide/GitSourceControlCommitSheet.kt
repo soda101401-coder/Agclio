@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -90,11 +91,12 @@ internal fun buildRemoteCommitWebUrl(remoteUrl: String, hash: String): String? {
 }
 
 /** Open the commit detail bottom sheet for an explicit, conversation-owned reference. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     var resolvedProjectPath by remember(reference) { mutableStateOf(reference.projectPath) }
     var webCommitUrl by remember(reference) { mutableStateOf<String?>(null) }
@@ -105,7 +107,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
     var reloadNonce by remember(reference) { mutableIntStateOf(0) }
 
     fun sameConnection() = reference.connectionScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()
-    fun copyHash(hash: String, label: String = "已复制 $hash") {
+    fun copyHash(hash: String, label: String = context.getString(R.string.ide_git_copied_sha, hash)) {
         clipboard.setText(AnnotatedString(hash))
         AppToastHelper.showToast(label, ChatToastType.SUCCESS)
     }
@@ -138,7 +140,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
             webCommitUrl = null
         }
         loading = false
-        if (details == null) error = "当前仓库无法解析此提交：${reference.hash}"
+        if (details == null) error = context.getString(R.string.ide_git_commit_unavailable_with_sha, reference.hash)
     }
 
     val displayHash = details?.shortHash?.ifBlank { reference.hash.take(7) } ?: reference.hash
@@ -183,22 +185,22 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                     ) {
                         Text(
-                            text = "Git 提交",
+                            text = stringResource(R.string.ide_git_commit_title),
+                            modifier = Modifier.align(Alignment.CenterVertically),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
                         )
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(cardColor)
                                 .border(AgclioDesign.borders.hairline, hairlineBorder, RoundedCornerShape(6.dp))
+                                .align(Alignment.CenterVertically)
                                 .clickable { copyHash(displayHash) }
                                 .padding(horizontal = 7.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -206,15 +208,17 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                         ) {
                             Text(
                                 text = displayHash,
+                                modifier = Modifier.weight(1f, fill = false),
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = AppColors.primary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Icon(
                                 imageVector = DsRoundedIcons.Copy,
-                                contentDescription = "复制 Hash",
+                                contentDescription = stringResource(R.string.ide_git_copy_sha),
                                 tint = scheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp)
                             )
@@ -232,10 +236,10 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                 webCommitUrl?.takeIf { details != null }?.let { url ->
                     DsCircleIconButton(
                         icon = DsRoundedIcons.External,
-                        contentDescription = "在浏览器打开",
+                        contentDescription = stringResource(R.string.ide_git_open_browser),
                         onClick = {
                             runCatching { uriHandler.openUri(url) }
-                                .onFailure { AppToastHelper.showToast("无法打开提交链接", ChatToastType.ERROR) }
+                                .onFailure { AppToastHelper.showToast(context.getString(R.string.ide_git_open_commit_failed), ChatToastType.ERROR) }
                         },
                         size = 36.dp,
                         iconSize = AgclioDesign.iconSizes.sm,
@@ -247,7 +251,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                 }
                 DsCircleIconButton(
                     icon = DsRoundedIcons.Close,
-                    contentDescription = "关闭",
+                    contentDescription = stringResource(R.string.ide_git_close_commit),
                     onClick = onDismiss,
                     size = 36.dp,
                     iconSize = AgclioDesign.iconSizes.sm,
@@ -290,7 +294,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                         ) {
                             DsActivityIndicator(modifier = Modifier.size(24.dp))
                             Text(
-                                text = "正在读取提交详情…",
+                                text = stringResource(R.string.ide_git_loading_commit),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant
                             )
@@ -320,7 +324,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                 )
                             }
                             Text(
-                                text = "当前仓库无法解析此提交",
+                                text = stringResource(R.string.ide_git_commit_unavailable),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.onSurface,
                                 textAlign = TextAlign.Center
@@ -340,7 +344,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                 )
                             }
                             Text(
-                                text = "该提交可能尚未拉取到本地、位于其他分支，或当前仓库为浅克隆未包含此历史记录。",
+                                text = stringResource(R.string.ide_git_commit_unavailable_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -350,10 +354,10 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             webCommitUrl?.let { url ->
                                 val isGitHub = "github.com/" in url.lowercase()
                                 DsButton(
-                                    text = if (isGitHub) "在 GitHub 打开" else "在浏览器查看",
+                                    text = if (isGitHub) stringResource(R.string.ide_git_open_github) else stringResource(R.string.ide_git_open_browser),
                                     onClick = {
                                         runCatching { uriHandler.openUri(url) }
-                                            .onFailure { AppToastHelper.showToast("无法打开提交链接", ChatToastType.ERROR) }
+                                            .onFailure { AppToastHelper.showToast(context.getString(R.string.ide_git_open_commit_failed), ChatToastType.ERROR) }
                                     },
                                     kind = DsButtonKind.PRIMARY,
                                     leadingIcon = DsRoundedIcons.External,
@@ -364,20 +368,20 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             if (webCommitUrl != null) {
                                 DsJoinedActionPair(
                                     first = DsAction(
-                                        label = "重新查询",
+                                        label = stringResource(R.string.ide_git_retry_commit),
                                         onClick = { reloadNonce++ },
                                         leadingIcon = DsRoundedIcons.Refresh
                                     ),
                                     second = DsAction(
-                                        label = "复制 Hash",
+                                        label = stringResource(R.string.ide_git_copy_sha),
                                         onClick = { copyHash(reference.hash) },
                                         leadingIcon = DsRoundedIcons.Copy
                                     )
                                 )
                             } else {
                                 DsActionPair(
-                                    secondaryLabel = "复制 Hash",
-                                    primaryLabel = "重新查询",
+                                    secondaryLabel = stringResource(R.string.ide_git_copy_sha),
+                                    primaryLabel = stringResource(R.string.ide_git_retry_commit),
                                     onSecondary = { copyHash(reference.hash) },
                                     onPrimary = { reloadNonce++ }
                                 )
@@ -414,7 +418,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                         ) {
                             Text(
-                                text = commit.subject.ifBlank { "(无提交说明)" },
+                                text = commit.subject.ifBlank { stringResource(R.string.ide_git_no_commit_message) },
                                 fontSize = 15.sp,
                                 lineHeight = 21.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -460,7 +464,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                     )
                                 }
                                 Text(
-                                    text = commit.author.ifBlank { "未知作者" },
+                                    text = commit.author.ifBlank { stringResource(R.string.ide_git_unknown_author) },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = scheme.onSurface,
@@ -536,7 +540,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                                         IdeDaemonManager.openDiffTab(path, diff, false, commit.hash)
                                                         onDismiss()
                                                     } else {
-                                                        error = "无法读取该提交的文件变更"
+                                                        error = context.getString(R.string.ide_git_commit_diff_failed)
                                                     }
                                                 }
                                             }
@@ -608,8 +612,8 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         DsButton(
-                            text = "复制完整 SHA",
-                            onClick = { copyHash(commit.hash, "已复制完整 SHA") },
+                            text = stringResource(R.string.ide_git_copy_full_sha),
+                            onClick = { copyHash(commit.hash, context.getString(R.string.ide_git_copied_full_sha)) },
                             kind = DsButtonKind.TEXT,
                             leadingIcon = DsRoundedIcons.Copy,
                             size = DsButtonSize.COMPACT

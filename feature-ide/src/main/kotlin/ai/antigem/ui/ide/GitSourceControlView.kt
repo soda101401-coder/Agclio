@@ -98,9 +98,12 @@ private fun GitSourceControlContent(
                 val s = GitApiClient.getStatus(projPath)
                 status = s
                 if (!s?.error.isNullOrBlank()) {
-                    val error = s?.error ?: "Git status read failed"
+                    val error = s?.error ?: context.getString(R.string.ide_git_status_failed)
                     if (lastStatusError != error && executionError == null) {
-                        executionError = Pair("Git status read failed", error)
+                        executionError = Pair(
+                            context.getString(R.string.ide_git_status_failed),
+                            error,
+                        )
                     }
                     lastStatusError = error
                     branches = emptyList()
@@ -143,11 +146,17 @@ private fun GitSourceControlContent(
                 if (result.success) {
                     AppToastHelper.showToast(context.getString(if (push) R.string.git_sc_push_success else R.string.git_sc_pull_success), ChatToastType.SUCCESS)
                 } else {
-                    executionError = Pair(if (push) "推送失败" else "拉取失败", result.error.ifBlank { result.output }.ifBlank { "Git 操作失败。" })
+                    executionError = Pair(
+                        context.getString(if (push) R.string.ide_git_push_failed else R.string.ide_git_pull_failed),
+                        result.error.ifBlank { result.output }.ifBlank { context.getString(R.string.ide_git_operation_failed) },
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 if (live && remoteJob === job) {
-                    executionError = Pair("Git 操作已请求取消", "远程操作可能已经生效，请刷新仓库确认。")
+                    executionError = Pair(
+                        context.getString(R.string.ide_git_cancel_requested),
+                        context.getString(R.string.ide_git_cancel_check_remote),
+                    )
                 }
                 throw cancelled
             } finally {
@@ -280,7 +289,10 @@ private fun GitSourceControlContent(
                             AppToastHelper.showToast(context.getString(R.string.git_sc_repo_initialized), ChatToastType.SUCCESS)
                             refreshGitData()
                         } else {
-                            executionError = Pair("初始化失败", res.error.ifBlank { "无法初始化 Git 仓库。" })
+                            executionError = Pair(
+                                context.getString(R.string.ide_git_init_failed),
+                                res.error.ifBlank { context.getString(R.string.ide_git_init_failed_detail) },
+                            )
                         }
                         isOperating = false
                     }
@@ -312,7 +324,7 @@ private fun GitSourceControlContent(
                                 configPullRebase = cfg.pullRebase
                                 configRemoteUrl = cfg.remoteUrl
                             }
-                            configPromptReason = "在 Git 中提交需要作者姓名和邮箱。请在下面填写后再继续："
+                            configPromptReason = context.getString(R.string.ide_git_author_required)
                             showConfigDialog = true
                         } else {
                             showCommitDialog = true
@@ -373,7 +385,10 @@ private fun GitSourceControlContent(
                             showCommitDialog = true
                         }
                     } else {
-                        executionError = Pair("配置更新失败", res.error.ifBlank { "无法保存 Git 配置。" })
+                        executionError = Pair(
+                            context.getString(R.string.ide_git_config_failed),
+                            res.error.ifBlank { context.getString(R.string.ide_git_config_failed_detail) },
+                        )
                     }
                     isOperating = false
                 }
@@ -457,7 +472,10 @@ private fun GitSourceControlContent(
             scope.launch {
                 isOperating = true
                 if (!GitApiClient.discard(projPath, listOf(filePath)))
-                    executionError = Pair("丢弃失败", "无法丢弃选中的文件改动，请刷新仓库。")
+                    executionError = Pair(
+                        context.getString(R.string.ide_git_discard_failed),
+                        context.getString(R.string.ide_git_discard_file_detail),
+                    )
                 refreshGitData()
                 isOperating = false
             }
@@ -470,7 +488,10 @@ private fun GitSourceControlContent(
             scope.launch {
                 isOperating = true
                 if (!GitApiClient.discard(projPath, emptyList()))
-                    executionError = Pair("丢弃失败", "无法丢弃未暂存改动，请刷新仓库。")
+                    executionError = Pair(
+                        context.getString(R.string.ide_git_discard_failed),
+                        context.getString(R.string.ide_git_discard_unstaged_detail),
+                    )
                 refreshGitData()
                 isOperating = false
             }
@@ -484,7 +505,10 @@ private fun GitSourceControlContent(
             scope.launch {
                 isOperating = true
                 if (untrackedPaths.isNotEmpty() && !GitApiClient.discard(projPath, untrackedPaths))
-                    executionError = Pair("删除失败", "部分未跟踪文件可能未删除，请刷新仓库。")
+                    executionError = Pair(
+                        context.getString(R.string.ide_git_delete_failed),
+                        context.getString(R.string.ide_git_delete_untracked_detail),
+                    )
                 refreshGitData()
                 isOperating = false
             }
@@ -538,7 +562,7 @@ private fun GitSourceControlContent(
                     refreshGitData()
                     AppToastHelper.showToast(context.getString(R.string.git_sc_committed_success), ChatToastType.SUCCESS)
                 } else {
-                    val err = res.error.takeIf { it.isNotBlank() } ?: "提交失败"
+                    val err = res.error.takeIf { it.isNotBlank() } ?: context.getString(R.string.agclio_git_workbench_commit_failed)
                     AppToastHelper.showToast(err, ChatToastType.ERROR, longDuration = true)
                 }
                 isOperating = false
