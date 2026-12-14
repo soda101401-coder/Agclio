@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_settings_custom_acp">自定义 ACP</string>
+    <string name="agclio_settings_paseo_not_ready">Paseo 服务尚未初始化，请稍后重试或检查当前运行环境。</string>
+    <string name="agclio_settings_signout_confirmation">需确认</string>
+    <string name="agclio_settings_agy_signout_error">退出后需要重新授权登录 Google 账号才能继续使用 Antigravity。</string>
+    <string name="agclio_settings_tool_approvals_skipped">跳过工具审批</string>
+    <string name="agclio_settings_default_policy">默认策略</string>
+    <string name="agclio_settings_not_connected">未连接</string>
+    <string name="agclio_settings_unknown_policy">未知策略</string>
+    <string name="agclio_settings_picker_search">搜索…</string>
+    <string name="agclio_settings_picker_empty">暂无可选项</string>
+    <string name="agclio_settings_cli_cancelled">已取消</string>
+    <string name="agclio_settings_component_target_changed">组件或运行环境已切换，请重新检查。</string>
+    <string name="agclio_settings_dsh_page_account">账号与登录</string>
+    <string name="agclio_settings_dsh_page_server">引擎与连接</string>
+    <string name="agclio_settings_dsh_page_models">模型与提供方</string>
+    <string name="agclio_settings_dsh_page_engine">引擎与运行参数</string>
+    <string name="agclio_settings_dsh_page_mcp">MCP 服务器</string>
+    <string name="agclio_settings_dsh_page_plugins">插件与市场</string>
+    <string name="agclio_settings_dsh_page_skills">技能</string>
+    <string name="agclio_settings_dsh_page_schedules">定时任务</string>
+    <string name="agclio_settings_dsh_page_instructions">原生指令</string>
+    <string name="agclio_settings_dsh_signed_in">已登录</string>
+    <string name="agclio_settings_dsh_signing_in">登录中…</string>
+    <string name="agclio_settings_dsh_manual_api_key">手动 API Key</string>
+    <string name="agclio_settings_dsh_signed_out">未登录</string>
+    <string name="agclio_settings_dsh_running">运行中</string>
+    <string name="agclio_settings_dsh_installing">安装中…</string>
+    <string name="agclio_settings_dsh_starting">启动中…</string>
+    <string name="agclio_settings_dsh_start_failed">启动异常</string>
+    <string name="agclio_settings_dsh_installed_stopped">已安装 · 未启动</string>
+    <string name="agclio_settings_dsh_not_installed">未安装</string>
+    <string name="agclio_settings_dsh_account_engine_group">账号与引擎</string>
+    <string name="agclio_settings_dsh_extensions_group">扩展</string>
+    <string name="agclio_settings_dsh_default_full_access">默认：完全访问</string>
+    <string name="agclio_settings_dsh_default_workspace">默认：工作区可写</string>
+    <string name="agclio_settings_dsh_default_readonly">默认：只读</string>
+    <string name="agclio_settings_dsh_mcp_connected_count">%1$d/%2$d 已连接</string>
+    <string name="agclio_settings_dsh_schedules_active">%1$d 个启用</string>
+    <plurals name="agclio_settings_acp_provider_count">
+        <item quantity="other">%1$d 个提供商</item>
+    </plurals>
+    <plurals name="agclio_settings_dsh_running_models">
+        <item quantity="other">运行中 · %1$d 个模型</item>
+    </plurals>
+    <plurals name="agclio_settings_dsh_skill_count">
+        <item quantity="other">%1$d 项</item>
+    </plurals>
+    <plurals name="agclio_settings_dsh_schedule_count">
+        <item quantity="other">%1$d 项</item>
+    </plurals>
+</resources>

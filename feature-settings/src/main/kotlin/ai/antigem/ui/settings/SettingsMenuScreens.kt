@@ -18,6 +18,7 @@ import android.content.Context
 import androidx.annotation.StringRes
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -209,7 +210,7 @@ internal fun AgyCliSettingsRoute(
                 ai.antigem.ui.designsystem.DsDangerRow(
                     label = stringResource(R.string.accounts_ui_sign_out),
                     icon = ai.antigem.ui.designsystem.DsRoundedIcons.Logout,
-                    detail = "需确认",
+                    detail = stringResource(R.string.agclio_settings_signout_confirmation),
                     onClick = { confirmSignOut = true }
                 )
             }
@@ -218,7 +219,7 @@ internal fun AgyCliSettingsRoute(
     if (confirmSignOut) {
         ai.antigem.ui.designsystem.DsConfirmDialog(
             title = stringResource(R.string.accounts_ui_sign_out),
-            message = "退出后需要重新授权登录 Google 账号才能继续使用 Antigravity。",
+            message = stringResource(R.string.agclio_settings_agy_signout_error),
             confirmLabel = stringResource(R.string.accounts_ui_sign_out),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -308,11 +309,16 @@ private fun MainSettingsMenu(
                     DsRoundedIcons.Hub,
                     c.info,
                     "Paseo",
-                    if (ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled) "已启用" else "已禁用",
+                    stringResource(
+                        if (ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled)
+                            R.string.agclio_agent_enabled else R.string.agclio_agent_disabled
+                    ),
                     leading = { ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp) }
                 ) { onNavigate(SettingsSection.PASEO) },
-                SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
-                    acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) }
+                SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, stringResource(R.string.agclio_settings_custom_acp),
+                    acpProviders.size.takeIf { it > 0 }?.let {
+                         pluralStringResource(R.plurals.agclio_settings_acp_provider_count, it, it)
+                     }) { onNavigate(SettingsSection.AGENTS) }
             ),
             // 3. Global defaults & shared agent capabilities (separate from per-agent settings)
             listOf(
@@ -381,13 +387,13 @@ internal fun AntigravitySettingsMenu(
         else -> stringResource(R.string.open_code_providers_page_all_off) to c.warning
     }
     val (policyValue, policyColor) = when {
-        nativeSettings && fullAccess -> "跳过工具审批" to c.warning
-        nativeSettings -> "默认策略" to null
-        hubSettings == null -> "未连接" to null
+        nativeSettings && fullAccess -> stringResource(R.string.agclio_settings_tool_approvals_skipped) to c.warning
+        nativeSettings -> stringResource(R.string.agclio_settings_default_policy) to null
+        hubSettings == null -> stringResource(R.string.agclio_settings_not_connected) to null
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" -> stringResource(R.string.settings_auto_run) to QuotaGreen
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" -> stringResource(R.string.settings_smart_safety) to c.accentTeal
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" -> stringResource(R.string.settings_ask_first) to c.warning
-        else -> "未知策略" to null
+        else -> stringResource(R.string.agclio_settings_unknown_policy) to null
     }
     // the CLI row shows the installed version (like Claude Code's Account & CLI row)
     val cli by ai.antigem.data.remote.BridgeInfo.agyCli.collectAsState()

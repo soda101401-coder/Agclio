@@ -539,12 +539,12 @@ internal fun <T> SettingsPickerSubPage(
     itemEnabled: (T) -> Boolean = { true },
     itemTrailing: (@Composable (T) -> Unit)? = null,
     searchable: Boolean = items.size > 8,
-    searchPlaceholder: String = "搜索…",
-    emptyTitle: String = "暂无可选项",
+    searchPlaceholder: String = stringResource(R.string.agclio_settings_picker_search),
+    emptyTitle: String = stringResource(R.string.agclio_settings_picker_empty),
     headerContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
-    val filtered = remember(items, query) {
+    val filtered = remember(items, query, itemTitle, itemSubtitle) {
         val q = query.trim()
         if (q.isEmpty()) items
         else items.filter { item ->
@@ -778,7 +778,9 @@ internal fun ComponentUpdateActions(
         ) { res ->
             Column(Modifier.fillMaxWidth()) {
                 res?.exceptionOrNull()?.let {
-                    DsHintBanner(text = stringResource(R.string.agclio_component_check_failed, it.message.orEmpty()), tone = DsStatusTone.DANGER)
+                    val message = if (it is ComponentTargetChangedException) stringResource(R.string.agclio_settings_component_target_changed)
+                        else stringResource(R.string.agclio_component_check_failed, it.message.orEmpty())
+                    DsHintBanner(text = message, tone = DsStatusTone.DANGER)
                 }
                 res?.getOrNull()?.let { latest ->
                     val comparison = installedVersion?.let {
@@ -817,6 +819,8 @@ internal fun rememberComponentUpdateCheck(owner: Any, installedVersion: String?,
     return check
 }
 
+private class ComponentTargetChangedException : IllegalStateException()
+
 internal class ComponentUpdateCheck {
     private var activeJob: kotlinx.coroutines.Job? = null
     var checking by mutableStateOf(false)
@@ -827,7 +831,7 @@ internal class ComponentUpdateCheck {
     fun clear() { result = null }
 
     fun targetChanged() {
-        result = Result.failure(IllegalStateException("组件目标已切换"))
+        result = Result.failure(ComponentTargetChangedException())
     }
 
     fun cancel() {
@@ -895,7 +899,7 @@ internal fun AgentCliUpdateAction(
     ComponentUpdateActions(owner, installedVersion, enabled, busy, revision,
         isCurrent = ::isCurrent,
         queryLatest = {
-            check(isCurrent()) { "组件目标已切换" }
+            if (!isCurrent()) throw ComponentTargetChangedException()
             if (remote) ai.antigem.data.agent.remoteLatestCliVersion(agent)
             else ai.antigem.data.local.SharedTools.latestCliVersion(context, agent, runtime.id)
         }, onUpdate = onUpdate)
@@ -943,7 +947,7 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
                     val status = when (result) {
                         0 -> stringResource(R.string.agclio_cli_complete, title)
                         null -> stringResource(R.string.agclio_cli_finished, title)
-                        130 -> if (local != null) "已取消" else stringResource(R.string.main_ui_finished_exit, result.toString())
+                        130 -> if (local != null) stringResource(R.string.agclio_settings_cli_cancelled) else stringResource(R.string.main_ui_finished_exit, result.toString())
                         else -> stringResource(R.string.main_ui_finished_exit, result.toString())
                     }
                     if (result != null && result != 0 && !(local != null && result == 130)) DsHintBanner(text = status, tone = DsStatusTone.DANGER)

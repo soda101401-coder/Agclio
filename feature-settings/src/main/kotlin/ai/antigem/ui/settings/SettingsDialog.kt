@@ -287,8 +287,8 @@ fun SettingsDialog(
                     isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
                     isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                     isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
-                    isDshPage -> "DeepSeek DSH · ${dshPage.title}"
-                    section == SettingsSection.AGENTS -> "自定义 ACP"
+                    isDshPage -> "DeepSeek DSH · ${stringResource(dshPage.titleRes)}"
+                    section == SettingsSection.AGENTS -> stringResource(R.string.agclio_settings_custom_acp)
                     else -> stringResource(section.titleRes)
                 }
                 val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
@@ -354,7 +354,7 @@ fun SettingsDialog(
                                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing),
                             ) {
                                 DsHintBanner(
-                                    text = "Paseo 服务尚未初始化，请稍后重试或检查当前运行环境。",
+                                    text = stringResource(R.string.agclio_settings_paseo_not_ready),
                                     tone = DsStatusTone.WARNING,
                                 )
                             }

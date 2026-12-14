@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_settings_custom_acp">Custom ACP</string>
+    <string name="agclio_settings_paseo_not_ready">Paseo is not ready. Try again shortly or check the current runtime.</string>
+    <string name="agclio_settings_signout_confirmation">Confirmation required</string>
+    <string name="agclio_settings_agy_signout_error">To use Antigravity again, you will need to sign in with Google.</string>
+    <string name="agclio_settings_tool_approvals_skipped">Skip tool approvals</string>
+    <string name="agclio_settings_default_policy">Default policy</string>
+    <string name="agclio_settings_not_connected">Not connected</string>
+    <string name="agclio_settings_unknown_policy">Unknown policy</string>
+    <string name="agclio_settings_picker_search">Search…</string>
+    <string name="agclio_settings_picker_empty">No options available</string>
+    <string name="agclio_settings_cli_cancelled">Cancelled</string>
+    <string name="agclio_settings_component_target_changed">The component or runtime changed. Check again.</string>
+    <string name="agclio_settings_dsh_page_account">Account &amp; sign-in</string>
+    <string name="agclio_settings_dsh_page_server">Engine &amp; connection</string>
+    <string name="agclio_settings_dsh_page_models">Models &amp; providers</string>
+    <string name="agclio_settings_dsh_page_engine">Engine &amp; runtime settings</string>
+    <string name="agclio_settings_dsh_page_mcp">MCP servers</string>
+    <string name="agclio_settings_dsh_page_plugins">Plugins &amp; marketplace</string>
+    <string name="agclio_settings_dsh_page_skills">Skills</string>
+    <string name="agclio_settings_dsh_page_schedules">Scheduled tasks</string>
+    <string name="agclio_settings_dsh_page_instructions">Native instructions</string>
+    <string name="agclio_settings_dsh_signed_in">Signed in</string>
+    <string name="agclio_settings_dsh_signing_in">Signing in…</string>
+    <string name="agclio_settings_dsh_manual_api_key">Manual API key</string>
+    <string name="agclio_settings_dsh_signed_out">Signed out</string>
+    <string name="agclio_settings_dsh_running">Running</string>
+    <string name="agclio_settings_dsh_installing">Installing…</string>
+    <string name="agclio_settings_dsh_starting">Starting…</string>
+    <string name="agclio_settings_dsh_start_failed">Failed to start</string>
+    <string name="agclio_settings_dsh_installed_stopped">Installed · not running</string>
+    <string name="agclio_settings_dsh_not_installed">Not installed</string>
+    <string name="agclio_settings_dsh_account_engine_group">Account &amp; engine</string>
+    <string name="agclio_settings_dsh_extensions_group">Extensions</string>
+    <string name="agclio_settings_dsh_default_full_access">Default: Full access</string>
+    <string name="agclio_settings_dsh_default_workspace">Default: Workspace write</string>
+    <string name="agclio_settings_dsh_default_readonly">Default: Read-only</string>
+    <string name="agclio_settings_dsh_mcp_connected_count">%1$d/%2$d connected</string>
+    <string name="agclio_settings_dsh_schedules_active">%1$d enabled</string>
+    <plurals name="agclio_settings_acp_provider_count">
+        <item quantity="one">%1$d provider</item>
+        <item quantity="other">%1$d providers</item>
+    </plurals>
+    <plurals name="agclio_settings_dsh_running_models">
+        <item quantity="one">Running · %1$d model</item>
+        <item quantity="other">Running · %1$d models</item>
+    </plurals>
+    <plurals name="agclio_settings_dsh_skill_count">
+        <item quantity="one">%1$d skill</item>
+        <item quantity="other">%1$d skills</item>
+    </plurals>
+    <plurals name="agclio_settings_dsh_schedule_count">
+        <item quantity="one">%1$d task</item>
+        <item quantity="other">%1$d tasks</item>
+    </plurals>
+</resources>

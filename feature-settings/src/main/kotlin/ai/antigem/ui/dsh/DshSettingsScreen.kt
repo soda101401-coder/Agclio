@@ -12,6 +12,8 @@ import ai.antigem.ui.settings.AgentSettingsDetails
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.ComponentTransferProgress
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 
 import ai.antigem.data.agent.dsh.DshAccountManager
@@ -82,16 +84,16 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 
 /** The pages of Settings → DeepSeek DSH (each opens from the DSH row list). */
-enum class DshSettingsPage(val title: String, val subtitle: String) {
-    ACCOUNT("账号与登录", "DeepSeek 官方账号 OAuth 登录、余额与 API Key"),
-    SERVER("引擎与连接", "本机 dsh 安装、运行状态与远程端点"),
-    MODELS("模型与提供方", "接入 OpenAI、Anthropic、Gemini 或自定义兼容 API"),
-    ENGINE("引擎与运行参数", "联网搜索、子 Agent、终端与并发上限"),
-    MCP("MCP 服务器", "热管理 DSH MCP 服务器、实时状态与测试连接"),
-    PLUGINS("插件与市场", "管理官方/第三方插件、实验性开关与官方插件市场"),
-    SKILLS("技能", "查看 DSH 引擎提供的原生技能"),
-    SCHEDULES("定时任务", "创建与管理每天、周期、单次或 Cron 定时执行任务"),
-    INSTRUCTIONS("原生指令", "DSH 自己的 AGENTS.md 指令文件，属于 DSH，其他引擎读不到")
+enum class DshSettingsPage(@StringRes val titleRes: Int, val subtitle: String) {
+    ACCOUNT(R.string.agclio_settings_dsh_page_account, "DeepSeek 官方账号 OAuth 登录、余额与 API Key"),
+    SERVER(R.string.agclio_settings_dsh_page_server, "本机 dsh 安装、运行状态与远程端点"),
+    MODELS(R.string.agclio_settings_dsh_page_models, "接入 OpenAI、Anthropic、Gemini 或自定义兼容 API"),
+    ENGINE(R.string.agclio_settings_dsh_page_engine, "联网搜索、子 Agent、终端与并发上限"),
+    MCP(R.string.agclio_settings_dsh_page_mcp, "热管理 DSH MCP 服务器、实时状态与测试连接"),
+    PLUGINS(R.string.agclio_settings_dsh_page_plugins, "管理官方/第三方插件、实验性开关与官方插件市场"),
+    SKILLS(R.string.agclio_settings_dsh_page_skills, "查看 DSH 引擎提供的原生技能"),
+    SCHEDULES(R.string.agclio_settings_dsh_page_schedules, "创建与管理每天、周期、单次或 Cron 定时执行任务"),
+    INSTRUCTIONS(R.string.agclio_settings_dsh_page_instructions, "DSH 自己的 AGENTS.md 指令文件，属于 DSH，其他引擎读不到")
 }
 
 /** Settings → DeepSeek DSH: overview rows for account, local engine, and skills. */
@@ -116,11 +118,11 @@ fun DshSettingsGroup(
     }
 
     val accountValue: String = when (accountState.phase) {
-        DshAccountManager.Phase.SIGNED_IN -> accountState.profile?.displayName ?: "已登录"
-        DshAccountManager.Phase.SIGNING_IN -> "登录中…"
-        DshAccountManager.Phase.UNSUPPORTED -> "手动 API Key"
-        DshAccountManager.Phase.SIGNED_OUT -> "未登录"
-        DshAccountManager.Phase.UNKNOWN -> if (connected) "未登录" else "未连接"
+        DshAccountManager.Phase.SIGNED_IN -> accountState.profile?.displayName ?: stringResource(R.string.agclio_settings_dsh_signed_in)
+        DshAccountManager.Phase.SIGNING_IN -> stringResource(R.string.agclio_settings_dsh_signing_in)
+        DshAccountManager.Phase.UNSUPPORTED -> stringResource(R.string.agclio_settings_dsh_manual_api_key)
+        DshAccountManager.Phase.SIGNED_OUT -> stringResource(R.string.agclio_settings_dsh_signed_out)
+        DshAccountManager.Phase.UNKNOWN -> if (connected) stringResource(R.string.agclio_settings_dsh_signed_out) else stringResource(R.string.agclio_settings_not_connected)
     }
     val accountColor: Color? = when (accountState.phase) {
         DshAccountManager.Phase.SIGNED_IN -> QuotaGreen
@@ -128,11 +130,11 @@ fun DshSettingsGroup(
         else -> null
     }
     val engineValue: String = when (runtimeStatus.phase) {
-        DshLocalRuntime.Phase.RUNNING -> if (models.isNotEmpty()) "运行中 · ${models.size} 个模型" else "运行中"
-        DshLocalRuntime.Phase.INSTALLING -> "安装中…"
-        DshLocalRuntime.Phase.STARTING -> "启动中…"
-        DshLocalRuntime.Phase.ERROR -> "启动异常"
-        DshLocalRuntime.Phase.STOPPED -> if (runtimeStatus.installed) "已安装 · 未启动" else "未安装"
+        DshLocalRuntime.Phase.RUNNING -> if (models.isNotEmpty()) pluralStringResource(R.plurals.agclio_settings_dsh_running_models, models.size, models.size) else stringResource(R.string.agclio_settings_dsh_running)
+        DshLocalRuntime.Phase.INSTALLING -> stringResource(R.string.agclio_settings_dsh_installing)
+        DshLocalRuntime.Phase.STARTING -> stringResource(R.string.agclio_settings_dsh_starting)
+        DshLocalRuntime.Phase.ERROR -> stringResource(R.string.agclio_settings_dsh_start_failed)
+        DshLocalRuntime.Phase.STOPPED -> if (runtimeStatus.installed) stringResource(R.string.agclio_settings_dsh_installed_stopped) else stringResource(R.string.agclio_settings_dsh_not_installed)
     }
     val engineColor: Color? = when (runtimeStatus.phase) {
         DshLocalRuntime.Phase.RUNNING -> QuotaGreen
@@ -150,7 +152,7 @@ fun DshSettingsGroup(
     ) = SettingsRowItem(
         icon = icon,
         tint = AppColors.primary,
-        title = page.title,
+        title = stringResource(page.titleRes),
         value = value,
         valueColor = valueColor,
         leading = if (page == DshSettingsPage.ACCOUNT) {
@@ -167,7 +169,7 @@ fun DshSettingsGroup(
     SettingsRowList(
         cardBg = cardBg,
         header = header,
-        groupLabels = listOf("账号与引擎", "扩展"),
+        groupLabels = listOf(stringResource(R.string.agclio_settings_dsh_account_engine_group), stringResource(R.string.agclio_settings_dsh_extensions_group)),
         groups = listOf(
             listOf(
                 row(DshSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountValue, accountColor),
@@ -177,9 +179,9 @@ fun DshSettingsGroup(
                     DshSettingsPage.ENGINE,
                     DsRoundedIcons.Runtime,
                     value = when (defaultPerm.lowercase()) {
-                        "danger-full-access" -> "默认：完全访问"
-                        "workspace-write" -> "默认：工作区可写"
-                        "read-only" -> "默认：只读"
+                        "danger-full-access" -> stringResource(R.string.agclio_settings_dsh_default_full_access)
+                        "workspace-write" -> stringResource(R.string.agclio_settings_dsh_default_workspace)
+                        "read-only" -> stringResource(R.string.agclio_settings_dsh_default_readonly)
                         else -> null
                     }
                 ),
@@ -189,21 +191,21 @@ fun DshSettingsGroup(
                 row(
                     DshSettingsPage.MCP,
                     DsRoundedIcons.Mcp,
-                    value = if (mcpServers.isNotEmpty()) "${mcpServers.count { it.isConnected }}/${mcpServers.size} 已连接" else null,
+                    value = if (mcpServers.isNotEmpty()) stringResource(R.string.agclio_settings_dsh_mcp_connected_count, mcpServers.count { it.isConnected }, mcpServers.size) else null,
                     valueColor = if (mcpServers.any { it.isConnected }) QuotaGreen else null
                 ),
                 row(DshSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(
                     DshSettingsPage.SKILLS,
                     DsRoundedIcons.Skills,
-                    value = if (runtimeSkills.isNotEmpty()) "${runtimeSkills.size} 项" else null
+                    value = if (runtimeSkills.isNotEmpty()) pluralStringResource(R.plurals.agclio_settings_dsh_skill_count, runtimeSkills.size, runtimeSkills.size) else null
                 ),
                 row(
                     DshSettingsPage.SCHEDULES,
                     DsRoundedIcons.Notifications,
                     value = when {
-                        schedules.any { it.isActive } -> "${schedules.count { it.isActive }} 个启用"
-                        schedules.isNotEmpty() -> "${schedules.size} 项"
+                        schedules.any { it.isActive } -> stringResource(R.string.agclio_settings_dsh_schedules_active, schedules.count { it.isActive })
+                        schedules.isNotEmpty() -> pluralStringResource(R.plurals.agclio_settings_dsh_schedule_count, schedules.size, schedules.size)
                         else -> null
                     },
                     valueColor = if (schedules.any { it.isActive }) QuotaGreen else null
