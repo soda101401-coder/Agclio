@@ -36,6 +36,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -212,6 +213,7 @@ internal fun AcpInstalledProvidersSection(
     backend: AcpChatBackend,
     checking: Boolean,
     onRunAction: (suspend () -> String) -> Unit,
+    onOpenDetail: (AcpProvider) -> Unit,
     onOpenAccount: (AcpProvider) -> Unit,
     onEdit: (AcpProvider) -> Unit,
     onDelete: (AcpProvider) -> Unit,
@@ -238,7 +240,9 @@ internal fun AcpInstalledProvidersSection(
             SettingsContentCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenDetail(provider) },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {

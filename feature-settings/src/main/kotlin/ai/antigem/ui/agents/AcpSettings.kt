@@ -232,6 +232,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         ?: currentRuntime.id.substringAfterLast(':')
     val scope = rememberCoroutineScope()
 
+    var detailProviderId by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<AcpProvider?>(null) }
     var editingExpandAdvanced by remember { mutableStateOf(false) }
     var accountTarget by remember { mutableStateOf<AcpProvider?>(null) }
@@ -487,6 +488,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             backend = backend,
             checking = checking,
             onRunAction = ::runAction,
+            onOpenDetail = { detailProviderId = it.id },
             onOpenAccount = { accountTarget = it },
             onEdit = { editing = it },
             onDelete = { deleting = it },
@@ -518,6 +520,29 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         onOpenAccount = { accountTarget = it },
         onDelete = { deleting = it },
     )
+
+    val detailProvider = detailProviderId?.let { id -> providers.firstOrNull { it.id == id } }
+    if (detailProvider != null) {
+        val detailCatalog = detailProvider.registryId?.let { catalogById[it] }
+        val detailRunning = sessions.values.count {
+            it.transcript.provider.id == detailProvider.id && (it.busy || it.connected)
+        }
+        val detailInstallState = installStates[detailProvider.registryId ?: detailProvider.id]
+        AcpProviderDetailPage(
+            provider = detailProvider,
+            catalogEntry = detailCatalog,
+            runningSessions = detailRunning,
+            installState = detailInstallState,
+            cachedProbe = providerProbes["${currentRuntime.id}:${detailProvider.id}"],
+            currentRuntime = currentRuntime,
+            preferences = preferences,
+            backend = backend,
+            onBack = { detailProviderId = null },
+            onOpenAccount = { accountTarget = it },
+            onEdit = { editing = it },
+            onDelete = { deleting = it },
+        )
+    }
 
     accountTarget?.let { target ->
         AcpAccountDialog(
