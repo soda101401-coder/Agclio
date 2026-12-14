@@ -45,6 +45,22 @@ Supported official A2UI v1.0 Basic Catalog components (both Native Compose & Web
 - Interactive: `Button` (`primary`, `variant`: `solid|outline|soft|danger`, `action`), `TextField` (`label`, `value`, `placeholder`), `Switch` (`label`, `description`, `value`), `CheckBox` (`label`, `value`), `ChoicePicker` (`label`, `options`, `selections`, `maxAllowedSelections`), `Slider` (`label`, `min`, `max`, `step`, `value`)
 - Bindings: `{"@path": "/a/b"}` (v1.0) or `{"path": "/a/b"}` (v0.9 compat), `{"literalString": "..."}`, and `${/a/b}` string interpolation.
 
+Compact `{"title?":"…","subtitle?":"…","blocks":[...]}` schema (`tone`: `default|info|success|warning|error`):
+- `metrics`: `items[{label, value, caption?, tone?}]`
+- `keyValue`: `items[{label, value}]` (or `data: {key: value}`)
+- `status`: `items[{title, status, detail?, badge?}]`
+- `progress`: `items[{label, value, max?, displayText?, tone?}]`
+- `gauge`: `value`, `label?`, `min?`, `max?`, `display?`, `caption?`, `tone?`
+- `callout`: `text`, `title?`, `tone?`
+- `compare`: `title?`, `items[{label, before, after, delta?, tone?}]`
+- `diff`: `title?`, `items[{name, added, removed}]`
+- `timeline`: `title?`, `items[{title, meta?, status?}]`
+- `steps`: `title?`, `items[{label, state}]` (`done|active|pending|error`)
+- `heatmap`: `values[]`, `columns`, `rowLabels?`, `colLabels?`, `unit?`, `caption?`
+- `chart`: `title?`, `chartType` (`bar|horizontal_bar|stacked_bar|line|area|pie|donut|radar`), `categories[]`, `series[{name, values[], tone?}]` (`null` for gaps)
+- `table` (separate `a2ui` fence): `columns[]`, `rows[][]` (or rich cells `{text, badge?, delta?, progress?, sparkline?, tone?}`), `caption?`, `sortable?`
+- `text`: `text`, `style?`; `icon`: `name`, `label?`, `tone?`, `size?`; `divider`
+
 ---
 
 ## 1. Chemistry: `\ce{...}`

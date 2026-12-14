@@ -348,9 +348,16 @@ object RenderBundle {
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
         if (RenderComponent.A2UI in on) lines += """
-            - a2ui JSON: {"blocks":[{"type":"metrics","items":[{"label":"…","value":"…"}]}]}. Also supports A2UI v1.0.
-              chart: chartType, categories, series[{name,values}] (null for gaps). table: columns, rows in a separate a2ui fence.
-              Other types: keyValue, progress, gauge, status, callout, compare, diff, timeline, steps, heatmap.
+            - a2ui JSON: {"title?":"…","subtitle?":"…","blocks":[...]} (also supports A2UI v1.0). Tones: default|info|success|warning|error.
+              metrics: items[{label,value,caption?,tone?}]. keyValue: items[{label,value}] (or data:{k:v}).
+              status: items[{title,status,detail?,badge?}]. progress: items[{label,value,max?,displayText?,tone?}].
+              gauge: value, label?, min?, max?, display?, caption?, tone?. callout: text, title?, tone?.
+              compare: title?, items[{label,before,after,delta?,tone?}]. diff: title?, items[{name,added,removed}].
+              timeline: title?, items[{title,meta?,status?}]. steps: title?, items[{label,state(done|active|pending|error)}].
+              heatmap: values[], columns, rowLabels?, colLabels?, unit?, caption?.
+              chart: title?, chartType(bar|horizontal_bar|stacked_bar|line|area|pie|donut|radar), categories[], series[{name,values[],tone?}] (null for gaps).
+              table (in a separate a2ui fence): columns[], rows[][] (or rich cells {text,badge?,delta?,progress?,sparkline?,tone?}), caption?, sortable?.
+              Also: text({text,style?}), icon({name,label?,tone?}), divider.
               Keep prose outside. Up to 2 blocks, 6 items per card, 8 chart categories.
             - interactive_ui: HTML/JS, transparent body, margin and padding 0, CSS vars --agclio-bg, --agclio-text, --agclio-surface, --agclio-accent. live_preview: file: <absolute path>.
         """.trimIndent()
