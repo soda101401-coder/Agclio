@@ -37,6 +37,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -234,7 +236,8 @@ internal fun AgyHubOwnerControls() {
                 .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            DsStatusPill(label = "Rust Hub · $phase", tone = when (state.phase) {
+            Text("Rust Hub", style = AgclioDesign.typography.rowTitle)
+            DsStatusPill(label = phase, tone = when (state.phase) {
                 LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
                 LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> DsStatusTone.WARNING
                 else -> DsStatusTone.NEUTRAL
@@ -334,6 +337,7 @@ internal fun AgyHubOwnerControls() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RustHostControls() {
     val context = LocalContext.current
@@ -363,11 +367,14 @@ internal fun RustHostControls() {
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
             Text(stringResource(R.string.rust_host_title), style = AgclioDesign.typography.rowTitle)
-            Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
                 DsStatusPill(label = stringResource(label),
                     tone = status.toDsStatusTone(), lifecycleDot = true)
                 tested?.let {
-                    ai.antigem.ui.designsystem.DsStatusPill(
+                    DsStatusPill(
                         label = if (it) stringResource(R.string.rust_host_bridge_reachable) else stringResource(R.string.rust_host_bridge_unreachable),
                         tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER
                     )
@@ -441,12 +448,13 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
     val detail by RemoteServerManager.detail.collectAsState()
     val tunnels by RemoteServerManager.tunnels.collectAsState()
 
-    val label = when (val s = status) {
+    val errorMessage = (status as? LocalServerStatus.Error)?.message
+    val label = when (status) {
         is LocalServerStatus.Running -> stringResource(R.string.agclio_hub_controls_remote_running)
         is LocalServerStatus.Starting -> stringResource(R.string.agclio_hub_controls_remote_starting)
         is LocalServerStatus.Stopping -> stringResource(R.string.agclio_hub_controls_remote_stopping)
         is LocalServerStatus.Stopped -> stringResource(R.string.agclio_hub_controls_remote_stopped)
-        is LocalServerStatus.Error -> s.message
+        is LocalServerStatus.Error -> stringResource(R.string.rust_host_failed)
         is LocalServerStatus.Idle -> stringResource(R.string.agclio_hub_controls_remote_idle)
     }
     val tone = status.toDsStatusTone()
@@ -454,11 +462,12 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
     DsGroupedCard(containerColor = cardBg) {
         Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(stringResource(R.string.servers_settings_screen_server_control), style = AgclioDesign.typography.rowTitle)
-            Row(verticalAlignment = Alignment.Top) {
-                Column {
-                    DsStatusPill(label = label, tone = tone, lifecycleDot = true)
-                    if (detail.isNotBlank()) Text(detail, style = AgclioDesign.typography.rowSubtitle, color = subtle)
-                }
+            DsStatusPill(label = label, tone = tone, lifecycleDot = true)
+            errorMessage?.takeIf { it.isNotBlank() }?.let {
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+            }
+            if (detail.isNotBlank() && detail != errorMessage) {
+                Text(detail, style = AgclioDesign.typography.rowSubtitle, color = subtle)
             }
             Text("SSH: " + ssh.message, style = AgclioDesign.typography.rowSubtitle,
                 color = if (ssh.connected) dsStatusContentColor(DsStatusTone.SUCCESS) else subtle)

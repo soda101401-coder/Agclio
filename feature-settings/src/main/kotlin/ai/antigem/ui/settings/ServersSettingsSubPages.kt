@@ -197,11 +197,16 @@ private fun StatusLine(online: Boolean, label: String, valid: Boolean, applied: 
         online -> R.string.servers_settings_screen_connection_online
         else -> R.string.workspace_runtime_not_connected
     }
-    DsStatusPill(
-        label = stringResource(R.string.servers_settings_screen_connection_status, label, stringResource(status)),
-        tone = if (valid && applied && online) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
-        lifecycleDot = true
-    )
+    val description = stringResource(R.string.servers_settings_screen_connection_status, label, stringResource(status))
+    if (!valid || !applied) {
+        DsHintBanner(text = description, tone = DsStatusTone.WARNING)
+    } else {
+        DsStatusPill(
+            label = description,
+            tone = if (online) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
+            lifecycleDot = true,
+        )
+    }
 }
 
 @Composable
