@@ -618,6 +618,7 @@ private fun codexSettingsTarget(backend: CodexChatBackend): String {
 /** Official effective inventory; the shared panel handles file import/update/remove. */
 @Composable
 private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision: Int, settingsTarget: String) {
+    val catalogText = AgentCatalogText.current()
     val scope = rememberCoroutineScope()
     var skills by remember { mutableStateOf<List<CodexChatBackend.NativeSkill>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -649,10 +650,10 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
         skills.forEach { skill ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(AgentCatalogText.name(skill.name), style = AgclioDesign.typography.rowTitle)
-                    Text(listOfNotNull(skill.scope?.let(AgentCatalogText::name), skill.path).joinToString(" · "),
+                    Text(skill.name, style = AgclioDesign.typography.rowTitle)
+                    Text(listOfNotNull(skill.scope?.let(catalogText::name), skill.path).joinToString(" · "),
                         style = AgclioDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (skill.description.isNotBlank()) Text(AgentCatalogText.description(skill.description),
+                    if (skill.description.isNotBlank()) Text(skill.description,
                         style = AgclioDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(8.dp))

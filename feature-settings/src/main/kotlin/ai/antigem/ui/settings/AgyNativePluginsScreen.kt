@@ -36,6 +36,7 @@ import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @Composable
 internal fun AgyNativePluginsScreen() {
+    val catalogText = AgentCatalogText.current()
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val manager = remember(context) { AgyNativePluginManager(context) }
@@ -183,12 +184,12 @@ internal fun AgyNativePluginsScreen() {
             )
             val currentList = catalogs[browseMarketplace].orEmpty()
             val query = searchQuery.trim().lowercase()
-            val filtered = remember(currentList, query) {
+            val filtered = remember(currentList, query, catalogText) {
                 if (query.isEmpty()) currentList
                 else currentList.filter { item ->
-                    val zhName = AgentCatalogText.name(item.displayName).lowercase()
-                    val zhDesc = AgentCatalogText.description(item.description).lowercase()
-                    val zhCat = item.category?.let { AgentCatalogText.category(it).lowercase() }.orEmpty()
+                    val zhName = catalogText.name(item.displayName).lowercase()
+                    val zhDesc = catalogText.description(item.description).lowercase()
+                    val zhCat = item.category?.let { catalogText.category(it).lowercase() }.orEmpty()
                     item.displayName.lowercase().contains(query) ||
                         zhName.contains(query) ||
                         item.name.lowercase().contains(query) ||
@@ -248,7 +249,7 @@ internal fun AgyNativePluginsScreen() {
                                     logoUrl = item.logoUrl
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    val localizedTitle = AgentCatalogText.name(item.displayName)
+                                    val localizedTitle = catalogText.name(item.displayName)
                                     Text(
                                         text = localizedTitle,
                                         style = AgclioDesign.typography.rowTitle,
@@ -256,7 +257,7 @@ internal fun AgyNativePluginsScreen() {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     val subtitle = listOfNotNull(
-                                        item.category?.let { AgentCatalogText.category(it) },
+                                        item.category?.let { catalogText.category(it) },
                                         item.author,
                                         item.version?.let { "v$it" },
                                         item.name.takeIf { it != localizedTitle && it != item.displayName }
@@ -288,7 +289,7 @@ internal fun AgyNativePluginsScreen() {
                             }
                             if (item.description.isNotBlank()) {
                                 Text(
-                                    text = AgentCatalogText.description(item.description),
+                                    text = catalogText.description(item.description),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 3,
@@ -361,7 +362,7 @@ internal fun AgyNativePluginsScreen() {
                 }
                 plugins.forEach { plugin ->
                     val meta = catalogByName[plugin.name]
-                    val title = meta?.let { AgentCatalogText.name(it.displayName) } ?: AgentCatalogText.name(plugin.name)
+                    val title = meta?.let { catalogText.name(it.displayName) } ?: plugin.name
                     val details = listOfNotNull(
                         plugin.name.takeIf { it != title },
                         plugin.version,
@@ -415,7 +416,7 @@ internal fun AgyNativePluginsScreen() {
 
     confirmMarketplacePlugin?.let { item ->
         DsConfirmDialog(
-            title = "安装 ${AgentCatalogText.name(item.displayName)}？",
+            title = "安装 ${catalogText.name(item.displayName)}？",
             message = "将通过官方 CLI 安装 ${item.name}@${item.marketplace.source}。插件可能包含 MCP 服务、Skills、Rules 或 Hooks，请确认来源可信。",
             confirmLabel = "安装",
             dismissLabel = "取消",

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="agclio_catalog_use_chinese">false</bool>
+</resources>

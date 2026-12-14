@@ -1,11 +1,28 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.core.resources.R
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalResources
+
 /**
  * Display-only translations of known upstream catalog metadata.
  * Keep identifiers, original instructions and unknown or changed descriptions intact.
  * No network request or model invocation is needed to display a catalog.
  */
 internal object AgentCatalogText {
+    // Use Android resource resolution, so the catalog follows the same locale and fallback as the page.
+    @Composable
+    fun current(): Display = if (LocalResources.current.getBoolean(R.bool.agclio_catalog_use_chinese)) Display.CHINESE else Display.ORIGINAL
+
+    enum class Display {
+        ORIGINAL, CHINESE;
+
+        fun name(original: String): String = if (this == CHINESE) AgentCatalogText.name(original) else original
+        fun category(original: String): String = if (this == CHINESE) AgentCatalogText.category(original) else original
+        fun description(original: String): String = if (this == CHINESE) AgentCatalogText.description(original) else original
+        fun trustLevel(original: String): String = if (this == CHINESE) AgentCatalogText.trustLevel(original) else original
+    }
+
     private val names = mapOf(
         "skill-creator" to "创建技能",
         "skill-installer" to "安装技能",
@@ -351,7 +368,7 @@ internal object AgentCatalogText {
         names.entries.associate { (k, v) -> k.lowercase() to v }
     }
 
-    fun name(original: String): String {
+    private fun name(original: String): String {
         val trimmed = original.trim()
         names[trimmed]?.let { return it }
         namesLower[trimmed.lowercase()]?.let { return it }
@@ -364,13 +381,13 @@ internal object AgentCatalogText {
         return original
     }
 
-    fun category(original: String): String =
+    private fun category(original: String): String =
         original.split(" · ").joinToString(" · ") { part ->
             val t = part.trim()
             names[t] ?: namesLower[t.lowercase()] ?: t
         }
 
-    fun description(original: String): String = descriptions[original.trim()] ?: original
+    private fun description(original: String): String = descriptions[original.trim()] ?: original
 
-    fun trustLevel(original: String): String = trustLevels[original.trim().uppercase()] ?: original
+    private fun trustLevel(original: String): String = trustLevels[original.trim().uppercase()] ?: original
 }

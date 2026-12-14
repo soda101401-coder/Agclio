@@ -210,6 +210,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
 
 @Composable
 private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, remote: Boolean, endpoint: String) {
+    val catalogText = AgentCatalogText.current()
     val context = LocalContext.current
     val oldCodexMessage = stringResource(R.string.upgrade_201_controls_codex_too_old_to_manage_plugins)
     val scope = rememberCoroutineScope()
@@ -338,7 +339,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
         if (p.marketplacePath != null) put("marketplacePath", p.marketplacePath) else put("remoteMarketplaceName", p.marketplace)
     }) { res ->
         val apps = (res as? JsonObject)?.a("appsNeedingAuth").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
-        "${AgentCatalogText.name(p.title)} 已安装。" + if (apps.isNotEmpty()) " Codex 询问时请登录 ${apps.joinToString()}。" else ""
+        "${catalogText.name(p.title)} 已安装。" + if (apps.isNotEmpty()) " Codex 询问时请登录 ${apps.joinToString()}。" else ""
     }
 
     fun showDetail(p: CxPlugin) {
@@ -435,7 +436,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
         val installed = d.all.filter { it.installed }
         val available = d.all.filter { !it.installed }
         val q = query.trim().lowercase()
-        val results = if (q.isEmpty()) available else available.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${AgentCatalogText.name(it.title)}\n${AgentCatalogText.description(it.description)}\n${AgentCatalogText.name(it.category.orEmpty())}\n${it.marketplace}".lowercase().contains(q) }
+        val results = if (q.isEmpty()) available else available.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${catalogText.name(it.title)}\n${catalogText.description(it.description)}\n${catalogText.name(it.category.orEmpty())}\n${it.marketplace}".lowercase().contains(q) }
         val listState = rememberLazyListState()
         LaunchedEffect(scrollToMarket, d) {
             val name = scrollToMarket ?: return@LaunchedEffect
@@ -504,7 +505,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                         destructive = true,
                                         onClick = {
                                             pluginMenuOpen = false
-                                            pendingUninstall = p.id to AgentCatalogText.name(p.title)
+                                            pendingUninstall = p.id to catalogText.name(p.title)
                                         }
                                     )
                                 }
@@ -610,7 +611,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(AgentCatalogText.name(m.title), style = AgclioDesign.typography.rowTitle)
+                                            Text(catalogText.name(m.title), style = AgclioDesign.typography.rowTitle)
                                             Hint("${m.plugins.size} 个插件" + (if (builtIn) " · Codex 内置" else "") + (if (m.title != m.name) " · ${m.name}" else ""))
                                         }
                                         val chevronRotation by AppMotion.disclosureRotation(open)
@@ -666,13 +667,13 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                 DsSearchField(
                                     value = marketQuery,
                                     onValueChange = { marketQuery = it },
-                                    placeholder = stringResource(R.string.claude_settings_screen_search_plugins_in, plugins.size.toString(), AgentCatalogText.name(m.title)),
+                                    placeholder = stringResource(R.string.claude_settings_screen_search_plugins_in, plugins.size.toString(), catalogText.name(m.title)),
                                     clearDescription = stringResource(R.string.accounts_ui_close),
                                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp)
                                 )
                             }
                             val mq = marketQuery.trim().lowercase()
-                            val shown = if (mq.isEmpty()) plugins else plugins.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${AgentCatalogText.name(it.title)}\n${AgentCatalogText.description(it.description)}\n${AgentCatalogText.name(it.category.orEmpty())}".lowercase().contains(mq) }
+                            val shown = if (mq.isEmpty()) plugins else plugins.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${catalogText.name(it.title)}\n${catalogText.description(it.description)}\n${catalogText.name(it.category.orEmpty())}".lowercase().contains(mq) }
                             if (plugins.isEmpty()) item(key = "me_" + m.name) {
                                 Column(Modifier.padding(start = 12.dp)) { Hint(stringResource(R.string.codex_plugins_page_no_plugins_in_this_marketplace_yet_update)) }
                             }
@@ -700,7 +701,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
     detail?.let { (p, body) ->
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         ai.antigem.ui.designsystem.DsConfirmDialog(
-            title = AgentCatalogText.name(p.title), message = body, confirmLabel = "复制 ID", dismissLabel = "关闭",
+            title = catalogText.name(p.title), message = body, confirmLabel = "复制 ID", dismissLabel = "关闭",
             onConfirm = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(p.id)); detail = null },
             onDismiss = { detail = null }
         )
@@ -755,22 +756,25 @@ private fun Progress(action: String) {
     )
 }
 
-private fun localizedPluginCategory(raw: String): String = when (raw.trim().lowercase()) {
-    "communication" -> "沟通协作"
-    "productivity" -> "效率办公"
-    "coding", "developer tools", "development" -> "开发工具"
-    "design" -> "设计"
-    "data", "analytics", "data & analytics" -> "数据分析"
-    "finance" -> "财务"
-    "marketing" -> "营销"
-    "sales" -> "销售"
-    "support", "customer support" -> "客服支持"
-    "security" -> "安全"
-    "utilities" -> "实用工具"
-    "education" -> "教育"
-    "media" -> "媒体"
-    "other" -> "其他"
-    else -> AgentCatalogText.name(raw)
+private fun localizedPluginCategory(raw: String, catalogText: AgentCatalogText.Display): String = when {
+    catalogText != AgentCatalogText.Display.CHINESE -> raw
+    else -> when (raw.trim().lowercase()) {
+        "communication" -> "沟通协作"
+        "productivity" -> "效率办公"
+        "coding", "developer tools", "development" -> "开发工具"
+        "design" -> "设计"
+        "data", "analytics", "data & analytics" -> "数据分析"
+        "finance" -> "财务"
+        "marketing" -> "营销"
+        "sales" -> "销售"
+        "support", "customer support" -> "客服支持"
+        "security" -> "安全"
+        "utilities" -> "实用工具"
+        "education" -> "教育"
+        "media" -> "媒体"
+        "other" -> "其他"
+        else -> catalogText.name(raw)
+    }
 }
 
 private fun parseHexColor(hex: String?): Color? {
@@ -827,15 +831,16 @@ private fun PluginIcon(p: CxPlugin) {
 
 @Composable
 private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit) {
+    val catalogText = AgentCatalogText.current()
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PluginIcon(p)
             Column(Modifier.weight(1f)) {
-                Text(AgentCatalogText.name(p.title), style = AgclioDesign.typography.rowTitle)
+                Text(catalogText.name(p.title), style = AgclioDesign.typography.rowTitle)
                 Hint(listOfNotNull(
                     p.version?.let { "v$it" },
-                    p.category?.let(::localizedPluginCategory),
-                    AgentCatalogText.name(p.marketplace),
+                    p.category?.let { localizedPluginCategory(it, catalogText) },
+                    catalogText.name(p.marketplace),
                     if (p.installed) when (p.enabled) {
                         true -> "已启用"
                         false -> "已停用"
@@ -855,7 +860,7 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
             if (op != null) Progress(op)
             else if (p.installed) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
         }
-        if (p.description.isNotBlank()) Text(AgentCatalogText.description(p.description), style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+        if (p.description.isNotBlank()) Text(catalogText.description(p.description), style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (op == null) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { action() }
     }

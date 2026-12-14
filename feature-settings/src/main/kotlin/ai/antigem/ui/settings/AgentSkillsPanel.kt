@@ -248,8 +248,8 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                             enabled = !installing
                         )
                         Column(Modifier.weight(1f).padding(top = AgclioDesign.spacing.md)) {
-                            Text(AgentCatalogText.name(s.name), style = AgclioDesign.typography.rowTitle)
-                            if (s.description.isNotBlank()) Text(AgentCatalogText.description(s.description), style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            Text(s.name, style = AgclioDesign.typography.rowTitle)
+                            if (s.description.isNotBlank()) Text(s.description, style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(s.path.ifBlank { "（整个仓库）" } + if (s.id != s.path.substringAfterLast('/')) "  →  ${s.id}" else "",
                                 style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -323,7 +323,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             list != null && list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Skills, title = "暂无已安装技能")
         }
         val query = skillQuery.trim()
-        val visibleSkills = list.orEmpty().filter { it.name.contains(query, ignoreCase = true) || AgentCatalogText.name(it.name).contains(query, ignoreCase = true) }
+        val visibleSkills = list.orEmpty().filter { it.name.contains(query, ignoreCase = true) }
         if (!list.isNullOrEmpty()) {
             SettingsSearch(
                 query = skillQuery,
@@ -346,7 +346,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = AgentCatalogText.name(s.name),
+                            text = s.name,
                             style = AgclioDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -412,7 +412,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 }
                 if (s.description.isNotBlank()) {
                     Text(
-                        text = AgentCatalogText.description(s.description),
+                        text = s.description,
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,

@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 
 @Composable
 internal fun PluginsPage(deps: ClaudeSettingsDeps) {
+    val catalogText = AgentCatalogText.current()
     val data by deps.config.plugins.collectAsState()
     val pluginsError by deps.config.pluginsError.collectAsState()
     val ops by deps.config.pluginOps.collectAsState()
@@ -110,17 +111,17 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
 
     // the catalog has thousands of plugins: search once typing pauses, off the main thread
     val available = data?.plugins?.available.orEmpty()
-    val searchIndex = remember(available) {
+    val searchIndex = remember(available, catalogText) {
         available.map { p ->
-            val zhName = AgentCatalogText.name(p.name)
-            val zhDesc = AgentCatalogText.description(p.description)
-            val zhCat = p.category?.let { AgentCatalogText.category(it) }.orEmpty()
+            val zhName = catalogText.name(p.name)
+            val zhDesc = catalogText.description(p.description)
+            val zhCat = p.category?.let { catalogText.category(it) }.orEmpty()
             "${p.name}\n$zhName\n${p.description}\n$zhDesc\n${p.category.orEmpty()}\n$zhCat".lowercase()
         }
     }
     var results by remember { mutableStateOf(available) }
     var searching by remember { mutableStateOf(false) }
-    LaunchedEffect(query, available) {
+    LaunchedEffect(query, available, searchIndex) {
         searching = true
         if (query.isNotBlank()) kotlinx.coroutines.delay(300)
         val q = query.trim().lowercase()
@@ -202,8 +203,8 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                         val p = d.plugins.installed[i]
                         val op = ops[p.key]
                         val rawName = p.name.ifBlank { p.key }
-                        val displayName = AgentCatalogText.name(rawName)
-                        val marketLabel = p.key.substringAfter('@', "").takeIf { it.isNotBlank() }?.let { AgentCatalogText.name(it) }
+                        val displayName = catalogText.name(rawName)
+                        val marketLabel = p.key.substringAfter('@', "").takeIf { it.isNotBlank() }?.let { catalogText.name(it) }
                         val logoUrl = remember(p.key, rawName, officialLogos) {
                             CatalogLogoResolver.resolve(name = rawName, officialLogos = officialLogos, extraCandidates = listOf(p.key))
                         }
@@ -274,7 +275,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                             if (p.description.isNotBlank()) {
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = AgentCatalogText.description(p.description),
+                                    text = catalogText.description(p.description),
                                     style = AgclioDesign.typography.rowSubtitle,
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
@@ -298,8 +299,8 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                     items(results.size, key = { "a_" + results[it].key }) { i ->
                         val p = results[i]
                         val op = ops[p.key]
-                        val displayName = AgentCatalogText.name(p.name)
-                        val marketLabel = p.key.substringAfter('@', "").takeIf { it.isNotBlank() }?.let { AgentCatalogText.name(it) }
+                        val displayName = catalogText.name(p.name)
+                        val marketLabel = p.key.substringAfter('@', "").takeIf { it.isNotBlank() }?.let { catalogText.name(it) }
                         val logoUrl = remember(p.key, p.name, officialLogos) {
                             CatalogLogoResolver.resolve(name = p.name, officialLogos = officialLogos, extraCandidates = listOf(p.key))
                         }
@@ -312,7 +313,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(displayName, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val sub = listOfNotNull(
-                                        p.category?.let { AgentCatalogText.category(it) },
+                                        p.category?.let { catalogText.category(it) },
                                         marketLabel
                                     ).joinToString(" · ")
                                     if (sub.isNotBlank()) Text(
@@ -336,7 +337,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                             if (p.description.isNotBlank()) {
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = AgentCatalogText.description(p.description),
+                                    text = catalogText.description(p.description),
                                     style = AgclioDesign.typography.rowSubtitle,
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
@@ -386,7 +387,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(AgentCatalogText.name(m.name), style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(catalogText.name(m.name), style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
                                                 text = listOfNotNull("${plugins.size} 个插件", listOfNotNull(m.repo, m.url, m.source).firstOrNull()).joinToString(" · "),
                                                 style = AgclioDesign.typography.rowSubtitle,
@@ -449,7 +450,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                             }
                             val q = marketQuery.trim().lowercase()
                             val shown = if (q.isEmpty()) plugins else plugins.filter {
-                                "${it.name}\n${AgentCatalogText.name(it.name)}\n${it.description}\n${AgentCatalogText.description(it.description)}\n${it.category.orEmpty()}\n${it.category?.let { c -> AgentCatalogText.category(c) }.orEmpty()}".lowercase().contains(q)
+                                "${it.name}\n${catalogText.name(it.name)}\n${it.description}\n${catalogText.description(it.description)}\n${it.category.orEmpty()}\n${it.category?.let { c -> catalogText.category(c) }.orEmpty()}".lowercase().contains(q)
                             }
                             if (plugins.isEmpty()) item(key = "me_" + m.name) {
                                 Box(Modifier.padding(start = 12.dp)) { Hint(stringResource(R.string.claude_settings_screen_no_plugins_in_this_marketplace_yet_refresh)) }
@@ -457,7 +458,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                             items(shown.size, key = { "mp_" + m.name + "_" + shown[it].key }) { j ->
                                 val p = shown[j]
                                 val pop = ops[p.key]
-                                val displayName = AgentCatalogText.name(p.name)
+                                val displayName = catalogText.name(p.name)
                                 val logoUrl = remember(p.key, p.name, officialLogos) {
                                     CatalogLogoResolver.resolve(name = p.name, officialLogos = officialLogos, extraCandidates = listOf(p.key))
                                 }
@@ -471,7 +472,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                             Text(displayName, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             p.category?.let {
                                                 Text(
-                                                    text = AgentCatalogText.category(it),
+                                                    text = catalogText.category(it),
                                                     style = AgclioDesign.typography.rowSubtitle,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
@@ -492,7 +493,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     if (p.description.isNotBlank()) {
                                         Spacer(Modifier.height(8.dp))
                                         Text(
-                                            text = AgentCatalogText.description(p.description),
+                                            text = catalogText.description(p.description),
                                             style = AgclioDesign.typography.rowSubtitle,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,

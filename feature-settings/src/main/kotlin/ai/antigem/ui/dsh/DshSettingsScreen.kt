@@ -84,16 +84,16 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 
 /** The pages of Settings → DeepSeek DSH (each opens from the DSH row list). */
-enum class DshSettingsPage(@StringRes val titleRes: Int, val subtitle: String) {
-    ACCOUNT(R.string.agclio_settings_dsh_page_account, "DeepSeek 官方账号 OAuth 登录、余额与 API Key"),
-    SERVER(R.string.agclio_settings_dsh_page_server, "本机 dsh 安装、运行状态与远程端点"),
-    MODELS(R.string.agclio_settings_dsh_page_models, "接入 OpenAI、Anthropic、Gemini 或自定义兼容 API"),
-    ENGINE(R.string.agclio_settings_dsh_page_engine, "联网搜索、子 Agent、终端与并发上限"),
-    MCP(R.string.agclio_settings_dsh_page_mcp, "热管理 DSH MCP 服务器、实时状态与测试连接"),
-    PLUGINS(R.string.agclio_settings_dsh_page_plugins, "管理官方/第三方插件、实验性开关与官方插件市场"),
-    SKILLS(R.string.agclio_settings_dsh_page_skills, "查看 DSH 引擎提供的原生技能"),
-    SCHEDULES(R.string.agclio_settings_dsh_page_schedules, "创建与管理每天、周期、单次或 Cron 定时执行任务"),
-    INSTRUCTIONS(R.string.agclio_settings_dsh_page_instructions, "DSH 自己的 AGENTS.md 指令文件，属于 DSH，其他引擎读不到")
+enum class DshSettingsPage(@StringRes val titleRes: Int) {
+    ACCOUNT(R.string.agclio_settings_dsh_page_account),
+    SERVER(R.string.agclio_settings_dsh_page_server),
+    MODELS(R.string.agclio_settings_dsh_page_models),
+    ENGINE(R.string.agclio_settings_dsh_page_engine),
+    MCP(R.string.agclio_settings_dsh_page_mcp),
+    PLUGINS(R.string.agclio_settings_dsh_page_plugins),
+    SKILLS(R.string.agclio_settings_dsh_page_skills),
+    SCHEDULES(R.string.agclio_settings_dsh_page_schedules),
+    INSTRUCTIONS(R.string.agclio_settings_dsh_page_instructions)
 }
 
 /** Settings → DeepSeek DSH: overview rows for account, local engine, and skills. */

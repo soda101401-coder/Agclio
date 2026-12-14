@@ -47,6 +47,7 @@ fun CascadeMcpCatalogDialog(
     onInstallPlugin: (AvailableCascadePluginDto) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val catalogText = AgentCatalogText.current()
     val context = LocalContext.current
     val pluginManager = remember(context) { AgyNativePluginManager(context) }
     var officialLogos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -83,7 +84,7 @@ fun CascadeMcpCatalogDialog(
                 itemsIndexed(availablePlugins, key = { index, plugin -> "${plugin.id.ifBlank { plugin.title }}_$index" }) { index, plugin ->
                     val isInstalled = installed(plugin)
                     val isInstalling = installingPluginId == plugin.id
-                    val displayTitle = AgentCatalogText.name(plugin.title.ifBlank { plugin.id })
+                    val displayTitle = catalogText.name(plugin.title.ifBlank { plugin.id })
                     val logoUrl = remember(plugin.id, plugin.title, plugin.link, plugin.remote?.template?.serverUrl, officialLogos) {
                         resolveCascadeMcpLogoUrl(plugin, officialLogos)
                     }
@@ -116,7 +117,7 @@ fun CascadeMcpCatalogDialog(
     }
 
     selectedPlugin?.let { plugin ->
-        val displayTitle = AgentCatalogText.name(plugin.title.ifBlank { plugin.id })
+        val displayTitle = catalogText.name(plugin.title.ifBlank { plugin.id })
         val logoUrl = remember(plugin.id, plugin.title, plugin.link, plugin.remote?.template?.serverUrl, officialLogos) {
             resolveCascadeMcpLogoUrl(plugin, officialLogos)
         }
@@ -196,6 +197,7 @@ private fun CascadePluginCard(
     onInstall: () -> Unit,
     onViewReadme: () -> Unit
 ) {
+    val catalogText = AgentCatalogText.current()
     SettingsGroupCard {
         Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
             Row(
@@ -216,12 +218,12 @@ private fun CascadePluginCard(
             }
             if (plugin.trustLevel.isNotBlank()) {
                 Text(
-                    stringResource(R.string.agclio_mcp_catalog_trust, AgentCatalogText.trustLevel(plugin.trustLevel)),
+                    stringResource(R.string.agclio_mcp_catalog_trust, catalogText.trustLevel(plugin.trustLevel)),
                     style = MaterialTheme.typography.bodySmall
                 )
             }
             if (plugin.description.isNotBlank()) {
-                Text(AgentCatalogText.description(plugin.description), style = MaterialTheme.typography.bodyMedium)
+                Text(catalogText.description(plugin.description), style = MaterialTheme.typography.bodyMedium)
             }
             if (isInstalled) DsStatusPill(label = stringResource(R.string.agclio_ui_runtime_installed), tone = DsStatusTone.SUCCESS)
             else DsButton(text = stringResource(R.string.agclio_mcp_catalog_install), onClick = onInstall, kind = DsButtonKind.PRIMARY,
