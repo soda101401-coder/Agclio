@@ -118,8 +118,11 @@ object RenderBundle {
         val p = app.getSharedPreferences("render_bundle", Context.MODE_PRIVATE)
         filesDir = app.filesDir
         cacheDir = app.cacheDir
-        // everything starts off: the user switches on what they want (bundle parts only once it's downloaded)
-        _enabled.value = RenderComponent.entries.filter { p.getBoolean("on_${it.id}", false) }.toSet()
+        // Built-in A2UI starts on so new users get visual cards out of the box (still toggleable in Settings);
+        // optional STEM & offline bundle parts stay off until switched on.
+        _enabled.value = RenderComponent.entries.filter {
+            p.getBoolean("on_${it.id}", it == RenderComponent.A2UI)
+        }.toSet()
         _tellAgents.value = p.getBoolean("tell_agents", true)
         _installed.value = File(bundleDir(), ".complete").isFile
         sp = p
@@ -348,6 +351,8 @@ object RenderBundle {
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
         if (RenderComponent.A2UI in on) lines += """
+            - Visual choice (use proactively when visuals clarify the answer—don't wait to be asked; skip for simple prose or without real data):
+              use a2ui for metrics/charts/tables/comparisons/status, mermaid for flows/architectures/sequences/states, interactive_ui for interactive widgets/demos/bespoke HTML.
             - a2ui JSON: {"title?":"…","subtitle?":"…","blocks":[...]} (also supports A2UI v1.0). Tones: default|info|success|warning|error.
               metrics: items[{label,value,caption?,tone?}]. keyValue: items[{label,value}] (or data:{k:v}).
               status: items[{title,status,detail?,badge?}]. progress: items[{label,value,max?,displayText?,tone?}].

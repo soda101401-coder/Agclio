@@ -31,29 +31,33 @@ internal data class MermaidThemeColors(
             ink: Color,
             mutedInk: Color
         ): MermaidThemeColors {
-            // Keep contrast crisp and restrained: neutral card surfaces anchored by the app's
-            // primary accent (matching A2UI's chart palette) rather than saturated blocks.
+            // Restrained modern blueprint palette: shares Agclio's neutral card surface and
+            // breathing room with A2UI, while keeping a distinct slate-teal technical character
+            // (with subtle app accent blending and warm amber notes) so diagrams don't feel
+            // identical to high-contrast data charts.
             val baseSurface = if (dark) Color(0xFF151922) else Color(0xFFFAFBFC)
             val effectiveSurface = lerp(baseSurface, surface, 0.7f)
-            val nodeBase = if (dark) Color(0xFF1E2430) else Color(0xFFFFFFFF)
-            val neutralBorder = if (dark) Color(0xFF364152) else Color(0xFFD6DEE9)
-            val nodeBorderColor = lerp(neutralBorder, accent, if (dark) 0.36f else 0.30f)
-            val accentFillColor = lerp(nodeBase, accent, if (dark) 0.16f else 0.09f)
-            val accentBorderColor = lerp(neutralBorder, accent, if (dark) 0.68f else 0.58f)
-            val warmAccent = if (dark) Color(0xFFFBBF24) else Color(0xFFD97706)
-            val warmFillColor = lerp(nodeBase, warmAccent, if (dark) 0.14f else 0.09f)
-            val warmBorderColor = lerp(neutralBorder, warmAccent, if (dark) 0.58f else 0.48f)
-            val clusterFillColor = if (dark) Color(0xFF1A202B) else Color(0xFFF3F6FA)
-            val clusterBorderColor = if (dark) Color(0xFF333D4D) else Color(0xFFD0DAE6)
-            val lineColor = lerp(if (dark) Color(0xFF7D8FA8) else Color(0xFF64748B), accent, 0.28f)
-            val edgeLabelBgColor = if (dark) Color(0xFF1A202C) else Color(0xFFFFFFFF)
-            val edgeLabelBorderColor = if (dark) Color(0xFF333E50) else Color(0xFFD8E0EB)
+            val nodeBase = if (dark) Color(0xFF1D232E) else Color(0xFFFFFFFF)
+            val neutralBorder = if (dark) Color(0xFF354050) else Color(0xFFD5DDE8)
+            val blueprintTeal = if (dark) Color(0xFF4FB3C2) else Color(0xFF287D8E)
+            val blendedAccent = lerp(blueprintTeal, accent, 0.25f)
+            val nodeBorderColor = lerp(neutralBorder, blendedAccent, if (dark) 0.34f else 0.28f)
+            val accentFillColor = lerp(nodeBase, blueprintTeal, if (dark) 0.16f else 0.08f)
+            val accentBorderColor = lerp(neutralBorder, blueprintTeal, if (dark) 0.65f else 0.56f)
+            val warmAccent = if (dark) Color(0xFFE5B567) else Color(0xFFC98A2E)
+            val warmFillColor = lerp(nodeBase, warmAccent, if (dark) 0.13f else 0.08f)
+            val warmBorderColor = lerp(neutralBorder, warmAccent, if (dark) 0.54f else 0.45f)
+            val clusterFillColor = if (dark) Color(0xFF191F2A) else Color(0xFFF3F6F9)
+            val clusterBorderColor = if (dark) Color(0xFF323C4B) else Color(0xFFCFD9E4)
+            val lineColor = lerp(if (dark) Color(0xFF7B8DA3) else Color(0xFF64758A), blueprintTeal, 0.24f)
+            val edgeLabelBgColor = if (dark) Color(0xFF1A202B) else Color(0xFFFFFFFF)
+            val edgeLabelBorderColor = if (dark) Color(0xFF323D4E) else Color(0xFFD7E0EA)
 
-            // Same curated 6-tone palette as A2UiCharts.kt for visual harmony across chart types.
+            // Muted editorial palette distinct from A2UI's brighter data-chart series colors.
             val piePalette = if (dark) {
-                listOf("#60A5FA", "#34D399", "#A78BFA", "#FBBF24", "#F87171", "#2DD4BF")
+                listOf("#5FA8D3", "#52B7A0", "#9A8CE0", "#E2B264", "#DE7A8B", "#6EC4CF")
             } else {
-                listOf("#2563EB", "#10B981", "#7C3AED", "#D97706", "#E11D48", "#0D9488")
+                listOf("#3478A8", "#2E8B78", "#6F62B8", "#C48A2D", "#C2586B", "#3A94A3")
             }
 
             return MermaidThemeColors(
