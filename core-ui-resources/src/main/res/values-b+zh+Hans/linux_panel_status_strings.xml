@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_linux_panel_unknown">未知</string>
+    <string name="agclio_linux_panel_package_hint">例如 git curl htop</string>
+    <string name="agclio_linux_panel_state_unknown">状态未知</string>
+    <string name="agclio_linux_panel_ports_partial">端口信息不完整或暂不可用</string>
+    <string name="agclio_linux_panel_ports_empty">未检测到可见端口（受环境权限限制）</string>
+    <string name="agclio_linux_panel_port_owner_unknown">归属未知</string>
+    <string name="agclio_linux_panel_background_command">后台命令</string>
+    <string name="agclio_linux_panel_persistent_terminal">持久终端</string>
+    <string name="agclio_linux_panel_no_output">无输出记录</string>
+    <string name="agclio_linux_panel_unavailable">暂不可用</string>
+    <string name="agclio_linux_panel_phase_starting">启动中</string>
+    <string name="agclio_linux_panel_phase_running">运行中</string>
+    <string name="agclio_linux_panel_phase_stopping">停止中</string>
+    <string name="agclio_linux_panel_phase_success">正常退出</string>
+    <string name="agclio_linux_panel_phase_error">异常退出</string>
+    <string name="agclio_linux_panel_phase_canceled">已取消</string>
+    <string name="agclio_linux_panel_binding_loopback">仅本机监听</string>
+    <string name="agclio_linux_panel_binding_all">全部网卡监听</string>
+    <string name="agclio_linux_panel_binding_lan">局域网监听</string>
+    <string name="agclio_linux_panel_role_acp_session">ACP 会话</string>
+    <string name="agclio_linux_panel_role_acp_probe">ACP 探测</string>
+    <string name="agclio_linux_panel_role_acp_terminal">ACP 终端</string>
+    <string name="agclio_linux_panel_role_opencode">OpenCode 服务</string>
+    <string name="agclio_linux_panel_role_bridge">本地桥接服务</string>
+    <string name="agclio_linux_panel_role_background">后台进程</string>
+    <string name="agclio_linux_panel_package_simulation_failed">APT 模拟检查失败，未开始执行</string>
+    <string name="agclio_linux_panel_package_rejected">包请求被拒绝，请查看运行任务</string>
+    <string name="agclio_linux_panel_package_unconfirmed">包任务启动未确认：%1$s。请查看运行任务状态，切勿自动重试。</string>
+    <string name="agclio_linux_panel_image_source">系统镜像：%1$s\n来源：%2$s</string>
+    <string name="agclio_linux_panel_executor">运行引擎：%1$s · %2$s</string>
+    <string name="agclio_linux_panel_executor_version">引擎版本：%1$s</string>
+    <string name="agclio_linux_panel_exit_code">退出码：%1$d</string>
+    <string name="agclio_linux_panel_port_limit">仅显示前 150 条（共 %1$d 条）</string>
+    <string name="agclio_linux_panel_exit_code_short">退出码 %1$d</string>
+    <string name="agclio_linux_panel_terminal_label">终端会话 · %1$s</string>
+    <string name="agclio_linux_panel_terminal_exited">已退出</string>
+</resources>

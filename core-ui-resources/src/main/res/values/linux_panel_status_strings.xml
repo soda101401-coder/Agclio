@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_linux_panel_unknown">Unknown</string>
+    <string name="agclio_linux_panel_package_hint">e.g. git curl htop</string>
+    <string name="agclio_linux_panel_state_unknown">Status unknown</string>
+    <string name="agclio_linux_panel_ports_partial">Port information is incomplete or temporarily unavailable</string>
+    <string name="agclio_linux_panel_ports_empty">No ports visible (subject to runtime permissions)</string>
+    <string name="agclio_linux_panel_port_owner_unknown">Owner unknown</string>
+    <string name="agclio_linux_panel_background_command">Background command</string>
+    <string name="agclio_linux_panel_persistent_terminal">Persistent terminal</string>
+    <string name="agclio_linux_panel_no_output">No output recorded</string>
+    <string name="agclio_linux_panel_unavailable">Unavailable</string>
+    <string name="agclio_linux_panel_phase_starting">Starting</string>
+    <string name="agclio_linux_panel_phase_running">Running</string>
+    <string name="agclio_linux_panel_phase_stopping">Stopping</string>
+    <string name="agclio_linux_panel_phase_success">Exited successfully</string>
+    <string name="agclio_linux_panel_phase_error">Exited with an error</string>
+    <string name="agclio_linux_panel_phase_canceled">Canceled</string>
+    <string name="agclio_linux_panel_binding_loopback">Listening on this device only</string>
+    <string name="agclio_linux_panel_binding_all">Listening on all interfaces</string>
+    <string name="agclio_linux_panel_binding_lan">Listening on the local network</string>
+    <string name="agclio_linux_panel_role_acp_session">ACP session</string>
+    <string name="agclio_linux_panel_role_acp_probe">ACP probe</string>
+    <string name="agclio_linux_panel_role_acp_terminal">ACP terminal</string>
+    <string name="agclio_linux_panel_role_opencode">OpenCode service</string>
+    <string name="agclio_linux_panel_role_bridge">Local bridge service</string>
+    <string name="agclio_linux_panel_role_background">Background process</string>
+    <string name="agclio_linux_panel_package_simulation_failed">APT simulation failed. No package action was started.</string>
+    <string name="agclio_linux_panel_package_rejected">Package request rejected. Check the running tasks.</string>
+    <string name="agclio_linux_panel_package_unconfirmed">Package task start not confirmed: %1$s. Check the running tasks. Do not retry automatically.</string>
+    <string name="agclio_linux_panel_image_source">System image: %1$s\nSource: %2$s</string>
+    <string name="agclio_linux_panel_executor">Executor: %1$s · %2$s</string>
+    <string name="agclio_linux_panel_executor_version">Executor version: %1$s</string>
+    <string name="agclio_linux_panel_exit_code">Exit code: %1$d</string>
+    <string name="agclio_linux_panel_port_limit">Showing the first 150 of %1$d ports</string>
+    <string name="agclio_linux_panel_exit_code_short">Exit code %1$d</string>
+    <string name="agclio_linux_panel_terminal_label">Terminal session · %1$s</string>
+    <string name="agclio_linux_panel_terminal_exited">Exited</string>
+</resources>

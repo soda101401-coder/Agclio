@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import kotlinx.coroutines.*
 import java.text.DateFormat
 import java.util.Date
@@ -74,6 +75,7 @@ internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalR
 @Composable
 private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
     section: SystemSection, onOpenTerminal: () -> Unit) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val navigator = LocalAppNavigator.current
     val scope = rememberCoroutineScope()
@@ -121,7 +123,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         if (preview != null && preview.exitCode != 0) {
             currentQuery = null
             result = preview
-            error = "APT 模拟检查失败，未开始执行"
+            error = resources.getString(R.string.agclio_linux_panel_package_simulation_failed)
         } else confirmation = prepared
     }
 
@@ -159,12 +161,12 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         if (snapshot?.sessions?.any { it.requestId == id } != true) {
             delay(10_000)
             if (snapshot?.sessions?.any { it.requestId == id } != true) {
-                error = "包任务启动未确认：$id。请查看运行任务状态，切勿自动重试。"
+                error = resources.getString(R.string.agclio_linux_panel_package_unconfirmed, id)
                 return@LaunchedEffect
             }
         }
         snapshot?.sessions?.firstOrNull { it.requestId == id }?.let { task ->
-            if (task.packageAction == null) error = task.detail ?: "包请求被拒绝，请查看运行任务"
+            if (task.packageAction == null) error = task.detail ?: resources.getString(R.string.agclio_linux_panel_package_rejected)
         }
         requested = null
     }
@@ -175,24 +177,24 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     when (section) {
         SystemSection.OVERVIEW -> {
             overview?.let { info ->
-                Text("系统镜像：" + (info.image ?: "未知") + "\n来源：" + (info.source ?: "未知"),
+                Text(stringResource(R.string.agclio_linux_panel_image_source, info.image ?: stringResource(R.string.agclio_linux_panel_unknown), info.source ?: stringResource(R.string.agclio_linux_panel_unknown)),
                     style = AgclioDesign.typography.rowSubtitle)
-                Text("运行引擎：" + (info.executor ?: "未知") + " · " + (info.mode ?: "未知") +
+                Text(stringResource(R.string.agclio_linux_panel_executor, info.executor ?: stringResource(R.string.agclio_linux_panel_unknown), info.mode ?: stringResource(R.string.agclio_linux_panel_unknown)) +
                     "\n" + info.executorDetail, style = AgclioDesign.typography.rowSubtitle)
-                Text("引擎版本：" + (info.executorVersion ?: "未知"), style = AgclioDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.agclio_linux_panel_executor_version, info.executorVersion ?: stringResource(R.string.agclio_linux_panel_unknown)), style = AgclioDesign.typography.rowSubtitle)
                 if (info.artifacts.isNotEmpty()) LogBox(info.artifacts)
-                Text(stringResource(R.string.linux_system_host_info, info.hostKernel ?: "未知",
-                    info.hostPageSize?.toString() ?: "未知", info.hostAbi ?: "未知"), style = AgclioDesign.typography.rowSubtitle)
-                Text(stringResource(R.string.linux_system_host_sdk, info.hostApi?.toString() ?: "未知",
-                    info.targetSdk?.toString() ?: "未知"), style = AgclioDesign.typography.rowSubtitle)
-                LogBox(info.guest.output.ifBlank { "退出码：" + info.guest.exitCode }.lines())
+                Text(stringResource(R.string.linux_system_host_info, info.hostKernel ?: stringResource(R.string.agclio_linux_panel_unknown),
+                    info.hostPageSize?.toString() ?: stringResource(R.string.agclio_linux_panel_unknown), info.hostAbi ?: stringResource(R.string.agclio_linux_panel_unknown)), style = AgclioDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.linux_system_host_sdk, info.hostApi?.toString() ?: stringResource(R.string.agclio_linux_panel_unknown),
+                    info.targetSdk?.toString() ?: stringResource(R.string.agclio_linux_panel_unknown)), style = AgclioDesign.typography.rowSubtitle)
+                LogBox(info.guest.output.ifBlank { stringResource(R.string.agclio_linux_panel_exit_code, info.guest.exitCode) }.lines())
             }
         }
         SystemSection.PACKAGES -> {
             val apt = LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT
             if (apt) DsTextField(value = term, onValueChange = { term = it.take(128) },
                 label = stringResource(R.string.linux_system_package_name), singleLine = true,
-                    placeholder = "例如 git curl htop")
+                    placeholder = stringResource(R.string.agclio_linux_panel_package_hint))
             LinuxSystemManagement.Query.entries.filter { LinuxSystemManagement.supports(distro, it) }.forEach { q ->
                 val needsTerm = q in setOf(LinuxSystemManagement.Query.SEARCH, LinuxSystemManagement.Query.DETAIL)
                 packageQueries.add(Triple(queryLabel(q), !busy && (!needsTerm || term.isNotBlank())) {
@@ -218,7 +220,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     Column(Modifier.fillMaxWidth()) {
                         DsSettingsRow(
                             title = listOfNotNull(task.packageAction, task.packageName?.takeIf { it.isNotBlank() }).joinToString(" "),
-                            subtitle = (if (!connected && task.phase.active) "状态未知" else linuxPhaseLabel(task.phase.name)) +
+                            subtitle = (if (!connected && task.phase.active) stringResource(R.string.agclio_linux_panel_state_unknown) else linuxPhaseLabel(task.phase.name)) +
                                 " · " + DateFormat.getDateTimeInstance().format(Date(task.startedAt)),
                             icon = DsRoundedIcons.History, expanded = isExpanded,
                             onClick = { selectedPackageJob = if (isExpanded) null else task.requestId }
@@ -229,7 +231,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                             ) {
                                 Text(linuxPhaseLabel(task.phase.name) +
-                                    (task.exitCode?.let { " · 退出码 " + it } ?: ""), style = AgclioDesign.typography.rowSubtitle)
+                                    (task.exitCode?.let { " · " + stringResource(R.string.agclio_linux_panel_exit_code, it) } ?: ""), style = AgclioDesign.typography.rowSubtitle)
                                 task.detail?.let { Hint(it) }
                                 if (task.outputTail.isNotBlank()) LogBox(task.outputTail.lines())
                             }
@@ -243,14 +245,14 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             action(stringResource(R.string.linux_system_ports)) { perform { result = null; currentQuery = null; ports = LinuxSystemManagement.ports(context, distro, policy) } }
             ports?.let { report ->
                 Text(DateFormat.getDateTimeInstance().format(Date(report.observedAt)), style = AgclioDesign.typography.rowSubtitle)
-                if (!report.complete) DsHintBanner(text = "端口信息不完整或暂不可用", tone = DsStatusTone.WARNING)
-                if (report.sockets.isEmpty()) Text("未检测到可见端口（受环境权限限制）", style = AgclioDesign.typography.rowSubtitle)
+                if (!report.complete) DsHintBanner(text = stringResource(R.string.agclio_linux_panel_ports_partial), tone = DsStatusTone.WARNING)
+                if (report.sockets.isEmpty()) Text(stringResource(R.string.agclio_linux_panel_ports_empty), style = AgclioDesign.typography.rowSubtitle)
                 report.sockets.take(150).forEach { socket ->
-                    Text(socket.protocol.uppercase() + " · " + (socket.family ?: "未知") + " · " + socket.address + ":" + socket.port,
+                    Text(socket.protocol.uppercase() + " · " + (socket.family ?: stringResource(R.string.agclio_linux_panel_unknown)) + " · " + socket.address + ":" + socket.port,
                         style = AgclioDesign.typography.rowTitle)
-                    Text(linuxBindingLabel(socket.binding.name) + " · " + (socket.ownerObservation ?: "归属未知"), style = AgclioDesign.typography.rowSubtitle)
+                    Text(linuxBindingLabel(socket.binding.name) + " · " + (socket.ownerObservation ?: stringResource(R.string.agclio_linux_panel_port_owner_unknown)), style = AgclioDesign.typography.rowSubtitle)
                 }
-                if (report.sockets.size > 150) Text("仅显示前 150 条（共 ${report.sockets.size} 条）", style = AgclioDesign.typography.rowSubtitle)
+                if (report.sockets.size > 150) Text(stringResource(R.string.agclio_linux_panel_port_limit, report.sockets.size), style = AgclioDesign.typography.rowSubtitle)
                 if (report.diagnostics.isNotBlank()) Text(report.diagnostics, style = AgclioDesign.typography.rowSubtitle)
             }
             Text(stringResource(R.string.runtime_local_executions_title), style = AgclioDesign.typography.rowTitle)
@@ -259,23 +261,23 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     linuxRoleLabel(entry.owner.role.name),
                     entry.owner.agent?.name,
                     linuxPhaseLabel(entry.phase.name),
-                    entry.exitCode?.let { "退出码 $it" }
+                    entry.exitCode?.let { stringResource(R.string.agclio_linux_panel_exit_code_short, it) }
                 )
                 Text(parts.joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
             }
             snapshot?.sessions.orEmpty().filter { it.environment == distro.container }.take(24).forEach { entry ->
                 val kindLabel = when (entry.kind.name.uppercase()) {
-                    "COMMAND" -> "后台命令"
-                    "PTY" -> "持久终端"
+                    "COMMAND" -> stringResource(R.string.agclio_linux_panel_background_command)
+                    "PTY" -> stringResource(R.string.agclio_linux_panel_persistent_terminal)
                     else -> entry.kind.name
                 }
-                val phaseText = if (!connected && entry.phase.active) "状态未知" else linuxPhaseLabel(entry.phase.name)
+                val phaseText = if (!connected && entry.phase.active) stringResource(R.string.agclio_linux_panel_state_unknown) else linuxPhaseLabel(entry.phase.name)
                 Text("$kindLabel · $phaseText · ${DateFormat.getDateTimeInstance().format(Date(entry.startedAt))}",
                     style = AgclioDesign.typography.rowSubtitle)
             }
             tabs.filter { tab -> tab.runtime?.let { RuntimeEnvironments.independentDistro(it) } == distro && !tab.serviceOwned }.forEach { tab ->
                 val exited by tab.isExited.collectAsState()
-                Text("终端会话 · " + if (exited) "已退出" else "运行中", style = AgclioDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.agclio_linux_panel_terminal_label, stringResource(if (exited) R.string.agclio_linux_panel_terminal_exited else R.string.agclio_linux_panel_phase_running)), style = AgclioDesign.typography.rowSubtitle)
             }
         }
         SystemSection.STORAGE -> {
@@ -390,7 +392,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             }
             if (visible.size > shown.size) Text(stringResource(R.string.linux_system_filter_more), style = AgclioDesign.typography.rowSubtitle)
         } else LogBox(observed.output.take(24000).ifBlank {
-            if (observed.exitCode == 0) "无输出记录" else "暂不可用"
+            if (observed.exitCode == 0) stringResource(R.string.agclio_linux_panel_no_output) else stringResource(R.string.agclio_linux_panel_unavailable)
         }.lines())
     }
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
@@ -440,30 +442,33 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     LinuxSystemStorage.Category.SHARED_PROJECTS -> R.string.linux_system_shared_projects
 })
 
+@Composable
 private fun linuxPhaseLabel(name: String): String = when (name.uppercase()) {
-    "STARTING" -> "启动中"
-    "RUNNING", "ACTIVE", "LIVE" -> "运行中"
-    "STOPPING" -> "停止中"
-    "EXITED", "COMPLETED", "SUCCEEDED" -> "正常退出"
-    "NONZERO", "FAILED", "ERROR" -> "异常退出"
-    "CANCELLED", "CANCELED" -> "已取消"
-    "UNKNOWN" -> "状态未知"
+    "STARTING" -> stringResource(R.string.agclio_linux_panel_phase_starting)
+    "RUNNING", "ACTIVE", "LIVE" -> stringResource(R.string.agclio_linux_panel_phase_running)
+    "STOPPING" -> stringResource(R.string.agclio_linux_panel_phase_stopping)
+    "EXITED", "COMPLETED", "SUCCEEDED" -> stringResource(R.string.agclio_linux_panel_phase_success)
+    "NONZERO", "FAILED", "ERROR" -> stringResource(R.string.agclio_linux_panel_phase_error)
+    "CANCELLED", "CANCELED" -> stringResource(R.string.agclio_linux_panel_phase_canceled)
+    "UNKNOWN" -> stringResource(R.string.agclio_linux_panel_state_unknown)
     else -> name
 }
 
+@Composable
 private fun linuxBindingLabel(name: String): String = when (name.uppercase()) {
-    "LOOPBACK", "LOCAL" -> "仅本机监听"
-    "ANY", "ALL", "WILDCARD", "PUBLIC" -> "全部网卡监听"
-    "LINK_LOCAL" -> "局域网监听"
+    "LOOPBACK", "LOCAL" -> stringResource(R.string.agclio_linux_panel_binding_loopback)
+    "ANY", "ALL", "WILDCARD", "PUBLIC" -> stringResource(R.string.agclio_linux_panel_binding_all)
+    "LINK_LOCAL" -> stringResource(R.string.agclio_linux_panel_binding_lan)
     else -> name
 }
 
+@Composable
 private fun linuxRoleLabel(name: String): String = when (name.uppercase()) {
-    "ACP_SESSION" -> "ACP 会话"
-    "ACP_PROBE" -> "ACP 探测"
-    "ACP_TERMINAL" -> "ACP 终端"
-    "OPENCODE" -> "OpenCode 服务"
-    "BRIDGE" -> "本地桥接服务"
-    "UNSPECIFIED" -> "后台进程"
+    "ACP_SESSION" -> stringResource(R.string.agclio_linux_panel_role_acp_session)
+    "ACP_PROBE" -> stringResource(R.string.agclio_linux_panel_role_acp_probe)
+    "ACP_TERMINAL" -> stringResource(R.string.agclio_linux_panel_role_acp_terminal)
+    "OPENCODE" -> stringResource(R.string.agclio_linux_panel_role_opencode)
+    "BRIDGE" -> stringResource(R.string.agclio_linux_panel_role_bridge)
+    "UNSPECIFIED" -> stringResource(R.string.agclio_linux_panel_role_background)
     else -> name
 }
