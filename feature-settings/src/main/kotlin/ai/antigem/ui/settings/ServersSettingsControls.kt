@@ -352,7 +352,7 @@ internal fun RustHostControls() {
                     tone = status.toDsStatusTone(), lifecycleDot = true)
                 tested?.let {
                     ai.antigem.ui.designsystem.DsStatusPill(
-                        label = if (it) "桥接可访问" else "桥接不可访问",
+                        label = if (it) stringResource(R.string.rust_host_bridge_reachable) else stringResource(R.string.rust_host_bridge_unreachable),
                         tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER
                     )
                 }
@@ -361,12 +361,12 @@ internal fun RustHostControls() {
                 DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
             }
             connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            version?.let { Text("版本 $it", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            version?.let { Text(stringResource(R.string.rust_host_version_label, it), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         DsHairlineDivider()
         DsSettingsRow(
             title = stringResource(R.string.servers_settings_screen_test_bridge),
-            subtitle = if (testing) "正在测试…" else null,
+            subtitle = if (testing) stringResource(R.string.settings_dialog_testing) else null,
             icon = DsRoundedIcons.Gauge,
             showChevron = true,
             enabled = running && !testing,
@@ -393,7 +393,7 @@ internal fun RustHostControls() {
             DsInsetDivider()
             DsDangerRow(
                 label = stringResource(R.string.chat_input_bar_stop),
-                detail = "需确认",
+                detail = stringResource(R.string.choice_questionnaire_card_request_title),
                 icon = DsRoundedIcons.Stop,
                 enabled = !busy,
                 standalone = false,
@@ -401,8 +401,8 @@ internal fun RustHostControls() {
             )
             if (confirmStopRust) {
                 DsConfirmDialog(
-                    title = "停止 Rust Host？",
-                    message = "停止后本地运行环境连接会断开，进行中的任务可能中断。",
+                    title = stringResource(R.string.rust_host_stop_confirm_title),
+                    message = stringResource(R.string.rust_host_stop_confirm_message),
                     confirmLabel = stringResource(R.string.chat_input_bar_stop),
                     dismissLabel = stringResource(R.string.accounts_ui_cancel),
                     destructive = true,

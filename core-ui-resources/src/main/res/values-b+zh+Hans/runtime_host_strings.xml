@@ -68,4 +68,9 @@
     <string name="runtime_host_connect_error">无法连接后台服务，请重试连接。</string>
     <string name="runtime_host_submit_error">无法提交后台命令，重试前请先检查服务。</string>
     <string name="runtime_host_stop_error">无法确认停止请求，请刷新查看任务状态。</string>
+    <string name="rust_host_bridge_reachable">桥接可访问</string>
+    <string name="rust_host_bridge_unreachable">桥接不可访问</string>
+    <string name="rust_host_version_label">版本 %1$s</string>
+    <string name="rust_host_stop_confirm_title">停止 Rust Host？</string>
+    <string name="rust_host_stop_confirm_message">停止后本地运行环境连接会断开，进行中的任务可能中断。</string>
 </resources>
