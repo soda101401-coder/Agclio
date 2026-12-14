@@ -88,3 +88,30 @@ fun AgentRunPhase.toDsStatusTone(): DsStatusTone = when (this) {
     AgentRunPhase.RECONNECTING -> DsStatusTone.WARNING
     else -> DsStatusTone.NEUTRAL
 }
+
+/** The compact UI label, without rewriting native diagnostics or phase values. */
+@StringRes
+fun AgentRunPhase.compactLabelResource(): Int = when (this) {
+    AgentRunPhase.IDLE -> R.string.agclio_chat_run_phase_idle
+    AgentRunPhase.QUEUED -> R.string.agclio_execution_state_queued
+    AgentRunPhase.WAITING_MODEL -> R.string.agclio_chat_run_phase_waiting_model
+    AgentRunPhase.THINKING -> R.string.agclio_execution_thinking
+    AgentRunPhase.GENERATING -> R.string.agclio_chat_run_phase_generating
+    AgentRunPhase.READING -> R.string.agclio_chat_run_phase_reading
+    AgentRunPhase.SEARCHING -> R.string.agclio_chat_run_phase_searching
+    AgentRunPhase.EDITING -> R.string.agclio_chat_run_phase_editing
+    AgentRunPhase.RUNNING_COMMAND -> R.string.agclio_chat_run_phase_running_command
+    AgentRunPhase.CALLING_MCP -> R.string.agclio_chat_run_phase_calling_mcp
+    AgentRunPhase.TESTING_BUILDING -> R.string.agclio_chat_run_phase_testing_building
+    AgentRunPhase.DELEGATING -> R.string.agclio_chat_run_phase_delegating
+    AgentRunPhase.WAITING_APPROVAL -> R.string.agclio_execution_state_waiting_approval
+    AgentRunPhase.WAITING_INPUT -> R.string.agclio_execution_state_waiting_input
+    AgentRunPhase.COMPACTING -> R.string.agclio_chat_run_phase_compacting
+    AgentRunPhase.RETRYING -> R.string.agclio_chat_run_phase_retrying
+    AgentRunPhase.RATE_LIMITED -> R.string.agclio_chat_run_phase_rate_limited
+    AgentRunPhase.RECONNECTING -> R.string.agclio_chat_run_phase_reconnecting
+    AgentRunPhase.COMPLETED -> R.string.agclio_execution_state_success
+    AgentRunPhase.INTERRUPTED -> R.string.agclio_chat_run_phase_interrupted
+    AgentRunPhase.FAILED -> R.string.agclio_execution_state_failed
+    AgentRunPhase.CANCELED -> R.string.agclio_execution_state_canceled
+}

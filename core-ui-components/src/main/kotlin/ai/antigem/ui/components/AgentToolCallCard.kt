@@ -161,32 +161,31 @@ fun AgentToolCallCard(
     val runPhase = AgentRunPhase.fromToolCategory(
         toolCall.toolType.toSemanticCategory(toolCall.name, toolCall.command)
     )
-    // 一个动作一个说法：进行时加「正在」，完成时加「已」。不再为一类工具另起文案。
-    val actionVerb = when {
-        isMcp -> "调用 MCP"
-        isEditFile -> "修改文件"
-        isViewFile || isListDir -> "读取文件"
-        isFind || isGrep -> "搜索代码"
-        isSearch -> "网页搜索"
-        isReader -> "读取页面"
-        isGenImg -> "生成图片"
-        isMath -> "计算"
-        isBash -> "执行命令"
-        isSystemNotice -> "系统事件"
-        else -> "执行工具"
-    }
+    val actionLabel = stringResource(when {
+        isMcp -> R.string.agclio_chat_tool_action_mcp
+        isEditFile -> R.string.agclio_chat_tool_action_edit
+        isViewFile || isListDir -> R.string.agclio_chat_tool_action_read
+        isFind || isGrep -> R.string.agclio_chat_tool_action_code_search
+        isSearch -> R.string.agclio_chat_tool_action_web_search
+        isReader -> R.string.agclio_chat_tool_action_page_read
+        isGenImg -> R.string.agclio_chat_tool_action_image_generation
+        isMath -> R.string.agclio_chat_tool_action_calculation
+        isBash -> R.string.agclio_chat_tool_action_command
+        isSystemNotice -> R.string.agclio_chat_tool_action_system_event
+        else -> R.string.agclio_chat_tool_action_tool
+    })
     val actionPrefix = when {
-        isQueued -> "等待执行"
-        isWaitingInput -> "等待回复"
-        isPendingApproval && isMcp -> "批准 MCP："
-        isPendingApproval -> "批准命令："
-        isRunning -> "正在$actionVerb…"
-        isSuccess -> "已$actionVerb"
-        isCanceled -> "已取消"
-        isTerminated -> "已停止：${runPhase.compactLabel()}"
-        isRejected -> "已拒绝：${runPhase.compactLabel()}"
-        isFailed -> "失败：${runPhase.compactLabel()}"
-        else -> "工具："
+        isQueued -> stringResource(R.string.agclio_execution_state_queued)
+        isWaitingInput -> stringResource(R.string.agclio_execution_state_waiting_input)
+        isPendingApproval && isMcp -> stringResource(R.string.agclio_chat_tool_approve_mcp)
+        isPendingApproval -> stringResource(R.string.agclio_chat_tool_approve_command)
+        isRunning -> stringResource(R.string.agclio_chat_tool_action_in_progress, actionLabel)
+        isSuccess -> stringResource(R.string.agclio_chat_tool_action_completed, actionLabel)
+        isCanceled -> stringResource(R.string.agclio_execution_state_canceled)
+        isTerminated -> stringResource(R.string.agclio_chat_tool_action_terminated, stringResource(runPhase.compactLabelResource()))
+        isRejected -> stringResource(R.string.agclio_chat_tool_action_rejected, stringResource(runPhase.compactLabelResource()))
+        isFailed -> stringResource(R.string.agclio_chat_tool_action_failed, stringResource(runPhase.compactLabelResource()))
+        else -> stringResource(R.string.agclio_chat_tool_generic_prefix)
     }
 
     val contentColors = chatContentColors()
@@ -246,7 +245,7 @@ fun AgentToolCallCard(
                         )
                         if (mode.showOutput && isRunning && toolCall.output.isNotBlank() && !isImageOutput) {
                             Spacer(Modifier.width(AgclioDesign.spacing.xs))
-                            Text("实时输出", style = MaterialTheme.typography.labelSmall,
+                            Text(stringResource(R.string.agclio_chat_tool_live_output), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val cardDurationMs = toolCall.durationMs
@@ -489,17 +488,16 @@ fun AgentToolCallCard(
                     val commandPrefix = when {
                         !mode.showInput -> stringResource(R.string.agclio_execution_tool_output)
                         commandHasCodeBlock -> stringResource(R.string.agclio_execution_tool_input)
-                        isSystemNotice -> "通知：${toolCall.command}"
-                        isSearch -> "搜索词：\"${toolCall.command}\""
-                        isReader -> "URL：${toolCall.command}"
-                        isMath -> "CAS 表达式：${toolCall.command}"
-                        isViewFile -> "文件：${toolCall.command}"
-                        isEditFile -> "文件：${toolCall.command}"
-                        isListDir -> "目录：${toolCall.command}"
-                        isGrep -> "Grep：${toolCall.command}"
-                        isFind -> "查找：${toolCall.command}"
-                        isGenImg -> "提示词：${toolCall.command}"
-                        isMcp -> "MCP：${toolCall.command}"
+                        isSystemNotice -> stringResource(R.string.agclio_chat_tool_input_notice, toolCall.command)
+                        isSearch -> stringResource(R.string.agclio_chat_tool_input_query, toolCall.command)
+                        isReader -> stringResource(R.string.agclio_chat_tool_input_url, toolCall.command)
+                        isMath -> stringResource(R.string.agclio_chat_tool_input_cas, toolCall.command)
+                        isViewFile || isEditFile -> stringResource(R.string.agclio_chat_tool_input_file, toolCall.command)
+                        isListDir -> stringResource(R.string.agclio_chat_tool_input_directory, toolCall.command)
+                        isGrep -> stringResource(R.string.agclio_chat_tool_input_grep, toolCall.command)
+                        isFind -> stringResource(R.string.agclio_chat_tool_input_find, toolCall.command)
+                        isGenImg -> stringResource(R.string.agclio_chat_tool_input_prompt, toolCall.command)
+                        isMcp -> stringResource(R.string.agclio_chat_tool_input_mcp, toolCall.command)
                         else -> if (isBash) "$ ${toolCall.command}" else toolCall.command
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -565,15 +563,15 @@ fun AgentToolCallCard(
                         }
                         if (toolCall.output.isEmpty()) {
                             val emptyMessage = when {
-                                isQueued -> "等待执行"
-                                isPendingApproval -> "等待审批"
-                                isWaitingInput -> "等待回复"
-                                isRunning -> "等待工具返回输出…"
-                                isCanceled -> "已取消，未返回输出"
-                                isTerminated -> "已停止，未返回输出"
-                                isRejected -> "已拒绝，未返回输出"
-                                isFailed -> "执行失败，未返回输出"
-                                else -> "未返回输出"
+                                isQueued -> stringResource(R.string.agclio_execution_state_queued)
+                                isPendingApproval -> stringResource(R.string.agclio_execution_state_waiting_approval)
+                                isWaitingInput -> stringResource(R.string.agclio_execution_state_waiting_input)
+                                isRunning -> stringResource(R.string.agclio_chat_tool_output_wait)
+                                isCanceled -> stringResource(R.string.agclio_chat_tool_output_cancelled)
+                                isTerminated -> stringResource(R.string.agclio_chat_tool_output_stopped)
+                                isRejected -> stringResource(R.string.agclio_chat_tool_output_rejected)
+                                isFailed -> stringResource(R.string.agclio_chat_tool_output_failed)
+                                else -> stringResource(R.string.agclio_chat_tool_output_empty)
                             }
                             Text(
                                 text = emptyMessage,
