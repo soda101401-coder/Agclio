@@ -75,9 +75,6 @@ sealed class MarkdownBlock {
     data class Math(val latex: String, val isDisplay: Boolean = true) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
     data class Mermaid(val code: String) : MarkdownBlock()
-    /** smiles / functionplot / jsxgraph / matter / tikz: drawn from the STEM bundle (Settings → STEM & diagrams). */
-    @androidx.compose.runtime.Immutable
-    data class Stem(val kind: StemKind, val code: String) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
     data class A2Ui(val json: String, val complete: Boolean) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
@@ -161,9 +158,6 @@ fun MarkdownBlockView(
         }
         is MarkdownBlock.MemoryChip -> {
             MemoryChipView(body = block.body, complete = block.complete, modifier = modifier)
-        }
-        is MarkdownBlock.Stem -> {
-            StemBlockView(kind = block.kind, code = block.code, modifier = modifier)
         }
         is MarkdownBlock.Code -> {
             CodeBlock(code = block.code, language = block.language, modifier = modifier)

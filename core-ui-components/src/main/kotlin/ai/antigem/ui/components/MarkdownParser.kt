@@ -131,7 +131,7 @@ private val NATIVE_FENCE_LANGUAGES = setOf(
 )
 
 private fun isNativeFenceLanguage(language: String): Boolean =
-    language.lowercase() in NATIVE_FENCE_LANGUAGES || StemKind.fromLang(language) != null
+    language.lowercase() in NATIVE_FENCE_LANGUAGES
 
 private fun closesMarkdownFence(line: String, marker: String, native: Boolean): Boolean {
     val candidateLine = if (native) line.trimStart() else line
@@ -418,9 +418,6 @@ fun parseMarkdownBlocks(
                 addSpecial(MarkdownBlock.A2Ui(json = codeLines.joinToString("\n").trim(), complete = i < lines.size))
             } else if (lang.equals("mermaid", ignoreCase = true) && i < lines.size) {
                 addSpecial(MarkdownBlock.Mermaid(code = codeLines.joinToString("\n").trim()))
-            } else if (StemKind.fromLang(lang) != null && i < lines.size) {
-                // only once the closing ``` arrived: a block still streaming in stays code (no TeX run per token)
-                addSpecial(MarkdownBlock.Stem(kind = StemKind.fromLang(lang)!!, code = codeLines.joinToString("\n").trim()))
             } else if (lang.equals("interactive_ui", ignoreCase = true) || lang.equals("interactive_app", ignoreCase = true) || lang.equals("html_app", ignoreCase = true) || lang.equals("canvas_app", ignoreCase = true) || lang.equals("live_preview", ignoreCase = true) || lang.equals("html_preview", ignoreCase = true) || lang.equals("widget", ignoreCase = true) || lang.equals("ui", ignoreCase = true) || lang.equals("mini_app", ignoreCase = true)) {
                 addSpecial(MarkdownBlock.InteractiveUi(htmlCode = codeLines.joinToString("\n").trim(), complete = i < lines.size))
             } else {

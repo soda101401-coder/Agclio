@@ -48,7 +48,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -100,14 +99,7 @@ fun MermaidDiagramView(
         }
     }
 
-    // Use the bundled offline copy whenever the STEM bundle is installed, else fall back to CDN
-    remember { RenderBundle.init(context) }
-    val bundleInstalled by RenderBundle.installed.collectAsState()
-    val mermaidSrc = if (bundleInstalled) {
-        "${RenderBundle.BASE_URL}mermaid/mermaid.min.js"
-    } else {
-        RenderBundle.MERMAID_CDN
-    }
+    val mermaidSrc = RenderBundle.MERMAID_CDN
     val themeColors = remember(
         isDark,
         scheme.primary,

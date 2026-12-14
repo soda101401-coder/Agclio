@@ -100,8 +100,6 @@ internal fun ChatSettingsScreen(
     val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.AGY).collectAsStateWithLifecycle()
     val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsStateWithLifecycle(initialValue = 0)
     val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsStateWithLifecycle(initialValue = false)
-    remember { ai.antigem.data.render.RenderBundle.init(context) }
-    val stemInstalled by ai.antigem.data.render.RenderBundle.installed.collectAsStateWithLifecycle()
 
     Column(
         Modifier
@@ -177,7 +175,7 @@ internal fun ChatSettingsScreen(
             DsSettingsRow(
                 title = stringResource(SettingsSection.STEM_RENDERING.titleRes),
                 icon = DsRoundedIcons.Code,
-                trailingText = if (stemInstalled) stringResource(R.string.claude_settings_screen_installed) else null,
+                showChevron = true,
                 onClick = { onNavigate(SettingsSection.STEM_RENDERING) }
             )
         }
