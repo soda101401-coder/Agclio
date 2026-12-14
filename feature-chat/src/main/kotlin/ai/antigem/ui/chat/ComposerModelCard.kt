@@ -218,7 +218,7 @@ internal fun ComposerModelCardPopover(
                     val executionModeTitle = stringResource(R.string.composer_panel_run_mode)
                     val unifiedControls = remember(executionModes, controlGroups, executionModeTitle) {
                         buildList {
-                            if (executionModes.isNotEmpty()) {
+                            if (executionModes.size > 1) {
                                 add(
                                     ComposerOptionGroup(
                                         category = AgentControlCategory.OTHER,
@@ -323,9 +323,10 @@ internal fun ComposerModelCardPopover(
 }
 
 @Composable
-private fun unifiedCardTitle(group: ComposerOptionGroup): String {
+private fun unifiedCardTitle(group: ComposerOptionGroup, keepDistinctTitle: Boolean = false): String {
     val title = group.title.trim()
     if (group.type == AgentControlType.READ_ONLY) return title
+    if (keepDistinctTitle && title.isNotBlank()) return title
     if (title.contains("·") || title.contains("下一轮") || title.startsWith("Next turn", ignoreCase = true) || title.contains("待同步")) return title
     return when (group.category) {
         AgentControlCategory.MODE -> stringResource(R.string.composer_panel_mode)
@@ -351,7 +352,8 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
         val canPair = maxWidth >= 276.dp && density.fontScale <= 1.3f
-        val titles = groups.map { unifiedCardTitle(it) }
+        val categoryCounts = remember(groups) { groups.groupingBy { it.category }.eachCount() }
+        val titles = groups.map { unifiedCardTitle(it, keepDistinctTitle = (categoryCounts[it.category] ?: 0) > 1) }
         val measurer = rememberTextMeasurer()
         val titleStyle = MaterialTheme.typography.labelMedium
         val labelStyle = controlLabelStyle()
@@ -407,7 +409,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                     ) {
                         key(left.id) {
                             ControlBlock(
-                                title = unifiedCardTitle(left),
+                                title = unifiedCardTitle(left, keepDistinctTitle = (categoryCounts[left.category] ?: 0) > 1),
                                 options = left.options,
                                 compactPermissionLabels = left.category == AgentControlCategory.PERMISSION,
                                 type = left.type,
@@ -416,7 +418,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                         }
                         key(right.id) {
                             ControlBlock(
-                                title = unifiedCardTitle(right),
+                                title = unifiedCardTitle(right, keepDistinctTitle = (categoryCounts[right.category] ?: 0) > 1),
                                 options = right.options,
                                 compactPermissionLabels = right.category == AgentControlCategory.PERMISSION,
                                 type = right.type,
@@ -428,7 +430,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                     val single = rowGroups[0]
                     key(single.id) {
                         ControlBlock(
-                            title = unifiedCardTitle(single),
+                            title = unifiedCardTitle(single, keepDistinctTitle = (categoryCounts[single.category] ?: 0) > 1),
                             options = single.options,
                             compactPermissionLabels = single.category == AgentControlCategory.PERMISSION,
                             type = single.type,

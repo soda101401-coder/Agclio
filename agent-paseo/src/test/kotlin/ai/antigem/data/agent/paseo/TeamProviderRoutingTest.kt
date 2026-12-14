@@ -10,7 +10,8 @@ class TeamProviderRoutingTest {
         assertEquals("codex", teamProviderId(AgentKind.CODEX))
         assertEquals("claude", teamProviderId(AgentKind.CLAUDE))
         assertEquals("opencode", teamProviderId(AgentKind.OPENCODE))
-        assertNull(teamProviderId(AgentKind.AGY))
+        assertEquals("antigravity", teamProviderId(AgentKind.AGY))
+        assertNull(teamProviderId(AgentKind.DSH))
     }
 
     @Test fun headerUsesTheActualProviderWithoutGuessing() {

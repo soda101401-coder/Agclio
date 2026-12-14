@@ -201,7 +201,36 @@ internal fun ChatViewModel.switchAgyProtocolImpl(expectedId: String?, useAcp: Bo
 
 /** Select Team before the first send. The configured Paseo daemon owns the actual Agent. */
 
+private fun matchPaseoModelId(models: List<ai.antigem.data.agent.paseo.PaseoModel>, modelId: String): String? {
+    val trimmed = modelId.trim()
+    if (trimmed.isBlank()) return null
+    models.firstOrNull { it.id == trimmed }?.let { return it.id }
+    val bare = trimmed.substringAfterLast('/').lowercase()
+    return models.firstOrNull {
+        it.id.equals(trimmed, ignoreCase = true) ||
+            it.id.substringAfterLast('/').equals(bare, ignoreCase = true)
+    }?.id
+}
+
 internal suspend fun ChatViewModel.enterTeamModeImpl(expectedId: String?, agent: AgentKind, modelId: String): Boolean {
+    if (agent !in enabledAgents.value) {
+        agentUiHooks.onErrorMessage("主智能体尚未启用。")
+        return false
+    }
+    val providerId = ai.antigem.data.agent.paseo.teamProviderId(agent)
+    if (providerId == null) {
+        agentUiHooks.onErrorMessage("当前智能体不支持 Paseo 协作工具。")
+        return false
+    }
+    return enterTeamModeForProviderImpl(expectedId, providerId, modelId, preferredNewChatAgent = agent)
+}
+
+internal suspend fun ChatViewModel.enterTeamModeForProviderImpl(
+    expectedId: String?,
+    providerId: String,
+    modelId: String,
+    preferredNewChatAgent: AgentKind? = ai.antigem.data.agent.paseo.paseoAgentKind(providerId),
+): Boolean {
     val origin = store.currentConversation.value
     fun reject(message: String): Boolean {
         agentUiHooks.onErrorMessage(message)
@@ -215,9 +244,6 @@ internal suspend fun ChatViewModel.enterTeamModeImpl(expectedId: String?, agent:
             !isLoadingConversation.value && _attachments.value.isEmpty() && !_isUploadingAttachment.value
     }
     if (!fresh()) return reject("请在未发送消息的新会话中选择 Team。")
-    if (agent !in enabledAgents.value) return reject("主智能体尚未启用。")
-    val providerId = ai.antigem.data.agent.paseo.teamProviderId(agent)
-        ?: return reject("当前智能体不支持 Paseo 协作工具。")
     val config = paseoBackend.connectionConfig.value
     val injected = try {
         paseoBackend.prepareTeam(providerId)
@@ -230,16 +256,15 @@ internal suspend fun ChatViewModel.enterTeamModeImpl(expectedId: String?, agent:
     if (!fresh() || !paseoBackend.connected.value || paseoBackend.connectionConfig.value != config)
         return reject("会话或 Paseo 服务已切换，请重试。")
     val liveProvider = paseoBackend.providers.value.firstOrNull { it.id == providerId && it.available }
-        ?: return reject("Paseo Provider 已不可用。")
-    // Exact IDs only. If the host has a different model catalogue, require explicit selection.
-    val matchingModel = liveProvider.models.firstOrNull { it.id == modelId }?.id
+        ?: return reject("Paseo Provider ($providerId) 已不可用。")
+    val matchingModel = matchPaseoModelId(liveProvider.models, modelId)
     val workspace = if (config.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)
         origin?.workspaceUri?.removePrefix("file://").orEmpty() else ""
     saveCurrentAttachments()
     backendRegistry.detachAllExcept(keep = null)
     restoreAttachmentsFor(null)
     paseoBackend.startNewChat(workspace, providerId, matchingModel)
-    claudePrefs.setNewChatAgent(agent)
+    preferredNewChatAgent?.let { claudePrefs.setNewChatAgent(it) }
     return true
 }
 

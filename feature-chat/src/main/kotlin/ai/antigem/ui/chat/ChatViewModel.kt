@@ -463,6 +463,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun startCloudChat(projectId: String) = startCloudChatImpl(projectId)
     fun switchAgyProtocol(expectedId: String?, useAcp: Boolean): Boolean = switchAgyProtocolImpl(expectedId, useAcp)
     suspend fun enterTeamMode(expectedId: String?, agent: AgentKind, modelId: String): Boolean = enterTeamModeImpl(expectedId, agent, modelId)
+    suspend fun enterTeamModeForProvider(expectedId: String?, providerId: String, modelId: String): Boolean = enterTeamModeForProviderImpl(expectedId, providerId, modelId)
     fun leaveTeamMode(expectedId: String?, plan: Boolean? = null): Boolean = leaveTeamModeImpl(expectedId, plan)
     fun openOpenCodeChild(parentId: String, childId: String) = openOpenCodeChildImpl(parentId, childId)
     /** Staged cross-engine handoff (`mode = "continue"`) or `@thread` reference (`mode = "reference"`). */

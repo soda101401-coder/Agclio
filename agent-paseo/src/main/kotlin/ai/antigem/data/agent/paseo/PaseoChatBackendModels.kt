@@ -9,12 +9,13 @@ import ai.antigem.domain.model.ChatAttachment
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Built-in providers with Paseo orchestration tools. Antigravity currently lacks tool injection. */
+/** Built-in providers supported by Paseo 0.21+ (including built-in antigravity ACP provider). */
 fun teamProviderId(agent: AgentKind): String? = when (agent) {
     AgentKind.CLAUDE -> "claude"
     AgentKind.CODEX -> "codex"
     AgentKind.OPENCODE -> "opencode"
-    AgentKind.AGY, AgentKind.DSH -> null
+    AgentKind.AGY -> "antigravity"
+    AgentKind.DSH -> null
 }
 
 fun paseoAgentKind(provider: String?): AgentKind? = when (provider) {

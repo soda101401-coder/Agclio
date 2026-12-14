@@ -105,11 +105,41 @@ internal fun AcpChatBackend.SessionState.mapControls(
         }
     }
 
+    // ACP servers frequently expose permission policies (Accept Edits / Bypass / YOLO / Full Access)
+    // through session/set_mode or category="mode". Separate real permission presets from work modes.
+    fun isPermissionPolicyChoices(choices: List<AgentControlChoice>): Boolean {
+        val permissionTokens = setOf(
+            "accept-edits", "accept_edits", "acceptedits", "accept edits", "accept file edits",
+            "auto-edit", "auto_edit", "autoedit", "auto edit", "auto-edits", "auto edits",
+            "bypass", "bypasspermissions", "bypass-permissions", "bypass_permissions", "bypass permissions",
+            "dontask", "dont-ask", "dont_ask", "don't ask",
+            "full-access", "full_access", "fullaccess", "full access",
+            "danger-full-access", "danger_full_access", "danger full access",
+            "auto-review", "auto_review", "autoreview", "auto review",
+            "always-ask", "always_ask", "always ask", "request review",
+            "on-request", "on_request", "on request",
+            "workspace-write", "workspace_write", "workspace write",
+            "full-auto", "full_auto", "fullauto", "full auto",
+            "auto-approve", "auto_approve", "autoapprove", "auto approve",
+            "yolo", "yolo mode", "untrusted", "never", "default permissions", "skip permissions"
+        )
+        return choices.any { choice ->
+            choice.id.trim().lowercase() in permissionTokens ||
+                choice.label.trim().lowercase() in permissionTokens
+        }
+    }
+
     val controls = options.filterNot { it === model }.mapNotNull { option ->
         val id = option.text("id") ?: return@mapNotNull null
         val choices = choices(option)
+        val rawCategory = semanticCategory(id, option.text("category"))
+        val resolvedCategory = if (option.text("category") == null && rawCategory == "mode" && isPermissionPolicyChoices(choices)) {
+            "permission"
+        } else {
+            rawCategory
+        }
         if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, selectedChoice(option), choices,
-            category = semanticCategory(id, option.text("category")),
+            category = resolvedCategory,
             type = if (values[id]?.values?.all { !it.isString && it.booleanOrNull != null } == true)
                 AgentControlType.TOGGLE else AgentControlType.SELECT,
             description = option.text("description").orEmpty())
@@ -119,8 +149,16 @@ internal fun AcpChatBackend.SessionState.mapControls(
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                 .mapNotNull { item -> item.text("id")?.takeUnless { !allowAgySandboxMode && transcript.provider.id == "agy" && it == "auto" }
                     ?.let { AgentControlChoice(it, item.text("name") ?: it, description = item.text("description").orEmpty()) } }
-            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId")?.takeUnless { !allowAgySandboxMode && transcript.provider.id == "agy" && it == "auto" }, choices,
-                category = "mode")
+            if (choices.isNotEmpty()) {
+                val isPermission = isPermissionPolicyChoices(choices)
+                controls += AgentControl(
+                    LEGACY_MODE,
+                    if (isPermission) "权限" else "执行模式",
+                    modes.text("currentModeId")?.takeUnless { !allowAgySandboxMode && transcript.provider.id == "agy" && it == "auto" },
+                    choices,
+                    category = if (isPermission) "permission" else "mode"
+                )
+            }
         }
     }
     fun update(type: String) = transcript.updates.asReversed().firstNotNullOfOrNull {

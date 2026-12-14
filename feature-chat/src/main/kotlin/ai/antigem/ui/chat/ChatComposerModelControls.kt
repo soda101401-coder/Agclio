@@ -188,7 +188,15 @@ internal fun ChatComposerModelControls(
         return !switchingTeam
     }
     val enabledAgents by viewModel.enabledAgents.collectAsStateWithLifecycle()
-    val fallbackTeamAgent = enabledAgents.firstOrNull { ai.antigem.data.agent.paseo.teamProviderId(it) != null }
+    val paseoProvidersList = state.paseoProviders
+    val acpProviderId = currentConv?.acpProvider?.takeIf { it.isNotBlank() }
+    val matchingPaseoAcpProvider = acpProviderId?.let { id ->
+        paseoProvidersList.firstOrNull { it.available && it.id.equals(id, ignoreCase = true) }?.id
+    }
+    val hasPaseoAntigravity = paseoProvidersList.any { it.available && it.id == "antigravity" }
+    val fallbackTeamAgent = enabledAgents.firstOrNull {
+        it != AgentKind.AGY && ai.antigem.data.agent.paseo.teamProviderId(it) != null
+    }
     val isAgyNonCloud = primaryAgent == AgentKind.AGY && currentConv?.isCloud != true
     val executionModes = buildList {
         if (isAgyNonCloud && !isPaseoChat) {
@@ -208,13 +216,15 @@ internal fun ChatComposerModelControls(
                     }
                 })
             }
-            if (fallbackTeamAgent != null) {
+            val agyTeamAgent = if (hasPaseoAntigravity || fallbackTeamAgent == null) AgentKind.AGY else fallbackTeamAgent
+            val agyTeamModel = if (agyTeamAgent == AgentKind.AGY) selectedModelId else ""
+            if (hasPaseoAntigravity || fallbackTeamAgent != null) {
                 add(ComposerControlOption("paseo-team", if (switchingTeam) "Team…" else "Team", false) {
                     if (canSwitchOwner()) {
                         switchingTeam = true
                         teamSwitchScope.launch {
                             try {
-                                if (viewModel.enterTeamMode(currentConv?.id, fallbackTeamAgent, "")) {
+                                if (viewModel.enterTeamMode(currentConv?.id, agyTeamAgent, agyTeamModel)) {
                                     callbacks.onSetModelPopoverOpen(false)
                                 }
                             } finally {
@@ -225,20 +235,28 @@ internal fun ChatComposerModelControls(
                 })
             }
         } else {
-            if (!isPaseoChat || primaryAgent != null) {
+            val canEnterTeam = isPaseoChat || ((teamSupported || matchingPaseoAcpProvider != null) && currentConv?.isCloud != true)
+            if (canEnterTeam && (!isPaseoChat || primaryAgent != null)) {
                 add(ComposerControlOption("native-solo", "Solo", !isPaseoChat) {
                     if (canSwitchOwner() && isPaseoChat) {
                         if (viewModel.leaveTeamMode(currentConv?.id)) callbacks.onSetModelPopoverOpen(false)
                     }
                 })
             }
-            if (isPaseoChat || teamSupported && currentConv?.isCloud != true) {
+            if (canEnterTeam) {
                 add(ComposerControlOption("paseo-team", if (switchingTeam) "Team…" else "Team", isPaseoChat) {
-                    if (canSwitchOwner() && primaryAgent != null) {
+                    if (canSwitchOwner()) {
                         switchingTeam = true
                         teamSwitchScope.launch {
                             try {
-                                if (viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)) {
+                                val entered = when {
+                                    matchingPaseoAcpProvider != null && primaryAgent == null ->
+                                        viewModel.enterTeamModeForProvider(currentConv?.id, matchingPaseoAcpProvider, selectedModelId)
+                                    primaryAgent != null ->
+                                        viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)
+                                    else -> false
+                                }
+                                if (entered) {
                                     callbacks.onSetModelPopoverOpen(false)
                                 }
                             } finally {
