@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,7 +95,7 @@ private fun QueuedRow(
     val colors = MaterialTheme.colorScheme
     // Expanded command instructions are not part of the visible user message.
     val label = PromptExpansion.collapse(msg.text).trim().ifBlank {
-        if (msg.attachmentCount == 1) "1 attachment" else "${msg.attachmentCount} attachments"
+        pluralStringResource(R.plurals.queued_message_attachment_count, msg.attachmentCount, msg.attachmentCount)
     }
     Column(
         modifier = Modifier.fillMaxWidth(),

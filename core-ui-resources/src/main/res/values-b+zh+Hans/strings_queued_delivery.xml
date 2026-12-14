@@ -4,4 +4,7 @@
     <string name="queued_delivery_waiting">等待处理</string>
     <string name="queued_delivery_sync_pending">状态待同步</string>
     <string name="queued_delivery_submitting">正在提交</string>
+    <plurals name="queued_message_attachment_count">
+        <item quantity="other">%1$d 个附件</item>
+    </plurals>
 </resources>

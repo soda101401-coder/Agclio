@@ -4,4 +4,8 @@
     <string name="queued_delivery_waiting">Waiting to be processed</string>
     <string name="queued_delivery_sync_pending">Waiting to sync</string>
     <string name="queued_delivery_submitting">Submitting</string>
+    <plurals name="queued_message_attachment_count">
+        <item quantity="one">%1$d attachment</item>
+        <item quantity="other">%1$d attachments</item>
+    </plurals>
 </resources>
