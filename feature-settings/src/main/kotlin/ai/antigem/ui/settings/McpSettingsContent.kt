@@ -49,7 +49,6 @@ import androidx.compose.animation.animateContentSize
 
 private data class McpPreset(
     val name: String,
-    val subtitle: String,
     val icon: ImageVector,
     val accent: Color,
     val spec: ai.antigem.domain.model.McpServerSpec?,
@@ -146,8 +145,8 @@ internal fun McpSubScreen(
                 } else if (nativeStateNotice != null) {
                     DsEmptyState(
                         icon = DsRoundedIcons.Mcp,
-                        title = "尚未确认 MCP 服务器列表",
-                        subtitle = "请刷新后核对",
+                        title = stringResource(R.string.ordinary_mcp_servers_unconfirmed),
+                        subtitle = stringResource(R.string.ordinary_mcp_refresh_to_verify),
                         kind = ai.antigem.ui.designsystem.DsEmptyStateKind.INLINE
                     )
                 } else {
@@ -175,20 +174,20 @@ internal fun McpSubScreen(
                     else -> DsStatusTone.WARNING
                 }
                 val statusLabel = when {
-                    !server.isEnabled -> "已停用"
-                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("READY", "RUNNING", "OK", "CONNECTED") -> "就绪"
-                    server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> "错误"
+                    !server.isEnabled -> stringResource(R.string.ordinary_mcp_status_disabled)
+                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("READY", "RUNNING", "OK", "CONNECTED") -> stringResource(R.string.ordinary_mcp_status_ready)
+                    server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> stringResource(R.string.ordinary_mcp_status_error)
                     else -> when (server.status.removePrefix("MCP_SERVER_STATUS_").uppercase()) {
-                        "RUNNING" -> "运行中"
-                        "STARTING", "PENDING" -> "启动中"
-                        "DISABLED_BY_ADMIN" -> "管理员停用"
-                        "STOPPED" -> "已停止"
-                        "CONNECTED" -> "已连接"
-                        "CONNECTING" -> "连接中"
-                        "UNKNOWN" -> "未知"
-                        "OK" -> "就绪"
-                        "ERROR" -> "错误"
-                        "FAILED" -> "失败"
+                        "RUNNING" -> stringResource(R.string.ordinary_mcp_status_running)
+                        "STARTING", "PENDING" -> stringResource(R.string.ordinary_mcp_status_starting)
+                        "DISABLED_BY_ADMIN" -> stringResource(R.string.ordinary_mcp_status_admin_disabled)
+                        "STOPPED" -> stringResource(R.string.ordinary_mcp_status_stopped)
+                        "CONNECTED" -> stringResource(R.string.ordinary_mcp_status_connected)
+                        "CONNECTING" -> stringResource(R.string.ordinary_mcp_status_connecting)
+                        "UNKNOWN" -> stringResource(R.string.ordinary_mcp_status_unknown)
+                        "OK" -> stringResource(R.string.ordinary_mcp_status_ready)
+                        "ERROR" -> stringResource(R.string.ordinary_mcp_status_error)
+                        "FAILED" -> stringResource(R.string.ordinary_mcp_status_failed)
                         else -> server.status.removePrefix("MCP_SERVER_STATUS_")
                     }
                 }
@@ -221,12 +220,12 @@ internal fun McpSubScreen(
                                     statusLabel,
                                     transportLabel,
                                     server.serverVersion?.let { "v$it" },
-                                    server.tools.takeIf { it.isNotEmpty() }?.let { "${it.size} 个工具" }
+                                    server.tools.takeIf { it.isNotEmpty() }?.let {
+                                        stringResource(R.string.ordinary_mcp_tool_count, it.size)
+                                    }
                                 ).joinToString(" · "),
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         DsSwitch(server.isEnabled, { onToggleServer(server.name, it) })
@@ -283,7 +282,7 @@ internal fun McpSubScreen(
                         }
                         if (server.toolErrors.isNotEmpty()) {
                             Text(
-                                text = "部分工具加载失败（${server.toolErrors.size}）",
+                                text = stringResource(R.string.ordinary_mcp_tool_errors, server.toolErrors.size),
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = AppColors.warning
                             )
@@ -333,7 +332,7 @@ internal fun McpSubScreen(
 
             DsSettingsGroup(3, containerColor = cardBg) { index ->
                 when (index) {
-                    0 -> DsSettingsRow(title = "原生 MCP 模板", icon = DsRoundedIcons.Store,
+                    0 -> DsSettingsRow(title = stringResource(R.string.ordinary_mcp_native_templates), icon = DsRoundedIcons.Store,
                         showChevron = true, onClick = { showNativeTemplates = true })
                     1 -> DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_market),
                         icon = DsRoundedIcons.Store, showChevron = true, onClick = { showCascadeCatalogDialog = true })
@@ -357,11 +356,11 @@ internal fun McpSubScreen(
                     it.name == spec.serverName
                 }
                 val presets = listOf(
-                    McpPreset("终端", "在终端中运行命令", DsRoundedIcons.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
-                    McpPreset("Android", "点击、输入并读取这台手机", DsRoundedIcons.Device, AppColors.accentTeal,
+                    McpPreset(stringResource(R.string.shared_mcp_terminal), DsRoundedIcons.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
+                    McpPreset("Android", DsRoundedIcons.Device, AppColors.accentTeal,
                         localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
-                    McpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
-                    McpPreset("Stitch", "Google Stitch UI 设计 · API key", DsRoundedIcons.Palette, AppColors.accentPink,
+                    McpPreset(stringResource(R.string.shared_mcp_theme), DsRoundedIcons.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
+                    McpPreset("Stitch", DsRoundedIcons.Palette, AppColors.accentPink,
                         ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
                 )
                 if (showPresets) {
@@ -386,8 +385,8 @@ internal fun McpSubScreen(
 
 
             FeatureGuideRow(
-                title = "MCP 使用指南",
-                subtitle = "Stdio / SSE 协议差异、配置文件路径与连接排查",
+                title = stringResource(R.string.ordinary_mcp_guide),
+                subtitle = stringResource(R.string.ordinary_mcp_guide_summary),
                 onClick = { showGuide = true }
             )
         }
@@ -442,21 +441,21 @@ internal fun McpSubScreen(
     }
 
     if (showGuide) {
-        FeatureGuideDialog(title = "MCP 使用指南", onDismiss = { showGuide = false }) {
-            SettingsSection(title = "传输方式") {
+        FeatureGuideDialog(title = stringResource(R.string.ordinary_mcp_guide), onDismiss = { showGuide = false }) {
+            SettingsSection(title = stringResource(R.string.ordinary_mcp_transport)) {
                 DsGroupedCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Hint("• Stdio（本地命令）：在当前运行环境（独立 Linux 或远程服务器）中拉起子进程并通过标准输入输出通信，例如 npx、python3。")
-                        Hint("• SSE / HTTP（远程或本机桥接）：通过 URL 与可选 HTTP 请求头（如 API Key、X-Device-Id）连接服务端。")
+                        Hint(stringResource(R.string.ordinary_mcp_stdio_hint))
+                        Hint(stringResource(R.string.ordinary_mcp_http_hint))
                     }
                 }
             }
-            SettingsSection(title = "配置文件与排查") {
+            SettingsSection(title = stringResource(R.string.ordinary_mcp_config_help)) {
                 DsGroupedCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Mono("~/.gemini/antigravity/mcp_config.json")
-                        Hint("• 停用开关可暂时屏蔽某个服务器而保留配置；修改后可点击「测试并刷新」立即重载工具列表。")
-                        Hint("• 若提示无法加载或连接失败，请确认本地 IDE 桥接 / AGY Hub 处于在线状态，并检查 Stdio 命令是否在当前运行环境的 PATH 中可用。")
+                        Hint(stringResource(R.string.ordinary_mcp_refresh_hint))
+                        Hint(stringResource(R.string.ordinary_mcp_connection_hint))
                     }
                 }
             }

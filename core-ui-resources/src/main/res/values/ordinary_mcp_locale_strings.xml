@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ordinary_mcp_servers_unconfirmed">Server list not confirmed</string>
+    <string name="ordinary_mcp_refresh_to_verify">Refresh to verify.</string>
+    <string name="ordinary_mcp_status_disabled">Disabled</string>
+    <string name="ordinary_mcp_status_ready">Ready</string>
+    <string name="ordinary_mcp_status_error">Error</string>
+    <string name="ordinary_mcp_status_running">Running</string>
+    <string name="ordinary_mcp_status_starting">Starting</string>
+    <string name="ordinary_mcp_status_admin_disabled">Disabled by admin</string>
+    <string name="ordinary_mcp_status_stopped">Stopped</string>
+    <string name="ordinary_mcp_status_connected">Connected</string>
+    <string name="ordinary_mcp_status_connecting">Connecting</string>
+    <string name="ordinary_mcp_status_unknown">Unknown</string>
+    <string name="ordinary_mcp_status_failed">Failed</string>
+    <string name="ordinary_mcp_tool_count">Tools: %1$d</string>
+    <string name="ordinary_mcp_tool_errors">Tools that failed to load: %1$d</string>
+    <string name="ordinary_mcp_native_templates">Native MCP templates</string>
+    <string name="ordinary_mcp_guide">MCP guide</string>
+    <string name="ordinary_mcp_guide_summary">Transport, config, and troubleshooting</string>
+    <string name="ordinary_mcp_transport">Transport</string>
+    <string name="ordinary_mcp_config_help">Configuration and troubleshooting</string>
+    <string name="ordinary_mcp_stdio_hint">Stdio runs a command such as npx or python3 in the selected runtime (local Linux or a remote server).</string>
+    <string name="ordinary_mcp_http_hint">SSE and HTTP connect to a URL on a remote server or local bridge. Headers are optional (e.g. API key or X-Device-Id).</string>
+    <string name="ordinary_mcp_refresh_hint">Disabling a server keeps its settings. Use Test and refresh after editing to reload its tools.</string>
+    <string name="ordinary_mcp_connection_hint">If loading or connection fails, check the IDE bridge or AGY Hub. For Stdio, make sure the command is on the runtime’s PATH.</string>
+    <string name="ordinary_mcp_json_required">JSON needs a command or serverUrl.</string>
+    <string name="ordinary_mcp_json_invalid">Invalid JSON: %1$s</string>
+    <string name="ordinary_mcp_name_example">e.g. stitch</string>
+    <string name="ordinary_mcp_command_example">e.g. npx or python3</string>
+    <string name="ordinary_mcp_json_configuration">JSON configuration</string>
+</resources>

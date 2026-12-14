@@ -28,7 +28,7 @@ import ai.antigem.ui.designsystem.DsSegmentedContent
 private enum class McpEditMode(val label: String) {
     STDIO("Stdio"),
     SSE("SSE"),
-    RAW("Raw")
+    RAW("JSON")
 }
 
 @Composable
@@ -223,7 +223,7 @@ internal fun AddEditMcpServerDialog(
                     val sUrl = sObj.optString("serverUrl", "").trim()
                     val sCmd = sObj.optString("command", "").trim()
                     if (sUrl.isBlank() && sCmd.isBlank()) {
-                        validationError = "JSON 必须指定 'command' 或 'serverUrl'"
+                        validationError = context.getString(R.string.ordinary_mcp_json_required)
                         return@SettingsEditor
                     }
                     val isDis = sObj.optBoolean("disabled", initialSpec?.disabled ?: false)
@@ -235,7 +235,7 @@ internal fun AddEditMcpServerDialog(
                     )
                     onSave(spec, rawJsonText.trim())
                 } catch (e: Exception) {
-                    validationError = "JSON 无效：${e.message}"
+                    validationError = context.getString(R.string.ordinary_mcp_json_invalid, e.message)
                     return@SettingsEditor
                 }
             } else if (mode == McpEditMode.STDIO) {
@@ -320,7 +320,7 @@ internal fun AddEditMcpServerDialog(
                 value = name,
                 onValueChange = { name = it; validationError = null },
                 label = stringResource(R.string.settings_dialog_server_name),
-                placeholder = "例如 stitch、filesystem、github",
+                placeholder = stringResource(R.string.ordinary_mcp_name_example),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -336,18 +336,20 @@ internal fun AddEditMcpServerDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (currentMode == McpEditMode.RAW) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                         ) {
                             Text(
-                                text = stringResource(R.string.settings_dialog_server_configuration_json),
+                                text = stringResource(R.string.ordinary_mcp_json_configuration),
+                                modifier = Modifier.align(Alignment.CenterVertically),
                                 style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             DsButton(
                                 text = stringResource(R.string.settings_dialog_format),
+                                modifier = Modifier.align(Alignment.CenterVertically),
                                 kind = DsButtonKind.TEXT,
                                 minHeight = 36.dp,
                                 onClick = {
@@ -356,7 +358,7 @@ internal fun AddEditMcpServerDialog(
                                         rawJsonText = parsed.toString(2)
                                         validationError = null
                                     } catch (e: Exception) {
-                                        validationError = "JSON 无效：${e.message}"
+                                        validationError = context.getString(R.string.ordinary_mcp_json_invalid, e.message)
                                     }
                                 }
                             )
@@ -375,7 +377,7 @@ internal fun AddEditMcpServerDialog(
                             value = command,
                             onValueChange = { command = it; validationError = null },
                             label = stringResource(R.string.settings_dialog_command),
-                            placeholder = "例如 npx、python3、node、uvx",
+                            placeholder = stringResource(R.string.ordinary_mcp_command_example),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )

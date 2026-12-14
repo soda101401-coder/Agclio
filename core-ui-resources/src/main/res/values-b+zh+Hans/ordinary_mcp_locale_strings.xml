@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ordinary_mcp_servers_unconfirmed">服务器列表尚未确认</string>
+    <string name="ordinary_mcp_refresh_to_verify">请刷新后核对。</string>
+    <string name="ordinary_mcp_status_disabled">已停用</string>
+    <string name="ordinary_mcp_status_ready">就绪</string>
+    <string name="ordinary_mcp_status_error">错误</string>
+    <string name="ordinary_mcp_status_running">运行中</string>
+    <string name="ordinary_mcp_status_starting">启动中</string>
+    <string name="ordinary_mcp_status_admin_disabled">管理员停用</string>
+    <string name="ordinary_mcp_status_stopped">已停止</string>
+    <string name="ordinary_mcp_status_connected">已连接</string>
+    <string name="ordinary_mcp_status_connecting">连接中</string>
+    <string name="ordinary_mcp_status_unknown">未知</string>
+    <string name="ordinary_mcp_status_failed">失败</string>
+    <string name="ordinary_mcp_tool_count">工具：%1$d</string>
+    <string name="ordinary_mcp_tool_errors">加载失败的工具：%1$d</string>
+    <string name="ordinary_mcp_native_templates">原生 MCP 模板</string>
+    <string name="ordinary_mcp_guide">MCP 使用指南</string>
+    <string name="ordinary_mcp_guide_summary">传输方式、配置与排查</string>
+    <string name="ordinary_mcp_transport">传输方式</string>
+    <string name="ordinary_mcp_config_help">配置文件与排查</string>
+    <string name="ordinary_mcp_stdio_hint">Stdio 在所选环境（本机 Linux 或远程服务器）运行 npx、python3 等命令。</string>
+    <string name="ordinary_mcp_http_hint">SSE 和 HTTP 通过 URL 连接远程服务器或本机桥接。可选填请求头，如 API Key 或 X-Device-Id。</string>
+    <string name="ordinary_mcp_refresh_hint">停用会保留配置。编辑后可用「测试并刷新」重新加载工具。</string>
+    <string name="ordinary_mcp_connection_hint">加载或连接失败时，检查 IDE 桥接或 AGY Hub 是否在线。Stdio 命令须能在所选环境的 PATH 中找到。</string>
+    <string name="ordinary_mcp_json_required">JSON 须填写 command 或 serverUrl。</string>
+    <string name="ordinary_mcp_json_invalid">JSON 无效：%1$s</string>
+    <string name="ordinary_mcp_name_example">例如 stitch</string>
+    <string name="ordinary_mcp_command_example">例如 npx 或 python3</string>
+    <string name="ordinary_mcp_json_configuration">JSON 配置</string>
+</resources>
