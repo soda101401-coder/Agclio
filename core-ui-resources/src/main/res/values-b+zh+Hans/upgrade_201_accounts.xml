@@ -35,4 +35,9 @@
     <string name="upgrade_201_install_agy_then_sign_in">请先在上方安装 agy，然后在此使用 Google 登录。</string>
     <string name="upgrade_201_sign_in_google_button">使用 Google 登录</string>
     <string name="upgrade_201_signin_when_antigravity_running">Antigravity 运行后即可登录。</string>
+    <string name="upgrade_201_accounts_list_format">AGY 账号记录格式无法识别，未更改账号。</string>
+    <string name="upgrade_201_accounts_list_permission">Rust Hub 没有权限读取或更新保存的账号记录。</string>
+    <string name="upgrade_201_accounts_list_storage">无法访问 AGY 的账号记录，请重新展开列表重试。</string>
+    <string name="upgrade_201_accounts_list_hub">Rust Hub 状态刚变化或请求被中断，请重新展开列表重试。</string>
+    <string name="upgrade_201_accounts_list_unconfirmed">账号操作未获确认，请刷新列表后重试。</string>
 </resources>

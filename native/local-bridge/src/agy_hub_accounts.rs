@@ -15,7 +15,16 @@ const MAX_FILE: u64 = 1024 * 1024;
 const MAX_ACCOUNTS: usize = 256;
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
-fn invalid() -> io::Error { io::Error::other("AGY account storage is unavailable or changed") }
+fn invalid() -> io::Error { io::Error::new(io::ErrorKind::InvalidData, "AGY account storage is unavailable or changed") }
+
+/// Only stable categories leave the account store. Never return the raw filesystem error.
+pub(crate) fn state_storage_error(kind: io::ErrorKind) -> &'static str {
+    match kind {
+        io::ErrorKind::InvalidData => "agy_saved_accounts_format",
+        io::ErrorKind::PermissionDenied => "agy_saved_accounts_permission",
+        _ => "agy_saved_accounts_storage",
+    }
+}
 fn absent(e: &io::Error) -> bool { e.kind() == io::ErrorKind::NotFound }
 fn now() -> i64 { chrono::Utc::now().timestamp_millis() }
 
@@ -296,6 +305,22 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_account_query_reports_only_safe_error_categories() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(".gemini");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join(LIVE), b"invalid fixture").unwrap();
+        let scope = AccountScope::new(dir.path().to_path_buf()).unwrap();
+        let request = Request { generation: 1, action: "state".into(), email: String::new(),
+            save_current: false, force: false, prepare_only: false, expected_account: None, native_signed_in: true };
+        let failure = execute(&scope, &request).unwrap_err();
+        assert_eq!(state_storage_error(failure.kind()), "agy_saved_accounts_format");
+        assert_eq!(state_storage_error(io::ErrorKind::PermissionDenied), "agy_saved_accounts_permission");
+        assert_eq!(state_storage_error(io::ErrorKind::Other), "agy_saved_accounts_storage");
+        assert_eq!(fs::read(root.join(LIVE)).unwrap(), b"invalid fixture");
+    }
+
     #[test]
     fn verified_relogin_refreshes_existing_backup_only_in_its_home() {
         let dir = tempfile::tempdir().unwrap();

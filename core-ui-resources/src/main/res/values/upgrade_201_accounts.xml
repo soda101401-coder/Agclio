@@ -35,4 +35,9 @@
     <string name="upgrade_201_install_agy_then_sign_in">Install agy above, then sign in here with Google.</string>
     <string name="upgrade_201_sign_in_google_button">Sign in with Google</string>
     <string name="upgrade_201_signin_when_antigravity_running">Sign-in is available once Antigravity is running.</string>
+    <string name="upgrade_201_accounts_list_format">AGY account records could not be read due to an unsupported format. No accounts were changed.</string>
+    <string name="upgrade_201_accounts_list_permission">Rust Hub lacks permission to read or update saved account records.</string>
+    <string name="upgrade_201_accounts_list_storage">AGY account records are unavailable. Reopen the list to retry.</string>
+    <string name="upgrade_201_accounts_list_hub">Rust Hub changed state or the request was interrupted. Reopen the list to retry.</string>
+    <string name="upgrade_201_accounts_list_unconfirmed">The account operation could not be confirmed. Refresh the list and try again.</string>
 </resources>

@@ -75,6 +75,15 @@ fun AgyAccountsCard(
     val context = LocalContext.current
     val state by AgyAccounts.state.collectAsState()
     val error by AgyAccounts.error.collectAsState()
+    val listError = when (error) {
+        "agy_saved_accounts_format" -> stringResource(R.string.upgrade_201_accounts_list_format)
+        "agy_saved_accounts_permission" -> stringResource(R.string.upgrade_201_accounts_list_permission)
+        "agy_saved_accounts_storage" -> stringResource(R.string.upgrade_201_accounts_list_storage)
+        "agy_saved_accounts_hub_unavailable", "agy_saved_accounts_interrupted" ->
+            stringResource(R.string.upgrade_201_accounts_list_hub)
+        "Hub account operation not confirmed" -> stringResource(R.string.upgrade_201_accounts_list_unconfirmed)
+        else -> error
+    }
     val busy by AgyAccounts.busy.collectAsState()
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     var ask by remember { mutableStateOf<AccountsAsk?>(null) }
@@ -158,7 +167,10 @@ fun AgyAccountsCard(
             icon = DsRoundedIcons.Account,
             trailingText = st?.accounts?.size?.toString(),
             expanded = expanded,
-            onClick = { expanded = !expanded }
+            onClick = {
+                expanded = !expanded
+                if (expanded) AgyAccounts.refresh()
+            }
         )
         DsExpandableContent(expanded = expanded) {
             Column {
@@ -171,8 +183,8 @@ fun AgyAccountsCard(
                 ) {
                     if (busy) DsActivityIndicator(diameter = 14.dp)
                     when {
-                        st == null && error != null -> {
-                            DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
+                        st == null && listError != null -> {
+                            DsHintBanner(text = listError.orEmpty(), tone = DsStatusTone.DANGER)
                         }
                         st == null -> DsLoadingRow(stringResource(R.string.upgrade_201_loading))
                         !st.supported -> Text(
@@ -240,7 +252,7 @@ fun AgyAccountsCard(
                             if (st.accounts.isEmpty() && !(st.current.signedIn && !st.current.saved)) {
                                 Text(stringResource(R.string.upgrade_201_no_saved_accounts), style = AgclioDesign.typography.rowSubtitle, color = subtle)
                             }
-                            if (error != null) DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
+                            if (listError != null) DsHintBanner(text = listError.orEmpty(), tone = DsStatusTone.DANGER)
                         }
                     }
                 }

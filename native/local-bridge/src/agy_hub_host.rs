@@ -650,38 +650,42 @@ async fn keep_observing(host: &Host, generation: u64, publisher: &watch::Sender<
 
 async fn accounts(State(host): State<Host>, Json(request): Json<agy_hub_accounts::Request>) -> Response {
     let generation = request.generation;
+    let reading = request.action == "state";
     let result = tokio::spawn(async move {
         let _operation = host.operations.lock().await;
         let _auth = request.replaces_live().then(|| host.auth_operation.try_lock()).transpose()
-            .map_err(|_| io::Error::other("Hub authentication operation already active"))?;
-        if *host.shutdown.borrow() { return Err(io::Error::other("Bridge stopping")); }
+            .map_err(|_| "agy_saved_accounts_hub_unavailable")?;
+        if *host.shutdown.borrow() { return Err("agy_saved_accounts_hub_unavailable"); }
         let status = host.manager.status().await.filter(|s| s.generation == generation)
-            .ok_or_else(|| io::Error::other("Hub generation changed"))?;
+            .ok_or_else(|| "agy_saved_accounts_hub_unavailable")?;
         let scope = host.account_scope.lock().await.as_ref()
             .filter(|(id, _, _)| *id == generation).map(|(_, scope, _)| scope.clone())
-            .ok_or_else(|| io::Error::other("Missing account scope"))?;
+            .ok_or_else(|| "agy_saved_accounts_hub_unavailable")?;
         let replace = request.replaces_live() && !request.prepare_only;
         if replace {
             if !matches!(status.phase, HubPhase::Stopped | HubPhase::Exited(_)) {
-                return Err(io::Error::other("Stop Hub before replacing its login"));
+                return Err("agy_saved_accounts_hub_unavailable");
             }
         } else if status.phase != HubPhase::Starting {
-            return Err(io::Error::other("Hub is not running"));
+            return Err("agy_saved_accounts_hub_unavailable");
         }
         let directory = host.directory.clone();
         tokio::task::spawn_blocking(move || {
             let _lease = if replace {
-                let lease = HubLease::acquire(&directory)?;
-                if PrivateHubImage::has_active_marker(&directory)? {
-                    return Err(io::Error::other("Hub cleanup unconfirmed"));
+                let lease = HubLease::acquire(&directory).map_err(|_| "agy_saved_accounts_interrupted")?;
+                if PrivateHubImage::has_active_marker(&directory).map_err(|_| "agy_saved_accounts_interrupted")? {
+                    return Err("agy_saved_accounts_interrupted");
                 }
                 Some(lease)
             } else { None };
             agy_hub_accounts::execute(&scope, &request)
-        }).await.map_err(|_| io::Error::other("Account operation interrupted"))?
+                .map_err(|error| agy_hub_accounts::state_storage_error(error.kind()))
+        }).await.map_err(|_| "agy_saved_accounts_interrupted")?
     }).await;
     match result {
         Ok(Ok(value)) => reply(StatusCode::OK, json!({"success":true,"generation":generation,"result":value})),
+        Ok(Err(code)) if reading => failure(StatusCode::CONFLICT, code),
+        Err(_) if reading => failure(StatusCode::CONFLICT, "agy_saved_accounts_interrupted"),
         _ => failure(StatusCode::CONFLICT, "Hub account operation not confirmed"),
     }
 }
