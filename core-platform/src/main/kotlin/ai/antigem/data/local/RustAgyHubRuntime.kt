@@ -203,13 +203,6 @@ internal object RustAgyHubRuntime {
                     check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare Hub shared directory" }
                     add("--add-dir="+directory.canonicalPath)
                 }
-                // Keep legacy .antigem dirs accessible if they already contain historical files.
-                for (legacyRelative in listOf(".antigem/uploads", ".antigem/memory")) {
-                    val legacy = File(home, legacyRelative)
-                    if (legacy.isDirectory && legacy.canonicalFile.toPath().startsWith(home.toPath())) {
-                        add("--add-dir=" + legacy.canonicalPath)
-                    }
-                }
             }
             // Reuse the same validated glibc loader and syscall shim as ACP.
             // Only the AGY image argument is patched by the Rust host, never ld-linux.

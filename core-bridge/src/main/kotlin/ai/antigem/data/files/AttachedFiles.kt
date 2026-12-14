@@ -29,7 +29,6 @@ object AttachedFiles {
             ?: throw java.io.IOException("附件所属运行环境不可用。")
 
     private const val UPLOADS_MARK = "/.agclio/uploads/"
-    private const val LEGACY_UPLOADS_MARK = "/.antigem/uploads/"
     private const val OCTET = "application/octet-stream"
     private const val ORIGINAL_NOTE = "full-size original of an image attached above"
     internal const val LOCAL_ROOT = "chat_attachments"
@@ -651,21 +650,16 @@ object AttachedFiles {
         reference = true,
     )
 
-    /** True for a copy the app made in [UPLOADS_DIR] (or legacy `.antigem/uploads`), false for the user's own files. */
-    fun isUploadCopy(path: String): Boolean =
-        path.contains(UPLOADS_MARK) || path.contains(LEGACY_UPLOADS_MARK)
+    /** True for a copy the app made in [UPLOADS_DIR] (deleted with its chat), false for the user's own files. */
+    fun isUploadCopy(path: String): Boolean = path.contains(UPLOADS_MARK)
 
     /** The copy's own folder (`…/uploads/<id>`), or null for anything that is not a copy. */
     fun uploadFolderOf(path: String): String? {
-        val mark = when {
-            path.contains(UPLOADS_MARK) -> UPLOADS_MARK
-            path.contains(LEGACY_UPLOADS_MARK) -> LEGACY_UPLOADS_MARK
-            else -> return null
-        }
-        val rest = path.substringAfter(mark)
+        if (!isUploadCopy(path)) return null
+        val rest = path.substringAfter(UPLOADS_MARK)
         val id = rest.substringBefore('/')
         if (id.isBlank() || id == rest) return null
-        return path.substringBefore(mark) + mark + id
+        return path.substringBefore(UPLOADS_MARK) + UPLOADS_MARK + id
     }
 
     fun mimeOf(name: String): String {
