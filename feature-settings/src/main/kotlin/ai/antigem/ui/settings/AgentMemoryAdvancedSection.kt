@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
@@ -43,6 +44,7 @@ internal fun AgentMemoryAdvancedSection(
     onPublishProject: (String) -> Unit
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val resources = LocalResources.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val acpPreferences = remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context) }
     val autoInjectMemoryMcp by acpPreferences.memoryMcpAutoInjectState.collectAsState()
@@ -127,7 +129,7 @@ internal fun AgentMemoryAdvancedSection(
 
                 DsExpandableContent(expanded = extractMode == "opencode") {
                     Column(Modifier.padding(top = 10.dp)) {
-                        Text("免填 API Key，直接复用内置 OpenCode CLI 免费模型", style = AgclioDesign.typography.rowSubtitle, color = muted)
+                        Text(stringResource(R.string.agclio_memory_advanced_opencode_no_key), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             AgentMemory.OPENCODE_FREE_MODELS.forEach { (id, label) ->
@@ -144,17 +146,17 @@ internal fun AgentMemoryAdvancedSection(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("限流时自动切换备选模型", style = AgclioDesign.typography.rowTitle)
-                                Text("首选繁忙或限流时自动尝试 Big Pickle 等备选免费模型", style = AgclioDesign.typography.rowSubtitle, color = muted)
+                                Text(stringResource(R.string.agclio_memory_advanced_fallback), style = AgclioDesign.typography.rowTitle)
+                                Text(stringResource(R.string.agclio_memory_advanced_fallback_detail), style = AgclioDesign.typography.rowSubtitle, color = muted)
                             }
                             Spacer(Modifier.width(8.dp))
                             DsSwitch(checked = opencodeFallback, onCheckedChange = { AgentMemory.setOpencodeFallback(it) })
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text("提炼频率", style = AgclioDesign.typography.rowSubtitle, color = muted)
+                        Text(stringResource(R.string.agclio_memory_advanced_extract_interval), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(1 to "每轮", 3 to "每 3 轮", 5 to "每 5 轮").forEach { (n, label) ->
+                            listOf(1 to stringResource(R.string.agclio_memory_advanced_every_turn), 3 to stringResource(R.string.agclio_memory_advanced_three_turns), 5 to stringResource(R.string.agclio_memory_advanced_five_turns)).forEach { (n, label) ->
                                 ai.antigem.ui.designsystem.DsPresetChip(
                                     label = label,
                                     selected = extractInterval == n,
@@ -164,7 +166,7 @@ internal fun AgentMemoryAdvancedSection(
                         }
                         Spacer(Modifier.height(10.dp))
                         DsButton(
-                            text = if (testingExtract) "测试中…" else "测试 OpenCode 连接",
+                            text = if (testingExtract) stringResource(R.string.agclio_memory_advanced_testing) else stringResource(R.string.agclio_memory_advanced_opencode_test),
                             enabled = !testingExtract,
                             kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
@@ -175,7 +177,7 @@ internal fun AgentMemoryAdvancedSection(
                                     val r = ai.antigem.data.memory.MemoryAutoExtractor.testConnection()
                                     testExtractResult = r.fold(
                                         onSuccess = { true to it },
-                                        onFailure = { false to (it.message ?: "连接失败") }
+                                        onFailure = { false to (it.message ?: resources.getString(R.string.agclio_memory_advanced_connection_failed)) }
                                     )
                                     testingExtract = false
                                 }
@@ -199,7 +201,7 @@ internal fun AgentMemoryAdvancedSection(
 
                 DsExpandableContent(expanded = extractMode == "local") {
                     Text(
-                        text = "端侧 GPU 本地模型接口已预留（后续可按需接入 LiteRT-LM），当前自动回退至基础记忆模式。",
+                        text = stringResource(R.string.agclio_memory_advanced_local_gpu),
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
@@ -208,7 +210,7 @@ internal fun AgentMemoryAdvancedSection(
 
                 DsExpandableContent(expanded = extractMode == "cloud") {
                     Column(Modifier.padding(top = 10.dp)) {
-                        Text("选择一个免费或低价预设，填好 API Key 即可使用", style = AgclioDesign.typography.rowSubtitle, color = muted)
+                        Text(stringResource(R.string.agclio_memory_advanced_presets), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf(
@@ -216,8 +218,8 @@ internal fun AgentMemoryAdvancedSection(
                                 Triple("Gemini 3.5 Flash-Lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"),
                                 Triple("智谱 GLM-4.7-Flash", "https://open.bigmodel.cn/api/paas/v4", "glm-4.7-flash"),
                                 Triple("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
-                                Triple("Groq 免费", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
-                                Triple("OpenRouter 免费", "https://openrouter.ai/api/v1", "google/gemma-4-31b-it:free")
+                                Triple(stringResource(R.string.agclio_memory_advanced_groq_free), "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
+                                Triple(stringResource(R.string.agclio_memory_advanced_openrouter_free), "https://openrouter.ai/api/v1", "google/gemma-4-31b-it:free")
                             ).forEach { (title, url, model) ->
                                 ai.antigem.ui.designsystem.DsPresetChip(
                                     label = title,
@@ -242,10 +244,10 @@ internal fun AgentMemoryAdvancedSection(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(10.dp))
-                        Text("提炼频率", style = AgclioDesign.typography.rowSubtitle, color = muted)
+                        Text(stringResource(R.string.agclio_memory_advanced_extract_interval), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(1 to "每轮", 3 to "每 3 轮", 5 to "每 5 轮").forEach { (n, label) ->
+                            listOf(1 to stringResource(R.string.agclio_memory_advanced_every_turn), 3 to stringResource(R.string.agclio_memory_advanced_three_turns), 5 to stringResource(R.string.agclio_memory_advanced_five_turns)).forEach { (n, label) ->
                                 ai.antigem.ui.designsystem.DsPresetChip(
                                     label = label,
                                     selected = extractInterval == n,
@@ -255,7 +257,7 @@ internal fun AgentMemoryAdvancedSection(
                         }
                         Spacer(Modifier.height(8.dp))
                         DsDisclosureHeader(
-                            title = "自定义接口地址与模型名",
+                            title = stringResource(R.string.agclio_memory_advanced_custom_endpoint),
                             summary = extractModel.ifBlank { null },
                             expanded = showCustomCloudEndpoint,
                             onToggle = { showCustomCloudEndpoint = !showCustomCloudEndpoint },
@@ -265,12 +267,12 @@ internal fun AgentMemoryAdvancedSection(
                             Column(Modifier.padding(top = 6.dp)) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     ai.antigem.ui.designsystem.DsPresetChip(
-                                        label = "OpenAI 兼容",
+                                        label = stringResource(R.string.agclio_memory_advanced_openai_compatible),
                                         selected = extractFormat == "openai",
                                         onClick = { AgentMemory.setExtractFormat("openai") }
                                     )
                                     ai.antigem.ui.designsystem.DsPresetChip(
-                                        label = "Anthropic 兼容",
+                                        label = stringResource(R.string.agclio_memory_advanced_anthropic_compatible),
                                         selected = extractFormat == "anthropic",
                                         onClick = { AgentMemory.setExtractFormat("anthropic") }
                                     )
@@ -289,7 +291,7 @@ internal fun AgentMemoryAdvancedSection(
                                     value = extractModel,
                                     onValueChange = { AgentMemory.setExtractModel(it) },
                                     singleLine = true,
-                                    label = "模型名称",
+                                    label = stringResource(R.string.agclio_memory_advanced_model_name),
                                     placeholder = if (extractFormat == "anthropic") "claude-haiku-4-5" else "gemini-4-hydrogen / glm-4.7-flash",
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -297,7 +299,7 @@ internal fun AgentMemoryAdvancedSection(
                         }
                         Spacer(Modifier.height(10.dp))
                         DsButton(
-                            text = if (testingExtract) "测试中…" else "测试连接",
+                            text = if (testingExtract) stringResource(R.string.agclio_memory_advanced_testing) else stringResource(R.string.agclio_memory_advanced_test_connection),
                             enabled = !testingExtract,
                             kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
@@ -308,7 +310,7 @@ internal fun AgentMemoryAdvancedSection(
                                     val r = ai.antigem.data.memory.MemoryAutoExtractor.testConnection()
                                     testExtractResult = r.fold(
                                         onSuccess = { true to it },
-                                        onFailure = { false to (it.message ?: "连接失败") }
+                                        onFailure = { false to (it.message ?: resources.getString(R.string.agclio_memory_advanced_connection_failed)) }
                                     )
                                     testingExtract = false
                                 }
@@ -332,12 +334,12 @@ internal fun AgentMemoryAdvancedSection(
 
                 // --- Index Limit, MCP & Native Memory ---
                 Spacer(Modifier.height(16.dp))
-                Text("新对话索引上限（按需记忆条数）", style = AgclioDesign.typography.rowSubtitle, color = muted)
+                Text(stringResource(R.string.agclio_memory_advanced_memory_limit), style = AgclioDesign.typography.rowSubtitle, color = muted)
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(5, 10, 20, 30).forEach { limit ->
                         ai.antigem.ui.designsystem.DsPresetChip(
-                            label = "${limit} 条",
+                            label = stringResource(R.string.agclio_memory_advanced_entries_count, limit),
                             selected = memLimit == limit,
                             onClick = { AgentMemory.setListLimit(limit) }
                         )
@@ -354,7 +356,7 @@ internal fun AgentMemoryAdvancedSection(
                     title = stringResource(R.string.agent_memory_screen_mcp_auto_attach),
                     subtitle = when {
                         remoteEndpoint -> stringResource(R.string.agent_memory_screen_mcp_remote_unavailable)
-                        !memEnabled -> "总开关已关闭，所有模型已暂停自动挂载共享记忆 MCP。"
+                        !memEnabled -> stringResource(R.string.agclio_memory_advanced_memory_mcp_paused)
                         else -> stringResource(R.string.agent_memory_screen_mcp_local_description)
                     },
                     icon = DsRoundedIcons.Hub,
@@ -387,8 +389,8 @@ internal fun AgentMemoryAdvancedSection(
                 }
                 if (onOpenClaudeMemory != null) {
                     DsSettingsRow(
-                        title = "Claude Code 原生记忆",
-                        subtitle = "查看原生指令、自动记忆及复制到公共项目记忆",
+                        title = stringResource(R.string.agclio_memory_advanced_claude_native_title),
+                        subtitle = stringResource(R.string.agclio_memory_advanced_claude_native_detail),
                         icon = DsRoundedIcons.Memory,
                         showChevron = true,
                         onClick = onOpenClaudeMemory
@@ -396,8 +398,8 @@ internal fun AgentMemoryAdvancedSection(
                 }
                 if (onOpenCodexMemory != null) {
                     DsSettingsRow(
-                        title = "Codex 原生记忆",
-                        subtitle = "原生记忆状态与当前会话摘要",
+                        title = stringResource(R.string.agclio_memory_advanced_codex_native_title),
+                        subtitle = stringResource(R.string.agclio_memory_advanced_codex_native_detail),
                         icon = DsRoundedIcons.Memory,
                         showChevron = true,
                         onClick = onOpenCodexMemory
@@ -406,15 +408,15 @@ internal fun AgentMemoryAdvancedSection(
                 if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
                     !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !loading && loadError == null) {
                     DsSettingsRow(
-                        title = "全局知识分发",
-                        subtitle = "选择记忆，按 Agent 发布原生索引",
+                        title = stringResource(R.string.agclio_memory_advanced_global_distribution),
+                        subtitle = stringResource(R.string.agclio_memory_advanced_global_distribution_detail),
                         icon = DsRoundedIcons.Memory,
                         showChevron = true,
                         onClick = { onPublishProject("") }
                     )
                     knownProjects.forEach { project ->
                         DsSettingsRow(
-                            title = "项目分发：$project",
+                            title = stringResource(R.string.agclio_memory_advanced_project_distribution, project),
                             icon = DsRoundedIcons.Memory,
                             showChevron = true,
                             onClick = { onPublishProject(project) }

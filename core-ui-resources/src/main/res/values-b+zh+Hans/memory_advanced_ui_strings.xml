@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_memory_advanced_opencode_no_key">免填 API Key，直接复用内置 OpenCode CLI 免费模型</string>
+    <string name="agclio_memory_advanced_fallback">限流时自动切换备选模型</string>
+    <string name="agclio_memory_advanced_fallback_detail">首选繁忙或限流时自动尝试 Big Pickle 等备选免费模型</string>
+    <string name="agclio_memory_advanced_extract_interval">提炼频率</string>
+    <string name="agclio_memory_advanced_every_turn">每轮</string>
+    <string name="agclio_memory_advanced_three_turns">每 3 轮</string>
+    <string name="agclio_memory_advanced_five_turns">每 5 轮</string>
+    <string name="agclio_memory_advanced_testing">测试中…</string>
+    <string name="agclio_memory_advanced_opencode_test">测试 OpenCode 连接</string>
+    <string name="agclio_memory_advanced_local_gpu">端侧 GPU 本地模型接口已预留（后续可按需接入 LiteRT-LM），当前自动回退至基础记忆模式。</string>
+    <string name="agclio_memory_advanced_presets">选择一个免费或低价预设，填好 API Key 即可使用</string>
+    <string name="agclio_memory_advanced_groq_free">Groq 免费</string>
+    <string name="agclio_memory_advanced_openrouter_free">OpenRouter 免费</string>
+    <string name="agclio_memory_advanced_custom_endpoint">自定义接口地址与模型名</string>
+    <string name="agclio_memory_advanced_openai_compatible">OpenAI 兼容</string>
+    <string name="agclio_memory_advanced_anthropic_compatible">Anthropic 兼容</string>
+    <string name="agclio_memory_advanced_model_name">模型名称</string>
+    <string name="agclio_memory_advanced_test_connection">测试连接</string>
+    <string name="agclio_memory_advanced_memory_limit">新对话索引上限（按需记忆条数）</string>
+    <string name="agclio_memory_advanced_memory_mcp_paused">总开关已关闭，所有模型已暂停自动挂载共享记忆 MCP。</string>
+    <string name="agclio_memory_advanced_claude_native_title">Claude Code 原生记忆</string>
+    <string name="agclio_memory_advanced_claude_native_detail">查看原生指令、自动记忆及复制到公共项目记忆</string>
+    <string name="agclio_memory_advanced_codex_native_title">Codex 原生记忆</string>
+    <string name="agclio_memory_advanced_codex_native_detail">原生记忆状态与当前会话摘要</string>
+    <string name="agclio_memory_advanced_global_distribution">全局知识分发</string>
+    <string name="agclio_memory_advanced_global_distribution_detail">选择记忆，按 Agent 发布原生索引</string>
+    <string name="agclio_memory_advanced_connection_failed">连接失败</string>
+    <string name="agclio_memory_advanced_entries_count">%1$d 条</string>
+    <string name="agclio_memory_advanced_project_distribution">项目分发：%1$s</string>
+</resources>

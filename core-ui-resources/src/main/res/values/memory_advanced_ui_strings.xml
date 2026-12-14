@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_memory_advanced_opencode_no_key">Use the built-in OpenCode CLI\'s free models without an API key.</string>
+    <string name="agclio_memory_advanced_fallback">Switch to a fallback when rate-limited</string>
+    <string name="agclio_memory_advanced_fallback_detail">Try a fallback free model such as Big Pickle if the first choice is busy or rate-limited.</string>
+    <string name="agclio_memory_advanced_extract_interval">Extraction frequency</string>
+    <string name="agclio_memory_advanced_every_turn">Every turn</string>
+    <string name="agclio_memory_advanced_three_turns">Every 3 turns</string>
+    <string name="agclio_memory_advanced_five_turns">Every 5 turns</string>
+    <string name="agclio_memory_advanced_testing">Testing…</string>
+    <string name="agclio_memory_advanced_opencode_test">Test OpenCode connection</string>
+    <string name="agclio_memory_advanced_local_gpu">The on-device GPU model interface is reserved for a future integration such as LiteRT-LM. The app currently falls back to basic memory mode.</string>
+    <string name="agclio_memory_advanced_presets">Choose a free or low-cost preset and enter an API key.</string>
+    <string name="agclio_memory_advanced_groq_free">Groq (free)</string>
+    <string name="agclio_memory_advanced_openrouter_free">OpenRouter (free)</string>
+    <string name="agclio_memory_advanced_custom_endpoint">Custom API endpoint and model</string>
+    <string name="agclio_memory_advanced_openai_compatible">OpenAI-compatible</string>
+    <string name="agclio_memory_advanced_anthropic_compatible">Anthropic-compatible</string>
+    <string name="agclio_memory_advanced_model_name">Model name</string>
+    <string name="agclio_memory_advanced_test_connection">Test connection</string>
+    <string name="agclio_memory_advanced_memory_limit">New conversation index limit (on-demand memories)</string>
+    <string name="agclio_memory_advanced_memory_mcp_paused">The main switch is off. Automatic shared memory MCP attachment is paused for all models.</string>
+    <string name="agclio_memory_advanced_claude_native_title">Claude Code native memory</string>
+    <string name="agclio_memory_advanced_claude_native_detail">View native instructions and auto memory, or copy them into shared project memory.</string>
+    <string name="agclio_memory_advanced_codex_native_title">Codex native memory</string>
+    <string name="agclio_memory_advanced_codex_native_detail">Native memory status and current conversation summary</string>
+    <string name="agclio_memory_advanced_global_distribution">Global knowledge distribution</string>
+    <string name="agclio_memory_advanced_global_distribution_detail">Select memories and publish native indexes by agent.</string>
+    <string name="agclio_memory_advanced_connection_failed">Connection failed</string>
+    <string name="agclio_memory_advanced_entries_count">Items: %1$d</string>
+    <string name="agclio_memory_advanced_project_distribution">Project distribution: %1$s</string>
+</resources>
