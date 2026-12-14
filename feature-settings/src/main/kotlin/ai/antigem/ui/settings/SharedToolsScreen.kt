@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -223,12 +222,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
         groups.forEach { (label, tools) ->
             DsSectionHeader(stringResource(label))
             if (label == R.string.shared_tools_android) {
-                var showSdkNote by remember { mutableStateOf(false) }
-                DsDisclosureHeader(title = resources.getString(R.string.agclio_shared_tool_ui_sdk_note), expanded = showSdkNote, onToggle = { showSdkNote = !showSdkNote }, compact = true)
-                DsExpandableContent(expanded = showSdkNote) {
-                    Text(stringResource(R.string.shared_tools_android_note), style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 val sdk = sdkStatus
                 val missing = sdk?.missing.orEmpty()
                 val canImportSdk = SharedTools.canImportAndroidSdk(context, runtime.id)
@@ -332,38 +325,12 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(
+                            Text(
+                                text = tool.title,
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = tool.title,
-                                    style = AgclioDesign.typography.rowTitle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (readyInEnv || (version != null && !needsEnvImport)) {
-                                        Box(
-                                            Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(QuotaGreen)
-                                        )
-                                    }
-                                    Text(
-                                        text = metaLine,
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                                style = AgclioDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -511,6 +478,23 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             }
                         }
 
+                        if (!busy) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (readyInEnv || (version != null && !needsEnvImport)) {
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(QuotaGreen))
+                                }
+                                Text(
+                                    text = metaLine,
+                                    modifier = Modifier.weight(1f),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         if (busy) {
                             val barModifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm)
                             ComponentTransferProgress(
@@ -551,6 +535,16 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         }
                     }
             }
+        }
+        var showSdkGuide by remember { mutableStateOf(false) }
+        DsDisclosureHeader(
+            title = stringResource(R.string.agclio_shared_tool_ui_sdk_note),
+            expanded = showSdkGuide,
+            onToggle = { showSdkGuide = !showSdkGuide },
+            compact = true,
+        )
+        DsExpandableContent(expanded = showSdkGuide) {
+            SettingsSectionFooter(text = stringResource(R.string.shared_tools_android_note))
         }
     }
 }
@@ -685,7 +679,6 @@ private fun CliRepositoryImportSection(
         Column {
             DsSettingsRow(
                 title = tool.title,
-                subtitle = subtitle,
                 leading = {
                     if (mark != null) ai.antigem.ui.components.BrandLogo(mark, size = 24.dp)
                     else androidx.compose.material3.Icon(DsRoundedIcons.Terminal, contentDescription = null,
@@ -724,16 +717,23 @@ private fun CliRepositoryImportSection(
                     )
                 },
             )
+            val statusModifier = Modifier.fillMaxWidth()
+                .padding(horizontal = SettingsDesign.PageGutter)
+                .padding(bottom = AgclioDesign.spacing.sm)
             if (running) {
-                val barModifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = SettingsDesign.PageGutter)
-                    .padding(bottom = AgclioDesign.spacing.sm)
                 ComponentTransferProgress(
                     label = subtitle,
-                    modifier = barModifier,
+                    modifier = statusModifier,
                     downloaded = downloaded,
                     total = total,
                     processingLabel = if (extracting) stringResource(R.string.component_transfer_unpacking) else null
+                )
+            } else {
+                Text(
+                    text = subtitle,
+                    modifier = statusModifier,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

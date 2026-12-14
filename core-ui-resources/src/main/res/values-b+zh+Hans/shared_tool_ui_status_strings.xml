@@ -5,9 +5,9 @@
     <string name="agclio_shared_tool_ui_remove_environment">将卸载当前环境中的 %1$s（包括离线便携副本或原生软件包），之后随时可重新安装。</string>
     <string name="agclio_shared_tool_ui_remove_store">将停用挂载并永久删除已下载的 %1$s 文件%2$s，之后随时可重新安装。</string>
     <string name="agclio_shared_tool_ui_uninstall">卸载并删除</string>
-    <string name="agclio_shared_tool_ui_sdk_note">Android SDK / NDK 说明</string>
+    <string name="agclio_shared_tool_ui_sdk_note">Android SDK 指南</string>
     <string name="agclio_shared_tool_ui_sdk_import">离线导入 Android SDK</string>
-    <string name="agclio_shared_tool_ui_sdk_import_detail">独立安装到当前 Linux 环境，包含已下载的 SDK / NDK 组件</string>
+    <string name="agclio_shared_tool_ui_sdk_import_detail">导入已下载的 SDK 和 NDK 文件。</string>
     <string name="agclio_shared_tool_ui_sdk_installed">当前环境独立安装</string>
     <string name="agclio_shared_tool_ui_sdk_prepared">仓库已就绪，请导入当前环境</string>
     <string name="agclio_shared_tool_ui_installed">已安装</string>
@@ -36,8 +36,8 @@
     <string name="agclio_shared_tool_ui_success">成功</string>
     <string name="agclio_shared_tool_ui_failure">失败</string>
     <string name="agclio_shared_tool_ui_uninstall_title">卸载并删除 %1$s</string>
-    <string name="agclio_shared_tool_ui_offline_import_into">一键离线导入到 %1$s</string>
-    <string name="agclio_shared_tool_ui_offline_import_detail">%1$d 个工具已在公共仓库就绪，可直接导入当前环境，无需重新下载</string>
+    <string name="agclio_shared_tool_ui_offline_import_into">导入到 %1$s</string>
+    <string name="agclio_shared_tool_ui_offline_import_detail">%1$d 个工具已就绪，无需重新下载。</string>
     <string name="agclio_shared_tool_ui_store_not_imported">仓库已有 %1$s · 未导入当前环境</string>
     <string name="agclio_shared_tool_ui_checking_version">%1$s · 检查中…</string>
     <string name="agclio_shared_tool_ui_failed_version">%1$s · 检查失败</string>
