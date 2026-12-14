@@ -1,56 +1,30 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsCircleIconButton
-import ai.antigem.ui.designsystem.DsFullScreenDialog
-import ai.antigem.ui.designsystem.DsPageFrame
-import ai.antigem.ui.designsystem.DsTopBar
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsSegmentedContent
-import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
-import androidx.compose.ui.res.stringResource
-import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
+import ai.antigem.theme.isAppInDarkTheme
 import android.widget.ImageView
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import ai.antigem.theme.isAppInDarkTheme
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.ZoomIn
-import androidx.compose.material.icons.outlined.ZoomOut
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.*
-import androidx.compose.ui.viewinterop.AndroidView
-import ru.noties.jlatexmath.JLatexMathDrawable
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.theme.QuotaGreen
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.delay
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.viewinterop.AndroidView
+import ru.noties.jlatexmath.JLatexMathDrawable
 
 private data class MathCacheKey(
     val latex: String,
@@ -146,280 +120,6 @@ fun NativeMathView(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-        }
-    }
-}
-
-/**
- * Interactive Mermaid Diagram Renderer:
- * Supports Flowcharts, Sequence Diagrams, Class Diagrams, State Diagrams, ER diagrams, Mindmaps, Git graphs.
- * Features Diagram / Code tabs and copy support.
- */
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun MermaidDiagramView(
-    code: String,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val isDark = isAppInDarkTheme()
-    var selectedTab by remember { mutableStateOf(0) } // 0 = Diagram, 1 = Code
-    var isCopied by remember { mutableStateOf(false) }
-    var isFullscreen by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isCopied) {
-        if (isCopied) {
-            delay(2500)
-            isCopied = false
-        }
-    }
-
-    // the bundled copy when installed and switched on (Settings → STEM & diagrams), else the CDN
-    remember { ai.antigem.data.render.RenderBundle.init(context) }
-    val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsState()
-    val mermaidSrc = if (ai.antigem.data.render.RenderComponent.MERMAID in renderActive)
-        "${ai.antigem.data.render.RenderBundle.BASE_URL}mermaid/mermaid.min.js"
-    else ai.antigem.data.render.RenderBundle.MERMAID_CDN
-    val htmlContent = remember(code, isDark, mermaidSrc) {
-        mermaidDocument(code, isDark, mermaidSrc)
-    }
-
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Header Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Branch,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(DsRoundedIcons.messageSize)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.markdown_content_mermaid_diagram),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-
-                MermaidViewSelector(
-                    selected = selectedTab,
-                    onSelect = { selectedTab = it }
-                )
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                DsIconButton(
-                    icon = if (isCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
-                    label = stringResource(if (isCopied) R.string.code_block_copied else R.string.copy_text),
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = ClipData.newPlainText("Mermaid Diagram", code)
-                        clipboard.setPrimaryClip(clip)
-                        isCopied = true
-                        AppToastHelper.showToast(context.getString(R.string.markdown_content_diagram_copied), ChatToastType.SUCCESS)
-                    },
-                    modifier = Modifier.size(28.dp),
-                    tint = if (isCopied) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                    iconSize = DsRoundedIcons.messageSize
-                )
-
-                Spacer(modifier = Modifier.width(2.dp))
-
-                DsIconButton(
-                    icon = DsRoundedIcons.Fullscreen,
-                    label = stringResource(R.string.code_block_fullscreen),
-                    onClick = { isFullscreen = true },
-                    modifier = Modifier.size(28.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    iconSize = DsRoundedIcons.messageSize
-                )
-            }
-
-            // Body: Visual Diagram vs Raw Code
-            DsSegmentedContent(
-                selected = selectedTab,
-                indexOf = { it },
-                modifier = Modifier.fillMaxWidth(),
-                label = "mermaid_inline_tab"
-            ) { tab ->
-                if (tab == 0) {
-                    MermaidCanvas(htmlContent)
-                } else {
-                    MermaidSource(code, Modifier.fillMaxWidth())
-                }
-            }
-        }
-    }
-
-    if (isFullscreen) {
-        MermaidFullscreenDialog(
-            code = code,
-            htmlContent = htmlContent,
-            onDismiss = { isFullscreen = false }
-        )
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun MermaidFullscreenDialog(
-    code: String,
-    htmlContent: String,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    var selectedTab by remember { mutableStateOf(0) }
-    var isCopied by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<android.webkit.WebView?>(null) }
-
-    LaunchedEffect(isCopied) {
-        if (isCopied) {
-            delay(2500)
-            isCopied = false
-        }
-    }
-
-    DsFullScreenDialog(
-        onDismissRequest = onDismiss,
-        systemBarSurfaceColor = MaterialTheme.colorScheme.background
-    ) {
-        // ui-native: WebView/canvas surface must not be obscured by overlaid top bar
-        DsPageFrame(
-            containerColor = MaterialTheme.colorScheme.background,
-            overlayHeader = false,
-            header = {
-                DsTopBar(
-                    title = stringResource(R.string.markdown_content_mermaid_diagram_2),
-                    navigationIcon = DsRoundedIcons.Close,
-                    navigationDescription = stringResource(R.string.accounts_ui_close),
-                    onNavigateBack = onDismiss,
-                    containerColor = MaterialTheme.colorScheme.background,
-                    actions = {
-                        MermaidViewSelector(
-                            selected = selectedTab,
-                            onSelect = { selectedTab = it }
-                        )
-                        if (selectedTab == 0) {
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.ZoomOut,
-                                contentDescription = stringResource(R.string.markdown_content_zoom_out),
-                                onClick = { webViewRef?.zoomOut() }
-                            )
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.ZoomIn,
-                                contentDescription = stringResource(R.string.markdown_content_zoom_in),
-                                onClick = { webViewRef?.zoomIn() }
-                            )
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.Refresh,
-                                contentDescription = stringResource(R.string.full_screen_image_dialog_reset_zoom),
-                                onClick = {
-                                    webViewRef?.loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
-                                }
-                            )
-                        }
-                        DsCircleIconButton(
-                            icon = if (isCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
-                            contentDescription = stringResource(if (isCopied) R.string.code_block_copied else R.string.copy_text),
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("Mermaid Diagram", code)
-                                clipboard.setPrimaryClip(clip)
-                                isCopied = true
-                                AppToastHelper.showToast(context.getString(R.string.markdown_content_diagram_copied), ChatToastType.SUCCESS)
-                            },
-                            contentColor = if (isCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                )
-            }
-        ) {
-            // Fullscreen Content
-            DsSegmentedContent(
-                selected = selectedTab,
-                indexOf = { it },
-                modifier = Modifier.fillMaxSize(),
-                label = "mermaid_fullscreen_tab"
-            ) { tab ->
-            if (tab == 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            ChatWebViewCache.ensureWholeDocumentDrawEnabled()
-                            android.webkit.WebView(ctx).apply {
-                                layoutParams = android.view.ViewGroup.LayoutParams(
-                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                                isVerticalScrollBarEnabled = true
-                                isHorizontalScrollBarEnabled = true
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
-                                settings.setSupportZoom(true)
-                                settings.builtInZoomControls = true
-                                settings.displayZoomControls = false
-                                webViewClient = ai.antigem.data.render.RenderBundle.webViewClient(allowNetwork = true)
-                                webViewRef = this
-                                tag = htmlContent
-                                loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
-                            }
-                        },
-                        update = { webView ->
-                            webViewRef = webView
-                            if (webView.tag != htmlContent) {
-                                webView.tag = htmlContent
-                                webView.loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            } else {
-                MermaidSource(code, Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
-            }
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun MermaidSource(code: String, modifier: Modifier) {
-    Box(
-        modifier.background(ai.antigem.theme.AppColors.codeBg)
-            .horizontalScroll(rememberScrollState())
-            .padding(14.dp)
-    ) {
-        SelectionContainer {
-            Text(
-                text = code,
-                color = ai.antigem.theme.AppColors.codeText,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.5.sp,
-                lineHeight = 20.sp,
-                softWrap = false
-            )
         }
     }
 }
@@ -547,25 +247,4 @@ fun formatLatexToNativeMath(rawLatex: String): String {
     }
 
     return text.trim()
-}
-
-/**
- * Expandable <details><summary> component with animated rotation and embedded markdown content.
- */
-@Composable
-private fun MermaidViewSelector(selected: Int, onSelect: (Int) -> Unit) {
-    DsSlidingSelector(
-        options = listOf(
-            DsSegmentOption(0, stringResource(R.string.markdown_content_diagram)),
-            DsSegmentOption(1, stringResource(R.string.code_block_code))
-        ),
-        selected = selected,
-        onSelect = onSelect,
-        border = null,
-        indicatorBorderColor = Color.Transparent,
-        contentPadding = PaddingValues(2.dp),
-        itemSpacing = 2.dp,
-        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        textStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp)
-    )
 }
