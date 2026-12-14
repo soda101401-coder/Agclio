@@ -219,6 +219,18 @@ fun openCodeStatusEntry(
     }
 }
 
+internal fun codexStatusLabelRes(state: CodexState): Int = when (state) {
+    CodexState.CHECKING -> R.string.bridge_ui_checking
+    CodexState.READY -> R.string.main_ui_ready
+    CodexState.SIGNED_OUT -> R.string.main_ui_not_signed_in
+    CodexState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed
+    CodexState.DISABLED -> R.string.main_ui_turned_off_on_the_server
+    CodexState.OUTDATED -> R.string.main_ui_server_update_needed
+    CodexState.INACTIVE -> R.string.main_ui_not_running
+    CodexState.OFFLINE -> R.string.main_ui_server_offline
+    CodexState.ERROR -> R.string.markdown_content_error
+}
+
 @Composable
 fun codexStatusEntry(
     state: ai.antigem.data.agent.codex.CodexState,
@@ -235,17 +247,7 @@ fun codexStatusEntry(
     if (serverRestarting) {
         return AgentStatusEntry(AgentKind.CODEX, stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
     }
-    val label = stringResource(when (state) {
-            CodexState.CHECKING -> R.string.bridge_ui_checking
-            CodexState.READY -> R.string.main_ui_ready
-            CodexState.SIGNED_OUT -> R.string.main_ui_not_signed_in
-            CodexState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed
-            CodexState.DISABLED -> R.string.main_ui_turned_off_on_the_server
-            CodexState.OUTDATED -> R.string.main_ui_server_update_needed
-            CodexState.INACTIVE -> R.string.main_ui_not_running
-            CodexState.OFFLINE -> R.string.main_ui_server_offline
-            CodexState.ERROR -> R.string.markdown_content_error
-        })
+    val label = stringResource(codexStatusLabelRes(state))
     fun entry(detail: String? = null, action: AgentStatusAction? = null, secondaryAction: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.CODEX, label, color, detail, action,
         pending = state == CodexState.CHECKING,
@@ -253,7 +255,7 @@ fun codexStatusEntry(
         isSignedOut = state == CodexState.SIGNED_OUT,
         secondaryAction = secondaryAction
     )
-    val settingsAction = onOpenSettings?.let { AgentStatusAction("前往配置", it) }
+    val settingsAction = onOpenSettings?.let { AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), it) }
     return when (state) {
         CodexState.CHECKING -> entry(stringResource(R.string.main_ui_starting_waiting_for_the_server))
         CodexState.READY -> entry(

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Logout
 import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.ui.agents.agentStatusColor
+import ai.antigem.ui.agents.codexStatusLabelRes
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
@@ -28,6 +29,7 @@ import ai.antigem.ui.designsystem.SettingsRowList
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -126,21 +128,21 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, header: (@Compo
         header = header,
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
-            "权限与扩展"
+            stringResource(R.string.agclio_codex_settings_permissions_extensions)
         ),
         groups = listOf(
             listOf(
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
-                    if (state == CodexState.READY && account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
+                    if (state == CodexState.READY && account != null) account?.plan?.replaceFirstChar { it.uppercase() } ?: stringResource(R.string.agent_secondary_signed_in) else stringResource(codexStatusLabelRes(state)),
                     agentStatusColor(state)),
-                row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
+                row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { stringResource(R.string.codex_settings_screen_used, it.usedPercent.toInt().toString()) }),
                 row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
-                    if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
+                    if (state == CodexState.NOT_INSTALLED) stringResource(codexStatusLabelRes(state)) else status?.version ?: stringResource(codexStatusLabelRes(state)),
                     agentStatusColor(state))
             ),
             listOf(
                 row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security),
-                row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
+                row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agclio_codex_settings_mcp_count, it, it) }),
                 row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
                 row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(CodexSettingsPage.MEMORY, DsRoundedIcons.Memory)
@@ -274,7 +276,7 @@ fun CodexSettingsScreen(
                 status = if (state == CodexState.READY && account != null) {
                     listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }).joinToString(" · ")
                         .ifBlank { stringResource(R.string.agent_secondary_signed_in) }
-                } else state.label,
+                } else stringResource(codexStatusLabelRes(state)),
                 statusColor = agentStatusColor(state)
             )
             val l = login
@@ -371,12 +373,11 @@ fun CodexSettingsScreen(
             ai.antigem.ui.designsystem.DsDangerRow(
                 label = stringResource(R.string.accounts_ui_sign_out),
                 icon = DsRoundedIcons.Logout,
-                detail = "需确认",
                 onClick = { confirmSignOut = true },
             )
             if (confirmSignOut) DsConfirmDialog(
                 title = stringResource(R.string.accounts_ui_sign_out),
-                message = "退出后需要重新登录 ChatGPT 账号才能继续使用 Codex。",
+                message = stringResource(R.string.agclio_codex_settings_sign_out_warning),
                 confirmLabel = stringResource(R.string.accounts_ui_sign_out),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 destructive = true,
@@ -428,8 +429,8 @@ fun CodexSettingsScreen(
                 }.collectAsState()
                 ai.antigem.ui.designsystem.DsSettingsGroup(1) {
                     ai.antigem.ui.designsystem.DsSettingsRow(
-                        title = "本地终端沙箱",
-                        subtitle = "默认关闭（避免 PRoot/容器环境下 bubblewrap 报错）；开启后允许本地 Codex 使用原生沙盒，新建或重连会话生效",
+                        title = stringResource(R.string.agclio_codex_settings_terminal_sandbox),
+                        subtitle = stringResource(R.string.agclio_codex_settings_sandbox_applies),
                         onClick = {
                             ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
                                 context,
@@ -453,6 +454,7 @@ fun CodexSettingsScreen(
                 }
             }
             CodexPermissionProfilesPanel(backend)
+            if (managedLocal) ai.antigem.ui.settings.SettingsSectionFooter(stringResource(R.string.agclio_codex_settings_sandbox_compatibility))
         }
 
         // ---- server
@@ -469,7 +471,7 @@ fun CodexSettingsScreen(
                     agent = ai.antigem.domain.model.AgentKind.CODEX,
                     title = "Codex",
                     status = listOfNotNull(
-                        if (status?.running == true) stringResource(R.string.agent_secondary_running) else state.label,
+                        if (status?.running == true) stringResource(R.string.agent_secondary_running) else stringResource(codexStatusLabelRes(state)),
                         headerVersion
                     ).joinToString(" · "),
                     statusColor = agentStatusColor(state)
@@ -498,8 +500,8 @@ fun CodexSettingsScreen(
                             )
                         } else if (index == 0) {
                             ai.antigem.ui.designsystem.DsSettingsRow(
-                                title = "检查更新",
-                                subtitle = (managedVersion?.takeUnless { it == "已安装" } ?: status?.version)?.let { "当前 $it" },
+                                title = stringResource(R.string.agclio_codex_settings_check_updates),
+                                subtitle = (managedVersion?.takeUnless { it == "已安装" } ?: status?.version)?.let { stringResource(R.string.agclio_codex_settings_current_version, it) },
                                 icon = DsRoundedIcons.Download,
                                 showChevron = true,
                                 enabled = !jobRunning && !restarting,
@@ -528,7 +530,7 @@ fun CodexSettingsScreen(
                         backend.restartServer { err ->
                             restarting = false
                             ai.antigem.ui.components.AppToastHelper.showToast(
-                                err?.let { "无法重启：$it" } ?: "Codex 已重启",
+                                err?.let { context.getString(R.string.agclio_codex_settings_restart_failed, it) } ?: context.getString(R.string.agclio_codex_settings_restarted),
                                 if (err == null) ai.antigem.ui.components.ChatToastType.SUCCESS else ai.antigem.ui.components.ChatToastType.ERROR)
                         }
                     })
@@ -575,20 +577,13 @@ fun CodexSettingsScreen(
 @Composable
 private fun LimitRow(w: CodexLimitWindow) {
     val used = (w.usedPercent / 100.0).coerceIn(0.0, 1.0).toFloat()
-    val window = w.windowMinutes?.let { m ->
-        when {
-            m >= 60 * 24 * 7 && m % (60 * 24) == 0L -> "${m / (60 * 24)} 天额度"
-            m >= 60 * 24 -> "${m / (60 * 24)} 天额度"
-            m >= 60 -> "${m / 60} 小时额度"
-            else -> "$m 分钟额度"
-        }
-    } ?: "额度"
-    val resets = w.resetsAt?.let { s ->
-        val left = s * 1000 - System.currentTimeMillis()
-        if (left <= 0) "刚刚重置" else {
-            val h = left / 3_600_000
-            if (h >= 48) "还有 ${h / 24} 天重置" else if (h >= 1) "还有 $h 小时重置" else "还有 ${left / 60_000} 分钟重置"
-        }
+    val window = w.windowMinutes?.let { minutes ->
+        stringResource(R.string.agclio_codex_settings_quota_window, codexSettingsMinutesLabel(minutes))
+    } ?: stringResource(R.string.agclio_native_chat_quota_default)
+    val resets = w.resetsAt?.let { seconds ->
+        val left = seconds * 1000 - System.currentTimeMillis()
+        if (left <= 0) stringResource(R.string.agclio_codex_settings_just_reset)
+        else stringResource(R.string.agclio_codex_settings_reset_in, codexSettingsMinutesLabel(left / 60_000, hoursOnlyUntil48 = true))
     }
     val tone = when {
         used >= 0.9f -> DsStatusTone.DANGER
@@ -602,6 +597,17 @@ private fun LimitRow(w: CodexLimitWindow) {
         tone = tone
     )
     resets?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp)) }
+}
+
+@Composable
+private fun codexSettingsMinutesLabel(minutes: Long, hoursOnlyUntil48: Boolean = false): String = when {
+    minutes >= 60 * 24 * (if (hoursOnlyUntil48) 2 else 1) -> (minutes / (60 * 24)).let {
+        pluralStringResource(R.plurals.agclio_native_chat_quota_days, it.toInt(), it)
+    }
+    minutes >= 60 -> (minutes / 60).let {
+        pluralStringResource(R.plurals.agclio_native_chat_quota_hours, it.toInt(), it)
+    }
+    else -> pluralStringResource(R.plurals.agclio_native_chat_quota_minutes, minutes.toInt(), minutes)
 }
 
 @Composable
@@ -619,6 +625,7 @@ private fun codexSettingsTarget(backend: CodexChatBackend): String {
 @Composable
 private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision: Int, settingsTarget: String) {
     val catalogText = AgentCatalogText.current()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var skills by remember { mutableStateOf<List<CodexChatBackend.NativeSkill>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -629,13 +636,13 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
         try {
             backend.nativeSkills(settingsTarget = settingsTarget).onSuccess { skills = it }.onFailure {
                 skills = emptyList()
-                error = it.message ?: "无法读取 Codex 原生技能"
+                error = it.message ?: context.getString(R.string.agclio_codex_settings_skills_read_failed)
             }
         } finally { busy = false }
     }
     LaunchedEffect(backend, inventoryRevision) { reload() }
     SettingsContentCard {
-        Text("Codex 原生技能", style = AgclioDesign.typography.rowTitle)
+        Text(stringResource(R.string.agclio_codex_settings_native_skills), style = AgclioDesign.typography.rowTitle)
         if (busy && skills.isEmpty() && error == null) {
             DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading))
         }
@@ -643,7 +650,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
         if (!busy && error == null && skills.isEmpty()) {
             DsEmptyState(
                 icon = DsRoundedIcons.Skills,
-                title = "当前工作区没有发现技能",
+                title = stringResource(R.string.agclio_codex_settings_skills_none),
                 kind = DsEmptyStateKind.INLINE
             )
         }
@@ -658,7 +665,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
                 }
                 Spacer(Modifier.width(8.dp))
                 val enabled = skill.enabled
-                DsButton(text = when (enabled) { true -> "停用"; false -> "启用"; null -> "未知" },
+                DsButton(text = stringResource(when (enabled) { true -> R.string.agclio_codex_settings_disable; false -> R.string.agclio_codex_settings_enable; null -> R.string.agclio_codex_settings_unknown }),
                     kind = DsButtonKind.SECONDARY, enabled = !busy && enabled != null,
                     onClick = {
                         if (!busy && enabled != null) {
@@ -667,7 +674,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
                                 try {
                                     backend.setNativeSkillEnabled(skill.path, !enabled, settingsTarget)
                                         .onSuccess { reload() }
-                                        .onFailure { error = it.message ?: "无法修改技能状态" }
+                                        .onFailure { error = it.message ?: context.getString(R.string.agclio_codex_settings_skills_write_failed) }
                                 } finally { busy = false }
                             }
                         }
@@ -681,6 +688,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
 /** Explicit inspection of native memory; content stays in this page and is not imported or sent. */
 @Composable
 private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf<CodexChatBackend.NativeMemorySettings?>(null) }
@@ -704,7 +712,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
             try {
                 backend.nativeMemorySettings()
                     .onSuccess { settings = it }
-                    .onFailure { settingsNotice = it.message ?: "无法读取 Codex 记忆设置。" }
+                    .onFailure { settingsNotice = it.message ?: context.getString(R.string.agclio_codex_settings_memory_read_failed) }
                 backend.nativeMemoryStatus()
                     .onSuccess { status = it }
                     .onFailure { statusError = it.message }
@@ -720,7 +728,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
     LaunchedEffect(Unit) { refreshAll() }
 
     SettingsPageBody {
-        ai.antigem.ui.settings.SettingsSection(title = "记忆开关") {
+        ai.antigem.ui.settings.SettingsSection(title = stringResource(R.string.agclio_codex_settings_memory_controls)) {
             SettingsContentCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -728,22 +736,22 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Codex 原生记忆", style = AgclioDesign.typography.rowTitle)
+                        Text(stringResource(R.string.agclio_codex_settings_native_memory), style = AgclioDesign.typography.rowTitle)
                         Text(
                             settings?.let { st ->
                                 when (st.featureEnabled) {
-                                    true -> "功能已启用"
-                                    false -> "功能未启用"
-                                    null -> "遵循 CLI 默认配置"
+                                    true -> stringResource(R.string.agclio_codex_settings_enabled)
+                                    false -> stringResource(R.string.agclio_codex_settings_disabled)
+                                    null -> stringResource(R.string.agclio_codex_settings_cli_default)
                                 }
-                            } ?: if (loading) "正在读取…" else "未获取到配置",
+                            } ?: if (loading) stringResource(R.string.agclio_codex_settings_reading) else stringResource(R.string.agclio_codex_settings_no_config),
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 if (loading && settings == null) {
-                    DsLoadingRow("正在读取 Codex 记忆状态…")
+                    DsLoadingRow(stringResource(R.string.agclio_codex_settings_memory_loading))
                 }
                 settings?.let { state ->
                     ai.antigem.ui.designsystem.DsHairlineDivider()
@@ -753,9 +761,9 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("使用已有记忆", style = AgclioDesign.typography.rowTitle)
+                            Text(stringResource(R.string.agclio_codex_settings_memory_use), style = AgclioDesign.typography.rowTitle)
                             Text(
-                                when (state.useMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" },
+                                when (state.useMemories) { true -> stringResource(R.string.agclio_codex_settings_enabled); false -> stringResource(R.string.agclio_codex_settings_disabled); null -> stringResource(R.string.agclio_codex_settings_cli_default) },
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -772,9 +780,9 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("新会话生成记忆", style = AgclioDesign.typography.rowTitle)
+                            Text(stringResource(R.string.agclio_codex_settings_memory_generate), style = AgclioDesign.typography.rowTitle)
                             Text(
-                                when (state.generateMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" },
+                                when (state.generateMemories) { true -> stringResource(R.string.agclio_codex_settings_enabled); false -> stringResource(R.string.agclio_codex_settings_disabled); null -> stringResource(R.string.agclio_codex_settings_cli_default) },
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -790,24 +798,28 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
             }
         }
 
-        ai.antigem.ui.settings.SettingsSection(title = "已存记忆") {
+        ai.antigem.ui.settings.SettingsSection(title = stringResource(R.string.agclio_codex_settings_stored_memory)) {
             SettingsContentCard {
                 status?.let { st ->
                     Text(
-                        "已归纳 ${st.consolidatedThreads} 个会话 · ${if (st.ready) "就绪" else "未就绪"}",
+                        stringResource(
+                            R.string.agclio_codex_settings_consolidated,
+                            st.consolidatedThreads,
+                            stringResource(if (st.ready) R.string.main_ui_ready else R.string.agclio_codex_settings_not_ready),
+                        ),
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 val summaryText = summary?.summary?.takeIf { it.isNotBlank() }
                 when {
-                    loading && summary == null && status == null -> DsLoadingRow("正在读取已存记忆…")
+                    loading && summary == null && status == null -> DsLoadingRow(stringResource(R.string.agclio_codex_settings_stored_loading))
                     summaryText != null -> {
                         SelectionContainer {
                             Text(summaryText, style = MaterialTheme.typography.bodyMedium)
                         }
                         DsButton(
-                            text = "复制到公共记忆",
+                            text = stringResource(R.string.agclio_codex_settings_copy_shared),
                             kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
                             modifier = Modifier.fillMaxWidth(),
@@ -821,7 +833,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     }
                     else -> {
                         Text(
-                            summaryError ?: statusError ?: "暂无已生成的记忆内容",
+                            summaryError ?: statusError ?: stringResource(R.string.agclio_codex_settings_memory_empty),
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -832,9 +844,16 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
         }
     }
     pendingSetting?.let { (generate, enabled) ->
-        DsConfirmDialog(title = "修改 Codex 原生记忆设置",
-            message = "将${if (generate) "新会话记忆生成" else "记忆使用"}设为${if (enabled) "开启" else "关闭"}。仅修改这一个原生配置项，不清除已有记忆。",
-            confirmLabel = "确认", dismissLabel = "取消", confirmEnabled = !loading,
+        DsConfirmDialog(title = stringResource(R.string.agclio_codex_settings_change_memory_title),
+            message = stringResource(
+                when {
+                    generate && enabled -> R.string.agclio_codex_settings_generate_on
+                    generate -> R.string.agclio_codex_settings_generate_off
+                    enabled -> R.string.agclio_codex_settings_use_on
+                    else -> R.string.agclio_codex_settings_use_off
+                }
+            ),
+            confirmLabel = stringResource(R.string.agclio_codex_settings_confirm), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !loading,
             onDismiss = { pendingSetting = null },
             onConfirm = {
                 val before = settings
@@ -846,8 +865,8 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                         try {
                             backend.setNativeMemorySetting(before, generate, enabled).onSuccess {
                                 settings = it.settings
-                                settingsNotice = if (it.overridden) "配置已保存，但有效设置受到覆盖。" else "已保存并核对原生设置。"
-                            }.onFailure { settings = null; settingsNotice = it.message ?: "设置失败，请重新读取。" }
+                                settingsNotice = context.getString(if (it.overridden) R.string.agclio_codex_settings_overridden else R.string.agclio_codex_settings_saved_verified)
+                            }.onFailure { settings = null; settingsNotice = it.message ?: context.getString(R.string.agclio_codex_settings_memory_save_failed) }
                         } finally { loading = false }
                     }
                 }
@@ -860,9 +879,9 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
         val review = ai.antigem.ui.settings.rememberNativeMemoryReview(origin, null, sourceText, original.storageScope)
         val valid = excerpt.trim().let { it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
             original.summary?.contains(it) == true }
-        DsConfirmDialog(title = "提取 Codex 原生记忆",
-            message = "原生摘要可能包含其他项目的信息。仅保存你审核的原文片段为全局被动公共记忆，不自动分配或发送；共享记忆不按 Codex 账户隔离。",
-            confirmLabel = "保存片段", dismissLabel = "取消", confirmEnabled = valid && review.ready && !loading,
+        DsConfirmDialog(title = stringResource(R.string.agclio_codex_settings_share_title),
+            message = stringResource(R.string.agclio_codex_settings_share_warning),
+            confirmLabel = stringResource(R.string.agclio_codex_settings_save_excerpt), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = valid && review.ready && !loading,
             onDismiss = { shareSource = null },
             onConfirm = {
                 val text = excerpt
@@ -872,18 +891,17 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                 scope.launch {
                     try {
                         backend.shareNativeMemoryExcerpt(original, text).onSuccess {
-                            shareNotice = if (it) "已保存至公共记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆"
-                        }.onFailure { shareNotice = it.message ?: "无法提取原生记忆。" }
+                            shareNotice = context.getString(if (it) R.string.agclio_codex_settings_shared_saved else R.string.agclio_codex_settings_shared_unchanged)
+                        }.onFailure { shareNotice = it.message ?: context.getString(R.string.agclio_codex_settings_share_failed) }
                     } finally { loading = false }
                 }
             },
             content = {
                 ai.antigem.ui.settings.NativeMemoryReviewContent(review)
                 ai.antigem.ui.designsystem.DsTextField(value = excerpt, onValueChange = { excerpt = it },
-                    singleLine = false, minLines = 4, maxLines = 12, label = "粘贴已审核的原文片段",
-                        placeholder = "粘贴已审核的记忆原文片段…",
+                    singleLine = false, minLines = 4, maxLines = 12, label = stringResource(R.string.agclio_codex_settings_excerpt),
                         colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                if (excerpt.isNotBlank() && !valid) Text("必须是原摘要中的连续原文，最多 32 KiB。")
+                if (excerpt.isNotBlank() && !valid) Text(stringResource(R.string.agclio_codex_settings_excerpt_invalid))
             })
     }
 }
