@@ -25,4 +25,6 @@
     <string name="forward_delete">Delete forward</string>
     <string name="forward_confirm_delete">Delete this port forward?</string>
     <string name="forward_title">Port forwarding</string>
+    <string name="forward_clipboard_label">Forwarded address</string>
+    <string name="forward_copy_failed">Could not copy the address. Try again.</string>
 </resources>

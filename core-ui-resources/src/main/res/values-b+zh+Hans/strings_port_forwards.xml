@@ -25,4 +25,6 @@
     <string name="forward_delete">删除转发</string>
     <string name="forward_confirm_delete">删除此端口转发？</string>
     <string name="forward_title">端口转发</string>
+    <string name="forward_clipboard_label">端口转发地址</string>
+    <string name="forward_copy_failed">未能复制地址，请重试。</string>
 </resources>

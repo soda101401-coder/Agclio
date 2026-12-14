@@ -156,8 +156,20 @@ internal fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<I
             list.getOrNull(index)?.let { item ->
                 DsSettingsRow(title = stringResource(R.string.forward_copy), icon = DsRoundedIcons.Copy, onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Forwarded address", "http://127.0.0.1:${item.localPort}"))
-                    AppToastHelper.showToast(context.getString(R.string.forward_copied), ChatToastType.SUCCESS)
+                    val copied = try {
+                        if (cm == null) false else {
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                context.getString(R.string.forward_clipboard_label), "http://127.0.0.1:${item.localPort}"
+                            ))
+                            true
+                        }
+                    } catch (_: RuntimeException) {
+                        false
+                    }
+                    AppToastHelper.showToast(
+                        context.getString(if (copied) R.string.forward_copied else R.string.forward_copy_failed),
+                        if (copied) ChatToastType.SUCCESS else ChatToastType.ERROR
+                    )
                 })
                 DsSettingsRow(title = stringResource(R.string.forward_delete), destructive = true, onClick = { editing = null; deleting = index })
             }
