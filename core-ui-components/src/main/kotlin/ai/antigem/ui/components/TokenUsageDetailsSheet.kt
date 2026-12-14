@@ -137,7 +137,7 @@ private fun grouped(n: Int): String = String.format(Locale.US, "%,d", n)
 internal fun formatMetricTileCount(n: Long): String =
     if (n >= 1_000_000L) formatTelemetryTokens(n) else String.format(Locale.US, "%,d", n)
 
-internal fun formatTelemetryCost(amount: Double, currency: String?): String = when (currency?.uppercase(Locale.US)) {
+fun formatTelemetryCost(amount: Double, currency: String?): String = when (currency?.uppercase(Locale.US)) {
     "CNY", "RMB" -> String.format(Locale.US, "¥%.4f", amount)
     null, "", "USD" -> String.format(Locale.US, "$%.4f", amount)
     else -> String.format(Locale.US, "%.4f %s", amount, currency.uppercase(Locale.US))

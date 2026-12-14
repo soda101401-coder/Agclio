@@ -693,7 +693,7 @@ internal fun TopBarMorphingContextHudOverlay(
                         // Live session telemetry summary OR engine health detail & quick action
                         val usage = state.sessionUsage
                         val totalSessionTokens = usage.totalTokens
-                        val hasUsage = usage.totalRequests > 0 || totalSessionTokens > 0L
+                        val hasUsage = usage.hasAnyData
                         val statusEntry = state.agentStatus
 
                         if (hasUsage) {
@@ -703,7 +703,7 @@ internal fun TopBarMorphingContextHudOverlay(
                                 else -> stringResource(R.string.agclio_capsule_hud_total_duration)
                             }
                             val thirdValue = when {
-                                usage.totalCostUsd != null -> String.format("$%.2f", usage.totalCostUsd)
+                                usage.totalCostUsd != null -> ai.antigem.ui.components.formatTelemetryCost(usage.totalCostUsd, usage.costCurrency)
                                 !usage.quotaDeltaLabel.isNullOrBlank() -> usage.quotaDeltaLabel.orEmpty()
                                 usage.totalDurationMs > 0L -> formatHudDuration(usage.totalDurationMs)
                                 else -> "--"

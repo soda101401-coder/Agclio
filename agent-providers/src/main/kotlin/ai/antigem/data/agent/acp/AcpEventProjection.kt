@@ -53,12 +53,13 @@ internal fun projectAcpToolMetadata(tool: ToolCall, previous: ToolCall?, event: 
     val locations = event["locations"] as? JsonArray
     val rows = locations?.filterIsInstance<JsonObject>()
     val input = event.obj("rawInput")
-    val (pathKey, lineKey) = when {
-        providerId == "agy" && name in setOf("read_file", "edit_file") -> "Path" to "StartLine"
-        providerId == "opencode" && name == "read" -> "path" to "offset"
-        else -> null to null
+    val inputPath = when {
+        providerId == "agy" && name in setOf("read_file", "edit_file") -> input?.text("Path")?.takeIf(String::isNotBlank)
+        providerId == "opencode" && name == "read" -> input?.text("path")?.takeIf(String::isNotBlank)
+        else -> listOf("path", "file_path", "filePath", "Path").firstNotNullOfOrNull { key ->
+            input?.text(key)?.takeIf(String::isNotBlank)
+        }
     }
-    val inputPath = pathKey?.let { input?.text(it)?.takeIf(String::isNotBlank) }
     val paths = rows?.mapNotNull { it.text("path")?.takeIf(String::isNotBlank) }?.distinct()
         ?: previous?.filePaths?.takeIf { it.isNotEmpty() } ?: listOfNotNull(inputPath)
     val lines = rows?.mapNotNull { row ->
@@ -66,11 +67,17 @@ internal fun projectAcpToolMetadata(tool: ToolCall, previous: ToolCall?, event: 
         val line = row.line("line") ?: return@mapNotNull null
         path to line
     }?.distinctBy { it.first }?.toMap().orEmpty()
-    val inputLine = lineKey?.let { input?.line(it) }
+    val inputLine = when {
+        providerId == "agy" && name in setOf("read_file", "edit_file") -> input?.line("StartLine")
+        providerId == "opencode" && name == "read" -> input?.line("offset")
+        else -> listOf("line", "start_line", "StartLine", "offset").firstNotNullOfOrNull { key ->
+            input?.line(key)
+        }
+    }
     val inputLocation = paths.singleOrNull()?.takeIf { inputPath != null &&
         (it == inputPath || (!inputPath.startsWith('/') && it.endsWith("/${inputPath.removePrefix("./")}"))) }
     val fallback = if (inputLocation != null && inputLine != null) mapOf(inputLocation to inputLine)
-        else previous?.fileLineNumbers.orEmpty().filterKeys { it in paths && (locations == null || pathKey != null) }
+        else previous?.fileLineNumbers.orEmpty().filterKeys { it in paths && (locations == null || inputPath != null) }
     val summary = if (providerId == "agy") input?.text("toolSummary")?.takeIf(String::isNotBlank) else null
     val title = event.text("title")?.takeIf { it.isNotBlank() && (providerId != "opencode" || it != name) }
     val actionTitle = summary ?: title?.takeUnless {

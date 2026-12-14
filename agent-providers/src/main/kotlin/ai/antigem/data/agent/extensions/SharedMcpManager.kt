@@ -486,10 +486,11 @@ class SharedMcpManager(
             context: Context,
             runtimeId: String,
             supportsHttp: Boolean,
+            supportsSse: Boolean = false,
             existingServers: JsonArray
         ): JsonArray = runCatching {
             val defs = directCatalog(context)
-            mergeGenericAcpServers(defs, runtimeId, supportsHttp, existingServers)
+            mergeGenericAcpServers(defs, runtimeId, supportsHttp, existingServers, supportsSse)
         }.getOrDefault(existingServers)
 
         private fun decodeCatalog(content: String): List<SharedMcpDefinition> {
@@ -556,7 +557,8 @@ internal fun mergeGenericAcpServers(
     definitions: List<SharedMcpDefinition>,
     runtimeId: String,
     supportsHttp: Boolean,
-    existingServers: JsonArray
+    existingServers: JsonArray,
+    supportsSse: Boolean = false,
 ): JsonArray {
     val key = genericAcpAssignment(runtimeId)
     val assigned = definitions.filter { key in it.assignments }
@@ -565,11 +567,19 @@ internal fun mergeGenericAcpServers(
         ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
     }.toMutableSet()
     val additions = assigned.mapNotNull { def ->
-        if (def.remote && !supportsHttp) return@mapNotNull null
+        val remoteType = if (def.remote) {
+            val prefersSse = def.url.substringBefore('?').trimEnd('/').endsWith("/sse", ignoreCase = true)
+            when {
+                prefersSse && supportsSse -> "sse"
+                supportsHttp -> "http"
+                supportsSse -> "sse"
+                else -> return@mapNotNull null
+            }
+        } else null
         if (!existingNames.add(def.name)) return@mapNotNull null
         if (def.remote) {
             buildJsonObject {
-                put("type", "http")
+                put("type", requireNotNull(remoteType))
                 put("name", def.name)
                 put("url", def.url)
                 put("headers", JsonArray(def.headers.toSortedMap().map { (k, v) ->

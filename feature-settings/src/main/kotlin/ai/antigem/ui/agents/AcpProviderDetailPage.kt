@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 private data class AcpDetailRowItem(
     val title: String,
@@ -98,6 +102,15 @@ internal fun AcpProviderDetailPage(
         add(if (provider.managedInstallDir != null) "一键托管" else "本地 CLI")
         if (runningSessions > 0) add("$runningSessions 个活跃会话")
     }.joinToString(" · ")
+
+    val sessions by backend.sessions.collectAsState()
+    val capabilitySummary = remember(sessions, provider.id) {
+        val init = sessions.values
+            .filter { it.transcript.provider.id == provider.id }
+            .sortedByDescending { it.connected }
+            .firstNotNullOfOrNull { it.transcript.initialization }
+        formatAcpCapabilitiesSummary(init)
+    }
 
     SettingsSubPage(
         title = provider.name,
@@ -158,6 +171,13 @@ internal fun AcpProviderDetailPage(
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (capabilitySummary != null) {
+                    Text(
+                        text = "协议能力：$capabilitySummary",
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (busy && installState != null) {
                     AcpInstallProgressBar(installState)
                 }
@@ -299,4 +319,24 @@ internal fun AcpProviderDetailPage(
             )
         }
     }
+}
+
+private fun formatAcpCapabilitiesSummary(initialization: JsonObject?): String? {
+    val caps = initialization?.get("agentCapabilities") as? JsonObject ?: return null
+    val sessionCaps = caps["sessionCapabilities"] as? JsonObject
+    val promptCaps = caps["promptCapabilities"] as? JsonObject
+    val mcpCaps = caps["mcpCapabilities"] as? JsonObject
+    fun flag(obj: JsonObject?, key: String): Boolean =
+        (obj?.get(key) as? JsonPrimitive)?.booleanOrNull == true
+    val tags = buildList {
+        if (flag(caps, "loadSession") || sessionCaps?.get("resume") is JsonObject) add("会话恢复")
+        if (sessionCaps?.get("fork") is JsonObject) add("分叉")
+        if (sessionCaps?.get("list") is JsonObject) add("历史列表")
+        if (flag(promptCaps, "image")) add("图片")
+        if (flag(promptCaps, "audio")) add("音频")
+        if (flag(promptCaps, "embeddedContext")) add("嵌入文本")
+        if (flag(mcpCaps, "http")) add("HTTP MCP")
+        if (flag(mcpCaps, "sse")) add("SSE MCP")
+    }
+    return tags.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }

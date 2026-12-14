@@ -360,6 +360,7 @@ internal suspend fun AcpChatBackend.effectiveMcpServers(
         context = app,
         runtimeId = runtimeId,
         supportsHttp = client.supportsHttpMcp,
+        supportsSse = client.supportsSseMcp,
         existingServers = provider.mcpServers
     )
     val shouldAttach = ai.antigem.data.memory.AgentMemory.shouldAutoAttachMcp(
