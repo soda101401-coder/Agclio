@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import ai.antigem.theme.isAppInDarkTheme
@@ -137,9 +138,9 @@ private data class CxPluginData(val marketplaces: List<CxMarketplace>, val loadE
     val all: List<CxPlugin> = marketplaces.flatMap { it.plugins }
 }
 
-private fun parsePluginList(result: JsonElement): CxPluginData {
-    val o = result as? JsonObject ?: error("Codex 返回的插件目录格式无效")
-    val entries = o.a("marketplaces") ?: error("Codex 返回的插件目录缺少 marketplaces")
+private fun parsePluginList(result: JsonElement, invalidCatalog: String, missingMarkets: String): CxPluginData {
+    val o = result as? JsonObject ?: error(invalidCatalog)
+    val entries = o.a("marketplaces") ?: error(missingMarkets)
     val markets = entries.mapNotNull { m ->
         val mo = m as? JsonObject ?: return@mapNotNull null
         val name = mo.str("name") ?: return@mapNotNull null
@@ -183,8 +184,8 @@ private fun missingMethod(e: Throwable): Boolean =
         e.message.orEmpty().contains("method not found", ignoreCase = true) ||
         e.message.orEmpty().contains("unknown variant", ignoreCase = true))
 
-private fun friendly(e: Throwable, oldCodexMessage: String): String =
-    if (missingMethod(e)) oldCodexMessage else e.message ?: "Codex 没有响应"
+private fun friendly(e: Throwable, oldCodexMessage: String, noResponse: String): String =
+    if (missingMethod(e)) oldCodexMessage else e.message ?: noResponse
 
 private fun localCatalogParams() = buildJsonObject {
     put("marketplaceKinds", JsonArray(listOf(JsonPrimitive("local"))))
@@ -213,6 +214,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
     val catalogText = AgentCatalogText.current()
     val context = LocalContext.current
     val oldCodexMessage = stringResource(R.string.upgrade_201_controls_codex_too_old_to_manage_plugins)
+    val noResponse = stringResource(R.string.agclio_codex_plugins_no_response)
     val scope = rememberCoroutineScope()
     val dataByTab = remember { mutableStateMapOf<Int, CxPluginData>() }
     val errorsByTab = remember { mutableStateMapOf<Int, String>() }
@@ -248,18 +250,18 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             val binding = targetLock.withLock {
                 check(if (remote) AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == endpoint
                     else !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).id == runtimeId) {
-                    "Codex 运行环境已切换，请刷新插件页面。"
+                    context.getString(R.string.agclio_codex_plugins_runtime_refresh)
                 }
                 if (!targetReady) {
                     targetBinding = backend.client.captureLocalBinding()
-                    check(targetBinding?.runtime?.id?.let { it == runtimeId } != false) { "Codex 运行环境已切换。" }
+                    check(targetBinding?.runtime?.id?.let { it == runtimeId } != false) { context.getString(R.string.agclio_codex_plugins_runtime_changed) }
                     targetRemoteUrl = if (targetBinding == null) AuthPreferences.currentBridgeHttpUrl else null
                     targetReady = true
                 }
                 check(if (targetRemoteUrl != null) {
                     AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == targetRemoteUrl
                 } else !AuthPreferences.isRemoteEndpoint()) {
-                    "Codex 运行环境已切换，请重新打开插件页面。"
+                    context.getString(R.string.agclio_codex_plugins_runtime_reopen)
                 }
                 targetBinding
             }
@@ -289,9 +291,11 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                 }
                 // Do not let a read started before installation overwrite the new inventory.
                 if (revision == inventoryRevision) {
-                    response.mapCatching(::parsePluginList)
+                    response.mapCatching {
+                        parsePluginList(it, context.getString(R.string.agclio_codex_plugins_catalog_invalid), context.getString(R.string.agclio_codex_plugins_catalog_missing))
+                    }
                         .onSuccess { dataByTab[index] = it }
-                        .onFailure { errorsByTab[index] = friendly(it, oldCodexMessage) }
+                        .onFailure { errorsByTab[index] = friendly(it, oldCodexMessage, noResponse) }
                     break
                 }
             } while (index == tab)
@@ -327,7 +331,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     backend.refreshSkills()
                 }
                 .onFailure {
-                    toast(friendly(it, oldCodexMessage), ok = false)
+                    toast(friendly(it, oldCodexMessage, noResponse), ok = false)
                     if (it is CodexRpcException && it.outcomeUnknown) refreshAfterMutation()
                 }
             ops.remove(key)
@@ -339,7 +343,9 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
         if (p.marketplacePath != null) put("marketplacePath", p.marketplacePath) else put("remoteMarketplaceName", p.marketplace)
     }) { res ->
         val apps = (res as? JsonObject)?.a("appsNeedingAuth").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
-        "${catalogText.name(p.title)} 已安装。" + if (apps.isNotEmpty()) " Codex 询问时请登录 ${apps.joinToString()}。" else ""
+        val title = catalogText.name(p.title)
+        if (apps.isNotEmpty()) context.getString(R.string.agclio_codex_plugins_installed_auth, title, apps.joinToString())
+        else context.getString(R.string.agclio_codex_plugins_installed_message, title)
     }
 
     fun showDetail(p: CxPlugin) {
@@ -352,24 +358,24 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             }, 90_000).onSuccess { result ->
                 val plugin = (result as? JsonObject).o("plugin")
                 if (plugin == null) {
-                    toast("Codex 未返回插件详情", ok = false)
+                    toast(context.getString(R.string.agclio_codex_plugins_detail_missing), ok = false)
                 } else {
                     val sections = buildList {
                         add("ID: ${p.id}")
                         plugin.str("description")?.takeIf { it.isNotBlank() }?.let { add(it) }
                         val skills = plugin.a("skills").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
-                        if (skills.isNotEmpty()) add("Skills: ${skills.joinToString()}")
+                        if (skills.isNotEmpty()) add(context.getString(R.string.agclio_codex_plugins_skills, skills.joinToString()))
                         val mcp = plugin.a("mcpServers").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
                         if (mcp.isNotEmpty()) add("MCP: ${mcp.joinToString()}")
                         val apps = plugin.a("apps").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
-                        if (apps.isNotEmpty()) add("Apps: ${apps.joinToString()}")
+                        if (apps.isNotEmpty()) add(context.getString(R.string.agclio_codex_plugins_apps, apps.joinToString()))
                         val prompts = plugin.o("summary").o("interface").a("defaultPrompt").orEmpty()
                             .mapNotNull { (it as? JsonPrimitive)?.content }
-                        if (prompts.isNotEmpty()) add("原生提示词：\n" + prompts.joinToString("\n"))
+                        if (prompts.isNotEmpty()) add(context.getString(R.string.agclio_codex_plugins_prompts, prompts.joinToString("\n")))
                     }
                     detail = p to sections.joinToString("\n\n")
                 }
-            }.onFailure { toast(friendly(it, oldCodexMessage), ok = false) }
+            }.onFailure { toast(friendly(it, oldCodexMessage, noResponse), ok = false) }
             ops.remove(p.id)
         }
     }
@@ -383,31 +389,24 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                 put("mergeStrategy", "replace")
             })))
             put("reloadUserConfig", true)
-        }) { "已提交 Codex 原生插件配置" }
+        }) { context.getString(R.string.agclio_codex_plugins_changes_submitted) }
     }
 
     Column(Modifier.fillMaxSize()) {
-        ai.antigem.ui.designsystem.DsSlidingSelector(
-            options = remember {
-                listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption(0, "已安装"),
-                    ai.antigem.ui.designsystem.DsSegmentOption(1, "发现"),
-                    ai.antigem.ui.designsystem.DsSegmentOption(2, "市场")
-                )
-            },
+        ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
+            options = listOf(
+                ai.antigem.ui.designsystem.DsSegmentOption(0, stringResource(R.string.agclio_codex_plugins_installed)),
+                ai.antigem.ui.designsystem.DsSegmentOption(1, stringResource(R.string.agclio_codex_plugins_discover)),
+                ai.antigem.ui.designsystem.DsSegmentOption(2, stringResource(R.string.agclio_codex_plugins_markets)),
+            ),
             selected = tab,
             onSelect = { tab = it },
             style = DsSlidingSelectorStyle.HighContrast,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            equalWidth = true,
-            contentPadding = PaddingValues(4.dp),
-            itemSpacing = 2.dp,
-            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-            minItemHeight = 38.dp,
             textStyle = MaterialTheme.typography.labelMedium.copy(
                 fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+                fontWeight = FontWeight.SemiBold,
+            ),
         )
         val d = data
         if (d == null) {
@@ -417,7 +416,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     Spacer(Modifier.height(8.dp))
                     if (tab == 1) {
                         DsButton(
-                            text = "重试",
+                            text = stringResource(R.string.chat_screen_retry),
                             onClick = {
                                 onlineRequested = true
                                 scope.launch { reload(1, online = true) }
@@ -482,7 +481,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                             Box {
                                 DsIconButton(
                                     icon = DsRoundedIcons.More,
-                                    label = "更多操作",
+                                    label = stringResource(R.string.agclio_codex_plugins_more),
                                     enabled = ops[p.id] == null,
                                     onClick = { pluginMenuOpen = true }
                                 )
@@ -492,7 +491,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                     fitContent = true
                                 ) {
                                     DsActionItem(
-                                        text = { Text("查看能力") },
+                                        text = { Text(stringResource(R.string.agclio_codex_plugins_show_capabilities)) },
                                         leadingIcon = { Icon(DsRoundedIcons.About, contentDescription = null) },
                                         onClick = {
                                             pluginMenuOpen = false
@@ -569,7 +568,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                                 .onSuccess { res ->
                                                     val o = res as? JsonObject
                                                     val name = o.str("marketplaceName") ?: marketSource
-                                                    toast(if (o.bool("alreadyAdded") == true) "$name 之前就添加过了" else "已添加 $name：在下面挑选它的插件。")
+                                                    toast(context.getString(if (o.bool("alreadyAdded") == true) R.string.agclio_codex_plugins_market_exists else R.string.agclio_codex_plugins_market_added, name))
                                                     marketSource = ""
                                                     refreshAfterMutation()
                                                     // open it with its plugins, so they can be installed right here
@@ -579,14 +578,14 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                                     lastFailed = null
                                                 }
                                                 .onFailure {
-                                                    toast(friendly(it, oldCodexMessage), ok = false)
+                                                    toast(friendly(it, oldCodexMessage, noResponse), ok = false)
                                                     // A timed-out mutation may already have succeeded. Do not suggest repeating it.
                                                     if (it is CodexRpcException && it.outcomeUnknown) {
                                                         aiSetup = null
                                                         lastFailed = null
                                                         refreshAfterMutation()
                                                     } else if (it is CodexRpcException) {
-                                                        aiSetup = marketSource to friendly(it, oldCodexMessage)
+                                                        aiSetup = marketSource to friendly(it, oldCodexMessage, noResponse)
                                                         lastFailed = aiSetup
                                                     }
                                                 }
@@ -612,7 +611,11 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                     ) {
                                         Column(Modifier.weight(1f)) {
                                             Text(catalogText.name(m.title), style = AgclioDesign.typography.rowTitle)
-                                            Hint("${m.plugins.size} 个插件" + (if (builtIn) " · Codex 内置" else "") + (if (m.title != m.name) " · ${m.name}" else ""))
+                                            Hint(listOfNotNull(
+                                                 pluralStringResource(R.plurals.agclio_codex_plugins_count, m.plugins.size, m.plugins.size),
+                                                 stringResource(R.string.agclio_codex_plugins_built_in).takeIf { builtIn },
+                                                 m.name.takeIf { m.title != m.name },
+                                             ).joinToString(" · "))
                                         }
                                         val chevronRotation by AppMotion.disclosureRotation(open)
                                         Icon(
@@ -627,7 +630,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                         Box {
                                             DsIconButton(
                                                 icon = DsRoundedIcons.More,
-                                                label = "更多操作",
+                                                label = stringResource(R.string.agclio_codex_plugins_more),
                                                 onClick = { mktMenuOpen = true }
                                             )
                                             DsAnchoredPopup(expanded = mktMenuOpen, onDismissRequest = { mktMenuOpen = false }, fitContent = true) {
@@ -638,7 +641,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                                         mktMenuOpen = false
                                                         run("m:" + m.name, "update", "marketplace/upgrade", buildJsonObject { put("marketplaceName", m.name) }) { res ->
                                                             val errs = (res as? JsonObject)?.a("errors").orEmpty().mapNotNull { (it as? JsonObject)?.str("message") }
-                                                            if (errs.isEmpty()) "${m.title} 已是最新" else "${m.title}：${errs.first()}"
+                                                            if (errs.isEmpty()) context.getString(R.string.agclio_codex_plugins_market_current, m.title) else "${m.title}: ${errs.first()}"
                                                         }
                                                     }
                                                 )
@@ -701,36 +704,36 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
     detail?.let { (p, body) ->
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         ai.antigem.ui.designsystem.DsConfirmDialog(
-            title = catalogText.name(p.title), message = body, confirmLabel = "复制 ID", dismissLabel = "关闭",
+            title = catalogText.name(p.title), message = body, confirmLabel = stringResource(R.string.agclio_codex_plugins_copy_id), dismissLabel = stringResource(R.string.agclio_codex_plugins_close),
             onConfirm = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(p.id)); detail = null },
             onDismiss = { detail = null }
         )
     }
     pendingUninstall?.let { (id, title) ->
         DsConfirmDialog(
-            title = "卸载插件「$title」？",
-            message = "卸载后将停用该插件提供的全部能力。",
+            title = stringResource(R.string.agclio_codex_plugins_uninstall_title, title),
+            message = stringResource(R.string.agclio_codex_plugins_uninstall_warning),
             confirmLabel = stringResource(R.string.claude_settings_screen_uninstall),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { pendingUninstall = null },
             onConfirm = {
                 pendingUninstall = null
-                run(id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", id) }) { "$title 已卸载" }
+                run(id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", id) }) { context.getString(R.string.agclio_codex_plugins_uninstalled, title) }
             }
         )
     }
     pendingRemoveMarket?.let { (name, title) ->
         DsConfirmDialog(
-            title = "移除插件市场「$title」？",
-            message = "移除后将不再从该市场拉取插件目录。",
+            title = stringResource(R.string.agclio_codex_plugins_remove_title, title),
+            message = stringResource(R.string.agclio_codex_plugins_remove_warning),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { pendingRemoveMarket = null },
             onConfirm = {
                 pendingRemoveMarket = null
-                run("m:" + name, "remove", "marketplace/remove", buildJsonObject { put("marketplaceName", name) }) { "$title 已移除" }
+                run("m:" + name, "remove", "marketplace/remove", buildJsonObject { put("marketplaceName", name) }) { context.getString(R.string.agclio_codex_plugins_removed, title) }
             }
         )
     }
@@ -837,29 +840,30 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
             PluginIcon(p)
             Column(Modifier.weight(1f)) {
                 Text(catalogText.name(p.title), style = AgclioDesign.typography.rowTitle)
-                Hint(listOfNotNull(
-                    p.version?.let { "v$it" },
-                    p.category?.let { localizedPluginCategory(it, catalogText) },
-                    catalogText.name(p.marketplace),
-                    if (p.installed) when (p.enabled) {
-                        true -> "已启用"
-                        false -> "已停用"
-                        null -> null
-                    } else null,
-                    if (p.installPolicy == "NOT_AVAILABLE") "不可安装" else null,
-                    when (p.disabledReason) {
-                        "disabled_by_admin" -> "管理员已停用"
-                        "plan_not_eligible" -> "当前订阅不支持" + p.eligiblePlanTypes.takeIf { it.isNotEmpty() }
-                            ?.joinToString(prefix = "（", postfix = "）").orEmpty()
-                        "required_app_unavailable" -> "所需应用不可用"
-                        null -> if (p.availability == "DISABLED_BY_ADMIN") "服务已停用" else null
-                        else -> p.disabledReason
-                    }
-                ).joinToString(" · "))
             }
             if (op != null) Progress(op)
             else if (p.installed) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
         }
+        Hint(listOfNotNull(
+            p.version?.let { "v$it" },
+            p.category?.let { localizedPluginCategory(it, catalogText) },
+            catalogText.name(p.marketplace),
+            if (p.installed) when (p.enabled) {
+                true -> stringResource(R.string.agclio_codex_plugins_enabled)
+                false -> stringResource(R.string.agclio_codex_plugins_disabled)
+                null -> null
+            } else null,
+            if (p.installPolicy == "NOT_AVAILABLE") stringResource(R.string.agclio_codex_plugins_unavailable) else null,
+            when (p.disabledReason) {
+                "disabled_by_admin" -> stringResource(R.string.agclio_codex_plugins_admin_disabled)
+                "plan_not_eligible" -> p.eligiblePlanTypes.takeIf { it.isNotEmpty() }?.let {
+                    stringResource(R.string.agclio_codex_plugins_plan_needed, it.joinToString())
+                } ?: stringResource(R.string.agclio_codex_plugins_plan_unavailable)
+                "required_app_unavailable" -> stringResource(R.string.agclio_codex_plugins_app_unavailable)
+                null -> if (p.availability == "DISABLED_BY_ADMIN") stringResource(R.string.agclio_codex_plugins_service_disabled) else null
+                else -> p.disabledReason
+            }
+        ).joinToString(" · "))
         if (p.description.isNotBlank()) Text(catalogText.description(p.description), style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (op == null) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { action() }

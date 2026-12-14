@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_codex_plugins_no_response">Codex 没有响应。</string>
+    <string name="agclio_codex_plugins_catalog_invalid">Codex 返回的插件目录格式无效。</string>
+    <string name="agclio_codex_plugins_catalog_missing">Codex 未返回市场清单。</string>
+    <string name="agclio_codex_plugins_runtime_refresh">Codex 环境已切换，请刷新插件页。</string>
+    <string name="agclio_codex_plugins_runtime_changed">Codex 环境已切换。</string>
+    <string name="agclio_codex_plugins_runtime_reopen">Codex 环境已切换，请重新打开插件页。</string>
+    <string name="agclio_codex_plugins_installed_message">已安装 %1$s。</string>
+    <string name="agclio_codex_plugins_installed_auth">已安装 %1$s。Codex 提示时请登录 %2$s。</string>
+    <string name="agclio_codex_plugins_detail_missing">Codex 未返回插件详情。</string>
+    <string name="agclio_codex_plugins_skills">技能：%1$s</string>
+    <string name="agclio_codex_plugins_apps">应用：%1$s</string>
+    <string name="agclio_codex_plugins_prompts">原生提示词：\n%1$s</string>
+    <string name="agclio_codex_plugins_changes_submitted">已提交 Codex 原生插件设置。</string>
+    <string name="agclio_codex_plugins_more">更多操作</string>
+    <string name="agclio_codex_plugins_show_capabilities">查看能力</string>
+    <string name="agclio_codex_plugins_installed">已安装</string>
+    <string name="agclio_codex_plugins_discover">发现</string>
+    <string name="agclio_codex_plugins_markets">市场</string>
+    <string name="agclio_codex_plugins_market_exists">已添加过 %1$s。</string>
+    <string name="agclio_codex_plugins_market_added">已添加 %1$s。</string>
+    <string name="agclio_codex_plugins_built_in">Codex 内置</string>
+    <string name="agclio_codex_plugins_market_current">%1$s 已是最新。</string>
+    <string name="agclio_codex_plugins_copy_id">复制 ID</string>
+    <string name="agclio_codex_plugins_close">关闭</string>
+    <string name="agclio_codex_plugins_uninstall_title">卸载插件「%1$s」？</string>
+    <string name="agclio_codex_plugins_uninstall_warning">此插件提供的所有能力都将停用。</string>
+    <string name="agclio_codex_plugins_uninstalled">已卸载 %1$s。</string>
+    <string name="agclio_codex_plugins_remove_title">移除市场「%1$s」？</string>
+    <string name="agclio_codex_plugins_remove_warning">之后不再从此市场加载插件目录。</string>
+    <string name="agclio_codex_plugins_removed">已移除 %1$s。</string>
+    <string name="agclio_codex_plugins_enabled">已启用</string>
+    <string name="agclio_codex_plugins_disabled">已停用</string>
+    <string name="agclio_codex_plugins_unavailable">不可安装</string>
+    <string name="agclio_codex_plugins_admin_disabled">管理员已停用</string>
+    <string name="agclio_codex_plugins_plan_unavailable">当前套餐不支持</string>
+    <string name="agclio_codex_plugins_plan_needed">需要符合条件的套餐：%1$s</string>
+    <string name="agclio_codex_plugins_app_unavailable">所需应用不可用</string>
+    <string name="agclio_codex_plugins_service_disabled">服务已停用</string>
+    <plurals name="agclio_codex_plugins_count">
+        <item quantity="other">%1$d 个插件</item>
+    </plurals>
+</resources>

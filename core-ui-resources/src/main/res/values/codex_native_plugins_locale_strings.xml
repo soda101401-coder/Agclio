@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_codex_plugins_no_response">No response from Codex.</string>
+    <string name="agclio_codex_plugins_catalog_invalid">Codex returned an invalid plugin catalog.</string>
+    <string name="agclio_codex_plugins_catalog_missing">Codex did not include a marketplace list.</string>
+    <string name="agclio_codex_plugins_runtime_refresh">The Codex environment changed. Refresh Plugins.</string>
+    <string name="agclio_codex_plugins_runtime_changed">The Codex environment changed.</string>
+    <string name="agclio_codex_plugins_runtime_reopen">The Codex environment changed. Reopen Plugins.</string>
+    <string name="agclio_codex_plugins_installed_message">Installed %1$s.</string>
+    <string name="agclio_codex_plugins_installed_auth">Installed %1$s. Sign in to %2$s when Codex asks.</string>
+    <string name="agclio_codex_plugins_detail_missing">Codex did not return plugin details.</string>
+    <string name="agclio_codex_plugins_skills">Skills: %1$s</string>
+    <string name="agclio_codex_plugins_apps">Apps: %1$s</string>
+    <string name="agclio_codex_plugins_prompts">Native prompts:\n%1$s</string>
+    <string name="agclio_codex_plugins_changes_submitted">Plugin settings submitted to Codex.</string>
+    <string name="agclio_codex_plugins_more">More actions</string>
+    <string name="agclio_codex_plugins_show_capabilities">View capabilities</string>
+    <string name="agclio_codex_plugins_installed">Installed</string>
+    <string name="agclio_codex_plugins_discover">Discover</string>
+    <string name="agclio_codex_plugins_markets">Markets</string>
+    <string name="agclio_codex_plugins_market_exists">%1$s is already added.</string>
+    <string name="agclio_codex_plugins_market_added">Added %1$s.</string>
+    <string name="agclio_codex_plugins_built_in">Built into Codex</string>
+    <string name="agclio_codex_plugins_market_current">%1$s is up to date.</string>
+    <string name="agclio_codex_plugins_copy_id">Copy ID</string>
+    <string name="agclio_codex_plugins_close">Close</string>
+    <string name="agclio_codex_plugins_uninstall_title">Uninstall %1$s?</string>
+    <string name="agclio_codex_plugins_uninstall_warning">This removes all capabilities provided by the plugin.</string>
+    <string name="agclio_codex_plugins_uninstalled">Uninstalled %1$s.</string>
+    <string name="agclio_codex_plugins_remove_title">Remove marketplace %1$s?</string>
+    <string name="agclio_codex_plugins_remove_warning">Codex will stop loading this marketplace catalog.</string>
+    <string name="agclio_codex_plugins_removed">Removed %1$s.</string>
+    <string name="agclio_codex_plugins_enabled">Enabled</string>
+    <string name="agclio_codex_plugins_disabled">Disabled</string>
+    <string name="agclio_codex_plugins_unavailable">Not installable</string>
+    <string name="agclio_codex_plugins_admin_disabled">Disabled by admin</string>
+    <string name="agclio_codex_plugins_plan_unavailable">Not included in this plan</string>
+    <string name="agclio_codex_plugins_plan_needed">Requires an eligible plan: %1$s</string>
+    <string name="agclio_codex_plugins_app_unavailable">Required app unavailable</string>
+    <string name="agclio_codex_plugins_service_disabled">Service disabled</string>
+    <plurals name="agclio_codex_plugins_count">
+        <item quantity="one">%1$d plugin</item>
+        <item quantity="other">%1$d plugins</item>
+    </plurals>
+</resources>
