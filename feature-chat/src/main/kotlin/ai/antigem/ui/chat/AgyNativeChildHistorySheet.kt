@@ -33,6 +33,7 @@ import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -61,6 +62,7 @@ import ai.antigem.ui.designsystem.DsJoinedActionPair
 @Composable
 internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId: String,
     initialLiveChildId: String? = null, onOpenTasksTerminal: (() -> Unit)? = null, onDismiss: () -> Unit) {
+    val resources = LocalResources.current
     val sessions by backend.sessions.collectAsState()
     val session = sessions[conversationId]
     val isAgy = session?.transcript?.provider?.id == "agy" && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
@@ -87,7 +89,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
         taskLoading = true
         try { taskSnapshot = backend.inspectAgyNativeTasks(conversationId) }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { taskFailure = failure.message ?: "任务记录不可读取" }
+        catch (failure: Exception) { taskFailure = failure.message ?: resources.getString(R.string.agclio_agy_native_history_task_unreadable) }
         finally { taskLoading = false }
     }
     LaunchedEffect(conversationId, isAgy, childId, refresh, liveChildId) {
@@ -105,7 +107,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
             throw cancelled
         } catch (error: Exception) {
             if (selectedId == null) listSnapshot = null else detailSnapshot = null
-            failure = error.message ?: "读取原生子会话失败"
+            failure = error.message ?: resources.getString(R.string.agclio_agy_native_history_child_read_failed)
         } finally {
             loading = false
         }
@@ -175,25 +177,25 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
             if (isAgy && isList) {
-                DsSectionHeader("原生后台任务")
-                Text("原生记录与 Hook 观测，不是完整实时任务目录；官方 /tasks 可核实状态并控制任务，独立终端不接管当前 ACP。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DsSectionHeader(stringResource(R.string.agclio_agy_native_history_native_tasks))
+                Text(stringResource(R.string.agclio_agy_native_history_native_tasks_detail), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (onOpenTasksTerminal != null) {
                     DsJoinedActionPair(
                         first = DsAction(
-                            label = "刷新任务记录",
+                            label = stringResource(R.string.agclio_agy_native_history_refresh_tasks),
                             leadingIcon = DsRoundedIcons.Refresh,
                             enabled = session?.connected == true && !taskLoading,
                             onClick = { taskRefresh++ }
                         ),
                         second = DsAction(
-                            label = "独立终端 /tasks",
+                            label = stringResource(R.string.agclio_agy_native_history_tasks_terminal),
                             onClick = onOpenTasksTerminal
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
                     DsButton(
-                        text = "刷新任务记录",
+                        text = stringResource(R.string.agclio_agy_native_history_refresh_tasks),
                         kind = DsButtonKind.SECONDARY,
                         leadingIcon = DsRoundedIcons.Refresh,
                         enabled = session?.connected == true && !taskLoading,
@@ -201,32 +203,32 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                         onClick = { taskRefresh++ }
                     )
                 }
-                if (taskLoading) DsLoadingRow(label = "读取任务身份…")
+                if (taskLoading) DsLoadingRow(label = stringResource(R.string.agclio_agy_native_history_task_loading))
                 taskFailure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
                 taskSnapshot?.takeIf { it.truncated }?.let {
-                    Text("注：任务记录仅覆盖最近 64 KiB 的完整记录。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.agclio_agy_native_history_task_limit), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val tasks = ai.antigem.data.agent.acp.mergeAgyNativeTaskHooks(taskSnapshot?.tasks.orEmpty(), session?.nativeHookEvents.orEmpty())
                 if (tasks.isEmpty() && !taskLoading && taskFailure == null) {
                     if (taskSnapshot != null) DsEmptyState(icon = DsRoundedIcons.History,
-                        title = "没有可确认的任务身份", subtitle = "当前任务数量未知", kind = DsEmptyStateKind.INLINE)
-                    else DsEmptyState(icon = DsRoundedIcons.History, title = "尚未读取当前任务记录", subtitle = "点击刷新获取最新任务状态", kind = DsEmptyStateKind.INLINE)
+                        title = stringResource(R.string.agclio_agy_native_history_task_no_confirmed), subtitle = stringResource(R.string.agclio_agy_native_history_task_count_unknown), kind = DsEmptyStateKind.INLINE)
+                    else DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.agclio_agy_native_history_task_not_read), subtitle = stringResource(R.string.agclio_agy_native_history_task_refresh_hint), kind = DsEmptyStateKind.INLINE)
                 }
                 for (task in tasks) key(task.sessionId, task.taskId) {
                     val taskKey = task.sessionId to task.taskId
                     val expanded = expandedTasks[taskKey] ?: false
                     ai.antigem.ui.components.AgentExecutionGroup(
-                        title = "任务 · step ${task.stepIdx}", expanded = expanded, onToggle = { expandedTasks[taskKey] = !expanded },
-                        summary = task.status + if (session?.connected != true) " · 历史" else "", compact = true,
+                        title = stringResource(R.string.agclio_agy_native_history_task_step, task.stepIdx), expanded = expanded, onToggle = { expandedTasks[taskKey] = !expanded },
+                        summary = nativeTaskStatusLabel(task.status) + if (session?.connected != true) stringResource(R.string.agclio_agy_native_history_historical_link) else "", compact = true,
                         headerContentColor = if (task.status == "原生命令失败") MaterialTheme.colorScheme.error else null,
                         leading = { androidx.compose.material3.Icon(DsRoundedIcons.History, null) }
                     ) {
-                        if (session?.connected != true) Text("已断开 · 仅历史观测",
+                        if (session?.connected != true) Text(stringResource(R.string.agclio_agy_native_history_task_disconnected),
                             style = AgclioDesign.typography.rowSubtitle)
                         SelectionContainer {
-                            Text(listOfNotNull("任务 ID：${task.taskId}", "step ${task.stepIdx}",
-                                task.toolId?.let { "工具 ID：$it" }, task.action?.let { "操作：$it" },
-                                task.observedAtMs?.let { "观测时间：${java.time.Instant.ofEpochMilli(it)}" })
+                            Text(listOfNotNull(stringResource(R.string.agclio_agy_native_history_task_id, task.taskId), "step ${task.stepIdx}",
+                                task.toolId?.let { stringResource(R.string.agclio_agy_native_history_tool_id, it) }, task.action?.let { stringResource(R.string.agclio_agy_native_history_task_action, it) },
+                                task.observedAtMs?.let { stringResource(R.string.agclio_agy_native_history_task_time, java.time.Instant.ofEpochMilli(it)) })
                                 .joinToString("\n"), style = AgclioDesign.typography.rowSubtitle)
                         }
                         task.diagnostic?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -235,29 +237,29 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
             }
             if (targetLiveChildId != null) {
                 val child = liveChildren.firstOrNull { it.sessionId == targetLiveChildId }
-                if (child == null) DsEmptyState(icon = DsRoundedIcons.History, title = "当前连接未提供该子会话记录", kind = DsEmptyStateKind.INLINE)
+                if (child == null) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.agclio_agy_native_history_child_missing), kind = DsEmptyStateKind.INLINE)
                 else AcpLiveChildDetails(child, liveChildren, onOpenChild = { liveChildId = it }) {
                     backend.cancelNativeChild(conversationId, child.sessionId)
                 }
                 return@Column
             }
             if (targetChildId == null && (liveChildren.isNotEmpty() || session?.nativeSessionMessages?.isNotEmpty() == true)) {
-                Text("ACP 原生会话", style = AgclioDesign.typography.rowTitle)
+                Text(stringResource(R.string.agclio_agy_native_history_acp_session), style = AgclioDesign.typography.rowTitle)
                 for (child in liveChildren) {
                     SubagentActivityCard(child.toActivity(), onOpenChild = { liveChildId = it })
                 }
                 session?.nativeSessionMessages.orEmpty().forEach { message ->
                     AcpDirectedMessageCard(message, liveChildren, onOpenChild = { liveChildId = it })
                 }
-                if (isAgy) Text("本地记录（独立兼容来源）", style = AgclioDesign.typography.rowTitle)
+                if (isAgy) Text(stringResource(R.string.agclio_agy_native_history_local_records), style = AgclioDesign.typography.rowTitle)
             }
             if (!isAgy) {
                 if (liveChildren.isEmpty() && session?.nativeSessionMessages.isNullOrEmpty()) {
-                    DsEmptyState(icon = DsRoundedIcons.History, title = "当前 ACP 会话暂无子会话记录", kind = DsEmptyStateKind.INLINE)
+                    DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.agclio_agy_native_history_no_children), kind = DsEmptyStateKind.INLINE)
                 }
                 return@Column
             }
-            Text("只读本地记录 · 不启动或修改会话", style = AgclioDesign.typography.rowSubtitle)
+            Text(stringResource(R.string.agclio_agy_native_history_local_readonly), style = AgclioDesign.typography.rowSubtitle)
             DsButton(
                 text = stringResource(R.string.agent_sheet_ui_refresh),
                 kind = DsButtonKind.SECONDARY,
@@ -266,17 +268,17 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { refresh++ }
             )
-            if (loading && snapshot == null) DsLoadingRow(label = "读取原生记录…")
+            if (loading && snapshot == null) DsLoadingRow(label = stringResource(R.string.agclio_agy_native_history_record_loading))
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             snapshot?.let { data ->
-                if (data.unverifiedCount > 0) Text("注：另有 ${data.unverifiedCount} 条记录无法确认父子归属，未展示。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "未发现可确认的子会话记录。", kind = DsEmptyStateKind.INLINE)
+                if (data.unverifiedCount > 0) Text(stringResource(R.string.agclio_agy_native_history_unverified_children, data.unverifiedCount), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.agclio_agy_native_history_no_confirmed_children), kind = DsEmptyStateKind.INLINE)
                 for (child in data.children) {
-                    val title = child.role.ifBlank { child.typeName.ifBlank { "子 Agent" } }
+                    val title = child.role.ifBlank { child.typeName.ifBlank { stringResource(R.string.agclio_agy_native_history_child_default) } }
                     val status = when (child.nativeState) {
-                        "SUBAGENT_STATE_KILLED" -> "已终止"
-                        "SUBAGENT_STATE_ALIVE" -> "存活 · 实时活动未知"
-                        else -> child.nativeState ?: "未知"
+                        "SUBAGENT_STATE_KILLED" -> stringResource(R.string.agclio_agy_native_history_killed)
+                        "SUBAGENT_STATE_ALIVE" -> stringResource(R.string.agclio_agy_native_history_alive_unknown)
+                        else -> child.nativeState ?: stringResource(R.string.agclio_agy_native_history_unknown)
                     }
                     val rowKey = targetChildId to child.sessionId
                     val expanded = expandedRows[rowKey] ?: (targetChildId != null)
@@ -288,23 +290,23 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                         SelectionContainer { Text(child.sessionId, style = AgclioDesign.typography.rowSubtitle) }
                         if (child.prompt.isNotBlank()) SelectionContainer { Text(child.prompt, style = MaterialTheme.typography.bodyMedium) }
                         Text("${child.launchTool} · ${child.launchToolId}", style = AgclioDesign.typography.rowSubtitle)
-                        if (targetChildId == null) DsButton(text = "查看独立执行历史", kind = DsButtonKind.SECONDARY,
+                        if (targetChildId == null) DsButton(text = stringResource(R.string.agclio_agy_native_history_open_history), kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.fillMaxWidth(), onClick = { childId = child.sessionId })
                     }
                 }
                 if (targetChildId != null) {
                     val history = data.history
-                    if (history == null) DsEmptyState(icon = DsRoundedIcons.History, title = "原生执行历史未生成或不可读取", kind = DsEmptyStateKind.INLINE)
-                    else if (!loading && history.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "当前没有可读取的执行步骤。", kind = DsEmptyStateKind.INLINE)
-                    if (data.historyTruncated) Text("注：仅展示最近 64 KiB 的完整记录。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (data.skippedHistoryRecords > 0) Text("注：已跳过 ${data.skippedHistoryRecords} 条不完整或无效记录。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (history == null) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.agclio_agy_native_history_history_missing), kind = DsEmptyStateKind.INLINE)
+                    else if (!loading && history.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.agclio_agy_native_history_history_empty), kind = DsEmptyStateKind.INLINE)
+                    if (data.historyTruncated) Text(stringResource(R.string.agclio_agy_native_history_history_limit), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (data.skippedHistoryRecords > 0) Text(stringResource(R.string.agclio_agy_native_history_skipped_history, data.skippedHistoryRecords), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     history.orEmpty().forEach { entry ->
                         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val type = (entry["type"] as? JsonPrimitive)?.content ?: "原生步骤"
+                                val type = (entry["type"] as? JsonPrimitive)?.content ?: stringResource(R.string.agclio_agy_native_history_native_step)
                                 val status = (entry["status"] as? JsonPrimitive)?.content
                                 Text(listOfNotNull(type, status).joinToString(" · "), style = AgclioDesign.typography.rowTitle)
-                                val fields = listOf("thinking" to "思考", "content" to "内容", "tool_calls" to "工具", "error" to "错误")
+                                val fields = listOf("thinking" to stringResource(R.string.agclio_agy_native_history_step_thinking), "content" to stringResource(R.string.agclio_agy_native_history_step_content), "tool_calls" to stringResource(R.string.agclio_agy_native_history_step_tool), "error" to stringResource(R.string.agclio_agy_native_history_step_error))
                                 var displayed = false
                                 for ((key, label) in fields) {
                                     val value = entry[key]?.takeUnless { it == JsonNull } ?: continue
@@ -326,19 +328,34 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
     }
 }
 
+// Render known app projector descriptions without rewriting their stored status or diagnostic values.
+@Composable
+private fun nativeTaskStatusLabel(status: String): String = when (status) {
+    "启动记录 · 当前状态未知" -> stringResource(R.string.agclio_agy_native_history_task_started)
+    "原生记录：已取消" -> stringResource(R.string.agclio_agy_native_history_task_cancelled)
+    "原生记录：已结束（结果未采集）" -> stringResource(R.string.agclio_agy_native_history_task_finished)
+    "原生命令结束" -> stringResource(R.string.agclio_agy_native_history_command_finished)
+    "原生命令失败" -> stringResource(R.string.agclio_agy_native_history_command_failed)
+    "原生终止操作已返回" -> stringResource(R.string.agclio_agy_native_history_stop_reported)
+    "原生任务操作记录 · 当前状态未知" -> stringResource(R.string.agclio_agy_native_history_task_action_unknown)
+    else -> status
+}
+
 private fun JsonObject.field(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 
+@Composable
 private fun AcpNativeChildSession.stateLabel(): String {
-    if (!connected) return "连接已断开 · 实时活动未知"
+    if (!connected) return stringResource(R.string.agclio_agy_native_history_child_disconnected)
     val state = metadata["state"] as? JsonObject
     return when (state?.field("state")) {
-        "running" -> "运行中"
-        "requires_action" -> "等待操作"
-        "idle" -> listOfNotNull("空闲", state?.field("stopReason")).joinToString(" · ")
-        else -> "实时活动未知"
+        "running" -> stringResource(R.string.agclio_agy_native_history_child_running)
+        "requires_action" -> stringResource(R.string.agclio_agy_native_history_child_wait)
+        "idle" -> listOfNotNull(stringResource(R.string.agclio_agy_native_history_child_idle), state?.field("stopReason")).joinToString(" · ")
+        else -> stringResource(R.string.agclio_agy_native_history_child_activity_unknown)
     }
 }
 
+@Composable
 internal fun AcpNativeChildSession.toActivity(): StructuredBlock.SubagentActivity {
     val state = metadata["state"] as? JsonObject
     val status = if (!connected) ExecutionState.UNKNOWN else when (state?.field("state")) {
@@ -353,13 +370,14 @@ internal fun AcpNativeChildSession.toActivity(): StructuredBlock.SubagentActivit
     }
     return StructuredBlock.SubagentActivity(id = sessionId, nativeEventId = sessionId,
         childConversationId = sessionId, parentTaskId = parentId, status = status,
-        role = metadata.field("title").orEmpty().ifBlank { "子 Agent" },
+        role = metadata.field("title").orEmpty().ifBlank { stringResource(R.string.agclio_agy_native_history_child_default) },
         agentType = stateLabel(), resultSummary = metadata.field("description").orEmpty())
 }
 
 @Composable
 private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<AcpNativeChildSession>,
     onOpenChild: (String) -> Unit, onCancel: suspend () -> Unit) {
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var sending by remember(child.sessionId) { mutableStateOf(false) }
     var confirmCancel by remember(child.sessionId) { mutableStateOf(false) }
@@ -367,7 +385,7 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
     SubagentActivityCard(child.toActivity())
     val canCancel = child.connected && (child.metadata["capabilities"] as? JsonObject)?.get("cancel") is JsonObject
     if (canCancel) DsButton(
-        text = "取消子会话当前工作",
+        text = stringResource(R.string.agclio_agy_native_history_cancel_current_work),
         kind = DsButtonKind.SECONDARY,
         modifier = Modifier.fillMaxWidth(),
         enabled = !sending,
@@ -375,10 +393,10 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
     )
     if (confirmCancel) {
         DsConfirmDialog(
-            title = "取消子会话当前工作",
-            message = "确定要向该子会话发送取消请求吗？当前执行中的工作将会中断。",
-            confirmLabel = "取消工作",
-            dismissLabel = "返回",
+            title = stringResource(R.string.agclio_agy_native_history_cancel_current_work),
+            message = stringResource(R.string.agclio_agy_native_history_cancel_current_warning),
+            confirmLabel = stringResource(R.string.agclio_agy_native_history_cancel_work),
+            dismissLabel = stringResource(R.string.agclio_agy_native_history_back),
             destructive = true,
             confirmEnabled = !sending,
             onDismiss = { confirmCancel = false },
@@ -389,14 +407,14 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                     try {
                         onCancel()
                         ai.antigem.ui.components.AppToastHelper.showNotice(
-                            message = "已发送取消请求，等待原生状态确认",
+                            message = resources.getString(R.string.agclio_agy_native_history_cancel_sent),
                             type = ai.antigem.ui.components.ChatToastType.INFO
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
                         ai.antigem.ui.components.AppToastHelper.showNotice(
-                            message = failure.message ?: "取消发送失败",
+                            message = failure.message ?: resources.getString(R.string.agclio_agy_native_history_cancel_failed),
                             type = ai.antigem.ui.components.ChatToastType.ERROR,
                             longDuration = true
                         )
@@ -407,11 +425,11 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
             }
         )
     }
-    Text("会话：${child.sessionId}", style = AgclioDesign.typography.rowSubtitle)
-    Text("父会话：${child.parentId}", style = AgclioDesign.typography.rowSubtitle)
-    Text("工作目录：${child.metadata.field("cwd") ?: "继承父会话"}", style = AgclioDesign.typography.rowSubtitle)
+    Text(stringResource(R.string.agclio_agy_native_history_child_session, child.sessionId), style = AgclioDesign.typography.rowSubtitle)
+    Text(stringResource(R.string.agclio_agy_native_history_parent_session, child.parentId), style = AgclioDesign.typography.rowSubtitle)
+    Text(stringResource(R.string.agclio_agy_native_history_work_dir, child.metadata.field("cwd") ?: stringResource(R.string.agclio_agy_native_history_scope_inherited)), style = AgclioDesign.typography.rowSubtitle)
     val dirs = child.metadata["additionalDirectories"] as? JsonArray
-    Text("附加目录：${dirs?.let { if (it.isEmpty()) "无" else it.joinToString("\n") { value -> (value as? JsonPrimitive)?.contentOrNull.orEmpty() } } ?: "继承父会话"}",
+    Text(stringResource(R.string.agclio_agy_native_history_additional_dirs, dirs?.let { if (it.isEmpty()) stringResource(R.string.agclio_agy_native_history_scope_none) else it.joinToString("\n") { value -> (value as? JsonPrimitive)?.contentOrNull.orEmpty() } } ?: stringResource(R.string.agclio_agy_native_history_scope_inherited)),
         style = AgclioDesign.typography.rowSubtitle)
     ((child.metadata["state"] as? JsonObject)?.get("error") as? JsonObject)?.let { error ->
         DsHintBanner(text = error.field("message") ?: error.toString(), tone = DsStatusTone.DANGER)
@@ -420,25 +438,25 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (child.currentUpdates.isNotEmpty()) {
-                    Text("当前原生配置与用量", style = AgclioDesign.typography.rowTitle)
+                    Text(stringResource(R.string.agclio_agy_native_history_current_config), style = AgclioDesign.typography.rowTitle)
                     child.currentUpdates.values.forEach { Text(it.toString(), style = AgclioDesign.typography.rowSubtitle) }
                 }
                 if (child.historicalUpdates.isNotEmpty()) {
-                    Text("历史配置与用量（非当前值）", style = AgclioDesign.typography.rowTitle)
+                    Text(stringResource(R.string.agclio_agy_native_history_historical_config), style = AgclioDesign.typography.rowTitle)
                     child.historicalUpdates.values.forEach { Text(it.toString(), style = AgclioDesign.typography.rowSubtitle) }
                 }
             }
         }
     }
     if (child.priorTranscripts.isNotEmpty()) {
-        Text("历史快照（原生回放可能不完整，不与当前记录强行合并）", style = AgclioDesign.typography.rowSubtitle)
+        Text(stringResource(R.string.agclio_agy_native_history_snapshots), style = AgclioDesign.typography.rowSubtitle)
         for (index in child.priorTranscripts.indices) {
-            DsButton(text = if (selectedHistory == index) "收起历史快照 ${index + 1}" else "查看历史快照 ${index + 1}",
+            DsButton(text = if (selectedHistory == index) stringResource(R.string.agclio_agy_native_history_collapse_snapshot, index + 1) else stringResource(R.string.agclio_agy_native_history_show_snapshot, index + 1),
                 kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(),
                 onClick = { selectedHistory = if (selectedHistory == index) null else index })
         }
         selectedHistory?.let {
-            DsButton(text = "返回本次连接记录", kind = DsButtonKind.TEXT,
+            DsButton(text = stringResource(R.string.agclio_agy_native_history_current_connection), kind = DsButtonKind.TEXT,
                 modifier = Modifier.fillMaxWidth(), onClick = { selectedHistory = null })
         }
     }
@@ -461,9 +479,9 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
     val historical = archived != null || !child.connected
     val state = (child.metadata["state"] as? JsonObject)?.field("state")
     val confirmedActive = !historical && state in setOf("running", "requires_action")
-    Text(if (historical) "历史会话记录 · 非实时状态" else "本次连接记录 · 工具状态为最后一次原生报告",
+    Text(if (historical) stringResource(R.string.agclio_agy_native_history_historical_not_live) else stringResource(R.string.agclio_agy_native_history_current_from_native),
         style = AgclioDesign.typography.rowTitle)
-    if (entries.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "此记录没有可展示的执行步骤。", kind = DsEmptyStateKind.INLINE)
+    if (entries.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.agclio_agy_native_history_record_steps_empty), kind = DsEmptyStateKind.INLINE)
     entries.forEach { entry ->
         when (entry) {
             is AcpNativeChildEntry.Directed -> AcpDirectedMessageCard(entry.message, children, onOpenChild)
@@ -484,7 +502,7 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                             var expanded by remember(child.sessionId, targetHistory, message.id, tool.id) { mutableStateOf(false) }
                             DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    val summary = "最后报告：${tool.status} · ${tool.id}"
+                                    val summary = stringResource(R.string.agclio_agy_native_history_native_report, tool.status, tool.id)
                                     if (tool.command.isBlank() && tool.output.isBlank()) {
                                         Text(tool.name, style = AgclioDesign.typography.rowTitle)
                                         Text(summary, style = AgclioDesign.typography.rowSubtitle)
@@ -531,11 +549,11 @@ private fun AcpDirectedMessageCard(message: AcpSessionMessage, children: List<Ac
     onOpenChild: (String) -> Unit) {
     DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("会话间消息", style = AgclioDesign.typography.rowTitle)
+            Text(stringResource(R.string.agclio_agy_native_history_directed_message), style = AgclioDesign.typography.rowTitle)
             val sender = message.fields.field("senderSessionId")
             val recipient = message.fields.field("recipientSessionId")
-            Text("${sender ?: "发送方未知"} → ${recipient ?: "接收方未知"}", style = AgclioDesign.typography.rowSubtitle)
-            for ((label, id) in listOf("发送方" to sender, "接收方" to recipient)) {
+            Text(stringResource(R.string.agclio_agy_native_history_message_direction, sender ?: stringResource(R.string.agclio_agy_native_history_sender_unknown), recipient ?: stringResource(R.string.agclio_agy_native_history_recipient_unknown)), style = AgclioDesign.typography.rowSubtitle)
+            for ((label, id) in listOf(stringResource(R.string.agclio_agy_native_history_sender) to sender, stringResource(R.string.agclio_agy_native_history_recipient) to recipient)) {
                 val participant = children.firstOrNull { it.sessionId == id }
                 if (participant != null) DsButton(text = "$label · ${participant.metadata.field("title") ?: participant.sessionId}",
                     kind = DsButtonKind.TEXT, modifier = Modifier.fillMaxWidth(),
@@ -547,12 +565,12 @@ private fun AcpDirectedMessageCard(message: AcpSessionMessage, children: List<Ac
                 val text = when (type) {
                     "text" -> content.field("text").orEmpty()
                     "resource" -> listOfNotNull(resource?.field("uri"), resource?.field("mimeType"),
-                        resource?.field("text")).joinToString("\n").ifBlank { "[嵌入资源]" }
+                        resource?.field("text")).joinToString("\n").ifBlank { stringResource(R.string.agclio_agy_native_history_embedded_resource) }
                     "resource_link" -> listOfNotNull(content.field("name"), content.field("uri"),
-                        content.field("description"), content.field("mimeType")).joinToString("\n").ifBlank { "[资源链接]" }
-                    "image" -> "[图片 · ${content.field("mimeType") ?: "未知格式"}]"
-                    "audio" -> "[音频 · ${content.field("mimeType") ?: "未知格式"}]"
-                    else -> "[原生内容类型：$type]"
+                        content.field("description"), content.field("mimeType")).joinToString("\n").ifBlank { stringResource(R.string.agclio_agy_native_history_resource_link) }
+                    "image" -> stringResource(R.string.agclio_agy_native_history_image, content.field("mimeType") ?: stringResource(R.string.agclio_agy_native_history_mime_unknown))
+                    "audio" -> stringResource(R.string.agclio_agy_native_history_audio, content.field("mimeType") ?: stringResource(R.string.agclio_agy_native_history_mime_unknown))
+                    else -> stringResource(R.string.agclio_agy_native_history_raw_content_type, type)
                 }
                 Text(text, style = MaterialTheme.typography.bodyMedium)
             }
