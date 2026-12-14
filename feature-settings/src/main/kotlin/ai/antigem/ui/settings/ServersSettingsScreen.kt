@@ -13,7 +13,6 @@ import ai.antigem.data.preferences.DeveloperDebugPrefs
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.data.ssh.SshSessionFactory
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.LinuxDistroBrandLogo
@@ -36,7 +35,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -449,7 +447,8 @@ internal fun ServersSubScreen(
                 val value = when (page) {
                     RuntimePage.CONNECTION -> if (!remote)
                         stringResource(if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected)
-                    else if (liveHub && liveBridge) "已连接" else "未完全连接"
+                    else stringResource(if (liveHub && liveBridge) R.string.servers_settings_screen_connection_online
+                        else R.string.servers_settings_screen_connection_incomplete)
                     else -> null
                 }
                 val rowTitle = when {
@@ -463,13 +462,7 @@ internal fun ServersSubScreen(
                     title = rowTitle,
                     icon = page.icon,
                     enabled = !applying,
-                    trailing = {
-                        if (value != null) Text(
-                            value,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = if (page == RuntimePage.CONNECTION && liveBridge && (!remote || liveHub)) QuotaGreen else subtle
-                        )
-                    },
+                    subtitle = value,
                     onClick = { runtimePage = page }
                 )
             }

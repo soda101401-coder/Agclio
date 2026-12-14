@@ -245,7 +245,7 @@ internal fun ServersRemoteConnectionPage(
     onShowServerLog: () -> Unit
 ) {
     val context = LocalContext.current
-    if (tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
+    if (tunnel) Hint(stringResource(R.string.servers_settings_screen_ssh_tunnel_address_hint))
     RuntimeFormCard {
         Text("IDE Bridge", style = AgclioDesign.typography.rowTitle)
         StatusLine(liveBridge, "Bridge", bridgeAddress != null, bridgeAddressApplied)

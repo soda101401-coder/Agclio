@@ -680,4 +680,6 @@
     <string name="workspace_folder_create_agents_md">同时创建项目指令（AGENTS.md）</string>
     <string name="workspace_folder_agents_md_placeholder">可选：输入该项目的初始指令（留空生成基础模板）…</string>
     <string name="workspace_picker_add">添加工作区</string>
+    <string name="servers_settings_screen_connection_incomplete">未完全连接</string>
+    <string name="servers_settings_screen_ssh_tunnel_address_hint">SSH 隧道使用 127.0.0.1 与服务端监听端口。</string>
 </resources>
