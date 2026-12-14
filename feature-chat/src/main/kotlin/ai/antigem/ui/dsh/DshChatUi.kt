@@ -76,6 +76,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -230,18 +232,18 @@ internal fun DshActionCardsPanel(
             var busyVerb by remember(card.cardId, card.phase) { mutableStateOf<String?>(null) }
             val isPluginRec = card.action == "enable_official_plugin"
             val primaryLabel = when {
-                busyVerb == "enable" -> "正在启用…"
-                isPluginRec -> "启用插件"
-                else -> "执行"
+                busyVerb == "enable" -> stringResource(R.string.agclio_dsh_chat_runtime_enabling)
+                isPluginRec -> stringResource(R.string.agclio_dsh_chat_runtime_enable_plugin)
+                else -> stringResource(R.string.agclio_dsh_chat_runtime_run)
             }
             AgentRequestFrame(
                 title = card.title,
-                subtitle = if (isPluginRec) "DSH · 插件推荐" else "DSH · 推荐操作",
+                subtitle = if (isPluginRec) stringResource(R.string.agclio_dsh_chat_runtime_rec_plugin) else stringResource(R.string.agclio_dsh_chat_runtime_rec_action),
                 icon = if (isPluginRec) DsRoundedIcons.Extensions else DsRoundedIcons.Bolt,
                 tone = DsStatusTone.NEUTRAL,
                 actions = {
                     DsActionPair(
-                        secondaryLabel = if (busyVerb == "dismiss") "处理中…" else "暂不需要",
+                        secondaryLabel = if (busyVerb == "dismiss") stringResource(R.string.agclio_dsh_chat_runtime_working) else stringResource(R.string.agclio_dsh_chat_runtime_dismiss_rec),
                         primaryLabel = primaryLabel,
                         onSecondary = {
                             busyVerb = "dismiss"
@@ -304,7 +306,7 @@ internal fun DshSessionToolsStrip(
         if (jobs.isNotEmpty()) {
             DshDockChip(
                 icon = DsRoundedIcons.Terminal,
-                label = if (liveJobCount > 0) "后台任务 $liveJobCount 运行中" else "后台任务 (${jobs.size})",
+                label = if (liveJobCount > 0) stringResource(R.string.agclio_dsh_chat_runtime_jobs_running, liveJobCount) else stringResource(R.string.agclio_dsh_chat_runtime_jobs_count, jobs.size),
                 live = liveJobCount > 0,
                 onClick = { showJobsDialog = true }
             )
@@ -312,7 +314,7 @@ internal fun DshSessionToolsStrip(
         if (teamTasks.isNotEmpty() || teamState?.enabled == true) {
             DshDockChip(
                 icon = DsRoundedIcons.Branch,
-                label = if (teamTasks.isNotEmpty()) "共享任务 $teamDoneCount/${teamTasks.size}" else "团队协作已开",
+                label = if (teamTasks.isNotEmpty()) stringResource(R.string.agclio_dsh_chat_runtime_shared_tasks, teamDoneCount, teamTasks.size) else stringResource(R.string.agclio_dsh_chat_runtime_team_on),
                 live = teamTasks.any { it.status == "in_progress" },
                 onClick = { showTeamDialog = true }
             )
@@ -389,6 +391,7 @@ private fun DshJobsDialog(
     jobs: List<DshBackgroundJob>,
     onDismiss: () -> Unit
 ) {
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var selectedJobId by remember { mutableStateOf<String?>(jobs.firstOrNull { it.isLive }?.id ?: jobs.firstOrNull()?.id) }
     var outputText by remember(selectedJobId) { mutableStateOf("") }
@@ -410,7 +413,7 @@ private fun DshJobsDialog(
         val sb = StringBuilder()
         try {
             flow.collect { frame ->
-                if (frame.droppedGap) sb.append("\n……较早的输出已截断……\n")
+                if (frame.droppedGap) sb.append(resources.getString(R.string.agclio_dsh_chat_runtime_output_truncated))
                 if (frame.text.isNotEmpty()) {
                     sb.append(frame.text)
                     outputText = sb.toString().takeLast(24_000)
@@ -437,8 +440,8 @@ private fun DshJobsDialog(
         ) {
             AgentSheetHeader(
                 agent = AgentKind.DSH,
-                title = "后台任务与实时日志",
-                detail = if (jobs.isEmpty()) "暂无任务" else "共 ${jobs.size} 个任务"
+                title = stringResource(R.string.agclio_dsh_chat_runtime_jobs_title),
+                detail = if (jobs.isEmpty()) stringResource(R.string.agclio_dsh_chat_runtime_jobs_empty) else stringResource(R.string.agclio_dsh_chat_runtime_jobs_total, jobs.size)
             )
 
             Column(
@@ -451,7 +454,7 @@ private fun DshJobsDialog(
                 if (jobs.isEmpty()) {
                     DsEmptyState(
                         icon = DsRoundedIcons.Terminal,
-                        title = "当前会话没有后台任务",
+                        title = stringResource(R.string.agclio_dsh_chat_runtime_jobs_none_in_session),
                         kind = DsEmptyStateKind.INLINE
                     )
                 } else {
@@ -501,10 +504,10 @@ private fun DshJobsDialog(
                                 }
                                 DsStatusPill(
                                     label = when (job.status) {
-                                        "running" -> "运行中"
-                                        "stopping" -> "停止中"
-                                        "completed", "succeeded" -> "已完成"
-                                        "failed" -> "失败"
+                                        "running" -> stringResource(R.string.agclio_dsh_chat_runtime_running)
+                                        "stopping" -> stringResource(R.string.agclio_dsh_chat_runtime_stopping)
+                                        "completed", "succeeded" -> stringResource(R.string.agclio_dsh_chat_runtime_completed)
+                                        "failed" -> stringResource(R.string.agclio_dsh_chat_runtime_failed)
                                         else -> job.status
                                     },
                                     tone = when (job.status) {
@@ -535,7 +538,7 @@ private fun DshJobsDialog(
                                 ) {
                                     SelectionContainer {
                                         Text(
-                                            text = outputText.ifBlank { job.summary ?: "等待输出…" },
+                                            text = outputText.ifBlank { job.summary ?: stringResource(R.string.agclio_dsh_chat_runtime_output_wait) },
                                             style = AgclioDesign.typography.codeInline,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier
@@ -546,7 +549,7 @@ private fun DshJobsDialog(
                                 }
                                 streamError?.let { err ->
                                     DsHintBanner(
-                                        text = "输出流中断：$err",
+                                        text = stringResource(R.string.agclio_dsh_chat_runtime_stream_lost, err),
                                         tone = DsStatusTone.DANGER
                                     )
                                 }
@@ -559,7 +562,7 @@ private fun DshJobsDialog(
             DsExpandableContent(expanded = selectedJob != null && selectedJob.isLive) {
                 selectedJob?.let { liveJob ->
                     DsButton(
-                        text = if (killingId == liveJob.id) "正在终止…" else "终止该任务",
+                        text = if (killingId == liveJob.id) stringResource(R.string.agclio_dsh_chat_runtime_terminating) else stringResource(R.string.agclio_dsh_chat_runtime_terminate),
                         onClick = { confirmKillJob = liveJob },
                         kind = DsButtonKind.DANGER,
                         enabled = killingId == null,
@@ -573,10 +576,10 @@ private fun DshJobsDialog(
 
     confirmKillJob?.let { job ->
         DsConfirmDialog(
-            title = "终止后台任务",
-            message = "确定要终止「${job.label.ifBlank { job.id }}」吗？运行中的进程将立即停止。",
-            confirmLabel = "终止该任务",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_dsh_chat_runtime_terminate_title),
+            message = stringResource(R.string.agclio_dsh_chat_runtime_terminate_confirm, job.label.ifBlank { job.id }),
+            confirmLabel = stringResource(R.string.agclio_dsh_chat_runtime_terminate),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             confirmEnabled = killingId == null,
             onDismiss = { confirmKillJob = null },
@@ -616,13 +619,13 @@ private fun DshTeamBoardDialog(
         ) {
             AgentSheetHeader(
                 agent = AgentKind.DSH,
-                title = "团队共享任务板",
-                detail = if (teamState.enabled) "协作模式已开启" else "协作模式已关闭"
+                title = stringResource(R.string.agclio_dsh_chat_runtime_team_board),
+                detail = if (teamState.enabled) stringResource(R.string.agclio_dsh_chat_runtime_team_enabled) else stringResource(R.string.agclio_dsh_chat_runtime_team_disabled)
             )
 
             DsGroupedCard {
                 DsSettingsRow(
-                    title = "启用团队协作模式",
+                    title = stringResource(R.string.agclio_dsh_chat_runtime_team_enable),
                     trailing = {
                         DsSwitch(
                             checked = teamState.enabled,
@@ -649,7 +652,7 @@ private fun DshTeamBoardDialog(
                 if (teamState.tasks.isEmpty()) {
                     DsEmptyState(
                         icon = DsRoundedIcons.Branch,
-                        title = "当前还没有共享任务条目",
+                        title = stringResource(R.string.agclio_dsh_chat_runtime_team_empty),
                         kind = DsEmptyStateKind.INLINE
                     )
                 } else {
@@ -678,10 +681,10 @@ private fun DshTeamBoardDialog(
                                     val blocked = task.status == "pending" && !task.ready
                                     DsStatusPill(
                                         label = when {
-                                            blocked -> "等待依赖"
-                                            task.status == "in_progress" -> "进行中"
-                                            task.status == "completed" -> "已完成"
-                                            else -> "待认领"
+                                            blocked -> stringResource(R.string.agclio_dsh_chat_runtime_dependencies)
+                                            task.status == "in_progress" -> stringResource(R.string.agclio_dsh_chat_runtime_in_progress)
+                                            task.status == "completed" -> stringResource(R.string.agclio_dsh_chat_runtime_completed)
+                                            else -> stringResource(R.string.agclio_dsh_chat_runtime_unclaimed)
                                         },
                                         tone = when {
                                             blocked -> DsStatusTone.WARNING
@@ -693,7 +696,7 @@ private fun DshTeamBoardDialog(
                                 }
                                 task.owner?.let { owner ->
                                     Text(
-                                        text = "负责人：$owner",
+                                        text = stringResource(R.string.agclio_dsh_chat_runtime_owner, owner),
                                         style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -729,14 +732,14 @@ internal fun DshAccountAlertBanner(
     val context = LocalContext.current
     val isQuota = alert.kind == DshAccountAlert.Kind.QUOTA_EXHAUSTED
     val title = when (alert.kind) {
-        DshAccountAlert.Kind.QUOTA_EXHAUSTED -> "DeepSeek 账号余额不足"
-        DshAccountAlert.Kind.SESSION_EXPIRED -> "DeepSeek 登录状态已过期"
-        DshAccountAlert.Kind.SIGN_IN_REQUIRED -> "需要登录 DeepSeek 官方账号"
+        DshAccountAlert.Kind.QUOTA_EXHAUSTED -> stringResource(R.string.agclio_dsh_chat_runtime_low_balance)
+        DshAccountAlert.Kind.SESSION_EXPIRED -> stringResource(R.string.agclio_dsh_chat_runtime_expired)
+        DshAccountAlert.Kind.SIGN_IN_REQUIRED -> stringResource(R.string.agclio_dsh_chat_runtime_need_signin)
     }
     val primaryLabel = when {
-        isQuota -> "前往充值"
-        alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED -> "重新登录"
-        else -> "立即登录"
+        isQuota -> stringResource(R.string.agclio_dsh_chat_runtime_top_up)
+        alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED -> stringResource(R.string.agclio_dsh_chat_runtime_sign_again)
+        else -> stringResource(R.string.agclio_dsh_chat_runtime_sign_in)
     }
 
     DsConnectionNotice(
@@ -752,7 +755,7 @@ internal fun DshAccountAlertBanner(
             }
             onDismiss()
         },
-        detailActionLabel = "忽略",
+        detailActionLabel = stringResource(R.string.agclio_dsh_chat_runtime_ignore),
         onDetailAction = onDismiss,
         modifier = modifier
             .fillMaxWidth()

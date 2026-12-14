@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_dsh_chat_runtime_enabling">正在启用…</string>
+    <string name="agclio_dsh_chat_runtime_enable_plugin">启用插件</string>
+    <string name="agclio_dsh_chat_runtime_run">执行</string>
+    <string name="agclio_dsh_chat_runtime_rec_plugin">DSH · 插件推荐</string>
+    <string name="agclio_dsh_chat_runtime_rec_action">DSH · 推荐操作</string>
+    <string name="agclio_dsh_chat_runtime_working">处理中…</string>
+    <string name="agclio_dsh_chat_runtime_dismiss_rec">暂不需要</string>
+    <string name="agclio_dsh_chat_runtime_team_on">团队协作已开</string>
+    <string name="agclio_dsh_chat_runtime_jobs_title">后台任务与实时日志</string>
+    <string name="agclio_dsh_chat_runtime_jobs_empty">暂无任务</string>
+    <string name="agclio_dsh_chat_runtime_jobs_none_in_session">当前会话没有后台任务</string>
+    <string name="agclio_dsh_chat_runtime_running">运行中</string>
+    <string name="agclio_dsh_chat_runtime_stopping">停止中</string>
+    <string name="agclio_dsh_chat_runtime_completed">已完成</string>
+    <string name="agclio_dsh_chat_runtime_failed">失败</string>
+    <string name="agclio_dsh_chat_runtime_output_wait">等待输出…</string>
+    <string name="agclio_dsh_chat_runtime_terminating">正在终止…</string>
+    <string name="agclio_dsh_chat_runtime_terminate">终止该任务</string>
+    <string name="agclio_dsh_chat_runtime_terminate_title">终止后台任务</string>
+    <string name="agclio_dsh_chat_runtime_team_board">团队共享任务板</string>
+    <string name="agclio_dsh_chat_runtime_team_enabled">协作模式已开启</string>
+    <string name="agclio_dsh_chat_runtime_team_disabled">协作模式已关闭</string>
+    <string name="agclio_dsh_chat_runtime_team_enable">启用团队协作模式</string>
+    <string name="agclio_dsh_chat_runtime_team_empty">当前还没有共享任务条目</string>
+    <string name="agclio_dsh_chat_runtime_dependencies">等待依赖</string>
+    <string name="agclio_dsh_chat_runtime_in_progress">进行中</string>
+    <string name="agclio_dsh_chat_runtime_unclaimed">待认领</string>
+    <string name="agclio_dsh_chat_runtime_low_balance">DeepSeek 账号余额不足</string>
+    <string name="agclio_dsh_chat_runtime_expired">DeepSeek 登录状态已过期</string>
+    <string name="agclio_dsh_chat_runtime_need_signin">需要登录 DeepSeek 官方账号</string>
+    <string name="agclio_dsh_chat_runtime_top_up">前往充值</string>
+    <string name="agclio_dsh_chat_runtime_sign_again">重新登录</string>
+    <string name="agclio_dsh_chat_runtime_sign_in">立即登录</string>
+    <string name="agclio_dsh_chat_runtime_ignore">忽略</string>
+    <string name="agclio_dsh_chat_runtime_jobs_running">后台任务 %1$d 运行中</string>
+    <string name="agclio_dsh_chat_runtime_jobs_count">后台任务（%1$d）</string>
+    <string name="agclio_dsh_chat_runtime_shared_tasks">共享任务 %1$d/%2$d</string>
+    <string name="agclio_dsh_chat_runtime_jobs_total">共 %1$d 个任务</string>
+    <string name="agclio_dsh_chat_runtime_stream_lost">输出流中断：%1$s</string>
+    <string name="agclio_dsh_chat_runtime_terminate_confirm">确定要终止「%1$s」吗？运行中的进程将立即停止。</string>
+    <string name="agclio_dsh_chat_runtime_owner">负责人：%1$s</string>
+    <string name="agclio_dsh_chat_runtime_output_truncated">\n……较早的输出已截断……\n</string>
+</resources>
