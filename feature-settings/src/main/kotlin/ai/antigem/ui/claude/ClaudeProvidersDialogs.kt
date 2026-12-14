@@ -6,7 +6,6 @@ import ai.antigem.data.agent.claude.ClaudeModelsMapping
 import ai.antigem.data.agent.claude.ClaudeProvider
 import ai.antigem.data.agent.claude.ClaudeProviderModel
 import ai.antigem.data.agent.claude.ClaudeRawKey
-import ai.antigem.data.agent.claude.contextLabel
 import ai.antigem.data.agent.claude.tokenLabel
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaAmber
@@ -58,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,10 +78,10 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
     val outValue = parseTokens(out)
     val budget = budgetText.trim().toIntOrNull()
     val budgetOk = thinkMode != "budget" || (budget != null && budget >= 1024)
-    val inherited = if (provider.thinking_budget > 0) "思考预算：${tokenLabel(provider.thinking_budget.toLong())}" else "不设思考预算"
+    val inherited = if (provider.thinking_budget > 0) stringResource(R.string.agclio_claude_provider_thinking_count, tokenLabel(provider.thinking_budget.toLong())) else stringResource(R.string.agclio_claude_provider_no_thinking_budget)
     DsConfirmDialog(
         title = model.id,
-        confirmLabel = "确定",
+        confirmLabel = stringResource(R.string.agclio_claude_provider_confirm),
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
         confirmEnabled = ctxValue != null && outValue != null && budgetOk,
         onDismiss = onDismiss,
@@ -95,13 +95,13 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.claude_providers_page_display_name_optional), modifier = Modifier.fillMaxWidth(), placeholder = "留空则显示模型 ID", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.claude_providers_page_display_name_optional), modifier = Modifier.fillMaxWidth(), placeholder = stringResource(R.string.agclio_claude_provider_use_id), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             DsTextField(
                 value = ctx,
                 onValueChange = { ctx = it },
                 label = stringResource(R.string.claude_providers_page_context_window_tokens),
                 isError = ctxValue == null,
-                placeholder = if (provider.default_context > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_context)).toString()) else "例如 128k、200000、1m",
+                placeholder = if (provider.default_context > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_context)).toString()) else stringResource(R.string.agclio_claude_provider_context_example),
                 supportingText = stringResource(R.string.claude_providers_page_used_by_the_context_chip_and_for),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -116,7 +116,7 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
             Text(stringResource(R.string.claude_chat_controls_thinking), style = AgclioDesign.typography.rowTitle)
             if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), style = AgclioDesign.typography.rowSubtitle, color = muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to "跟随提供商", "off" to "从不发送", "budget" to "自定义预算").forEach { (mode, label) ->
+                listOf("" to stringResource(R.string.agclio_claude_provider_inherit), "off" to stringResource(R.string.agclio_claude_provider_never_send), "budget" to stringResource(R.string.agclio_claude_provider_custom_budget)).forEach { (mode, label) ->
                     DsPresetChip(selected = thinkMode == mode, onClick = { thinkMode = mode }, label = label)
                 }
             }
@@ -138,7 +138,7 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
                         supportingText = stringResource(R.string.claude_providers_page_at_least_1024_sent_when_thinking_is),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = "例如 16000",
+                        placeholder = "16000",
                         colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                     )
                 }
@@ -194,7 +194,7 @@ internal fun FetchedModelsDialog(
                         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                             Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
                             Text(
-                                listOfNotNull(m.id, m.contextLabel(), "支持推理".takeIf { m.can_think }, "已添加".takeIf { added }).joinToString(" · "),
+                                listOfNotNull(m.id, m.localizedClaudeContextLabel(), stringResource(R.string.agclio_claude_provider_supports_reasoning).takeIf { m.can_think }, stringResource(R.string.agclio_claude_provider_added).takeIf { added }).joinToString(" · "),
                                 style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -212,19 +212,20 @@ internal fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val verdict = when {
-        raw.status == 0 -> "服务端没有响应（网络或 URL 有问题）。"
-        raw.status !in 200..299 -> "服务端拒绝了请求（HTTP ${raw.status}）：不是应用这边的问题。"
-        raw.entries == 0 -> "服务端返回 HTTP ${raw.status}，没列出任何模型：应用没有可显示的内容。"
-        raw.kept < raw.entries -> "服务端列出 ${raw.entries} 条记录，应用保留了 ${raw.kept} 条（其余没有「id」或被过滤了）。"
-        else -> "服务端列出 ${raw.entries} 个模型，应用全部保留了。"
+        raw.status == 0 -> stringResource(R.string.agclio_claude_provider_raw_no_response)
+        raw.status !in 200..299 -> stringResource(R.string.agclio_claude_provider_raw_http_failed, raw.status)
+        raw.entries == 0 -> stringResource(R.string.agclio_claude_provider_raw_http_empty, raw.status)
+        raw.kept < raw.entries -> stringResource(R.string.agclio_claude_provider_raw_filtered, raw.kept, raw.entries)
+        else -> stringResource(R.string.agclio_claude_provider_raw_all, raw.entries)
     }
+    val truncated = stringResource(R.string.agclio_claude_provider_truncated)
     val text = buildString {
         appendLine("GET ${raw.url}")
         raw.request_headers.forEach { appendLine(it) }
         appendLine()
         appendLine("HTTP ${raw.status}")
         append(raw.body)
-        if (raw.truncated) append("\n…（已截断）")
+        if (raw.truncated) append("\n$truncated")
     }
     DsConfirmDialog(
         title = stringResource(R.string.claude_providers_page_raw_response),
@@ -232,7 +233,7 @@ internal fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
         dismissLabel = stringResource(R.string.accounts_ui_close),
         onConfirm = {
             clipboard.setText(AnnotatedString(text))
-            AppToastHelper.showToast("已复制", ChatToastType.SUCCESS)
+            AppToastHelper.showToast(context.getString(R.string.agclio_claude_provider_copied), ChatToastType.SUCCESS)
         },
         onDismiss = onDismiss
     ) {
@@ -244,7 +245,11 @@ internal fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
             Text(stringResource(R.string.claude_providers_page_http_listed_kept, raw.status.toString(), raw.entries.toString(), raw.kept.toString()), style = AgclioDesign.typography.rowSubtitle, color = muted)
             if (raw.pages > 0) {
                 Text(
-                    stringResource(R.string.claude_providers_page_page_read_pagination, raw.pages.toString(), (if (raw.pages == 1) "" else "s").toString(), (raw.pagination.ifBlank { "无" }).toString()),
+                    stringResource(
+                        R.string.agclio_claude_provider_pages_and_mode,
+                        pluralStringResource(R.plurals.agclio_claude_provider_pages, raw.pages, raw.pages),
+                        raw.pagination.ifBlank { stringResource(R.string.agclio_claude_provider_no_field) },
+                    ),
                     style = AgclioDesign.typography.rowSubtitle, color = muted
                 )
             }
@@ -252,7 +257,7 @@ internal fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
             Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), style = AgclioDesign.typography.rowSubtitle, color = muted)
             SettingsInsetBlock(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp)) {
-                    Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", style = AgclioDesign.typography.codeInline)
+                    Text(raw.body.ifBlank { stringResource(R.string.agclio_claude_provider_raw_empty) } + if (raw.truncated) "\n$truncated" else "", style = AgclioDesign.typography.codeInline)
                 }
             }
         }
@@ -266,16 +271,18 @@ private fun SuggestField(
     onValueChange: (String) -> Unit,
     label: String,
     options: List<ClaudeRawKey>,
-    placeholder: String = "自动检测",
-    autoLabel: String = "自动检测"
+    placeholder: String? = null,
+    autoLabel: String? = null
 ) {
+    val automatic = stringResource(R.string.agclio_claude_provider_auto_detect)
+    val root = stringResource(R.string.agclio_claude_provider_top_level)
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         DsTextField(
             value = value,
             onValueChange = onValueChange,
             label = label,
-            placeholder = placeholder,
+            placeholder = placeholder ?: automatic,
             modifier = Modifier.fillMaxWidth(),
             trailingIcon = {
                 DsIconButton(
@@ -289,12 +296,12 @@ private fun SuggestField(
         DsAnchoredChoiceMenu(
             expanded = open,
             options = buildList {
-                add(DsChoiceMenuOption(id = "", label = autoLabel))
+                add(DsChoiceMenuOption(id = "", label = autoLabel ?: automatic))
                 suggestions.forEach { o ->
                     add(
                         DsChoiceMenuOption(
                             id = o.path,
-                            label = o.path.ifBlank { "（顶层）" },
+                            label = o.path.ifBlank { root },
                             subtitle = o.sample.takeIf { it.isNotBlank() },
                         )
                     )
@@ -343,14 +350,14 @@ internal fun ModelsMappingDialog(
             )
             Text(stringResource(R.string.claude_providers_page_where_the_models_are), style = AgclioDesign.typography.rowTitle)
             SuggestField(
-                m.list_path, { m = m.copy(list_path = it) }, "列表路径",
-                lists.map { ClaudeRawKey(it.path, "${it.count} 项" + if (it.strings) "（ID 为纯文本）" else "") }
+                m.list_path, { m = m.copy(list_path = it) }, stringResource(R.string.agclio_claude_provider_list_path),
+                lists.map { ClaudeRawKey(it.path, stringResource(if (it.strings) R.string.agclio_claude_provider_string_entries else R.string.agclio_claude_provider_entries, it.count)) }
             )
             Text(stringResource(R.string.claude_providers_page_fields_of_one_model), style = AgclioDesign.typography.rowTitle)
             SuggestField(m.id_field, { m = m.copy(id_field = it) }, "ID", itemKeys)
-            SuggestField(m.name_field, { m = m.copy(name_field = it) }, "显示名称", itemKeys, "无")
-            SuggestField(m.context_field, { m = m.copy(context_field = it) }, "上下文窗口", itemKeys, "无")
-            SuggestField(m.max_output_field, { m = m.copy(max_output_field = it) }, "最大输出", itemKeys, "无")
+            SuggestField(m.name_field, { m = m.copy(name_field = it) }, stringResource(R.string.agclio_claude_provider_display_name), itemKeys, stringResource(R.string.agclio_claude_provider_no_field))
+            SuggestField(m.context_field, { m = m.copy(context_field = it) }, stringResource(R.string.agclio_claude_provider_context_window), itemKeys, stringResource(R.string.agclio_claude_provider_no_field))
+            SuggestField(m.max_output_field, { m = m.copy(max_output_field = it) }, stringResource(R.string.agclio_claude_provider_max_output), itemKeys, stringResource(R.string.agclio_claude_provider_no_field))
             DsTextField(
                 value = m.strip_prefix,
                 onValueChange = { m = m.copy(strip_prefix = it) },
@@ -361,7 +368,7 @@ internal fun ModelsMappingDialog(
 
             Text(stringResource(R.string.claude_providers_page_pagination), style = AgclioDesign.typography.rowTitle)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to "自动检测", "none" to "不分页", "cursor" to "游标", "token" to "页令牌", "next_url" to "下一页 URL").forEach { (mode, label) ->
+                listOf("" to stringResource(R.string.agclio_claude_provider_auto_detect), "none" to stringResource(R.string.agclio_claude_provider_no_pagination), "cursor" to stringResource(R.string.agclio_claude_provider_cursor), "token" to stringResource(R.string.agclio_claude_provider_page_token), "next_url" to stringResource(R.string.agclio_claude_provider_next_url)).forEach { (mode, label) ->
                     DsPresetChip(selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = label)
                 }
             }
@@ -378,8 +385,14 @@ internal fun ModelsMappingDialog(
                 ) {
                     Text(
                         when (pagination) {
-                            "" -> "从第一次响应里自动判断：has_more + last_id（Anthropic）、nextPageToken / next_page_token（Google），或者一个下一页 URL。" +
-                                (raw?.takeIf { it.pages > 0 }?.let { " 上次抓取：${it.pages} 页，${it.pagination.ifBlank { "无" }}。" } ?: "")
+                            "" -> stringResource(R.string.agclio_claude_provider_auto_page_help) +
+                                (raw?.takeIf { it.pages > 0 }?.let {
+                                    " " + stringResource(
+                                        R.string.agclio_claude_provider_last_page_run,
+                                        pluralStringResource(R.plurals.agclio_claude_provider_pages, it.pages, it.pages),
+                                        it.pagination.ifBlank { stringResource(R.string.agclio_claude_provider_no_field) },
+                                    )
+                                } ?: "")
                             "none" -> stringResource(R.string.claude_providers_page_only_the_first_page_is_read)
                             "cursor" -> stringResource(R.string.claude_providers_page_while_the_flag_is_true_the_next)
                             "token" -> stringResource(R.string.claude_providers_page_the_next_request_sends_the_token_from)
@@ -388,13 +401,13 @@ internal fun ModelsMappingDialog(
                         style = AgclioDesign.typography.rowSubtitle, color = muted
                     )
                     if (pagination == "cursor") {
-                        SuggestField(m.more_field, { m = m.copy(more_field = it) }, "表示还有下一页的字段", topKeys, "has_more")
+                        SuggestField(m.more_field, { m = m.copy(more_field = it) }, stringResource(R.string.agclio_claude_provider_more_field), topKeys, "has_more")
                     }
                     if (pagination == "cursor" || pagination == "token" || pagination == "next_url") {
                         SuggestField(
                             m.next_field, { m = m.copy(next_field = it) },
-                            when (pagination) { "cursor" -> "包含最后一个 ID 的字段"; "token" -> "包含下一页令牌的字段"; else -> "包含下一页 URL 的字段" },
-                            topKeys, "默认"
+                            when (pagination) { "cursor" -> stringResource(R.string.agclio_claude_provider_last_id_field); "token" -> stringResource(R.string.agclio_claude_provider_token_field); else -> stringResource(R.string.agclio_claude_provider_url_field) },
+                            topKeys, stringResource(R.string.agclio_claude_provider_default_field)
                         )
                     }
                     if (pagination == "cursor" || pagination == "token") {

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_claude_provider_no_thinking_budget">未设置思考预算</string>
+    <string name="agclio_claude_provider_confirm">确定</string>
+    <string name="agclio_claude_provider_use_id">留空显示模型 ID</string>
+    <string name="agclio_claude_provider_context_example">128k、200000 或 1m</string>
+    <string name="agclio_claude_provider_inherit">跟随提供方</string>
+    <string name="agclio_claude_provider_never_send">从不发送</string>
+    <string name="agclio_claude_provider_custom_budget">自定义预算</string>
+    <string name="agclio_claude_provider_added">已添加</string>
+    <string name="agclio_claude_provider_raw_no_response">服务器未响应，请检查网络和 URL。</string>
+    <string name="agclio_claude_provider_copied">已复制。</string>
+    <string name="agclio_claude_provider_raw_empty">（空响应体）</string>
+    <string name="agclio_claude_provider_top_level">（顶层）</string>
+    <string name="agclio_claude_provider_list_path">列表路径</string>
+    <string name="agclio_claude_provider_display_name">显示名称</string>
+    <string name="agclio_claude_provider_context_window">上下文窗口</string>
+    <string name="agclio_claude_provider_max_output">最大输出</string>
+    <string name="agclio_claude_provider_no_pagination">不分页</string>
+    <string name="agclio_claude_provider_cursor">游标</string>
+    <string name="agclio_claude_provider_page_token">页令牌</string>
+    <string name="agclio_claude_provider_next_url">下一页 URL</string>
+    <string name="agclio_claude_provider_more_field">下一页标记字段</string>
+    <string name="agclio_claude_provider_last_id_field">末条 ID 字段</string>
+    <string name="agclio_claude_provider_token_field">下一页令牌字段</string>
+    <string name="agclio_claude_provider_url_field">下一页 URL 字段</string>
+    <string name="agclio_claude_provider_default_field">默认</string>
+    <string name="agclio_claude_provider_no_field">无</string>
+    <string name="agclio_claude_provider_raw_http_failed">服务器返回 HTTP %1$d。</string>
+    <string name="agclio_claude_provider_raw_http_empty">HTTP %1$d 未返回模型。</string>
+    <string name="agclio_claude_provider_raw_filtered">保留 %2$d 项中的 %1$d 项，其余没有 ID 或被筛除。</string>
+    <string name="agclio_claude_provider_raw_all">已保留列出的全部 %1$d 个模型。</string>
+    <string name="agclio_claude_provider_truncated">…（已截断）</string>
+    <string name="agclio_claude_provider_pages_and_mode">读取 %1$s · 分页：%2$s</string>
+    <string name="agclio_claude_provider_auto_detect">自动检测</string>
+    <string name="agclio_claude_provider_string_entries">%1$d 项 · ID 为纯文本</string>
+    <string name="agclio_claude_provider_entries">%1$d 项</string>
+    <string name="agclio_claude_provider_auto_page_help">从首个响应识别分页：Anthropic 的 has_more/last_id、Google 的 nextPageToken，或下一页 URL。</string>
+    <string name="agclio_claude_provider_last_page_run">上次读取：%1$s · %2$s</string>
+    <plurals name="agclio_claude_provider_pages">
+        <item quantity="other">%1$d 页</item>
+    </plurals>
+</resources>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_claude_provider_no_thinking_budget">No thinking budget set</string>
+    <string name="agclio_claude_provider_confirm">Confirm</string>
+    <string name="agclio_claude_provider_use_id">Uses the model ID if blank</string>
+    <string name="agclio_claude_provider_context_example">128k, 200000, or 1m</string>
+    <string name="agclio_claude_provider_inherit">Provider default</string>
+    <string name="agclio_claude_provider_never_send">Never send</string>
+    <string name="agclio_claude_provider_custom_budget">Custom budget</string>
+    <string name="agclio_claude_provider_added">Added</string>
+    <string name="agclio_claude_provider_raw_no_response">No server response. Check the network and URL.</string>
+    <string name="agclio_claude_provider_copied">Copied.</string>
+    <string name="agclio_claude_provider_raw_empty">(Empty response body)</string>
+    <string name="agclio_claude_provider_top_level">(Top level)</string>
+    <string name="agclio_claude_provider_list_path">List path</string>
+    <string name="agclio_claude_provider_display_name">Display name</string>
+    <string name="agclio_claude_provider_context_window">Context window</string>
+    <string name="agclio_claude_provider_max_output">Max output</string>
+    <string name="agclio_claude_provider_no_pagination">No pagination</string>
+    <string name="agclio_claude_provider_cursor">Cursor</string>
+    <string name="agclio_claude_provider_page_token">Page token</string>
+    <string name="agclio_claude_provider_next_url">Next URL</string>
+    <string name="agclio_claude_provider_more_field">Has-more field</string>
+    <string name="agclio_claude_provider_last_id_field">Last ID field</string>
+    <string name="agclio_claude_provider_token_field">Next token field</string>
+    <string name="agclio_claude_provider_url_field">Next URL field</string>
+    <string name="agclio_claude_provider_default_field">Default</string>
+    <string name="agclio_claude_provider_no_field">None</string>
+    <string name="agclio_claude_provider_raw_http_failed">The server returned HTTP %1$d.</string>
+    <string name="agclio_claude_provider_raw_http_empty">HTTP %1$d returned no models.</string>
+    <string name="agclio_claude_provider_raw_filtered">Kept %1$d of %2$d entries. The rest lacked IDs or were filtered.</string>
+    <string name="agclio_claude_provider_raw_all">Kept all %1$d listed models.</string>
+    <string name="agclio_claude_provider_truncated">… (truncated)</string>
+    <string name="agclio_claude_provider_pages_and_mode">Read %1$s · Pagination: %2$s</string>
+    <string name="agclio_claude_provider_auto_detect">Auto-detect</string>
+    <string name="agclio_claude_provider_string_entries">Entries: %1$d · IDs are strings</string>
+    <string name="agclio_claude_provider_entries">Entries: %1$d</string>
+    <string name="agclio_claude_provider_auto_page_help">Detect pagination from the first response: Anthropic’s has_more/last_id, Google’s nextPageToken, or a next-page URL.</string>
+    <string name="agclio_claude_provider_last_page_run">Last fetch: %1$s · %2$s</string>
+    <plurals name="agclio_claude_provider_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+</resources>
