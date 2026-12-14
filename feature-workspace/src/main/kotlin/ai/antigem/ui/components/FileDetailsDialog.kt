@@ -11,6 +11,8 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +48,8 @@ fun FileDetailsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val clipboardManager = LocalClipboardManager.current
 
     val localFile = remember(path) { File(path) }
@@ -67,51 +71,53 @@ fun FileDetailsDialog(
         } else 0L
     }
 
-    val permissionsInfo = remember(existsLocally, localFile) {
+    val permissionsInfo = remember(existsLocally, localFile, locale) {
         if (existsLocally) {
             try {
-                val r = if (localFile.canRead()) "r" else "-"
-                val w = if (localFile.canWrite()) "w" else "-"
-                val x = if (localFile.canExecute()) "x" else "-"
-                val readStr = if (localFile.canRead()) "是" else "否"
-                val writeStr = if (localFile.canWrite()) "是" else "否"
-                val execStr = if (localFile.canExecute()) "是" else "否"
-                "$r$w$x（读：$readStr，写：$writeStr，执行：$execStr）"
+                val canRead = localFile.canRead()
+                val canWrite = localFile.canWrite()
+                val canExecute = localFile.canExecute()
+                val bits = "${if (canRead) "r" else "-"}${if (canWrite) "w" else "-"}${if (canExecute) "x" else "-"}"
+                resources.getString(R.string.agclio_file_ui_permissions_value, bits,
+                    resources.getString(if (canRead) R.string.agclio_file_ui_yes else R.string.agclio_file_ui_no),
+                    resources.getString(if (canWrite) R.string.agclio_file_ui_yes else R.string.agclio_file_ui_no),
+                    resources.getString(if (canExecute) R.string.agclio_file_ui_yes else R.string.agclio_file_ui_no))
             } catch (_: Exception) {
-                "读写权限（由桥接管理）"
+                resources.getString(R.string.agclio_file_ui_permissions_bridge)
             }
         } else {
-            "读写权限（由桥接管理）"
+            resources.getString(R.string.agclio_file_ui_permissions_bridge)
         }
     }
 
     val ext = remember(name) { name.substringAfterLast('.', "").lowercase() }
-    val typeName = remember(isDir, ext) {
-        if (isDir) "文件夹（目录）"
-        else when (ext) {
-            "kt", "kts" -> "Kotlin 源文件（.${ext}）"
-            "java" -> "Java 源文件（.java）"
-            "py" -> "Python 脚本（.py）"
-            "js" -> "JavaScript 文件（.js）"
-            "ts" -> "TypeScript 文件（.ts）"
-            "jsx", "tsx" -> "React 组件（.${ext}）"
-            "html", "htm" -> "HTML 文档（.${ext}）"
-            "css", "scss", "sass" -> "样式表（.${ext}）"
-            "json" -> "JSON 数据（.json）"
-            "xml" -> "XML 文档（.xml）"
-            "yaml", "yml" -> "YAML 配置（.${ext}）"
-            "toml" -> "TOML 配置（.toml）"
-            "md", "markdown" -> "Markdown 文档（.${ext}）"
-            "txt", "log" -> "文本文件（.${ext}）"
-            "sh", "bash", "zsh" -> "Shell 脚本（.${ext}）"
-            "c", "cpp", "h", "hpp" -> "C/C++ 源码（.${ext}）"
-            "go" -> "Go 源文件（.go）"
-            "rs" -> "Rust 源文件（.rs）"
-            "png", "jpg", "jpeg", "webp", "gif", "svg" -> "图片资源（.${ext}）"
-            "zip", "tar", "gz", "rar" -> "压缩包（.${ext}）"
-            "" -> "文件"
-            else -> "${ext.uppercase()} 文件（.$ext）"
+    val typeName = if (isDir) stringResource(R.string.agclio_file_ui_type_folder)
+    else if (ext.isBlank()) stringResource(R.string.agclio_file_ui_type_file)
+    else {
+        val label = when (ext) {
+            "kt", "kts" -> stringResource(R.string.agclio_file_ui_type_kotlin)
+            "java" -> stringResource(R.string.agclio_file_ui_type_java)
+            "py" -> stringResource(R.string.agclio_file_ui_type_python)
+            "js" -> stringResource(R.string.agclio_file_ui_type_js)
+            "ts" -> stringResource(R.string.agclio_file_ui_type_ts)
+            "jsx", "tsx" -> stringResource(R.string.agclio_file_ui_type_react)
+            "html", "htm" -> stringResource(R.string.agclio_file_ui_type_html)
+            "css", "scss", "sass" -> stringResource(R.string.agclio_file_ui_type_style)
+            "json" -> stringResource(R.string.agclio_file_ui_type_json)
+            "xml" -> stringResource(R.string.agclio_file_ui_type_xml)
+            "yaml", "yml" -> stringResource(R.string.agclio_file_ui_type_yaml)
+            "toml" -> stringResource(R.string.agclio_file_ui_type_toml)
+            "md", "markdown" -> stringResource(R.string.agclio_file_ui_type_markdown)
+            "txt", "log" -> stringResource(R.string.agclio_file_ui_type_text)
+            "sh", "bash", "zsh" -> stringResource(R.string.agclio_file_ui_type_shell)
+            "c", "cpp", "h", "hpp" -> stringResource(R.string.agclio_file_ui_type_c)
+            "go" -> stringResource(R.string.agclio_file_ui_type_go)
+            "rs" -> stringResource(R.string.agclio_file_ui_type_rust)
+            "png", "jpg", "jpeg", "webp", "gif", "svg" -> stringResource(R.string.agclio_file_ui_type_image)
+            "zip", "tar", "gz", "rar" -> stringResource(R.string.agclio_file_ui_type_archive)
+            else -> stringResource(R.string.agclio_file_ui_type_ext, ext.uppercase())
         }
+        stringResource(R.string.agclio_file_ui_type_with_extension, label, ext)
     }
 
     ai.antigem.ui.designsystem.DsBottomSheet(
@@ -180,13 +186,13 @@ fun FileDetailsDialog(
 
                     DsHairlineDivider()
 
-                    val sizeText = remember(isDir, resolvedSize, childCount) {
+                    val sizeText = remember(isDir, resolvedSize, childCount, locale) {
                         if (isDir) {
-                            if (childCount != null) "$childCount 项"
-                            else if (resolvedSize > 0) formatDetailedFileSize(resolvedSize)
-                            else "目录"
+                            if (childCount != null) resources.getString(R.string.agclio_file_ui_child_count, childCount)
+                            else if (resolvedSize > 0) formatDetailedFileSize(resolvedSize, resources, locale)
+                            else resources.getString(R.string.agclio_file_ui_size_directory)
                         } else {
-                            formatDetailedFileSize(resolvedSize)
+                            formatDetailedFileSize(resolvedSize, resources, locale)
                         }
                     }
                     DetailRow(
@@ -206,7 +212,7 @@ fun FileDetailsDialog(
 
                     if (resolvedModTime > 0) {
                         DsHairlineDivider()
-                        val dateFormat = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM) }
+                        val dateFormat = remember(locale) { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM, locale) }
                         DetailRow(
                             icon = DsRoundedIcons.Clock,
                             label = stringResource(R.string.file_details_dialog_last_modified),
@@ -262,11 +268,11 @@ private fun DetailRow(
     }
 }
 
-fun formatDetailedFileSize(size: Long): String {
-    if (size <= 0) return "0 B（0 字节）"
+private fun formatDetailedFileSize(size: Long, resources: android.content.res.Resources, locale: Locale): String {
+    if (size <= 0) return resources.getString(R.string.agclio_file_ui_size_zero)
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
     val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, units.size - 1)
-    val formattedVal = DecimalFormat("#,##0.#").format(size / Math.pow(1024.0, digitGroups.toDouble()))
-    val rawFormatted = NumberFormat.getNumberInstance(Locale.getDefault()).format(size)
-    return if (digitGroups == 0) "$rawFormatted 字节" else "$formattedVal ${units[digitGroups]}（$rawFormatted 字节）"
+    val formattedVal = DecimalFormat("#,##0.#", java.text.DecimalFormatSymbols.getInstance(locale)).format(size / Math.pow(1024.0, digitGroups.toDouble()))
+    val rawFormatted = NumberFormat.getNumberInstance(locale).format(size)
+    return if (digitGroups == 0) resources.getString(R.string.agclio_file_ui_size_bytes, rawFormatted) else resources.getString(R.string.agclio_file_ui_size_scaled, formattedVal, units[digitGroups], rawFormatted)
 }

@@ -39,6 +39,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,8 +87,8 @@ internal fun FileExplorerContent(
             when (viewState) {
                 0 -> Box(stateContentModifier) {
                 EmptyState(
-                    DsRoundedIcons.Device, "允许访问这台手机的文件",
-                    "Agclio 需要「所有文件访问权限」才能显示和复制这台手机的存储内容。"
+                    DsRoundedIcons.Device, stringResource(R.string.agclio_file_ui_allow_access),
+                    stringResource(R.string.agclio_file_ui_allow_access_detail)
                 ) {
                     DsButton(
                         text = stringResource(R.string.app_permissions_dialog_allow),
@@ -99,7 +100,7 @@ internal fun FileExplorerContent(
                 DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
             }
                 2 -> Box(stateContentModifier) {
-                EmptyState(DsRoundedIcons.FolderOpen, "无法打开当前目录", state.loadError ?: "") {
+                EmptyState(DsRoundedIcons.FolderOpen, stringResource(R.string.agclio_file_ui_cannot_open_directory), state.loadError ?: "") {
                     DsButton(
                         text = stringResource(R.string.file_explorer_go_home),
                         onClick = { state.scope.launch { state.loadError = null; state.load("~", null) } },
@@ -120,16 +121,16 @@ internal fun FileExplorerContent(
             }
                 5 -> Box(stateContentModifier) {
                 EmptyState(
-                    DsRoundedIcons.SearchOff, "没有匹配项",
-                    if (state.deep) "在 $folderName 下面没有名为「${state.query}」的内容。" else "这个文件夹里没有内容。按键盘上的搜索键可以在所有子文件夹里查找。",
+                    DsRoundedIcons.SearchOff, stringResource(R.string.agclio_file_ui_no_matches),
+                    if (state.deep) stringResource(R.string.agclio_file_ui_deep_no_matches, folderName, state.query) else stringResource(R.string.agclio_file_ui_search_tip),
                     kind = DsEmptyStateKind.SEARCH
                 )
             }
                 6 -> Box(stateContentModifier) {
                 EmptyState(
                     DsRoundedIcons.FolderOpen,
-                    if (state.entries.isEmpty()) "这个文件夹是空的" else "这里只有隐藏文件",
-                    if (state.entries.isEmpty()) "点 + 新建文件或文件夹。" else "在菜单里打开「显示隐藏文件」就能看到它们。"
+                    if (state.entries.isEmpty()) stringResource(R.string.agclio_file_ui_folder_empty) else stringResource(R.string.agclio_file_ui_only_hidden),
+                    if (state.entries.isEmpty()) stringResource(R.string.agclio_file_ui_create_tip) else stringResource(R.string.agclio_file_ui_hidden_tip)
                 )
             }
                 else -> Box(Modifier.fillMaxSize()) {
@@ -146,12 +147,12 @@ internal fun FileExplorerContent(
                 val folders = visible.count { it.isDir }
                 val files = visible.size - folders
                 val summary = buildString {
-                    append(if (folders == 1) "1 个文件夹" else "$folders 个文件夹")
+                    append(pluralStringResource(R.plurals.agclio_file_ui_folders, folders, folders))
                     append("  ·  ")
-                    append(if (files == 1) "1 个文件" else "$files 个文件")
+                    append(pluralStringResource(R.plurals.agclio_file_ui_files, files, files))
                     val bytes = visible.filter { !it.isDir }.sumOf { it.size }
                     if (bytes > 0) append("  ·  ${FileKinds.formatSize(bytes)}")
-                    if (state.searching && state.deep && state.deepTruncated) append("  ·  还有更多结果未显示")
+                    if (state.searching && state.deep && state.deepTruncated) append(stringResource(R.string.agclio_file_ui_more_results))
                 }
                 val rowClick: (ExplorerEntry) -> Unit = { e -> if (state.selecting) state.toggle(e) else state.openEntry(e) }
                 val rowLong: (ExplorerEntry) -> Unit = { e -> state.toggle(e) }

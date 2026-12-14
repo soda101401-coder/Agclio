@@ -244,23 +244,23 @@ internal fun EntryActionsSheet(
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickAction(if (entry.isDir) DsRoundedIcons.FolderOpen else DsRoundedIcons.External, "打开", onClick = onOpen)
+                QuickAction(if (entry.isDir) DsRoundedIcons.FolderOpen else DsRoundedIcons.External, stringResource(R.string.agclio_file_ui_open), onClick = onOpen)
                 if (!entry.isDir) QuickAction(DsRoundedIcons.Share, stringResource(R.string.workspace_file_share), onClick = onShare)
-                QuickAction(DsRoundedIcons.Copy, "复制", onClick = onCopy)
-                QuickAction(DsRoundedIcons.Cut, "剪切", onClick = onCut)
-                QuickAction(DsRoundedIcons.Edit, "重命名", onClick = onRename)
-                QuickAction(DsRoundedIcons.Delete, "删除", tint = MaterialTheme.colorScheme.error, onClick = onDelete)
+                QuickAction(DsRoundedIcons.Copy, stringResource(R.string.agclio_file_ui_copy), onClick = onCopy)
+                QuickAction(DsRoundedIcons.Cut, stringResource(R.string.agclio_file_ui_cut), onClick = onCut)
+                QuickAction(DsRoundedIcons.Edit, stringResource(R.string.agclio_file_ui_rename), onClick = onRename)
+                QuickAction(DsRoundedIcons.Delete, stringResource(R.string.agclio_file_ui_delete), tint = MaterialTheme.colorScheme.error, onClick = onDelete)
             }
             DsHairlineDivider(Modifier.padding(vertical = 8.dp))
             if (entry.isDir) {
-                if (caps.openFolderInIde) SheetRow(DsRoundedIcons.Code, stringResource(R.string.explorer_dialogs_open_folder_in_ide), "把它作为当前项目", tint = MaterialTheme.colorScheme.primary, onClick = onOpenFolderInIde)
+                if (caps.openFolderInIde) SheetRow(DsRoundedIcons.Code, stringResource(R.string.explorer_dialogs_open_folder_in_ide), stringResource(R.string.agclio_file_ui_make_project), tint = MaterialTheme.colorScheme.primary, onClick = onOpenFolderInIde)
             } else {
-                SheetRow(DsRoundedIcons.External, stringResource(R.string.file_link_handler_open_with), "选择编辑器或其他应用", onClick = onOpenWith)
-                if (caps.ide) SheetRow(DsRoundedIcons.Code, stringResource(R.string.explorer_dialogs_open_in_code_editor), if (entry.kind.isTextual || entry.kind == FileKind.IMAGE) null else "不是文本文件：可能无法正确显示", onClick = onOpenInIde)
+                SheetRow(DsRoundedIcons.External, stringResource(R.string.file_link_handler_open_with), stringResource(R.string.agclio_file_ui_choose_app), onClick = onOpenWith)
+                if (caps.ide) SheetRow(DsRoundedIcons.Code, stringResource(R.string.explorer_dialogs_open_in_code_editor), if (entry.kind.isTextual || entry.kind == FileKind.IMAGE) null else stringResource(R.string.agclio_file_ui_not_text), onClick = onOpenInIde)
             }
             if (!entry.isDir && FileKinds.isBrowsableArchive(entry.name)) SheetRow(DsRoundedIcons.Package, stringResource(R.string.explorer_dialogs_view_contents), onClick = onViewArchive)
             if (!entry.isDir && FileKinds.isExtractable(entry.name)) {
-                SheetRow(DsRoundedIcons.Unarchive, stringResource(R.string.explorer_dialogs_extract_here), "解压到旁边的同名新文件夹", onClick = onExtractHere)
+                SheetRow(DsRoundedIcons.Unarchive, stringResource(R.string.explorer_dialogs_extract_here), stringResource(R.string.agclio_file_ui_extract_here), onClick = onExtractHere)
                 SheetRow(DsRoundedIcons.FolderOpen, stringResource(R.string.explorer_dialogs_extract_to), onClick = onExtractTo)
             }
             SheetRow(DsRoundedIcons.FolderArchive, stringResource(R.string.explorer_dialogs_compress_to_zip), onClick = onCompress)
@@ -392,7 +392,7 @@ internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: ()
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
             Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
             SheetRow(DsRoundedIcons.FolderAdd, stringResource(R.string.explorer_dialogs_folder), tint = MaterialTheme.colorScheme.primary, onClick = onFolder)
-            SheetRow(DsRoundedIcons.File, stringResource(R.string.explorer_dialogs_file), "空文件，任意扩展名", tint = MaterialTheme.colorScheme.primary, onClick = onFile)
+            SheetRow(DsRoundedIcons.File, stringResource(R.string.explorer_dialogs_file), stringResource(R.string.agclio_file_ui_empty_file), tint = MaterialTheme.colorScheme.primary, onClick = onFile)
             if (allowProject) SheetRow(DsRoundedIcons.Rocket, stringResource(R.string.explorer_dialogs_project_from_template), "Python、Node.js、Web、Kotlin、C++…", tint = MaterialTheme.colorScheme.primary, onClick = onProject)
         }
     }
@@ -409,7 +409,7 @@ internal fun NewProjectDialog(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val templates = listOf("python" to "Python", "node" to "Node.js", "web" to "Web", "kotlin" to "Kotlin", "cpp" to "C++", "blank" to "空白")
+    val templates = listOf("python" to "Python", "node" to "Node.js", "web" to "Web", "kotlin" to "Kotlin", "cpp" to "C++", "blank" to stringResource(R.string.agclio_file_ui_blank_project))
     DsConfirmDialog(
         title = stringResource(R.string.explorer_dialogs_new_project),
         confirmLabel = if (busy) stringResource(R.string.explorer_dialogs_creating) else stringResource(R.string.explorer_dialogs_create_open),
@@ -481,7 +481,7 @@ internal fun DetailsSheet(entry: ExplorerEntry, onCopyPath: (String) -> Unit, on
                     2 -> {
                         val dirStat = s ?: return@DsMorphingContent
                         Column(Modifier.fillMaxWidth()) {
-                            DetailRow(stringResource(R.string.file_details_dialog_size), FileKinds.formatSize(dirStat.size) + if (dirStat.partial) "（部分统计，文件夹很大）" else "")
+                            DetailRow(stringResource(R.string.file_details_dialog_size), FileKinds.formatSize(dirStat.size) + if (dirStat.partial) stringResource(R.string.agclio_file_ui_partial_size) else "")
                             DetailRow(stringResource(R.string.explorer_dialogs_contains), stringResource(R.string.explorer_dialogs_files_folders, dirStat.files.toString(), dirStat.dirs.toString()))
                         }
                     }
@@ -496,7 +496,7 @@ internal fun DetailsSheet(entry: ExplorerEntry, onCopyPath: (String) -> Unit, on
                 s?.let { statInfo ->
                     if (statInfo.mime.isNotBlank()) DetailRow(stringResource(R.string.file_details_dialog_type), statInfo.mime)
                     DetailRow(stringResource(R.string.app_permissions_dialog_permissions), "${statInfo.mode}  (${statInfo.modeOctal})", mono = true)
-                    DetailRow(stringResource(R.string.explorer_dialogs_access), listOfNotNull(if (statInfo.readable) "可读" else null, if (statInfo.writable) "可写" else null).joinToString("、").ifBlank { "无" })
+                    DetailRow(stringResource(R.string.explorer_dialogs_access), listOfNotNull(if (statInfo.readable) stringResource(R.string.agclio_file_ui_readable) else null, if (statInfo.writable) stringResource(R.string.agclio_file_ui_writable) else null).joinToString(" · ").ifBlank { stringResource(R.string.agclio_file_ui_no_access) })
                     if (statInfo.symlinkTarget.isNotBlank()) DetailRow(stringResource(R.string.explorer_dialogs_links_to), statInfo.symlinkTarget, mono = true)
                     // the bridge's machine only (Android storage has no Unix permissions to change)
                     if (!statInfo.isDir && side == ExplorerSide.BRIDGE) {
