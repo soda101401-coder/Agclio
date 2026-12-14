@@ -16,7 +16,9 @@ import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.*
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.ComponentTransferProgress
+import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSectionFooter
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.settings.SettingsSubPage
 import ai.antigem.ui.cloud.OnAppResume
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
@@ -33,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,15 +81,15 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             try {
                 action()
                 if (RuntimeEnvironments.current(context).id != runtimeId) {
-                    failure = "运行环境已切换，请重新检查"
+                    failure = context.getString(R.string.agclio_agy_account_runtime_changed)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 failure = when {
-                    login && error.cause is kotlinx.coroutines.TimeoutCancellationException -> "AGY 授权等待超时，请重新登录或使用终端验证码登录。"
-                    login -> "登录未完成。可以重试，或使用终端验证码登录。"
-                    else -> "无法确认 AGY 状态，请检查当前运行环境、CLI 版本和网络。"
+                    login && error.cause is kotlinx.coroutines.TimeoutCancellationException -> context.getString(R.string.agclio_agy_account_timeout)
+                    login -> context.getString(R.string.agclio_agy_account_incomplete)
+                    else -> context.getString(R.string.agclio_agy_account_probe_failed)
                 }
             } finally {
                 busy = false
@@ -100,7 +103,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         val selected = RuntimeEnvironments.current(context)
         if (!selected.isInstalled || !selected.supportsStdio || AuthPreferences.currentRemoteMode) {
             cliAvailable = null
-            failure = "当前运行环境不可用，请先安装或选择支持 Rust 执行的环境。"
+            failure = context.getString(R.string.agclio_agy_account_runtime_unavailable)
             return@run
         }
         cliAvailable = withContext(Dispatchers.IO) {
@@ -138,54 +141,63 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
 
     val accountContent: @Composable ColumnScope.() -> Unit = {
         DsSettingsGroup(2) { index ->
-            if (index == 0) DsSettingsRow(title = "登录状态", trailingText = when {
-                account?.verifiedSession == true -> "已验证连接"
-                account?.state == "authenticated" -> "已登录"
-                account?.state == "unauthenticated" -> "未登录"
-                else -> "待验证"
+            if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agy_account_status), subtitle = when {
+                account?.verifiedSession == true -> stringResource(R.string.agclio_agy_account_verified)
+                account?.state == "authenticated" -> stringResource(R.string.agclio_acp_providers_signed_in)
+                account?.state == "unauthenticated" -> stringResource(R.string.agclio_acp_providers_signed_out)
+                else -> stringResource(R.string.agclio_agy_account_unverified)
             })
-            else DsSettingsRow(title = "CLI", trailingText = when {
-                installing -> "下载中"
-                cliAvailable == false -> "当前环境未安装"
-                cliAvailable == true -> account?.version ?: "已安装"
-                else -> "待检查"
+            else DsSettingsRow(title = "CLI", subtitle = when {
+                installing -> stringResource(R.string.agclio_agy_account_downloading)
+                cliAvailable == false -> stringResource(R.string.agclio_agy_account_not_installed)
+                cliAvailable == true -> account?.version ?: stringResource(R.string.agclio_agy_account_installed)
+                else -> stringResource(R.string.agclio_agy_account_unchecked)
             })
         }
         account?.email?.let { email ->
-            DsSettingsGroup(1) { DsSettingsRow(title = "当前账户", trailingText = email) }
+            SettingsContentCard {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.agclio_agy_account_current), style = AgclioDesign.typography.rowTitle)
+                    Text(email, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
         if (managedInstall) {
             DsSettingsGroup(1) {
-                DsSettingsRow(title = if (installing) "取消下载" else if (cliAvailable == true) "更新 AGY CLI" else "安装 AGY CLI",
+                DsSettingsRow(title = stringResource(when {
+                    installing -> R.string.agclio_agy_account_cancel_download
+                    cliAvailable == true -> R.string.agclio_agy_account_update_cli
+                    else -> R.string.agclio_agy_account_install_cli
+                }),
                     icon = if (installing) DsRoundedIcons.Stop else DsRoundedIcons.Download,
                     enabled = !busy && terminal == null && (installing || cliAvailable != null),
                     destructive = installing,
                     onClick = {
                         if (installing) LocalCliJobs.cancel(runtime.id, "agy")
                         else if (LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install", runtime.identity) == null)
-                            failure = "已有组件任务正在进行，请稍后重试。"
+                            failure = context.getString(R.string.agclio_agy_account_job_busy)
                     })
             }
         }
         if (managedInstall && !installing) {
             val selected = releases?.active ?: ai.antigem.ui.settings.managedCliVersion("agy", runtime.id, installJob?.inventoryRevision ?: 0L)
             val hubPhaseText = when (hub.phase.name.uppercase()) {
-                "RUNNING", "READY", "CONNECTED", "LIVE" -> "运行中"
-                "STARTING", "CONNECTING", "BOOTING" -> "启动中"
-                "STOPPING" -> "停止中"
-                "STOPPED", "IDLE", "OFFLINE" -> "未启动"
-                "FAILED", "ERROR" -> "启动异常"
-                else -> "未确认"
+                "RUNNING", "READY", "CONNECTED", "LIVE" -> stringResource(R.string.agclio_agy_account_running)
+                "STARTING", "CONNECTING", "BOOTING" -> stringResource(R.string.agclio_agy_account_starting)
+                "STOPPING" -> stringResource(R.string.agclio_agy_account_stopping)
+                "STOPPED", "IDLE", "OFFLINE" -> stringResource(R.string.agclio_agy_account_stopped)
+                "FAILED", "ERROR" -> stringResource(R.string.agclio_agy_account_failed)
+                else -> stringResource(R.string.agclio_agy_account_unknown)
             }
             DsSettingsGroup(2) { index ->
-                if (index == 0) DsSettingsRow(title = "已选 CLI 版本", trailingText = selected ?: "未安装")
-                else DsSettingsRow(title = "当前运行版本", trailingText = hub.componentVersion ?: "未确认",
-                    subtitle = hub.lsVersion?.let { "核心服务 $it" } ?: "服务状态：$hubPhaseText")
+                if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agy_account_selected_version), subtitle = selected ?: stringResource(R.string.agclio_agy_account_not_installed_short))
+                else DsSettingsRow(title = stringResource(R.string.agclio_agy_account_running_version),
+                    subtitle = listOf(hub.componentVersion ?: stringResource(R.string.agclio_agy_account_unknown), hub.lsVersion?.let { stringResource(R.string.agclio_agy_account_service_version, it) } ?: hubPhaseText).joinToString(" · "))
             }
             if (installJob?.activationPending == true || (hub.selected && selected != null && hub.componentVersion != selected)) {
-                DsHintBanner(text = "已选版本尚未生效，重启 AGY 服务即可切换到新版本。", tone = DsStatusTone.WARNING)
+                DsHintBanner(text = stringResource(R.string.agclio_agy_account_pending_restart), tone = DsStatusTone.WARNING)
                 DsSettingsGroup(1) {
-                    DsSettingsRow(title = "应用已选版本", subtitle = "结束当前 AGY 任务并重启服务以生效",
+                    DsSettingsRow(title = stringResource(R.string.agclio_agy_account_apply_version),
                         enabled = !busy && terminal == null,
                         onClick = { run {
                             backend.applySelectedAgyRelease(runtime.identity,
@@ -196,7 +208,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 }
             }
             DsSettingsGroup(1) {
-                DsSettingsRow(title = "管理已安装 CLI 版本", subtitle = "切换已校验的本地版本，不清除账户或历史",
+                DsSettingsRow(title = stringResource(R.string.agclio_agy_account_versions),
                     icon = DsRoundedIcons.Settings, enabled = !busy && terminal == null,
                     expanded = releases != null, onClick = {
                         if (releases != null) releases = null else run {
@@ -206,7 +218,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             }
             releases?.let { inventory ->
                 if (inventory.releases.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Download,
-                    title = "没有可切换的 AGY 版本", kind = DsEmptyStateKind.INLINE)
+                    title = stringResource(R.string.agclio_agy_account_versions_empty), kind = DsEmptyStateKind.INLINE)
                 else DsSettingsGroup(inventory.releases.size) { index ->
                     val release = inventory.releases[index]
                     val selected = release.version == inventory.active
@@ -229,27 +241,27 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         installJob?.let { job ->
             if (!job.running && job.exitCode != 0 && job.exitCode != 130) {
                 val summary = job.log.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.lastOrNull()
-                    ?.take(160) ?: "AGY 安装失败，请检查网络后重试。"
-                DsHintBanner(text = "安装失败：$summary", tone = DsStatusTone.DANGER)
+                    ?.take(160) ?: stringResource(R.string.agclio_agy_account_install_error)
+                DsHintBanner(text = stringResource(R.string.agclio_agy_account_install_error_detail, summary), tone = DsStatusTone.DANGER)
             }
         }
         if (busy) {
             DsLoadingRow(label = when {
-                signingIn && loginUrl == null -> "正在拉起 Google 授权页面…"
-                signingIn -> "请在浏览器中完成 Google 授权"
-                else -> "正在检查 AGY"
+                signingIn && loginUrl == null -> stringResource(R.string.agclio_agy_account_google_opening)
+                signingIn -> stringResource(R.string.agclio_agy_account_google_finish)
+                else -> stringResource(R.string.agclio_agy_account_checking)
             })
             if (signingIn && loginUrl != null) {
                 DsActionPair(
-                    secondaryLabel = "取消",
-                    primaryLabel = "打开 Google 授权页面",
+                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                    primaryLabel = stringResource(R.string.agclio_agy_account_google_open),
                     onSecondary = { operation?.cancel() },
                     onPrimary = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
                 DsButton(
-                    text = "取消",
+                    text = stringResource(R.string.accounts_ui_cancel),
                     kind = DsButtonKind.SECONDARY,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { operation?.cancel() }
@@ -270,8 +282,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         if (!signedIn && !busy && terminal == null && cliAvailable == true &&
             (needsLogin || canBrowser || canEnterprise)) {
             DsSettingsGroup(1) {
-                DsSettingsRow(title = if (needsLogin) "登录" else "手动登录（可选）", icon = DsRoundedIcons.Login,
-                    subtitle = if (useTerminal) "终端验证码" else "Google 授权",
+                DsSettingsRow(title = stringResource(if (needsLogin) R.string.agclio_agy_account_sign_in else R.string.agclio_agy_account_manual_sign_in), icon = DsRoundedIcons.Login,
+                    subtitle = stringResource(if (useTerminal) R.string.agclio_agy_account_terminal_code else R.string.agclio_agy_account_google_auth),
                     enabled = canLogin, showChevron = true,
                     onClick = {
                         if (useTerminal) {
@@ -289,7 +301,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                                         terminal = ai.antigem.data.local.LocalTerminalManager.openDedicatedSession(
                                             context = context.applicationContext,
                                             id = id,
-                                            title = "AGY 登录",
+                                            title = context.getString(R.string.agclio_agy_account_terminal_title),
                                             tmuxSessionName = id,
                                             workingDirectory = selected.homePath,
                                             command = RuntimeEnvironments.nativeCliPtyCommand(selected, bin, listOf("acp", "--login")),
@@ -305,46 +317,45 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                             run(login = true) {
                                 val result = backend.signInAgy()
                                 if (result.state != "authenticated")
-                                    failure = result.verificationError ?: "CLI 尚未返回已登录状态。"
+                                    failure = result.verificationError ?: context.getString(R.string.agclio_agy_account_unconfirmed)
                             }
                         }
                     })
             }
             if (canEnterprise) {
                 DsSettingsGroup(1) {
-                    DsSettingsRow(title = "Gemini Enterprise 登录", icon = DsRoundedIcons.Login,
-                        subtitle = "使用 CLI 声明的企业账号授权方式",
+                    DsSettingsRow(title = stringResource(R.string.agclio_agy_account_enterprise), icon = DsRoundedIcons.Login,
                         enabled = !busy && !installing && !AuthPreferences.currentRemoteMode,
                         showChevron = true,
                         onClick = {
                             run(login = true) {
                                 val result = backend.signInAgy("oauth-business")
                                 if (result.state != "authenticated")
-                                    failure = result.verificationError ?: "CLI 尚未返回已登录状态。"
+                                    failure = result.verificationError ?: context.getString(R.string.agclio_agy_account_unconfirmed)
                             }
                         })
                 }
             }
             if (canBrowser && canTerminal) {
-                DsButton(text = if (useTerminal) "改用浏览器授权" else "改用终端验证码",
+                DsButton(text = stringResource(if (useTerminal) R.string.agclio_agy_account_switch_browser else R.string.agclio_agy_account_switch_terminal),
                     kind = DsButtonKind.TEXT, enabled = canLogin,
                     onClick = { alternateLogin = !alternateLogin })
             }
         }
         if (cliAvailable == true && signedIn) {
             DsSettingsGroup(1) {
-                DsSettingsRow(title = "同步 CLI 历史会话",
+                DsSettingsRow(title = stringResource(R.string.agclio_agy_account_sync),
                     enabled = !busy && !installing && terminal == null,
                     showChevron = true, onClick = {
                         run {
                             historyResult = null
                             try {
                                 val result = backend.syncAgyNativeHistory()
-                                historyResult = "新增 ${result.imported} 个，已有 ${result.existing} 个，跳过 ${result.skipped} 个。请在历史对话中打开。"
+                                historyResult = context.getString(R.string.agclio_agy_account_sync_result, result.imported, result.existing, result.skipped)
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Exception) {
-                                historyResult = failure.message ?: "无法同步 CLI 历史会话。"
+                                historyResult = failure.message ?: context.getString(R.string.agclio_agy_account_sync_failed)
                             }
                         }
                     })
@@ -353,24 +364,23 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
         if (account?.canLogout == true && account?.state != "unauthenticated") {
             DsDangerRow(
-                label = "退出登录",
-                detail = "需确认",
+                label = stringResource(R.string.agclio_acp_dialog_sign_out),
                 icon = DsRoundedIcons.Logout,
                 enabled = !busy && !installing && terminal == null,
                 onClick = { confirmLogout = true },
             )
         }
-        SettingsSectionFooter("使用官方 AGY CLI 认证，凭据由 AGY 管理。登录状态查询不会创建会话。")
+        SettingsSectionFooter(stringResource(R.string.agclio_agy_account_footer))
     }
     if (embedded) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = accountContent)
     } else {
-        SettingsSubPage(title = "AGY 账号", onBack = onBack,
+        SettingsSubPage(title = stringResource(R.string.agclio_agy_account_title), onBack = onBack,
             titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }, content = accountContent)
     }
     confirmVersion?.let { version ->
-        DsConfirmDialog(title = "切换 AGY CLI", message = "将 $version 导入当前环境。已有会话继续使用原进程。",
-            confirmLabel = "切换", dismissLabel = "取消", confirmEnabled = !busy && !installing && terminal == null,
+        DsConfirmDialog(title = stringResource(R.string.agclio_agy_account_switch_version), message = stringResource(R.string.agclio_agy_account_switch_version_text, version),
+            confirmLabel = stringResource(R.string.agclio_agy_account_switch), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !busy && !installing && terminal == null,
             onConfirm = {
                 confirmVersion = null
                 run {
@@ -382,14 +392,14 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                         throw cancelled
                     } catch (e: Exception) {
                         releases = null
-                        failure = e.message ?: "版本切换失败，请重新检查。"
+                        failure = e.message ?: context.getString(R.string.agclio_agy_account_switch_failed)
                     }
                 }
             }, onDismiss = { confirmVersion = null })
     }
     if (confirmLogout) {
-        DsConfirmDialog(title = "退出 AGY 登录", message = "退出当前运行环境中的 AGY 账户。",
-            confirmLabel = "退出登录", dismissLabel = "取消", destructive = true,
+        DsConfirmDialog(title = stringResource(R.string.agclio_agy_account_sign_out_title), message = stringResource(R.string.agclio_agy_account_sign_out_detail),
+            confirmLabel = stringResource(R.string.agclio_acp_dialog_sign_out), dismissLabel = stringResource(R.string.accounts_ui_cancel), destructive = true,
             confirmEnabled = !busy && !installing && terminal == null, onConfirm = {
                 confirmLogout = false
                 run { backend.signOutAgy() }
@@ -413,7 +423,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     LocalTerminalContent(onClose = { closeTerminal() }, customSession = session,
                         showFloatingPill = false, focusScreenMode = null)
                 }
-                DsButton(text = "返回并验证登录", onClick = { closeTerminal() },
+                DsButton(text = stringResource(R.string.agclio_acp_dialog_verify_return), onClick = { closeTerminal() },
                     modifier = Modifier.fillMaxWidth().padding(12.dp), kind = DsButtonKind.PRIMARY)
             }
         }
