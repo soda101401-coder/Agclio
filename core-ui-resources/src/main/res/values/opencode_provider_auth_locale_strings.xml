@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_opencode_auth_quick_openai">ChatGPT Plus/Pro or API key</string>
+    <string name="agclio_opencode_auth_quick_copilot">Use your Copilot subscription</string>
+    <string name="agclio_opencode_auth_quick_claude">Use your Claude Code sign-in</string>
+    <string name="agclio_opencode_auth_quick_grok">Grok subscription or API key</string>
+    <string name="agclio_opencode_auth_quick_zen">OpenCode Console account</string>
+    <string name="agclio_opencode_auth_quick_go">OpenCode Go API key</string>
+    <string name="agclio_opencode_auth_quick_router">Model catalog via API key</string>
+    <string name="agclio_opencode_auth_quick_anthropic">Claude models via API key</string>
+    <string name="agclio_opencode_auth_api_key_env">Paste an API key, or set %1$s on the server.</string>
+    <string name="agclio_opencode_auth_paste_key">Paste the provider API key.</string>
+    <string name="agclio_opencode_auth_server_credentials">Use credentials configured on the server.</string>
+    <string name="agclio_opencode_auth_device_code">Enter the short code on the provider site from any device.</string>
+    <string name="agclio_opencode_auth_remote_browser">Sign in in your browser, then paste the final URL here.</string>
+    <string name="agclio_opencode_auth_local_browser">Sign in in this phone’s browser.</string>
+    <string name="agclio_opencode_auth_tap_continue">Signing in · Tap to continue</string>
+    <string name="agclio_opencode_auth_api_key">API key</string>
+    <string name="agclio_opencode_auth_signed_in">Signed in</string>
+    <string name="agclio_opencode_auth_active">In use</string>
+    <string name="agclio_opencode_auth_disconnect_warning">Saved credentials for this provider will be removed. Reconnect to use it again.</string>
+    <string name="agclio_opencode_auth_server_login">Server sign-in</string>
+    <string name="agclio_opencode_auth_sign_in">Sign in</string>
+    <string name="agclio_opencode_auth_no_browser">No browser can open this page.</string>
+    <string name="agclio_opencode_auth_copied">Code copied.</string>
+    <string name="agclio_opencode_auth_paste_code">Paste authorization code</string>
+    <string name="agclio_opencode_auth_sent_to_server">Sent to server. Finishing…</string>
+    <string name="agclio_opencode_auth_show">Show</string>
+    <string name="agclio_opencode_auth_hide">Hide</string>
+    <string name="agclio_opencode_auth_actions">More actions for %1$s</string>
+    <string name="agclio_opencode_auth_switched">Switched to %1$s.</string>
+    <string name="agclio_opencode_auth_switch_failed">Could not switch: %1$s</string>
+    <string name="agclio_opencode_auth_disconnect_title">Disconnect %1$s?</string>
+    <string name="agclio_opencode_auth_disconnected">Disconnected %1$s.</string>
+    <string name="agclio_opencode_auth_disconnect_failed">Could not disconnect: %1$s</string>
+    <string name="agclio_opencode_auth_connected">Connected %1$s.</string>
+    <string name="agclio_opencode_auth_waiting_timed">Waiting for sign-in · %1$s left</string>
+    <string name="agclio_opencode_auth_waiting">Waiting for sign-in</string>
+    <string name="agclio_opencode_auth_loopback_help">In server mode the last page may not load. If it starts with http://127.0.0.1 or http://localhost, paste the full address here.</string>
+    <string name="agclio_opencode_auth_optional_field">%1$s (optional)</string>
+    <plurals name="agclio_opencode_auth_models_available">
+        <item quantity="one">%1$d model available</item>
+        <item quantity="other">%1$d models available</item>
+    </plurals>
+</resources>

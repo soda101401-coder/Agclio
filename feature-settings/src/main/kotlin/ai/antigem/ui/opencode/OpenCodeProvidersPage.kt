@@ -25,6 +25,7 @@ import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -114,14 +115,14 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 
 /** Subscriptions people sign in with most, shown as quick tiles (id → tile title and hint). */
 private val QUICK = listOf(
-    Triple("openai", "ChatGPT / OpenAI", "ChatGPT Plus / Pro，或 API 密钥"),
-    Triple("github-copilot", "GitHub Copilot", "你的 Copilot 订阅"),
-    Triple("claude-agent", "Claude 订阅", "复用 Claude Code 的登录"),
-    Triple("xai", "SuperGrok / xAI", "Grok 订阅或 API 密钥"),
-    Triple("opencode", "OpenCode Zen", "OpenCode Console 账号"),
-    Triple("opencode-go", "OpenCode Go", "OpenCode 套餐 · 密钥"),
-    Triple("openrouter", "OpenRouter", "几百个模型 · 密钥"),
-    Triple("anthropic", "Anthropic API", "Claude 模型 · 密钥")
+    Triple("openai", "ChatGPT / OpenAI", R.string.agclio_opencode_auth_quick_openai),
+    Triple("github-copilot", "GitHub Copilot", R.string.agclio_opencode_auth_quick_copilot),
+    Triple("claude-agent", "Claude Code", R.string.agclio_opencode_auth_quick_claude),
+    Triple("xai", "SuperGrok / xAI", R.string.agclio_opencode_auth_quick_grok),
+    Triple("opencode", "OpenCode Zen", R.string.agclio_opencode_auth_quick_zen),
+    Triple("opencode-go", "OpenCode Go", R.string.agclio_opencode_auth_quick_go),
+    Triple("openrouter", "OpenRouter", R.string.agclio_opencode_auth_quick_router),
+    Triple("anthropic", "Anthropic API", R.string.agclio_opencode_auth_quick_anthropic)
 )
 
 private fun toast(msg: String, ok: Boolean = true) = AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
@@ -133,12 +134,14 @@ private fun methodIcon(m: OpenCodeAuth.Method): ImageVector = when {
     else -> DsRoundedIcons.External
 }
 
+@Composable
 private fun methodHint(m: OpenCodeAuth.Method, remote: Boolean): String = when {
-    m.isKey -> "粘贴该提供商的 API 密钥" + (m.envNames.firstOrNull()?.let { "（或在服务器上设置 $it）" } ?: "")
-    m.isExternal -> "使用服务器上已配置好的凭据"
-    m.looksLikeDeviceCode -> "在提供商网站上输入短码 · 任何设备都行"
-    remote -> "在浏览器里登录，然后把地址粘贴回这里"
-    else -> "在这台手机的浏览器里登录"
+    m.isKey -> m.envNames.firstOrNull()?.let { stringResource(R.string.agclio_opencode_auth_api_key_env, it) }
+        ?: stringResource(R.string.agclio_opencode_auth_paste_key)
+    m.isExternal -> stringResource(R.string.agclio_opencode_auth_server_credentials)
+    m.looksLikeDeviceCode -> stringResource(R.string.agclio_opencode_auth_device_code)
+    remote -> stringResource(R.string.agclio_opencode_auth_remote_browser)
+    else -> stringResource(R.string.agclio_opencode_auth_local_browser)
 }
 
 @Composable
@@ -217,7 +220,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
             val integration = pending[idx]
             DsSettingsRow(
                 title = integration.name,
-                subtitle = "正在登录 · 点按继续",
+                subtitle = stringResource(R.string.agclio_opencode_auth_tap_continue),
                 leading = { ProviderMarkIcon(integration.id, integration.name, size = 22.dp) },
                 showChevron = true,
                 onClick = { signingIn = integration }
@@ -230,7 +233,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.open_code_providers_page_your_providers), style = AgclioDesign.typography.rowTitle)
                 Text(
-                    "当前可用 ${models.size} 个模型",
+                    pluralStringResource(R.plurals.agclio_opencode_auth_models_available, models.size, models.size),
                     style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -269,8 +272,8 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                         Text(conn.label, style = AgclioDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             listOfNotNull(
-                                when (cred?.type ?: conn.method) { "key" -> "API 密钥"; "oauth" -> "已登录"; else -> cred?.type ?: conn.method },
-                                if (active && integ.connections.size > 1) "使用中" else null
+                                when (cred?.type ?: conn.method) { "key" -> stringResource(R.string.agclio_opencode_auth_api_key); "oauth" -> stringResource(R.string.agclio_opencode_auth_signed_in); else -> cred?.type ?: conn.method },
+                                if (active && integ.connections.size > 1) stringResource(R.string.agclio_opencode_auth_active) else null
                             ).joinToString(" · "),
                             style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -279,7 +282,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                         Box {
                             DsIconButton(
                                 icon = DsRoundedIcons.More,
-                                label = "${conn.label} 更多操作",
+                                label = stringResource(R.string.agclio_opencode_auth_actions, conn.label),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 onClick = { menuCredId = conn.id }
                             )
@@ -297,8 +300,8 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                                             scope.launch {
                                                 val target = providerLocation ?: return@launch
                                                 backend.client.activateCredential(conn.id, target)
-                                                    .onSuccess { toast("已切换到 ${conn.label}"); backend.refreshModels() }
-                                                    .onFailure { toast("无法切换：${it.message}", ok = false) }
+                                                    .onSuccess { toast(context.getString(R.string.agclio_opencode_auth_switched, conn.label)); backend.refreshModels() }
+                                                    .onFailure { toast(context.getString(R.string.agclio_opencode_auth_switch_failed, it.message.orEmpty()), ok = false) }
                                                 reload(target)
                                             }
                                         }
@@ -323,8 +326,8 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
 
     pendingDisconnect?.let { (credId, name) ->
         DsConfirmDialog(
-            title = "断开 $name？",
-            message = "将移除该提供方的已保存凭据，如需使用需重新连接。",
+            title = stringResource(R.string.agclio_opencode_auth_disconnect_title, name),
+            message = stringResource(R.string.agclio_opencode_auth_disconnect_warning),
             confirmLabel = stringResource(R.string.agy_cloud_ui_disconnect),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -334,8 +337,8 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 scope.launch {
                     val target = providerLocation ?: return@launch
                     backend.client.removeCredential(credId, target)
-                        .onSuccess { toast("$name 已断开"); backend.refreshModels() }
-                        .onFailure { toast("无法断开：${it.message}", ok = false) }
+                        .onSuccess { toast(context.getString(R.string.agclio_opencode_auth_disconnected, name)); backend.refreshModels() }
+                        .onFailure { toast(context.getString(R.string.agclio_opencode_auth_disconnect_failed, it.message.orEmpty()), ok = false) }
                     reload(target)
                 }
             }
@@ -363,16 +366,12 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = title,
-                        style = AgclioDesign.typography.rowTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = AgclioDesign.typography.rowTitle
                     )
                     Text(
-                        text = hint,
+                        text = stringResource(hint),
                         style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (integ.connected) {
@@ -550,9 +549,13 @@ private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: (
                         Column(Modifier.weight(1f)) {
                             Text(integ.name, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                integ.signInMethods.joinToString(" · ") { m ->
-                                    when { m.isKey -> "密钥"; m.isExternal -> "服务器登录"; else -> "登录" }
-                                }.let { s -> s.split(" · ").distinct().joinToString(" · ") },
+                                integ.signInMethods.map { method ->
+                                    stringResource(when {
+                                        method.isKey -> R.string.agclio_opencode_auth_api_key
+                                        method.isExternal -> R.string.agclio_opencode_auth_server_login
+                                        else -> R.string.agclio_opencode_auth_sign_in
+                                    })
+                                }.distinct().joinToString(" · "),
                                 style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -604,7 +607,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
         when {
             state.completed -> {
                 backend.forgetProviderSignIn(location, integ.id)
-                finish("${integ.name} 已连接")
+                finish(context.getString(R.string.agclio_opencode_auth_connected, integ.name))
             }
             state.error != null -> {
                 autoOpen = false
@@ -618,7 +621,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                 a.userCode?.let { c -> (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", c)) }
                 if (a.url.isNotBlank()) {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        .onFailure { failed = "没有可打开该页面的浏览器" }
+                        .onFailure { failed = context.getString(R.string.agclio_opencode_auth_no_browser) }
                 }
             }
         }
@@ -691,7 +694,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     onClick = {
                                         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))
-                                        toast("代码已复制")
+                                        toast(context.getString(R.string.agclio_opencode_auth_copied))
                                     }
                                 )
                             }
@@ -709,16 +712,21 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                         onClick = {
                             if (code != null) (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                .onFailure { toast("没有可打开该页面的浏览器", ok = false) }
+                                .onFailure { toast(context.getString(R.string.agclio_opencode_auth_no_browser), ok = false) }
                         }
                     )
                     Spacer(Modifier.height(10.dp))
                     val left = a.expiresAt?.let { ((it - now) / 1000).coerceAtLeast(0) }
-                    DsLoadingRow("等待你完成登录" + (left?.let { " · 剩余 ${it / 60}:${String.format("%02d", it % 60)}" } ?: ""))
+                    DsLoadingRow(
+                        left?.let {
+                            val timer = "${it / 60}:${(it % 60).toString().padStart(2, '0')}"
+                            stringResource(R.string.agclio_opencode_auth_waiting_timed, timer)
+                        } ?: stringResource(R.string.agclio_opencode_auth_waiting)
+                    )
                     // the provider shows a code to paste back
                     if (a.mode == "code" || a.paste) {
                         Spacer(Modifier.height(12.dp))
-                        DsTextField(value = pasted, onValueChange = { pasted = it }, label = stringResource(R.string.open_code_providers_page_code_from_the_provider), modifier = Modifier.fillMaxWidth(), placeholder = "粘贴授权码", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                        DsTextField(value = pasted, onValueChange = { pasted = it }, label = stringResource(R.string.open_code_providers_page_code_from_the_provider), modifier = Modifier.fillMaxWidth(), placeholder = stringResource(R.string.agclio_opencode_auth_paste_code), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                         Spacer(Modifier.height(6.dp))
                         DsButton(
                             text = stringResource(R.string.claude_login_dialog_submit_code),
@@ -740,8 +748,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                             Column(Modifier.padding(12.dp)) {
                                 Text(stringResource(R.string.open_code_providers_page_after_you_sign_in), style = AgclioDesign.typography.rowTitle)
                                 Text(
-                                    "浏览器最后会停在一个无法加载的页面（地址以 http://127.0.0.1 或 http://localhost 开头）。" +
-                                        "使用服务器模式时这是正常的：请从地址栏复制完整地址并粘贴到这里。",
+                                    stringResource(R.string.agclio_opencode_auth_loopback_help),
                                     style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -762,7 +769,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                                         busy = true
                                         scope.launch {
                                             backend.client.forwardOAuthCallback(pasted.trim(), location)
-                                                .onSuccess { toast("已发送到服务器，正在完成…") }
+                                                .onSuccess { toast(context.getString(R.string.agclio_opencode_auth_sent_to_server)) }
                                                 .onFailure { failed = it.message }
                                             busy = false
                                         }
@@ -799,8 +806,8 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                             value = key,
                             onValueChange = { key = it },
                             label = stringResource(R.string.claude_providers_page_api_key),
-                            showDescription = "显示",
-                            hideDescription = "隐藏",
+                            showDescription = stringResource(R.string.agclio_opencode_auth_show),
+                            hideDescription = stringResource(R.string.agclio_opencode_auth_hide),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(4.dp))
@@ -832,9 +839,9 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                                 val answer = OpenCodeAuth.answer(m.form, answers)
                                 when {
                                     m.isKey -> backend.client.connectKey(integ.id, key.trim(), answer, location = location)
-                                        .onSuccess { finish("${integ.name} 已连接") }.onFailure { failed = it.message }
+                                        .onSuccess { finish(context.getString(R.string.agclio_opencode_auth_connected, integ.name)) }.onFailure { failed = it.message }
                                     m.isExternal -> backend.client.connectExternal(integ.id, m.id.orEmpty(), answer, location)
-                                        .onSuccess { finish("${integ.name} 已连接") }.onFailure { failed = it.message }
+                                        .onSuccess { finish(context.getString(R.string.agclio_opencode_auth_connected, integ.name)) }.onFailure { failed = it.message }
                                     else -> {
                                         autoOpen = true
                                         backend.startProviderSignIn(location, integ.id, m.id.orEmpty(), answer)
@@ -860,7 +867,7 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
     val visible = OpenCodeAuth.visibleFields(form, answers)
     visible.forEach { f ->
         val value = answers[f.key] ?: f.default.orEmpty()
-        Text(f.title + if (f.required) "" else "（可选）", style = AgclioDesign.typography.rowTitle)
+        Text(if (f.required) f.title else stringResource(R.string.agclio_opencode_auth_optional_field, f.title), style = AgclioDesign.typography.rowTitle)
         f.description?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(4.dp))
         if (f.options.isNotEmpty()) {

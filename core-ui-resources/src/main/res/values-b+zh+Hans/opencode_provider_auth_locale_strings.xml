@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_opencode_auth_quick_openai">ChatGPT Plus/Pro 或 API Key</string>
+    <string name="agclio_opencode_auth_quick_copilot">使用 Copilot 订阅</string>
+    <string name="agclio_opencode_auth_quick_claude">复用 Claude Code 登录</string>
+    <string name="agclio_opencode_auth_quick_grok">Grok 订阅或 API Key</string>
+    <string name="agclio_opencode_auth_quick_zen">OpenCode Console 账号</string>
+    <string name="agclio_opencode_auth_quick_go">OpenCode Go 密钥</string>
+    <string name="agclio_opencode_auth_quick_router">通过密钥使用模型目录</string>
+    <string name="agclio_opencode_auth_quick_anthropic">通过密钥使用 Claude 模型</string>
+    <string name="agclio_opencode_auth_api_key_env">粘贴 API Key，或在服务器设置 %1$s。</string>
+    <string name="agclio_opencode_auth_paste_key">粘贴提供方的 API Key。</string>
+    <string name="agclio_opencode_auth_server_credentials">使用服务器上已有的凭据。</string>
+    <string name="agclio_opencode_auth_device_code">可在任意设备的提供方网页上输入短码。</string>
+    <string name="agclio_opencode_auth_remote_browser">在浏览器登录，再将最终地址粘贴到这里。</string>
+    <string name="agclio_opencode_auth_local_browser">使用本机浏览器登录。</string>
+    <string name="agclio_opencode_auth_tap_continue">登录中 · 点按继续</string>
+    <string name="agclio_opencode_auth_api_key">API Key</string>
+    <string name="agclio_opencode_auth_signed_in">已登录</string>
+    <string name="agclio_opencode_auth_active">使用中</string>
+    <string name="agclio_opencode_auth_disconnect_warning">将移除此提供方的已保存凭据。再次使用时需重新连接。</string>
+    <string name="agclio_opencode_auth_server_login">服务器登录</string>
+    <string name="agclio_opencode_auth_sign_in">登录</string>
+    <string name="agclio_opencode_auth_no_browser">没有可打开此页的浏览器。</string>
+    <string name="agclio_opencode_auth_copied">已复制授权码。</string>
+    <string name="agclio_opencode_auth_paste_code">粘贴授权码</string>
+    <string name="agclio_opencode_auth_sent_to_server">已发送到服务器，正在完成…</string>
+    <string name="agclio_opencode_auth_show">显示</string>
+    <string name="agclio_opencode_auth_hide">隐藏</string>
+    <string name="agclio_opencode_auth_actions">%1$s 更多操作</string>
+    <string name="agclio_opencode_auth_switched">已切换至 %1$s。</string>
+    <string name="agclio_opencode_auth_switch_failed">无法切换：%1$s</string>
+    <string name="agclio_opencode_auth_disconnect_title">断开 %1$s？</string>
+    <string name="agclio_opencode_auth_disconnected">已断开 %1$s。</string>
+    <string name="agclio_opencode_auth_disconnect_failed">无法断开：%1$s</string>
+    <string name="agclio_opencode_auth_connected">已连接 %1$s。</string>
+    <string name="agclio_opencode_auth_waiting_timed">等待登录 · 剩余 %1$s</string>
+    <string name="agclio_opencode_auth_waiting">等待完成登录</string>
+    <string name="agclio_opencode_auth_loopback_help">服务器模式下最后一页可能打不开。若地址以 http://127.0.0.1 或 http://localhost 开头，请复制完整地址到这里。</string>
+    <string name="agclio_opencode_auth_optional_field">%1$s（可选）</string>
+    <plurals name="agclio_opencode_auth_models_available">
+        <item quantity="other">当前可用 %1$d 个模型</item>
+    </plurals>
+</resources>
