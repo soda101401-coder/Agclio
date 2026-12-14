@@ -625,27 +625,27 @@ fun AgyAcpPermissionControl() {
 
     fun apply(value: Boolean) {
         error = if (backend.reloadAgyPermissions(value)) null
-            else "AGY 尚有运行任务或权限请求，请先完成或停止任务，再修改启动权限。"
+            else context.getString(R.string.agclio_acp_detail_finish_tasks)
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("ACP 跳过工具审批", style = AgclioDesign.typography.rowTitle)
-                Text("关闭时遵循 CLI 原生权限策略 · 影响所有本地 AGY ACP 会话", style = AgclioDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.agclio_acp_detail_skip_approvals), style = AgclioDesign.typography.rowTitle)
+                Text(stringResource(R.string.agclio_acp_detail_default_approvals), style = AgclioDesign.typography.rowSubtitle)
             }
             SettingsSwitch(fullAccess, onCheckedChange = {
-                if (!canChange) error = "请先完成或停止 AGY 任务。"
+                if (!canChange) error = context.getString(R.string.agclio_acp_detail_finish_tasks)
                 else if (it) confirmEnable = true else apply(false)
             })
         }
-        if (!canChange) Text("任务运行中：权限模式暂不可切换。", style = AgclioDesign.typography.rowSubtitle)
+        if (!canChange && error == null) Text(stringResource(R.string.agclio_acp_detail_finish_tasks), style = AgclioDesign.typography.rowSubtitle)
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     }
     if (confirmEnable) DsConfirmDialog(
-        title = "启用 AGY 跳过工具审批？",
-        message = "官方 --dangerously-skip-permissions 会自动批准工具权限请求。所有本地 AGY ACP 会话将以此参数重新连接；这不是沙箱隔离。仅在信任代码与工具时启用。",
-        confirmLabel = "启用", dismissLabel = "取消", confirmEnabled = canChange,
+        title = stringResource(R.string.agclio_acp_detail_skip_confirm),
+        message = stringResource(R.string.agclio_acp_detail_skip_risk),
+        confirmLabel = stringResource(R.string.agclio_acp_detail_enable), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = canChange,
         onDismiss = { confirmEnable = false },
         onConfirm = { confirmEnable = false; apply(true) }
     )

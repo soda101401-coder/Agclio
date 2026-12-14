@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_detail_runtime_auth">%1$s · %2$s</string>
+    <string name="agclio_acp_detail_capabilities">支持：%1$s</string>
+    <string name="agclio_acp_detail_connection">连接与账号</string>
+    <string name="agclio_acp_detail_probing">正在验证连接…</string>
+    <string name="agclio_acp_detail_probe_failed">ACP 连接验证失败。</string>
+    <string name="agclio_acp_detail_config">配置与安装</string>
+    <string name="agclio_acp_detail_manage">管理</string>
+    <string name="agclio_acp_detail_resume">继续对话</string>
+    <string name="agclio_acp_detail_fork">分叉对话</string>
+    <string name="agclio_acp_detail_history">查看历史</string>
+    <string name="agclio_acp_detail_images">图片</string>
+    <string name="agclio_acp_detail_audio">音频</string>
+    <string name="agclio_acp_detail_embedded">嵌入上下文</string>
+    <string name="agclio_acp_detail_finish_tasks">请先结束 AGY 任务并处理待审批请求。</string>
+    <string name="agclio_acp_detail_skip_approvals">跳过 ACP 工具审批</string>
+    <string name="agclio_acp_detail_default_approvals">关闭时按 AGY CLI 权限规则执行。</string>
+    <string name="agclio_acp_detail_skip_confirm">跳过 AGY ACP 工具审批？</string>
+    <string name="agclio_acp_detail_skip_risk">所有本地 AGY ACP 对话将重新连接，并自动批准工具请求。这不提供隔离。只在信任代码和工具时开启。</string>
+    <string name="agclio_acp_detail_enable">启用</string>
+</resources>

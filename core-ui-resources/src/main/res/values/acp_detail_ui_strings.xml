@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_detail_runtime_auth">%1$s · %2$s</string>
+    <string name="agclio_acp_detail_capabilities">Capabilities: %1$s</string>
+    <string name="agclio_acp_detail_connection">Connection and account</string>
+    <string name="agclio_acp_detail_probing">Testing connection…</string>
+    <string name="agclio_acp_detail_probe_failed">ACP connection test failed.</string>
+    <string name="agclio_acp_detail_config">Configuration and install</string>
+    <string name="agclio_acp_detail_manage">Manage</string>
+    <string name="agclio_acp_detail_resume">Resume chats</string>
+    <string name="agclio_acp_detail_fork">Fork chats</string>
+    <string name="agclio_acp_detail_history">List chats</string>
+    <string name="agclio_acp_detail_images">Images</string>
+    <string name="agclio_acp_detail_audio">Audio</string>
+    <string name="agclio_acp_detail_embedded">Embedded context</string>
+    <string name="agclio_acp_detail_finish_tasks">Finish or stop AGY tasks and approvals before switching.</string>
+    <string name="agclio_acp_detail_skip_approvals">Skip ACP tool approvals</string>
+    <string name="agclio_acp_detail_default_approvals">When off, AGY CLI rules apply.</string>
+    <string name="agclio_acp_detail_skip_confirm">Skip AGY ACP tool approvals?</string>
+    <string name="agclio_acp_detail_skip_risk">All local AGY ACP chats reconnect and auto-approve tool requests. This does not isolate tools. Enable only for trusted code and tools.</string>
+    <string name="agclio_acp_detail_enable">Enable</string>
+</resources>

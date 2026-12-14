@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
 import ai.antigem.data.agent.acp.AcpChatBackend
@@ -43,7 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -89,28 +91,32 @@ internal fun AcpProviderDetailPage(
 
     val authSummary = when {
         cachedProbe?.authState.equals("authenticated", ignoreCase = true) ->
-            cachedProbe?.accountLabel?.let { "已登录 ($it)" } ?: "已登录"
-        cachedProbe?.authState.equals("unauthenticated", ignoreCase = true) -> "未登录"
-        cachedProbe?.offersLogin == true -> "支持登录（当前状态未知）"
-        else -> "未检测登录状态"
+            cachedProbe?.accountLabel?.let { stringResource(R.string.agclio_acp_providers_signed_in_as, it) }
+                ?: stringResource(R.string.agclio_acp_providers_signed_in)
+        cachedProbe?.authState.equals("unauthenticated", ignoreCase = true) -> stringResource(R.string.agclio_acp_providers_signed_out)
+        cachedProbe?.offersLogin == true -> stringResource(R.string.agclio_acp_providers_login_unknown)
+        else -> stringResource(R.string.agclio_acp_providers_login_unreported)
+    }
+    val installLabel = stringResource(if (provider.managedInstallDir != null) R.string.agclio_acp_providers_managed else R.string.agclio_acp_catalog_local_cli)
+    val activeSessions = runningSessions.takeIf { it > 0 }?.let {
+        pluralStringResource(R.plurals.agclio_acp_providers_active_sessions, it, it)
     }
     val versionSummary = buildList {
         when {
             hasUpdate && catalogEntry != null -> add("v${provider.version} → v${catalogEntry.version}")
             !provider.version.isNullOrBlank() -> add("v${provider.version}")
         }
-        add(if (provider.managedInstallDir != null) "一键托管" else "本地 CLI")
-        if (runningSessions > 0) add("$runningSessions 个活跃会话")
+        add(installLabel)
     }.joinToString(" · ")
 
     val sessions by backend.sessions.collectAsState()
-    val capabilitySummary = remember(sessions, provider.id) {
-        val init = sessions.values
+    val init = remember(sessions, provider.id) {
+        sessions.values
             .filter { it.transcript.provider.id == provider.id }
             .sortedByDescending { it.connected }
             .firstNotNullOfOrNull { it.transcript.initialization }
-        formatAcpCapabilitiesSummary(init)
     }
+    val capabilitySummary = formatAcpCapabilitiesSummary(init)
 
     SettingsSubPage(
         title = provider.name,
@@ -148,17 +154,8 @@ internal fun AcpProviderDetailPage(
                                 text = provider.name,
                                 style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            text = versionSummary,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                     DsSwitch(
                         checked = provider.enabled,
@@ -167,13 +164,18 @@ internal fun AcpProviderDetailPage(
                 }
                 DsHairlineDivider()
                 Text(
-                    text = "认证状态：$authSummary · 环境：${currentRuntime.id.substringAfterLast(':')}",
+                    text = versionSummary,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.agclio_acp_detail_runtime_auth, currentRuntime.id.substringAfterLast(':'), authSummary),
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (capabilitySummary != null) {
                     Text(
-                        text = "协议能力：$capabilitySummary",
+                        text = stringResource(R.string.agclio_acp_detail_capabilities, capabilitySummary),
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -193,12 +195,11 @@ internal fun AcpProviderDetailPage(
             }
         }
 
-        DsSectionHeader("连接与账号")
+        DsSectionHeader(stringResource(R.string.agclio_acp_detail_connection))
         val connectionRows = buildList {
             add(
                 AcpDetailRowItem(
-                    title = "账号与登录",
-                    subtitle = authSummary,
+                    title = stringResource(R.string.agclio_acp_providers_account),
                     icon = DsRoundedIcons.External,
                     enabled = !busy,
                     onClick = { onOpenAccount(provider) },
@@ -206,8 +207,7 @@ internal fun AcpProviderDetailPage(
             )
             add(
                 AcpDetailRowItem(
-                    title = if (probing) "正在验证连接…" else "验证连接",
-                    subtitle = "检测可执行文件、ACP 协议握手与登录状态",
+                    title = stringResource(if (probing) R.string.agclio_acp_detail_probing else R.string.agclio_acp_providers_check),
                     icon = DsRoundedIcons.Refresh,
                     enabled = !probing && !busy,
                     onClick = {
@@ -217,8 +217,13 @@ internal fun AcpProviderDetailPage(
                         scope.launch {
                             try {
                                 val result = backend.probe(provider)
-                                val auth = result.authState
-                                    ?: if (result.offersLogin) "提供登录方式，当前账号未知" else "未报告登录状态"
+                                val auth = when {
+                                    result.authState.equals("authenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_in)
+                                    result.authState.equals("unauthenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_out)
+                                    result.authState != null -> result.authState
+                                    result.offersLogin -> context.getString(R.string.agclio_acp_providers_login_unknown)
+                                    else -> context.getString(R.string.agclio_acp_providers_login_unreported)
+                                }
                                 probeMessage = listOfNotNull(
                                     provider.name,
                                     result.version,
@@ -228,7 +233,7 @@ internal fun AcpProviderDetailPage(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Exception) {
-                                probeError = failure.message ?: "ACP 连接验证失败"
+                                probeError = failure.message ?: context.getString(R.string.agclio_acp_detail_probe_failed)
                             } finally {
                                 probing = false
                             }
@@ -239,8 +244,8 @@ internal fun AcpProviderDetailPage(
             if (runningSessions > 0) {
                 add(
                     AcpDetailRowItem(
-                        title = "断开活跃会话",
-                        subtitle = "当前有 $runningSessions 个连接中的会话",
+                        title = stringResource(R.string.agclio_acp_providers_disconnect),
+                        subtitle = activeSessions,
                         icon = DsRoundedIcons.Stop,
                         showChevron = false,
                         onClick = { backend.disconnectProvider(provider.id) },
@@ -260,14 +265,12 @@ internal fun AcpProviderDetailPage(
             )
         }
 
-        DsSectionHeader("配置与安装")
-        val commandLine = provider.command.joinToString(" ").ifBlank { "未设置启动命令" }
-        val envSummary = if (provider.env.isEmpty()) "未配置自定义环境变量" else "已配置 ${provider.env.size} 项环境变量"
+        DsSectionHeader(stringResource(R.string.agclio_acp_detail_config))
+
         val configRows = buildList {
             add(
                 AcpDetailRowItem(
-                    title = "编辑启动命令与环境变量",
-                    subtitle = "$commandLine · $envSummary",
+                    title = stringResource(R.string.agclio_acp_providers_edit),
                     icon = DsRoundedIcons.Edit,
                     onClick = { onEdit(provider) },
                 )
@@ -275,8 +278,8 @@ internal fun AcpProviderDetailPage(
             if (catalogEntry != null && catalogEntry.supportedOnArm64) {
                 add(
                     AcpDetailRowItem(
-                        title = if (hasUpdate) "更新至 v${catalogEntry.version}" else "重新下载安装",
-                        subtitle = if (hasUpdate) "官方目录已有新版本" else "覆盖修复当前托管安装",
+                        title = if (hasUpdate) stringResource(R.string.agclio_acp_providers_update_version, catalogEntry.version)
+                            else stringResource(R.string.agclio_acp_providers_reinstall),
                         icon = DsRoundedIcons.Download,
                         enabled = !busy,
                         onClick = { AcpAgentInstaller.install(context, catalogEntry) },
@@ -286,8 +289,7 @@ internal fun AcpProviderDetailPage(
             catalogEntry?.website?.let { url ->
                 add(
                     AcpDetailRowItem(
-                        title = "打开项目主页",
-                        subtitle = url,
+                        title = stringResource(R.string.agclio_acp_providers_website),
                         icon = DsRoundedIcons.External,
                         onClick = { runCatching { uriHandler.openUri(url) } },
                     )
@@ -306,11 +308,10 @@ internal fun AcpProviderDetailPage(
             )
         }
 
-        DsSectionHeader("管理")
+        DsSectionHeader(stringResource(R.string.agclio_acp_detail_manage))
         DsSettingsGroup(1) {
             DsSettingsRow(
-                title = if (provider.managedInstallDir != null) "卸载并移除" else "移除智能体",
-                subtitle = if (provider.managedInstallDir != null) "删除托管文件并从列表中移除" else "仅从配置列表中移除，不删除本机 CLI",
+                title = stringResource(if (provider.managedInstallDir != null) R.string.agclio_acp_providers_uninstall_remove else R.string.agclio_acp_providers_remove),
                 icon = DsRoundedIcons.Delete,
                 destructive = true,
                 showChevron = false,
@@ -321,6 +322,7 @@ internal fun AcpProviderDetailPage(
     }
 }
 
+@Composable
 private fun formatAcpCapabilitiesSummary(initialization: JsonObject?): String? {
     val caps = initialization?.get("agentCapabilities") as? JsonObject ?: return null
     val sessionCaps = caps["sessionCapabilities"] as? JsonObject
@@ -329,12 +331,12 @@ private fun formatAcpCapabilitiesSummary(initialization: JsonObject?): String? {
     fun flag(obj: JsonObject?, key: String): Boolean =
         (obj?.get(key) as? JsonPrimitive)?.booleanOrNull == true
     val tags = buildList {
-        if (flag(caps, "loadSession") || sessionCaps?.get("resume") is JsonObject) add("会话恢复")
-        if (sessionCaps?.get("fork") is JsonObject) add("分叉")
-        if (sessionCaps?.get("list") is JsonObject) add("历史列表")
-        if (flag(promptCaps, "image")) add("图片")
-        if (flag(promptCaps, "audio")) add("音频")
-        if (flag(promptCaps, "embeddedContext")) add("嵌入文本")
+        if (flag(caps, "loadSession") || sessionCaps?.get("resume") is JsonObject) add(stringResource(R.string.agclio_acp_detail_resume))
+        if (sessionCaps?.get("fork") is JsonObject) add(stringResource(R.string.agclio_acp_detail_fork))
+        if (sessionCaps?.get("list") is JsonObject) add(stringResource(R.string.agclio_acp_detail_history))
+        if (flag(promptCaps, "image")) add(stringResource(R.string.agclio_acp_detail_images))
+        if (flag(promptCaps, "audio")) add(stringResource(R.string.agclio_acp_detail_audio))
+        if (flag(promptCaps, "embeddedContext")) add(stringResource(R.string.agclio_acp_detail_embedded))
         if (flag(mcpCaps, "http")) add("HTTP MCP")
         if (flag(mcpCaps, "sse")) add("SSE MCP")
     }
