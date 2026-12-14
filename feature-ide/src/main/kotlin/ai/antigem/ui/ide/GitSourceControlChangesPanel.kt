@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -53,6 +54,8 @@ import java.io.File
 internal fun ColumnScope.GitSourceControlChangesPanel(
     activeProject: ProjectItem?,
     status: GitStatusResponse?,
+    statusDisplay: GitStatusDisplay,
+    isLoadingStatus: Boolean,
     commitLogs: List<GitCommitLog>,
     isOperating: Boolean,
     commitMessage: String,
@@ -271,14 +274,23 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
             }
         }
 
-        // Empty state if no changes
-        if (status != null && status.hasChanges == false) {
-            item {
+        when (statusDisplay) {
+            GitStatusDisplay.FAILED -> item {
+                val canRetry = !isLoadingStatus && !isOperating
+                DsHintBanner(
+                    text = stringResource(R.string.ide_git_status_failed),
+                    tone = DsStatusTone.DANGER,
+                    actionLabel = if (canRetry) stringResource(R.string.shared_tools_retry) else null,
+                    onAction = if (canRetry) onRefreshGitData else null
+                )
+            }
+            GitStatusDisplay.CLEAN -> item {
                 DsEmptyState(
                     icon = DsRoundedIcons.Success,
                     title = stringResource(R.string.git_source_control_view_working_tree_is_clean)
                 )
             }
+            else -> Unit
         }
 
         // COMMIT HISTORY SECTION

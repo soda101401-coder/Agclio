@@ -50,6 +50,7 @@ private fun GitSourceControlContent(
     val scope = rememberCoroutineScope()
 
     var status by remember { mutableStateOf<GitStatusResponse?>(null) }
+    var statusReadCompleted by remember { mutableStateOf(false) }
     var branches by remember { mutableStateOf<List<GitBranchInfo>>(emptyList()) }
     var commitLogs by remember { mutableStateOf<List<GitCommitLog>>(emptyList()) }
 
@@ -83,7 +84,6 @@ private fun GitSourceControlContent(
 
     // Error / Detailed Output Modal State
     var executionError by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var lastStatusError by remember { mutableStateOf<String?>(null) }
     var remoteJob by remember { mutableStateOf<Job?>(null) }
     var remoteLog by remember { mutableStateOf("") }
     var remoteTitle by remember { mutableStateOf("") }
@@ -95,25 +95,13 @@ private fun GitSourceControlContent(
         refreshJob = scope.launch {
             isLoading = true
             try {
-                val s = GitApiClient.getStatus(projPath)
-                status = s
-                if (!s?.error.isNullOrBlank()) {
-                    val error = s?.error ?: context.getString(R.string.ide_git_status_failed)
-                    if (lastStatusError != error && executionError == null) {
-                        executionError = Pair(
-                            context.getString(R.string.ide_git_status_failed),
-                            error,
-                        )
-                    }
-                    lastStatusError = error
-                    branches = emptyList()
-                    commitLogs = emptyList()
-                } else if (s != null && s.isGitRepo) {
-                    lastStatusError = null
+                val result = GitApiClient.getStatus(projPath)
+                status = result
+                statusReadCompleted = true
+                if (result?.isGitRepo == true && result.error.isNullOrBlank()) {
                     branches = GitApiClient.getBranches(projPath)
                     commitLogs = GitApiClient.getLog(projPath, 20)
                 } else {
-                    lastStatusError = null
                     branches = emptyList()
                     commitLogs = emptyList()
                 }
@@ -179,16 +167,16 @@ private fun GitSourceControlContent(
                     delay(3000)
                     if (refreshJob?.isActive == true || isOperating) continue
                     val projPath = activeProject.path
+                    val refreshBeforePoll = refreshJob
                     val freshStatus = GitApiClient.getStatus(projPath)
-                    if (refreshJob?.isActive != true && !isOperating && freshStatus != null && freshStatus != status) {
+                    if (refreshJob !== refreshBeforePoll || refreshJob?.isActive == true || isOperating) continue
+                    if (!statusReadCompleted || freshStatus != status) {
                         status = freshStatus
-                        if (!freshStatus.error.isNullOrBlank()) {
-                            branches = emptyList()
-                            commitLogs = emptyList()
-                        } else if (freshStatus.isGitRepo) {
+                        statusReadCompleted = true
+                        if (freshStatus?.isGitRepo == true && freshStatus.error.isNullOrBlank()) {
                             val freshBranches = GitApiClient.getBranches(projPath)
                             val freshLogs = GitApiClient.getLog(projPath, 20)
-                            if (refreshJob?.isActive != true && !isOperating) {
+                            if (refreshJob === refreshBeforePoll && !isOperating) {
                                 branches = freshBranches
                                 commitLogs = freshLogs
                             }
@@ -204,6 +192,8 @@ private fun GitSourceControlContent(
             }
         }
     }
+
+    val statusDisplay = gitStatusDisplay(status, statusReadCompleted)
 
     Column(
         modifier = modifier
@@ -273,7 +263,7 @@ private fun GitSourceControlContent(
 
         // --- NON-GIT REPOSITORY VIEW ---
         DsMorphingContent(
-            targetState = status != null && !status!!.isGitRepo,
+            targetState = statusDisplay == GitStatusDisplay.NON_REPOSITORY,
             modifier = Modifier.fillMaxWidth().weight(1f),
             label = "git_source_control_repo_state"
         ) { isNonRepo ->
@@ -303,6 +293,8 @@ private fun GitSourceControlContent(
                     GitSourceControlChangesPanel(
                 activeProject = activeProject,
                 status = status,
+                statusDisplay = statusDisplay,
+                isLoadingStatus = isLoading,
                 commitLogs = commitLogs,
                 isOperating = isOperating,
                 commitMessage = commitMessage,
