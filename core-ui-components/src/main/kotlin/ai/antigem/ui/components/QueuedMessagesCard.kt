@@ -46,8 +46,10 @@ fun QueuedMessagesCard(
         DsGroupedCard {
             Column(
                 modifier = Modifier.padding(
-                    horizontal = AgclioDesign.spacing.md,
-                    vertical = AgclioDesign.spacing.sm
+                    start = AgclioDesign.spacing.md,
+                    end = AgclioDesign.spacing.md,
+                    top = AgclioDesign.spacing.xs,
+                    bottom = AgclioDesign.spacing.sm
                 )
             ) {
                 val count = if (messages.size == 1) {
@@ -100,29 +102,47 @@ private fun QueuedRow(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
-            Text(
-                text = status,
-                style = AgclioDesign.typography.rowSubtitle,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            if (msg.isPending) {
-                if (AgclioDesign.reducedMotion) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
                     Text(
-                        stringResource(R.string.queued_messages_card_pending),
+                        text = status,
                         style = AgclioDesign.typography.rowSubtitle,
-                        color = colors.onSurfaceVariant
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
                     )
-                } else {
-                    DsActivityIndicator(
-                        diameter = AgclioDesign.iconSizes.sm,
-                        strokeWidth = 1.5.dp,
-                        color = colors.onSurfaceVariant
-                    )
+                    if (msg.isPending) {
+                        if (AgclioDesign.reducedMotion) {
+                            Text(
+                                stringResource(R.string.queued_messages_card_pending),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = colors.onSurfaceVariant
+                            )
+                        } else {
+                            DsActivityIndicator(
+                                diameter = AgclioDesign.iconSizes.sm,
+                                strokeWidth = 1.5.dp,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
+                Text(
+                    text = label.replace(Regex("\\s+"), " ").trim(),
+                    style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal),
+                    color = if (msg.text.isBlank()) colors.onSurfaceVariant else colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (msg.canDelete) {
                 DsIconButton(
@@ -134,13 +154,6 @@ private fun QueuedRow(
                 )
             }
         }
-        Text(
-            text = label.replace(Regex("\\s+"), " ").trim(),
-            style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal),
-            color = if (msg.text.isBlank()) colors.onSurfaceVariant else colors.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
         if (msg.canSendNow) {
             DsButton(
                 text = stringResource(if (msg.interruptsCurrentTurn) R.string.queued_messages_card_interrupt_and_send else R.string.queued_messages_card_send_early),
