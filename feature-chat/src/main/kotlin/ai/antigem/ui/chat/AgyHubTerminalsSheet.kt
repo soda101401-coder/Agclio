@@ -58,43 +58,43 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                     DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), enabled = !busy,
                         onClick = { operation { reload() } })
                 }
-                Text("仅显示 Hub 明确归属于当前会话的终端，不管理 Android 独立终端及其他 Agent。",
+                Text(stringResource(R.string.agy_native_terminal_scope),
                     style = AgclioDesign.typography.rowSubtitle)
-                if (busy) DsLoadingRow(label = "等待原生终端确认…")
+                if (busy) DsLoadingRow(label = stringResource(R.string.agy_native_terminal_waiting))
                 notice?.let { DsHintBanner(text = it, tone = noticeTone) }
                 if (!busy && snapshot?.terminals?.isEmpty() == true) {
                     DsEmptyState(icon = DsRoundedIcons.Terminal, title = stringResource(R.string.agy_native_terminals_empty), kind = DsEmptyStateKind.INLINE)
                 }
                 snapshot?.let { state ->
-                    if (state.omitted > 0) DsHintBanner(text = "另有 "+state.omitted+" 项归属不明确或超限，未列入管理。", tone = DsStatusTone.WARNING)
+                    if (state.omitted > 0) DsHintBanner(text = stringResource(R.string.agy_native_terminal_omitted, state.omitted), tone = DsStatusTone.WARNING)
                     state.terminals.forEach { terminal ->
                         val validIdentity = terminal.pid != null && terminal.createdAt != null
                         var expanded by remember(terminal.pid, terminal.createdAt, terminal.title) { mutableStateOf(false) }
                         ai.antigem.ui.components.AgentExecutionGroup(
-                            title = terminal.title.ifBlank { "原生终端" },
-                            summary = if (validIdentity) "PID ${terminal.pid}" else "身份不完整",
+                            title = terminal.title.ifBlank { context.getString(R.string.agy_native_terminal_fallback) },
+                            summary = if (validIdentity) "PID ${terminal.pid}" else stringResource(R.string.agy_native_terminal_identity_missing),
                             expanded = expanded, onToggle = { expanded = !expanded }, compact = true,
                             headerContentColor = if (!validIdentity) MaterialTheme.colorScheme.onSurfaceVariant else null,
                             leading = { androidx.compose.material3.Icon(DsRoundedIcons.Terminal, null) }
                         ) {
                             SelectionContainer { Text(terminal.cwd, style = AgclioDesign.typography.rowSubtitle) }
-                            Text(terminal.pid?.let { "PID: $it" } ?: "PID 未提供", style = AgclioDesign.typography.rowSubtitle)
+                            Text(terminal.pid?.let { "PID: $it" } ?: stringResource(R.string.agy_native_terminal_pid_missing), style = AgclioDesign.typography.rowSubtitle)
                             DsDangerRow(
-                                label = "关闭终端", detail = stringResource(R.string.choice_questionnaire_card_request_title),
+                                label = stringResource(R.string.agy_native_terminal_close), detail = stringResource(R.string.choice_questionnaire_card_request_title),
                                 enabled = !busy && validIdentity, onClick = { selected = terminal }
                             )
                         }
                         DsExpandableContent(expanded = expanded && !validIdentity) {
-                            DsSectionFooter(text = "原生终端身份不完整，无法安全关闭。")
+                            DsSectionFooter(text = stringResource(R.string.agy_native_terminal_cannot_close))
                         }
                     }
                 }
             }
         }
         selected?.let { terminal ->
-            DsConfirmDialog(title = "关闭原生终端",
-                message = "将请求 AGY 关闭 "+terminal.title.ifBlank { "此终端" }+"，其中运行的任务可能停止。",
-                confirmLabel = "关闭", dismissLabel = "取消", destructive = true,
+            DsConfirmDialog(title = stringResource(R.string.agy_native_terminal_close_title),
+                message = stringResource(R.string.agy_native_terminal_close_message, terminal.title.ifBlank { context.getString(R.string.agy_native_terminal_fallback) }),
+                confirmLabel = stringResource(R.string.native_terminal_close_confirm), dismissLabel = stringResource(R.string.native_terminal_cancel), destructive = true,
                 confirmEnabled = !busy, onDismiss = { selected = null }, onConfirm = {
                     selected = null
                     val current = snapshot
@@ -103,14 +103,14 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                             val result = AgyHubTerminals.close(current, terminal).getOrThrow()
                             snapshot = result.snapshot
                             noticeTone = if (result.stillListed) DsStatusTone.WARNING else DsStatusTone.SUCCESS
-                            notice = if (result.stillListed) "关闭请求已返回，终端仍在原生列表中，请刷新确认。"
-                                else "已重新核对原生列表，目标终端不再列出。"
+                            notice = if (result.stillListed) context.getString(R.string.agy_native_terminal_still_listed)
+                                else context.getString(R.string.agy_native_terminal_no_longer_listed)
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) {
                             // Close may already have committed. Refresh, never retry automatically.
                             reload()
                             noticeTone = DsStatusTone.WARNING
-                            notice = "关闭结果未确认，请核对原生列表。"
+                            notice = context.getString(R.string.agy_native_terminal_close_unconfirmed)
                         }
                     }
                 })

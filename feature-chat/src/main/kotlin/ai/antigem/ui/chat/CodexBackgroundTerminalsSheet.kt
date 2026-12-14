@@ -55,7 +55,7 @@ internal fun CodexBackgroundTerminalsSheet(
                     DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), enabled = !busy, loading = busy,
                         onClick = { operation { reload() } })
                 }
-                Text("仅显示当前 Codex 会话由官方核心管理的后台进程，不影响应用的独立终端。",
+                Text(stringResource(R.string.codex_background_terminal_scope),
                     style = AgclioDesign.typography.rowSubtitle)
                 notice?.let { DsHintBanner(text = it, tone = noticeTone) }
                 if (!busy && terminals?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Terminal, title = stringResource(R.string.codex_background_terminals_empty), kind = DsEmptyStateKind.INLINE)
@@ -73,20 +73,20 @@ internal fun CodexBackgroundTerminalsSheet(
                             terminal.rssKb?.let { "RSS: $it KB" }).joinToString(" · "),
                             style = AgclioDesign.typography.rowSubtitle)
                         DsDangerRow(
-                            label = "终止此进程", detail = stringResource(R.string.choice_questionnaire_card_request_title),
+                            label = stringResource(R.string.codex_background_terminal_stop), detail = stringResource(R.string.choice_questionnaire_card_request_title),
                             enabled = !busy, onClick = { selected = terminal }
                         )
                     }
                 }
                 DsDangerRow(
-                    label = "清理全部后台终端", detail = stringResource(R.string.choice_questionnaire_card_request_title),
+                    label = stringResource(R.string.codex_background_terminal_clean_all), detail = stringResource(R.string.choice_questionnaire_card_request_title),
                     enabled = !busy && terminals?.isNotEmpty() == true,
                     onClick = { confirmAll = true }
                 )
             }
         }
         selected?.let { terminal ->
-            DsConfirmDialog(title = "终止后台终端", message = terminal.command, confirmLabel = "终止", dismissLabel = "取消",
+            DsConfirmDialog(title = stringResource(R.string.codex_background_terminal_stop_title), message = terminal.command, confirmLabel = stringResource(R.string.codex_background_terminal_stop_confirm), dismissLabel = stringResource(R.string.native_terminal_cancel),
                 destructive = true, confirmEnabled = !busy, onDismiss = { selected = null }, onConfirm = {
                     selected = null
                     operation {
@@ -94,20 +94,20 @@ internal fun CodexBackgroundTerminalsSheet(
                             reload()
                             if (!terminated && notice == null) {
                                 noticeTone = DsStatusTone.WARNING
-                                notice = "进程未被终止，可能已退出。"
+                                notice = context.getString(R.string.codex_background_terminal_not_stopped)
                             }
-                        }.onFailure { notice = it.message ?: "终止失败，请刷新确认" }
+                        }.onFailure { notice = it.message ?: context.getString(R.string.codex_background_terminal_stop_failed) }
                     }
                 })
         }
-        if (confirmAll) DsConfirmDialog(title = "清理当前会话的所有后台终端",
-            message = "由 Codex 清理此会话的后台进程，包括刚启动的后台任务。",
-            confirmLabel = "清理", dismissLabel = "取消", destructive = true, confirmEnabled = !busy,
+        if (confirmAll) DsConfirmDialog(title = stringResource(R.string.codex_background_terminal_clean_title),
+            message = stringResource(R.string.codex_background_terminal_clean_message),
+            confirmLabel = stringResource(R.string.codex_background_terminal_clean_confirm), dismissLabel = stringResource(R.string.native_terminal_cancel), destructive = true, confirmEnabled = !busy,
             onDismiss = { confirmAll = false }, onConfirm = {
                 confirmAll = false
                 operation {
                     backend.cleanNativeBackgroundTerminals(conversationId).onSuccess { reload() }
-                        .onFailure { notice = it.message ?: "清理失败，请刷新确认" }
+                        .onFailure { notice = it.message ?: context.getString(R.string.codex_background_terminal_clean_failed) }
                 }
             })
     }
