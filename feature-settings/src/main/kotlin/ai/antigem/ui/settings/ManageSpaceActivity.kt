@@ -253,6 +253,10 @@ internal fun ManageSpaceScreen(
         report.agentHistories.filter { it.bytes > 0L }
     }
 
+    val unifiedHistoryLabel = stringResource(R.string.storage_manage_unified_history)
+    fun historyLabel(target: AppStorageCleaner.AgentHistoryTarget): String =
+        if (target == AppStorageCleaner.AgentHistoryTarget.UNIFIED_AND_ACP) unifiedHistoryLabel else target.displayName
+
     val scroll = rememberScrollState()
     val content: @Composable () -> Unit = {
         Column(
@@ -276,7 +280,7 @@ internal fun ManageSpaceScreen(
             // ================================================================
             if (!hasScanned) {
                 DsButton(
-                    text = if (isCalculating) "正在扫描存储空间…" else "开始扫描存储空间",
+                    text = if (isCalculating) stringResource(R.string.storage_manage_scanning) else stringResource(R.string.storage_manage_scan),
                     onClick = { refreshSizes() },
                     modifier = Modifier.fillMaxWidth(),
                     kind = DsButtonKind.PRIMARY,
@@ -287,9 +291,9 @@ internal fun ManageSpaceScreen(
                 DsSettingsGroup(1) {
                     DsSettingsRow(
                         title = when {
-                            isCalculating -> "正在扫描存储空间…"
-                            isCleaning -> "正在清理选中项…"
-                            else -> "重新扫描存储空间"
+                            isCalculating -> stringResource(R.string.storage_manage_scanning)
+                            isCleaning -> stringResource(R.string.storage_manage_cleaning_items)
+                            else -> stringResource(R.string.storage_manage_rescan)
                         },
                         icon = DsRoundedIcons.Refresh,
                         showChevron = !isBusy,
@@ -299,13 +303,14 @@ internal fun ManageSpaceScreen(
                 }
             }
             if (!hasScanned && !isCalculating) {
-                SettingsSectionFooter("点击上方「开始扫描存储空间」后才会统计磁盘占用；清理单项后会自动更新数值，不再重复全盘扫描。")
+                SettingsSectionFooter(stringResource(R.string.storage_manage_scan_footer))
             }
 
+            val notScanned = stringResource(R.string.storage_manage_not_scanned)
             val sizeText: (Long) -> String? = { bytes ->
                 when {
                     isCalculating -> null
-                    !hasScanned -> "未扫描"
+                    !hasScanned -> notScanned
                     else -> Formatter.formatFileSize(context, bytes)
                 }
             }
@@ -313,28 +318,28 @@ internal fun ManageSpaceScreen(
             // ================================================================
             // Layer 1: Full App Storage Breakdown
             // ================================================================
-            DsSectionHeader("存储占用总览")
+            DsSectionHeader(stringResource(R.string.storage_manage_overview))
             DsSettingsGroup(6) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_total_app_footprint),
-                        subtitle = "包含应用本体、Linux 环境、工具链、模型数据与缓存",
+                        subtitle = stringResource(R.string.storage_manage_app_storage_sub),
                         icon = DsRoundedIcons.Storage,
                         trailingText = when {
                             isCalculating -> stringResource(R.string.manage_space_activity_calculating_storage)
-                            !hasScanned -> "未扫描"
+                            !hasScanned -> notScanned
                             else -> Formatter.formatFileSize(context, totalDataBytes)
                         }
                     )
                     1 -> DsSettingsRow(
-                        title = "Linux 运行环境",
-                        subtitle = "已安装的独立 Linux 发行版与用户主目录",
+                        title = stringResource(R.string.storage_manage_linux_title),
+                        subtitle = stringResource(R.string.storage_manage_linux_sub),
                         icon = DsRoundedIcons.Terminal,
                         trailingText = sizeText(report.linuxRuntimesBytes)
                     )
                     2 -> DsSettingsRow(
-                        title = "共享组件与 CLI 工具",
-                        subtitle = "各模型 CLI、本地引擎、渲染包与 ACP 工具链",
+                        title = stringResource(R.string.storage_manage_tools_title),
+                        subtitle = stringResource(R.string.storage_manage_tools_sub),
                         icon = DsRoundedIcons.Download,
                         trailingText = sizeText(report.sharedComponentsBytes)
                     )
@@ -345,18 +350,18 @@ internal fun ManageSpaceScreen(
                         trailingText = sizeText(report.agentPersistentBytes)
                     )
                     4 -> DsSettingsRow(
-                        title = "聊天附件与 ACP 历史",
+                        title = stringResource(R.string.storage_manage_attachments_title),
                         subtitle = if (hasScanned) {
-                            "去重附件（${Formatter.formatFileSize(context, report.chatAttachmentsBytes)}）与 ACP 记录（${Formatter.formatFileSize(context, report.acpHistoryBytes)}）"
+                            stringResource(R.string.storage_manage_attachments_with_sizes, Formatter.formatFileSize(context, report.chatAttachmentsBytes), Formatter.formatFileSize(context, report.acpHistoryBytes))
                         } else {
-                            "去重附件与 ACP 历史记录（扫描后显示占用）"
+                            stringResource(R.string.storage_manage_attachments_sub)
                         },
                         icon = DsRoundedIcons.File,
                         trailingText = sizeText(report.chatAttachmentsBytes + report.acpHistoryBytes)
                     )
                     else -> DsSettingsRow(
-                        title = "可安全清理的缓存与残留",
-                        subtitle = "包含应用缓存、镜像下载包、Linux 包管理缓存与安装残留",
+                        title = stringResource(R.string.storage_manage_safe_cache_title),
+                        subtitle = stringResource(R.string.storage_manage_safe_cache_sub),
                         icon = DsRoundedIcons.Brush,
                         trailingText = sizeText(safeCacheTotal)
                     )
@@ -366,10 +371,10 @@ internal fun ManageSpaceScreen(
             // ================================================================
             // Layer 2: One-Click Comprehensive Safe Cleanup
             // ================================================================
-            DsSectionHeader("一键全面安全清理")
+            DsSectionHeader(stringResource(R.string.storage_manage_safe_section))
             if (hasScanned && safeCacheTotal > 0L) {
                 DsButton(
-                    text = if (isCleaning) "正在清理缓存…" else "一键安全清理（可释放 ${Formatter.formatFileSize(context, safeCacheTotal)}）",
+                    text = if (isCleaning) stringResource(R.string.storage_manage_cleaning_cache) else stringResource(R.string.storage_manage_clean_cache, Formatter.formatFileSize(context, safeCacheTotal)),
                     onClick = {
                         isCleaning = true
                         scope.launch(Dispatchers.IO) {
@@ -385,7 +390,7 @@ internal fun ManageSpaceScreen(
                                 report = report.copy(
                                     safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L, 0L)
                                 )
-                                lastActionMessage = "已完成全面安全清理，本次释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                                lastActionMessage = context.getString(R.string.storage_manage_cache_cleaned, Formatter.formatFileSize(context, reclaimed))
                                 isCleaning = false
                             }
                         }
@@ -400,48 +405,47 @@ internal fun ManageSpaceScreen(
                 val sc = report.safeCache
                 when (index) {
                     0 -> DsSettingsRow(
-                        title = "预览图、传输与 DSH 附件缓存",
-                        subtitle = "图片缩略图、临时传输文件、DSH 历史图与日志",
+                        title = stringResource(R.string.storage_manage_preview_title),
+                        subtitle = stringResource(R.string.storage_manage_preview_sub),
                         icon = DsRoundedIcons.Brush,
                         trailingText = sizeText(sc.previewCacheBytes + sc.transferCacheBytes)
                     )
                     1 -> DsSettingsRow(
-                        title = "CLI 运行与编译缓存",
-                        subtitle = "XDG 缓存、Node 编译缓存与代码缓存（保留活跃锁文件）",
+                        title = stringResource(R.string.storage_manage_cli_cache_title),
+                        subtitle = stringResource(R.string.storage_manage_cli_cache_sub),
                         icon = DsRoundedIcons.Terminal,
                         trailingText = sizeText(sc.agentCliCacheBytes)
                     )
                     2 -> DsSettingsRow(
-                        title = "Linux 镜像下载缓存",
-                        subtitle = "安装发行版时留下的 rootfs 压缩包（已安装环境不受影响）",
+                        title = stringResource(R.string.storage_manage_image_cache_title),
+                        subtitle = stringResource(R.string.storage_manage_image_cache_sub),
                         icon = DsRoundedIcons.Download,
                         trailingText = sizeText(sc.linuxImageCacheBytes)
                     )
                     3 -> DsSettingsRow(
-                        title = "Linux 包管理缓存",
-                        subtitle = "apt / npm / pip / uv / yarn / pnpm / cargo 缓存与过期 tmp",
+                        title = stringResource(R.string.storage_manage_package_cache_title),
+                        subtitle = stringResource(R.string.storage_manage_package_cache_sub),
                         icon = DsRoundedIcons.Storage,
                         trailingText = sizeText(sc.linuxPackageCacheBytes)
                     )
                     else -> DsSettingsRow(
-                        title = "安装、回滚与组件下载残留",
-                        subtitle = "中断的临时安装包、usr.rollback 与组件下载缓存",
+                        title = stringResource(R.string.storage_manage_installer_cache_title),
+                        subtitle = stringResource(R.string.storage_manage_installer_cache_sub),
                         icon = DsRoundedIcons.Warning,
                         trailingText = sizeText(sc.installStagingBytes)
                     )
                 }
             }
-            SettingsSectionFooter("一键安全清理绝不会删除你的登录凭证、API 配置、项目代码、聊天历史或正在使用的模型工具。")
+            SettingsSectionFooter(stringResource(R.string.storage_manage_safe_footer))
 
             // ================================================================
             // Layer 3: Redundant Tools & Unused Environments
             // ================================================================
-            DsSectionHeader("多余工具与闲置环境")
+            DsSectionHeader(stringResource(R.string.storage_manage_unused_section))
             if (bulkRedundantTools.isNotEmpty()) {
                 DsDangerRow(
                     label = stringResource(R.string.manage_space_bulk_tools, Formatter.formatFileSize(context, bulkRedundantBytes)),
                     icon = DsRoundedIcons.Delete,
-                    detail = "需确认",
                     enabled = !isBusy,
                     onClick = { confirmCleanAllTools = true },
                 )
@@ -451,15 +455,14 @@ internal fun ManageSpaceScreen(
             } else if (!hasScanned) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Search,
-                    title = "尚未扫描多余工具与环境",
-                    subtitle = "点击顶部「开始扫描存储空间」后检测旧版 CLI、已禁用模型的工具包及闲置 Linux 发行版。",
+                    title = stringResource(R.string.storage_manage_unused_not_scanned),
+                    subtitle = stringResource(R.string.storage_manage_unused_scan_hint),
                     kind = DsEmptyStateKind.INLINE
                 )
             } else if (redundantTools.isEmpty()) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Storage,
-                    title = "未发现多余工具或闲置环境",
-                    subtitle = "旧版 CLI、已禁用模型的工具包及未选中的 Linux 发行版会显示在这里。",
+                    title = stringResource(R.string.storage_manage_unused_empty),
                     kind = DsEmptyStateKind.INLINE
                 )
             } else {
@@ -480,7 +483,7 @@ internal fun ManageSpaceScreen(
             // ================================================================
             // Layer 4: History & Attachment Governance
             // ================================================================
-            DsSectionHeader("历史记录与附件管理")
+            DsSectionHeader(stringResource(R.string.storage_manage_history_section))
             val historyGovernanceRows = buildList {
                 if (report.orphanFilesCount > 0) add("orphans")
                 add("prune30")
@@ -502,11 +505,11 @@ internal fun ManageSpaceScreen(
                         onClick = { confirmCleanOrphans = true }
                     )
                     "prune30" -> DsSettingsRow(
-                        title = "清理 30 天前的对话历史与日志",
+                        title = stringResource(R.string.storage_manage_prune_row_title, 30),
                         subtitle = if (hasScanned) {
-                            "预计可释放 ${Formatter.formatFileSize(context, report.historyOlderThan30DaysBytes)}（保留最近 30 天记录与所有登录配置）"
+                            stringResource(R.string.storage_manage_prune_row_size, Formatter.formatFileSize(context, report.historyOlderThan30DaysBytes))
                         } else {
-                            "扫描后显示可释放空间（保留最近 30 天记录与所有登录配置）"
+                            stringResource(R.string.storage_manage_prune_row_scan)
                         },
                         icon = DsRoundedIcons.History,
                         trailingText = stringResource(R.string.manage_space_activity_clean_item),
@@ -515,11 +518,11 @@ internal fun ManageSpaceScreen(
                         onClick = { pendingPruneHistoryDays = 30 }
                     )
                     else -> DsSettingsRow(
-                        title = "清理 90 天前的对话历史与日志",
+                        title = stringResource(R.string.storage_manage_prune_row_title, 90),
                         subtitle = if (hasScanned) {
-                            "预计可释放 ${Formatter.formatFileSize(context, report.historyOlderThan90DaysBytes)}（保留最近 90 天记录与所有登录配置）"
+                            stringResource(R.string.storage_manage_prune_row_size, Formatter.formatFileSize(context, report.historyOlderThan90DaysBytes))
                         } else {
-                            "扫描后显示可释放空间（保留最近 90 天记录与所有登录配置）"
+                            stringResource(R.string.storage_manage_prune_row_scan)
                         },
                         icon = DsRoundedIcons.History,
                         trailingText = stringResource(R.string.manage_space_activity_clean_item),
@@ -534,8 +537,8 @@ internal fun ManageSpaceScreen(
                 DsSettingsGroup(nonEmptyAgentHistories.size) { index ->
                     val entry = nonEmptyAgentHistories[index]
                     DsSettingsRow(
-                        title = "按模型清理历史：${entry.target.displayName}",
-                        subtitle = "${entry.fileCount} 个历史/日志文件 · ${Formatter.formatFileSize(context, entry.bytes)}",
+                        title = stringResource(R.string.storage_manage_agent_history_row, historyLabel(entry.target)),
+                        subtitle = stringResource(R.string.storage_manage_agent_history_row_size, entry.fileCount, Formatter.formatFileSize(context, entry.bytes)),
                         icon = DsRoundedIcons.Agent,
                         trailingText = stringResource(R.string.manage_space_activity_clean_item),
                         showChevron = true,
@@ -544,7 +547,7 @@ internal fun ManageSpaceScreen(
                     )
                 }
             }
-            SettingsSectionFooter("历史记录清理仅针对各模型的会话与日志子目录，严格保留登录态、API 密钥、配置文件与共享记忆。")
+            SettingsSectionFooter(stringResource(R.string.storage_manage_history_footer))
 
             // ================================================================
             // Danger Zone: Factory Reset
@@ -552,7 +555,6 @@ internal fun ManageSpaceScreen(
             DsSectionHeader(stringResource(R.string.manage_space_activity_danger_zone_factory_reset))
             DsDangerRow(
                 label = stringResource(R.string.manage_space_activity_wipe_all_app_data),
-                detail = "需确认",
                 icon = DsRoundedIcons.Delete,
                 onClick = {
                     resetCountdown = 5
@@ -608,7 +610,7 @@ internal fun ManageSpaceScreen(
                             orphanFilesBytes = 0L,
                             chatAttachmentsBytes = (report.chatAttachmentsBytes - orphanBytes).coerceAtLeast(0L)
                         )
-                        lastActionMessage = "已清理 $orphanCount 个孤立附件（约 ${Formatter.formatFileSize(context, orphanBytes)}）。"
+                        lastActionMessage = context.getString(R.string.storage_manage_orphans_cleaned, orphanCount, Formatter.formatFileSize(context, orphanBytes))
                         isCleaning = false
                     }
                 }
@@ -619,10 +621,10 @@ internal fun ManageSpaceScreen(
 
     pendingDeleteTool?.let { item ->
         DsConfirmDialog(
-            title = "确认清理：${item.title}",
+            title = stringResource(R.string.storage_manage_confirm_clean_title, item.title),
             message = if (item.kind == AppStorageCleaner.RedundantToolKind.RETIRED_LOCAL_RUNTIME) {
                 stringResource(R.string.manage_space_retired_runtime_warning, Formatter.formatFileSize(context, item.bytes))
-            } else "${item.subtitle}\n\n预计释放：${Formatter.formatFileSize(context, item.bytes)}",
+            } else stringResource(R.string.storage_manage_confirm_clean_detail, item.subtitle, Formatter.formatFileSize(context, item.bytes)),
             confirmLabel = stringResource(R.string.manage_space_activity_clean_item),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -637,7 +639,7 @@ internal fun ManageSpaceScreen(
                         report = report.copy(
                             redundantTools = report.redundantTools.filterNot { it == item }
                         )
-                        lastActionMessage = "已清理「${item.title}」，释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                        lastActionMessage = context.getString(R.string.storage_manage_item_cleaned, item.title, Formatter.formatFileSize(context, reclaimed))
                         isCleaning = false
                     }
                 }
@@ -668,7 +670,7 @@ internal fun ManageSpaceScreen(
                         report = report.copy(
                             redundantTools = report.redundantTools.filterNot { it in removed }
                         )
-                        lastActionMessage = "已清理 ${snapshot.size} 项多余工具与环境，共释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                        lastActionMessage = context.getString(R.string.storage_manage_tools_cleaned, snapshot.size, Formatter.formatFileSize(context, reclaimed))
                         isCleaning = false
                     }
                 }
@@ -680,8 +682,8 @@ internal fun ManageSpaceScreen(
     pendingPruneHistoryDays?.let { days ->
         val expectedBytes = if (days == 30) report.historyOlderThan30DaysBytes else report.historyOlderThan90DaysBytes
         DsConfirmDialog(
-            title = "清理 $days 天前的历史记录",
-            message = "将删除各模型超过 $days 天未更新的会话历史与运行日志（预计释放 ${Formatter.formatFileSize(context, expectedBytes)}）。\n\n登录凭证、API 配置、项目代码与共享记忆将被严格保留。",
+            title = stringResource(R.string.storage_manage_confirm_prune_title, days),
+            message = stringResource(R.string.storage_manage_confirm_prune_body, days, Formatter.formatFileSize(context, expectedBytes)),
             confirmLabel = stringResource(R.string.manage_space_activity_clean_item),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -697,7 +699,7 @@ internal fun ManageSpaceScreen(
                             historyOlderThan30DaysBytes = if (days <= 30) 0L else (report.historyOlderThan30DaysBytes - delta).coerceAtLeast(0L),
                             historyOlderThan90DaysBytes = if (days <= 90) 0L else (report.historyOlderThan90DaysBytes - delta).coerceAtLeast(0L)
                         )
-                        lastActionMessage = "已清理 $days 天前的历史记录，释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                        lastActionMessage = context.getString(R.string.storage_manage_history_pruned, days, Formatter.formatFileSize(context, reclaimed))
                         isCleaning = false
                     }
                 }
@@ -707,9 +709,15 @@ internal fun ManageSpaceScreen(
     }
 
     pendingClearAgentHistory?.let { entry ->
+        val label = historyLabel(entry.target)
+        val scopeMessage = if (entry.target == AppStorageCleaner.AgentHistoryTarget.UNIFIED_AND_ACP) {
+            stringResource(R.string.storage_manage_unified_history_scope)
+        } else {
+            stringResource(R.string.storage_manage_agent_history_scope)
+        }
         DsConfirmDialog(
-            title = "清空 ${entry.target.displayName} 历史记录",
-            message = "${entry.description}\n\n将清理 ${entry.fileCount} 个文件，预计释放 ${Formatter.formatFileSize(context, entry.bytes)}。此操作不可撤销。",
+            title = stringResource(R.string.storage_manage_confirm_agent_history_title, label),
+            message = stringResource(R.string.storage_manage_confirm_agent_history_body, scopeMessage, entry.fileCount, Formatter.formatFileSize(context, entry.bytes)),
             confirmLabel = stringResource(R.string.manage_space_activity_clean_item),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -724,7 +732,7 @@ internal fun ManageSpaceScreen(
                         report = report.copy(
                             agentHistories = report.agentHistories.filterNot { it.target == entry.target }
                         )
-                        lastActionMessage = "已清空「${entry.target.displayName}」历史记录，释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                        lastActionMessage = context.getString(R.string.storage_manage_agent_history_cleared, label, Formatter.formatFileSize(context, reclaimed))
                         isCleaning = false
                     }
                 }
