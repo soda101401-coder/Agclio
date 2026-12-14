@@ -753,7 +753,62 @@ internal fun extractUserAttachments(userInput: CortexStepUserInput?, stepIndex: 
         }
     }
 
-    return list
+    return deduplicateUserAttachments(list)
+}
+
+/**
+ * Deduplicates user message attachments extracted from overlapping sources
+ * (e.g. `userInput.media` + `userInput.images` + hidden path blocks), merging
+ * richer path/base64/name fields into the first occurrence so 2 images stay 2.
+ */
+internal fun deduplicateUserAttachments(items: List<ChatAttachment>): List<ChatAttachment> {
+    if (items.size <= 1) return items
+    val result = mutableListOf<ChatAttachment>()
+    val byPath = mutableMapOf<String, Int>()
+    val byPayload = mutableMapOf<String, Int>()
+
+    fun normalizedPath(path: String): String =
+        path.trim().removePrefix("file://").trimEnd('/')
+
+    fun payloadFingerprint(att: ChatAttachment): String? {
+        val b64 = att.base64?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val mime = att.mimeType.orEmpty().lowercase()
+        return "$mime:${b64.length}:${b64.take(64)}:${b64.takeLast(64)}"
+    }
+
+    fun isGenericName(name: String): Boolean =
+        name.isBlank() || name.equals("Image", ignoreCase = true) ||
+            name.equals("Attachment", ignoreCase = true) || name.startsWith("attachment_")
+
+    for (att in items) {
+        val normPath = normalizedPath(att.path)
+        val fingerprint = payloadFingerprint(att)
+        val existingIdx = (if (normPath.isNotEmpty()) byPath[normPath] else null)
+            ?: (if (fingerprint != null) byPayload[fingerprint] else null)
+
+        if (existingIdx != null) {
+            val prev = result[existingIdx]
+            val merged = prev.copy(
+                name = if (isGenericName(prev.name) && !isGenericName(att.name)) att.name else prev.name,
+                path = prev.path.ifBlank { att.path },
+                base64 = prev.base64?.takeIf { it.isNotBlank() } ?: att.base64,
+                mimeType = prev.mimeType?.takeIf { it.isNotBlank() } ?: att.mimeType,
+                isImage = prev.isImage || att.isImage,
+                isAudio = prev.isAudio || att.isAudio,
+                durationSeconds = if (prev.durationSeconds > 0) prev.durationSeconds else att.durationSeconds
+            )
+            result[existingIdx] = merged
+            val mergedPath = normalizedPath(merged.path)
+            if (mergedPath.isNotEmpty()) byPath[mergedPath] = existingIdx
+            payloadFingerprint(merged)?.let { byPayload[it] = existingIdx }
+        } else {
+            val idx = result.size
+            result.add(att)
+            if (normPath.isNotEmpty()) byPath[normPath] = idx
+            if (fingerprint != null) byPayload[fingerprint] = idx
+        }
+    }
+    return result
 }
 
 internal fun extractTitleFromSystemMessage(msgText: String): String {

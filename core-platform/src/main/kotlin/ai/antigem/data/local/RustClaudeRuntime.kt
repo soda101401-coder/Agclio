@@ -314,9 +314,9 @@ object RustClaudeRuntime {
         val guestHome = if (linux != null) runtime.homePath else home.absolutePath
         plan.put("resume", nativeFile.isFile).put("transcript_dir", transcriptDir.absolutePath)
             .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", guestConfig))
-        val attachmentDir = directDir(File(home, ".antigem/claude-attachments/$id"))
-        plan.put("attachments", JSONObject().put("host_dir", attachmentDir.absolutePath).put("guest_dir", "$guestHome/.antigem/claude-attachments/$id"))
-        val shared = listOf(guestPath(context, runtime, runtime.projectsPath), "$guestHome/.antigem/uploads", "$guestHome/.agclio/memory", "$guestHome/.antigem/memory").distinct()
+        val attachmentDir = directDir(File(home, ".agclio/claude-attachments/$id"))
+        plan.put("attachments", JSONObject().put("host_dir", attachmentDir.absolutePath).put("guest_dir", "$guestHome/.agclio/claude-attachments/$id"))
+        val shared = listOf(guestPath(context, runtime, runtime.projectsPath), "$guestHome/.agclio/uploads", "$guestHome/.agclio/memory", "$guestHome/.antigem/uploads", "$guestHome/.antigem/memory").distinct()
         shared.forEach { directDir(hostPath(context, runtime, it)) }
         plan.put("shared_dirs", JSONArray(shared))
         for (key in listOf("model", "permission_mode", "effort", "thinking")) {

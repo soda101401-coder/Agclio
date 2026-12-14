@@ -197,11 +197,18 @@ internal object RustAgyHubRuntime {
                 addAll(listOf(source.absolutePath, "--hub", "--hub-port=$port", "--app_data_dir=antigravity-cli"))
                 val workspace = File(runtime.projectsPath)
                 if (workspace.isDirectory) add("--add-dir="+workspace.canonicalPath)
-                for (relative in listOf(".antigem/uploads", ".antigem/memory")) {
+                for (relative in listOf(".agclio/uploads", ".agclio/memory")) {
                     val directory = File(home, relative)
                     check(directory.canonicalFile.toPath().startsWith(home.toPath()))
                     check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare Hub shared directory" }
                     add("--add-dir="+directory.canonicalPath)
+                }
+                // Keep legacy .antigem dirs accessible if they already contain historical files.
+                for (legacyRelative in listOf(".antigem/uploads", ".antigem/memory")) {
+                    val legacy = File(home, legacyRelative)
+                    if (legacy.isDirectory && legacy.canonicalFile.toPath().startsWith(home.toPath())) {
+                        add("--add-dir=" + legacy.canonicalPath)
+                    }
                 }
             }
             // Reuse the same validated glibc loader and syscall shim as ACP.
@@ -271,9 +278,9 @@ internal object RustAgyHubRuntime {
             val home = runtime.homePath
             check(home == "/root") { "Unsupported Hub guest HOME" }
             AgyLocalSandbox.apply(context, runtime)
-            val guestDestination = privateDirectory(root, "root/.antigem/agy-hub-preview")
-            privateDirectory(root, "root/.antigem/uploads")
-            privateDirectory(root, "root/.antigem/memory")
+            val guestDestination = privateDirectory(root, "root/.agclio/agy-hub-preview")
+            privateDirectory(root, "root/.agclio/uploads")
+            privateDirectory(root, "root/.agclio/memory")
             val env = runtime.processEnvironmentDefaults() + mapOf(
                 "HOME" to home, "USERPROFILE" to home,
                 "AGY_ENABLE_HUB" to "1", "ANTIGRAVITY_VSCODE_HOST" to "1",
@@ -281,10 +288,10 @@ internal object RustAgyHubRuntime {
                 "AGY_NO_UPDATE_PROMPT" to "1", "AGY_CLI_DISABLE_AUTO_UPDATE" to "true",
                 "DEBIAN_FRONTEND" to "noninteractive"
             )
-            val guestImage = "/root/.antigem/agy-hub-preview/agy-hub"
+            val guestImage = "/root/.agclio/agy-hub-preview/agy-hub"
             val args = listOf(guestImage, "--hub", "--hub-port=$port", "--app_data_dir=antigravity-cli",
-                "--add-dir="+runtime.projectsPath, "--add-dir=$home/.antigem/uploads",
-                "--add-dir=$home/.antigem/memory")
+                "--add-dir="+runtime.projectsPath, "--add-dir=$home/.agclio/uploads",
+                "--add-dir=$home/.agclio/memory")
             val launch = runtime.plan(RuntimeLaunchRequest(args, home, env))
             val hostArgv = launch.execArgv
             val executor = ticket.executor

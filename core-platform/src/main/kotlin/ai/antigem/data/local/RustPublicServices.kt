@@ -101,7 +101,7 @@ object RustPublicServices {
             is RuntimeEnvironment.Termux -> File(runtime.projectsPath).canonicalPath
             else -> return null
         }
-        return root + "/.antigem/uploads/" + id
+        return root + "/.agclio/uploads/" + id
     }
 
     private val JSON_MEDIA_TYPE = "application/json".toMediaType()

@@ -184,14 +184,15 @@ object TrajectoryParser {
                     // files sent by path are listed in the message's hidden text: shown as cards (the text keeps the
                     // list, hidden on screen, so editing the message brings the files back)
                     userAttachments.addAll(ai.antigem.data.files.AttachedFiles.extract(userText, "att_${conversationId}_$stepIndex").second)
-                    if (userText.isNotBlank() || userAttachments.isNotEmpty()) {
+                    val dedupedAttachments = deduplicateUserAttachments(userAttachments)
+                    if (userText.isNotBlank() || dedupedAttachments.isNotEmpty()) {
                         messages.add(
                             ChatMessage(
                                 id = "user_${conversationId}_$stepIndex",
                                 conversationId = conversationId,
                                 role = MessageRole.USER,
                                 content = userText,
-                                attachments = userAttachments,
+                                attachments = dedupedAttachments,
                                 stepIndex = stepIndex
                             )
                         )
