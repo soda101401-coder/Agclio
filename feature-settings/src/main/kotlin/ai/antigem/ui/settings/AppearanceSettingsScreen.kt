@@ -33,6 +33,7 @@ import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import android.Manifest
+import android.app.LocaleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -40,6 +41,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.LocaleList
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -196,9 +198,47 @@ private fun AppearanceSubScreen(
             }
         }
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
+        DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
-                2 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
+                0 -> AppearanceInlineControl(stringResource(R.string.agclio_language_title)) {
+                    val localeManager = remember(navCtx) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            navCtx.getSystemService(LocaleManager::class.java)
+                        } else {
+                            null
+                        }
+                    }
+                    val currentLanguage = remember(navCtx, localeManager) {
+                        val locales = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            localeManager?.applicationLocales
+                        } else {
+                            null
+                        }
+                        when {
+                            locales == null || locales.isEmpty -> "SYSTEM"
+                            locales[0]?.language.equals("zh", ignoreCase = true) -> "zh-Hans"
+                            else -> "en"
+                        }
+                    }
+                    var selectedLanguage by remember(currentLanguage) { mutableStateOf(currentLanguage) }
+                    val languageOptions = listOf(
+                        "SYSTEM" to stringResource(R.string.agclio_language_system),
+                        "zh-Hans" to "简体中文",
+                        "en" to "English"
+                    )
+                    SettingsSegments(languageOptions, selectedLanguage) { tag ->
+                        if (tag == selectedLanguage) return@SettingsSegments
+                        selectedLanguage = tag
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            localeManager?.applicationLocales = if (tag == "SYSTEM") {
+                                LocaleList.getEmptyLocaleList()
+                            } else {
+                                LocaleList.forLanguageTags(tag)
+                            }
+                        }
+                    }
+                }
+                3 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
                     val manager = ai.antigem.theme.ThemeManager
                     val blur = if (manager.frostedGlassEnabled) manager.glassBlurRadius else 0
                     val materialStyleOptions = listOf(
@@ -300,13 +340,15 @@ private fun AppearanceSubScreen(
                         }
                     }
                     Text(
-                        text = "胶囊选择器样式",
+                        text = stringResource(R.string.agclio_capsule_style_title),
                         style = AgclioDesign.typography.rowTitle
                     )
-                    val capsuleStyleOptions = remember {
+                    val monochromeLabel = stringResource(R.string.agclio_capsule_style_monochrome)
+                    val softMistLabel = stringResource(R.string.agclio_capsule_style_soft_mist)
+                    val capsuleStyleOptions = remember(monochromeLabel, softMistLabel) {
                         listOf(
-                            DsSegmentOption(ai.antigem.theme.CapsuleSelectorStyle.MONOCHROME, "黑白高对比"),
-                            DsSegmentOption(ai.antigem.theme.CapsuleSelectorStyle.SOFT_MIST, "轻雾填充")
+                            DsSegmentOption(ai.antigem.theme.CapsuleSelectorStyle.MONOCHROME, monochromeLabel),
+                            DsSegmentOption(ai.antigem.theme.CapsuleSelectorStyle.SOFT_MIST, softMistLabel)
                         )
                     }
                     ai.antigem.ui.designsystem.DsSlidingSelector(
@@ -320,15 +362,15 @@ private fun AppearanceSubScreen(
                     )
                     Text(
                         text = if (manager.capsuleSelectorStyle == ai.antigem.theme.CapsuleSelectorStyle.MONOCHROME) {
-                            "高对比实心滑块，浅色下墨黑高亮、深色下反白。"
+                            stringResource(R.string.agclio_capsule_style_monochrome_detail)
                         } else {
-                            "极细描边外槽配柔和中性灰填充，无阴影更轻盈。"
+                            stringResource(R.string.agclio_capsule_style_soft_mist_detail)
                         },
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                0 -> AppearanceInlineControl(stringResource(R.string.agclio_context_position)) {
+                1 -> AppearanceInlineControl(stringResource(R.string.agclio_context_position)) {
                     val positions = listOf(
                         ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE to stringResource(R.string.agclio_context_position_capsule),
                         ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP to stringResource(R.string.agclio_context_position_upper),
@@ -348,7 +390,7 @@ private fun AppearanceSubScreen(
                         Text(stringResource(R.string.agclio_capsule_double_tap_hint), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                1 -> {
+                2 -> {
                     var draftFontScale by remember(chatFontScale) { mutableStateOf(chatFontScale.coerceIn(0.75f, 1.60f)) }
                     AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(draftFontScale * 100).toInt()}%") {
                         DsSlider(
