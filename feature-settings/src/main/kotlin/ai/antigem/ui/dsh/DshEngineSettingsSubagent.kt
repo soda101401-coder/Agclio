@@ -1,5 +1,7 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
@@ -90,6 +92,8 @@ internal fun SubagentSettingsCard(
     }
     var defaultModel by remember(modelNs?.revision, savedDefaultModel) { mutableStateOf(savedDefaultModel) }
     var showDefaultPicker by remember { mutableStateOf(false) }
+    val inheritModel = stringResource(R.string.agclio_dsh_engine_inherit)
+    val inheritDetail = stringResource(R.string.agclio_dsh_engine_inherit_detail)
 
     // Join live catalog with stored routes so unavailable saved routes remain removable.
     val allChoices = remember(modelCatalog, savedAllowedModels, savedDefaultModel) {
@@ -145,19 +149,19 @@ internal fun SubagentSettingsCard(
     SettingsContentCard {
         SectionHeader(
             icon = DsRoundedIcons.Agent,
-            title = "子 Agent 模型与并发",
-            subtitle = "配置子智能体的最大递归深度、同时存活并发上限，以及默认模型与可选模型白名单。",
+            title = stringResource(R.string.agclio_dsh_engine_subagents),
+            subtitle = stringResource(R.string.agclio_dsh_engine_subagents_desc),
             badge = when {
-                !available -> "未加载" to DsStatusTone.NEUTRAL
-                !writable -> "只读" to DsStatusTone.WARNING
-                isDirty -> "未保存" to DsStatusTone.WARNING
+                !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
+                !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
+                isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
                 else -> null
             }
         )
 
         if (!available) {
             Text(
-                "当前引擎未加载 `subagent` 相关命名空间，暂时无法配置。",
+                stringResource(R.string.agclio_dsh_engine_sub_unavailable),
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -169,9 +173,9 @@ internal fun SubagentSettingsCard(
             DsTextField(
                 value = maxDepthText,
                 onValueChange = { maxDepthText = it },
-                label = "最大递归深度（maxDepth）",
-                placeholder = limitsNs.base.intField("maxDepth")?.let { "默认 $it" } ?: "留空使用默认值",
-                supportingText = if (maxDepthInvalid) "请输入不小于 0 的整数。" else "0 = 禁用子智能体；1 = 仅允许主 Agent 创建子智能体。",
+                label = stringResource(R.string.agclio_dsh_engine_max_depth),
+                placeholder = limitsNs.base.intField("maxDepth")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+                supportingText = if (maxDepthInvalid) stringResource(R.string.agclio_dsh_engine_depth_invalid) else stringResource(R.string.agclio_dsh_engine_depth_help),
                 isError = maxDepthInvalid,
                 enabled = !disabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -179,9 +183,9 @@ internal fun SubagentSettingsCard(
             DsTextField(
                 value = maxActiveText,
                 onValueChange = { maxActiveText = it },
-                label = "子智能体并行数量上限（maxActiveSubagents）",
-                placeholder = limitsNs.base.intField("maxActiveSubagents")?.let { "默认 $it" } ?: "留空使用默认值",
-                supportingText = if (maxActiveInvalid) "请输入不小于 1 的整数。" else "同一主 Agent 下所有递归层级同时存活的子智能体总数（不含主 Agent）。",
+                label = stringResource(R.string.agclio_dsh_engine_max_active),
+                placeholder = limitsNs.base.intField("maxActiveSubagents")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+                supportingText = if (maxActiveInvalid) stringResource(R.string.agclio_dsh_engine_active_invalid) else stringResource(R.string.agclio_dsh_engine_active_help),
                 isError = maxActiveInvalid,
                 enabled = !disabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -194,7 +198,7 @@ internal fun SubagentSettingsCard(
             // Default model selector row
             val defaultChoice = defaultModel?.let { choiceByKey[it.key] }
             val defaultLabel = when {
-                defaultModel == null -> "与父 Agent 相同"
+                defaultModel == null -> inheritModel
                 defaultChoice != null -> "${defaultChoice.providerName} / ${defaultChoice.modelName}"
                 else -> "${defaultModel!!.provider} / ${defaultModel!!.model}"
             }
@@ -207,7 +211,7 @@ internal fun SubagentSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("子智能体默认模型（defaultModel）", style = AgclioDesign.typography.rowTitle)
+                    Text(stringResource(R.string.agclio_dsh_engine_default_model), style = AgclioDesign.typography.rowTitle)
                     Text(
                         defaultLabel,
                         style = AgclioDesign.typography.rowSubtitle,
@@ -216,13 +220,13 @@ internal fun SubagentSettingsCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        "父智能体未指定模型时使用此项；点击可切换。",
+                        stringResource(R.string.agclio_dsh_engine_default_model_help),
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 DsButton(
-                    text = "选择",
+                    text = stringResource(R.string.agclio_dsh_engine_choose),
                     kind = DsButtonKind.SECONDARY,
                     enabled = !disabled,
                     onClick = { showDefaultPicker = true }
@@ -238,12 +242,12 @@ internal fun SubagentSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("允许 Agent 为子智能体选择模型", style = AgclioDesign.typography.rowTitle)
+                    Text(stringResource(R.string.agclio_dsh_engine_allow_choice), style = AgclioDesign.typography.rowTitle)
                     Text(
                         if (modelEnabled) {
-                            "开启后，Agent 可从下方授权模型中为每个子智能体选择提供方、模型和推理强度。"
+                            stringResource(R.string.agclio_dsh_engine_choice_enabled)
                         } else {
-                            "关闭后，子智能体使用配置的默认模型或继承父 Agent 的模型。"
+                            stringResource(R.string.agclio_dsh_engine_choice_disabled)
                         },
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -257,10 +261,10 @@ internal fun SubagentSettingsCard(
             }
 
             if (modelEnabled) {
-                Text("Agent 可选择的模型（allowedModels）", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.agclio_dsh_engine_allowed_models), style = MaterialTheme.typography.labelLarge)
                 if (allChoices.isEmpty()) {
                     Text(
-                        "当前模型目录为空。请先登录 DeepSeek 账号或配置模型提供方后再刷新。",
+                        stringResource(R.string.agclio_dsh_engine_empty_models),
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -303,7 +307,7 @@ internal fun SubagentSettingsCard(
                                     )
                                 }
                                 if (!choice.available) {
-                                    DsStatusPill(label = "当前不可用", tone = DsStatusTone.WARNING)
+                                    DsStatusPill(label = stringResource(R.string.agclio_dsh_engine_unavailable_model), tone = DsStatusTone.WARNING)
                                 }
                             }
                         }
@@ -311,7 +315,7 @@ internal fun SubagentSettingsCard(
                 }
                 if (allowedRequiredError) {
                     Text(
-                        "保存前请至少选择一个模型。",
+                        stringResource(R.string.agclio_dsh_engine_choose_at_least_one),
                         style = AgclioDesign.typography.rowSubtitle,
                         color = AppColors.danger
                     )
@@ -389,27 +393,27 @@ internal fun SubagentSettingsCard(
 
     if (showDefaultPicker) {
         SettingsPickerSubPage(
-            title = "选择子智能体默认模型",
+            title = stringResource(R.string.agclio_dsh_engine_model_picker),
             items = listOf(null) + allChoices,
             onBack = { showDefaultPicker = false },
             onSelect = { choice ->
                 defaultModel = choice?.route
                 showDefaultPicker = false
             },
-            itemTitle = { choice -> choice?.modelName ?: "与父 Agent 相同" },
+            itemTitle = { choice -> choice?.modelName ?: inheritModel },
             itemSubtitle = { choice ->
-                choice?.let { "${it.providerName} · ${it.route.model}" } ?: "不覆盖默认模型，直接继承父会话"
+                choice?.let { "${it.providerName} · ${it.route.model}" } ?: inheritDetail
             },
             isSelected = { choice ->
                 if (choice == null) defaultModel == null else defaultModel?.key == choice.route.key
             },
             itemTrailing = { choice ->
                 if (choice != null && !choice.available) {
-                    DsStatusPill(label = "不可用", tone = DsStatusTone.WARNING)
+                    DsStatusPill(label = stringResource(R.string.agclio_dsh_engine_unavailable_model), tone = DsStatusTone.WARNING)
                 }
             },
-            searchPlaceholder = "搜索模型名称或厂商",
-            emptyTitle = "没有匹配的模型"
+            searchPlaceholder = stringResource(R.string.agclio_dsh_engine_search_models),
+            emptyTitle = stringResource(R.string.agclio_dsh_engine_no_models)
         )
     }
 }

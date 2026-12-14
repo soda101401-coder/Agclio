@@ -1,14 +1,15 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
-import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsContentCard
@@ -24,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
@@ -89,19 +89,19 @@ internal fun WebSearchSettingsCard(
     SettingsContentCard {
         SectionHeader(
             icon = DsRoundedIcons.Search,
-            title = "联网搜索与网页抓取",
-            subtitle = "选择网页搜索与网页获取的提供方，并配置 DeepSeek 提供方的计费方式、结果数与上限。",
+            title = stringResource(R.string.agclio_dsh_engine_web),
+            subtitle = stringResource(R.string.agclio_dsh_engine_web_desc),
             badge = when {
-                !available -> "未加载" to DsStatusTone.NEUTRAL
-                !writable -> "只读" to DsStatusTone.WARNING
-                isDirty -> "未保存" to DsStatusTone.WARNING
+                !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
+                !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
+                isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
                 else -> null
             }
         )
 
         if (!available) {
             Text(
-                "当前引擎未加载 `web` 命名空间，暂时无法配置。",
+                stringResource(R.string.agclio_dsh_engine_web_unavailable),
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -111,10 +111,11 @@ internal fun WebSearchSettingsCard(
         DsHairlineDivider()
 
         // Search provider
-        Text("网页搜索提供方", style = MaterialTheme.typography.labelLarge)
-        val searchOptions = remember(searchProvider) {
+        Text(stringResource(R.string.agclio_dsh_engine_search_provider), style = MaterialTheme.typography.labelLarge)
+        val automatic = stringResource(R.string.agclio_dsh_engine_automatic)
+        val searchOptions = remember(searchProvider, automatic) {
             buildList {
-                add(DsSegmentOption("", "自动选择"))
+                add(DsSegmentOption("", automatic))
                 add(DsSegmentOption(PROVIDER_API_SEARCH, "Search API"))
                 if (searchProvider.isNotEmpty() &&
                     searchProvider != PROVIDER_API_SEARCH
@@ -123,11 +124,10 @@ internal fun WebSearchSettingsCard(
                 }
             }
         }
-        DsSlidingSelector(
+        DsAdaptiveSlidingSelector(
             options = searchOptions,
             selected = searchProvider,
             onSelect = { if (!disabled) searchProvider = it },
-            equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast
         )
         DsMorphingContent(
@@ -141,9 +141,9 @@ internal fun WebSearchSettingsCard(
         ) { currentProvider ->
             Text(
                 text = when (currentProvider) {
-                    "" -> "跟随当前会话的模型：DeepSeek 模型使用 DeepSeek 服务端搜索（不按次收费）；其他模型使用 DeepSeek Search API。"
-                    PROVIDER_API_SEARCH -> "使用 DeepSeek Search API 执行独立网页搜索。"
-                    else -> "当前使用第三方插件提供方：$currentProvider。"
+                    "" -> stringResource(R.string.agclio_dsh_engine_search_auto_help)
+                    PROVIDER_API_SEARCH -> stringResource(R.string.agclio_dsh_engine_search_api_help)
+                    else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
                 },
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -156,16 +156,16 @@ internal fun WebSearchSettingsCard(
                 DsTextField(
                     value = countText,
                     onValueChange = { countText = it },
-                    label = "每次搜索结果数（count）",
-                    placeholder = "留空使用默认（10）",
-                    supportingText = if (countInvalid) "请填 1–50 的整数；留空表示使用默认值。" else "每次搜索返回的结果条数，范围 1–50，默认 10。",
+                    label = stringResource(R.string.agclio_dsh_engine_search_count),
+                    placeholder = stringResource(R.string.agclio_dsh_engine_search_default),
+                    supportingText = if (countInvalid) stringResource(R.string.agclio_dsh_engine_search_invalid) else stringResource(R.string.agclio_dsh_engine_search_count_help),
                     isError = countInvalid,
                     enabled = !disabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
 
                 BillingSelector(
-                    label = "搜索计费方式（searchBilling）",
+                    label = stringResource(R.string.agclio_dsh_engine_search_billing),
                     selected = searchBilling,
                     advancedOverrides = searchAdvancedOverrides,
                     enabled = !disabled && searchAdvancedOverrides.isEmpty(),
@@ -177,11 +177,12 @@ internal fun WebSearchSettingsCard(
         DsHairlineDivider()
 
         // Fetch provider
-        Text("网页获取提供方", style = MaterialTheme.typography.labelLarge)
-        val fetchOptions = remember(fetchProvider) {
+        Text(stringResource(R.string.agclio_dsh_engine_fetch_provider), style = MaterialTheme.typography.labelLarge)
+        val localFetch = stringResource(R.string.agclio_dsh_engine_local_fetch)
+        val fetchOptions = remember(fetchProvider, automatic, localFetch) {
             buildList {
-                add(DsSegmentOption("", "自动选择"))
-                add(DsSegmentOption(PROVIDER_LOCAL_FETCH, "本机直连"))
+                add(DsSegmentOption("", automatic))
+                add(DsSegmentOption(PROVIDER_LOCAL_FETCH, localFetch))
                 add(DsSegmentOption(PROVIDER_API_FETCH, "Fetch API"))
                 if (fetchProvider.isNotEmpty() &&
                     fetchProvider != PROVIDER_LOCAL_FETCH &&
@@ -191,11 +192,10 @@ internal fun WebSearchSettingsCard(
                 }
             }
         }
-        DsSlidingSelector(
+        DsAdaptiveSlidingSelector(
             options = fetchOptions,
             selected = fetchProvider,
             onSelect = { if (!disabled) fetchProvider = it },
-            equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast
         )
         DsMorphingContent(
@@ -209,10 +209,10 @@ internal fun WebSearchSettingsCard(
         ) { currentProvider ->
             Text(
                 text = when (currentProvider) {
-                    "" -> "由引擎自动选择网页抓取提供方。"
-                    PROVIDER_LOCAL_FETCH -> "由本机直接发起 HTTP 请求抓取网页内容。"
-                    PROVIDER_API_FETCH -> "通过 DeepSeek Fetch API 抓取并提取网页内容。"
-                    else -> "当前使用第三方插件提供方：$currentProvider。"
+                    "" -> stringResource(R.string.agclio_dsh_engine_fetch_auto_help)
+                    PROVIDER_LOCAL_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_local_help)
+                    PROVIDER_API_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_api_help)
+                    else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
                 },
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -221,7 +221,7 @@ internal fun WebSearchSettingsCard(
 
         DsExpandableContent(expanded = fetchProvider == PROVIDER_API_FETCH && apiNs != null) {
             BillingSelector(
-                label = "获取计费方式（fetchBilling）",
+                label = stringResource(R.string.agclio_dsh_engine_fetch_billing),
                 selected = fetchBilling,
                 advancedOverrides = fetchAdvancedOverrides,
                 enabled = !disabled && fetchAdvancedOverrides.isEmpty(),
@@ -290,34 +290,29 @@ private fun BillingSelector(
     onSelect: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(label, style = MaterialTheme.typography.labelLarge)
-            if (advancedOverrides.isNotEmpty()) {
-                DsStatusPill(
-                    label = "已被 ${advancedOverrides.joinToString("、")} 覆盖",
-                    tone = DsStatusTone.NEUTRAL
-                )
-            }
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        if (advancedOverrides.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.agclio_dsh_engine_overrides, advancedOverrides.joinToString()),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        DsSlidingSelector(
+        DsAdaptiveSlidingSelector(
             options = listOf(
-                DsSegmentOption("auto", "自动"),
-                DsSegmentOption("account", "DeepSeek 账号"),
+                DsSegmentOption("auto", stringResource(R.string.agclio_dsh_engine_automatic)),
+                DsSegmentOption("account", stringResource(R.string.agclio_dsh_engine_account_billing)),
                 DsSegmentOption("api-key", "API Key")
             ),
             selected = selected,
             onSelect = { if (enabled) onSelect(it) },
-            equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast
         )
         Text(
             text = when (selected) {
-                "account" -> "使用已登录的 DeepSeek 账号计费（需先登录）。"
-                "api-key" -> "使用配置的 DeepSeek API Key 计费。"
-                else -> "跟随当前会话的 DeepSeek 账号或 API Key；使用其他模型时优先 API Key，其次已登录账号。"
+                "account" -> stringResource(R.string.agclio_dsh_engine_account_billing_help)
+                "api-key" -> stringResource(R.string.agclio_dsh_engine_key_billing_help)
+                else -> stringResource(R.string.agclio_dsh_engine_auto_billing_help)
             },
             style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
