@@ -210,6 +210,10 @@ internal object AcpRegistry {
         AcpProvider("", "Goose", listOf("goose", "acp"), registryId = "goose"),
         AcpProvider("", "Auggie CLI", listOf("auggie", "--acp"), registryId = "auggie"),
         AcpProvider("", "Mistral Vibe", listOf("vibe-acp"), registryId = "mistral-vibe"),
+        AcpProvider("", "JetBrains Junie", listOf("junie", "--acp", "true"), registryId = "junie"),
+        AcpProvider("", "Cline", listOf("cline", "--acp"), registryId = "cline"),
+        AcpProvider("", "Trae CLI", listOf("traecli", "acp", "serve"), registryId = "traecli"),
+        AcpProvider("", "Devin CLI", listOf("devin", "acp"), registryId = "devin"),
     )
 
     private val AGENT_ID = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
