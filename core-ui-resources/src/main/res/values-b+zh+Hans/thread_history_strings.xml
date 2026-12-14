@@ -19,7 +19,8 @@
     <string name="thread_history_restart">当前引擎 · 摘要新开</string>
     <string name="thread_history_continue">切换继续</string>
     <string name="thread_history_detail">历史对话详情</string>
-    <string name="thread_history_title">全引擎统一历史镜像</string>
+    <string name="thread_history_title">跨引擎已保存对话</string>
+    <string name="thread_history_browser_scope">这里显示 App 已保存的各引擎对话；工作区卡片按所选引擎和归档状态显示。</string>
     <string name="thread_history_back">返回列表</string>
     <string name="thread_history_attach">引用到当前对话</string>
     <string name="thread_history_choose_agent">选引擎继续</string>

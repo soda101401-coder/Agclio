@@ -19,7 +19,8 @@
     <string name="thread_history_restart">Start new with summary</string>
     <string name="thread_history_continue">Switch and continue</string>
     <string name="thread_history_detail">Conversation details</string>
-    <string name="thread_history_title">Saved conversations</string>
+    <string name="thread_history_title">Cross-agent saved chats</string>
+    <string name="thread_history_browser_scope">Shows chats saved by the app across agents. Workspace cards show chats for the selected agent and archive view.</string>
     <string name="thread_history_back">Back to list</string>
     <string name="thread_history_attach">Reference in chat</string>
     <string name="thread_history_choose_agent">Choose an agent</string>

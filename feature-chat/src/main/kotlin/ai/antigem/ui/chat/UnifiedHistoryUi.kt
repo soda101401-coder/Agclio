@@ -19,6 +19,7 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
@@ -500,6 +501,7 @@ internal fun UnifiedHistoryBrowserDialog(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    DsSectionFooter(text = stringResource(R.string.thread_history_browser_scope))
                     if (loading && threads.isEmpty()) {
                         Text(stringResource(R.string.thread_history_loading), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (threads.isEmpty()) {
