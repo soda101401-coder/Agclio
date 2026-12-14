@@ -80,6 +80,27 @@ class MainActivity : ComponentActivity() {
     private var serviceStartupJob: kotlinx.coroutines.Job? = null
     private var skipInitialResumeRefresh = false
 
+    private fun requestHighRefreshRate() {
+        runCatching {
+            val activeDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val currentMode = activeDisplay.mode
+            val bestMode = activeDisplay.supportedModes
+                .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+                ?: return
+            if (bestMode.refreshRate > currentMode.refreshRate || window.attributes.preferredDisplayModeId != bestMode.modeId) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = bestMode.modeId
+                }
+            }
+        }
+    }
+
     private fun startLocalServices() {
         // Keep the foreground-service request on the activity lifecycle.
         runStartupStep("AgclioService") { ai.antigem.data.service.AgclioService.start(this) }
@@ -105,6 +126,7 @@ class MainActivity : ComponentActivity() {
             )
         )
         applyAgclioWindowEdgeToEdge(window)
+        requestHighRefreshRate()
         instanceRef = java.lang.ref.WeakReference(this)
         skipInitialResumeRefresh = true
         runStartupStep("GlobalContext") { ai.antigem.data.context.GlobalContext.init(this) }

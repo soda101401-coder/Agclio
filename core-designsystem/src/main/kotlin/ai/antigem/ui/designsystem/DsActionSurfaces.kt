@@ -122,7 +122,7 @@ fun Modifier.dsGestureMenuHighlight(index: Int, rowHeight: Dp): Modifier {
     if (index < 0) return this
     val fill = dsSoftSelectedFill()
     val radius = AgclioDesign.radii.md
-    val highlightY by animateDpAsState(
+    val highlightYState = animateDpAsState(
         targetValue = rowHeight * index,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
         label = "gesture_menu_highlight"
@@ -130,7 +130,7 @@ fun Modifier.dsGestureMenuHighlight(index: Int, rowHeight: Dp): Modifier {
     return drawBehind {
         drawRoundRect(
             color = fill,
-            topLeft = Offset(0f, highlightY.toPx()),
+            topLeft = Offset(0f, highlightYState.value.toPx()),
             size = Size(size.width, rowHeight.toPx()),
             cornerRadius = CornerRadius(radius.toPx())
         )
@@ -150,7 +150,7 @@ fun DsGestureMenuActionItem(
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val progress by animateFloatAsState(
+    val progressState = animateFloatAsState(
         targetValue = if (highlighted) 1f else 0f,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
         label = "gesture_menu_item_focus"
@@ -168,6 +168,7 @@ fun DsGestureMenuActionItem(
                     modifier = Modifier
                         .fillMaxWidth(if (reducedMotion) 1f else 0.95f)
                         .graphicsLayer {
+                            val progress = progressState.value
                             val motion = if (reducedMotion) 0f else progress
                             scaleX = 1f + 0.035f * motion
                             scaleY = scaleX
@@ -181,7 +182,7 @@ fun DsGestureMenuActionItem(
         leadingIcon = {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
-                    val scale = 1f + 0.12f * (if (reducedMotion) 0f else progress)
+                    val scale = 1f + 0.12f * (if (reducedMotion) 0f else progressState.value)
                     scaleX = scale
                     scaleY = scale
                 },

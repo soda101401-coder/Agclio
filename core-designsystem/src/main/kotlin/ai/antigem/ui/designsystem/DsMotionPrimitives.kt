@@ -362,7 +362,7 @@ fun DsOverscrollActionContainer(
             } else {
                 Alignment.BottomCenter
             }
-            val badgeScale by animateFloatAsState(
+            val badgeScaleState = animateFloatAsState(
                 targetValue = if (armed) 1.06f else 0.92f + 0.08f * progress,
                 animationSpec = AppMotion.Springs.snappy(reducedMotion),
                 label = "overscroll_badge_scale",
@@ -376,6 +376,7 @@ fun DsOverscrollActionContainer(
                     .align(alignment)
                     .padding(vertical = AgclioDesign.spacing.md)
                     .graphicsLayer {
+                        val badgeScale = badgeScaleState.value
                         alpha = (progress * 1.4f).coerceIn(0f, 1f)
                         scaleX = badgeScale
                         scaleY = badgeScale

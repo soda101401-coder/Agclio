@@ -223,7 +223,7 @@ fun <T> DsSlidingSelector(
     var pendingSettleTarget by remember { mutableStateOf<T?>(null) }
     var commitNonce by remember { mutableIntStateOf(0) }
 
-    val morphProgress by animateFloatAsState(
+    val morphProgressState = animateFloatAsState(
         targetValue = if ((isPressed || dragging) && enabled && !reducedMotion) 1f else 0f,
         animationSpec = AppMotion.Springs.pressFeedback(reducedMotion),
         label = "sliding_selector_morph"
@@ -547,6 +547,7 @@ fun <T> DsSlidingSelector(
                     ((position.y - restWidth) / restWidth).coerceIn(0f, 0.45f)
                 } else 0f
                 val jellyCompressPx = 2.2.dp.toPx() * stretchRatio
+                val morphProgress = morphProgressState.value
                 val rect = slidingIndicatorRect(
                     this@drawBehind.size.width, this@drawBehind.size.height, position, startInset.toPx(), endInset.toPx(),
                     topInset.toPx(), bottomInset.toPx(), 2.dp.toPx() * morphProgress,
