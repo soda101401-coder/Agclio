@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_dsh_plugin_component_search_hint">搜索插件名称或关键词</string>
+    <string name="agclio_dsh_plugin_component_search">搜索</string>
+    <string name="agclio_dsh_plugin_component_market_loading">正在加载官方插件市场…</string>
+    <string name="agclio_dsh_plugin_component_market_no_index">未配置市场索引源</string>
+    <string name="agclio_dsh_plugin_component_market_no_matches">未找到匹配插件</string>
+    <string name="agclio_dsh_plugin_component_market_no_index_detail">仍可通过「已安装 › 安装插件」直接输入 npm 包名或 Git 地址安装。</string>
+    <string name="agclio_dsh_plugin_component_market_no_matches_detail">换个关键词试试，或直接输入包名安装。</string>
+    <string name="agclio_dsh_plugin_component_installed">已安装</string>
+    <string name="agclio_dsh_plugin_component_can_update">可更新</string>
+    <string name="agclio_dsh_plugin_component_installing">安装中…</string>
+    <string name="agclio_dsh_plugin_component_install">安装</string>
+    <string name="agclio_dsh_plugin_component_updating">更新中…</string>
+    <string name="agclio_dsh_plugin_component_unsupported_platform">当前平台不支持此插件</string>
+    <string name="agclio_dsh_plugin_component_missing_dependency">缺少运行依赖</string>
+    <string name="agclio_dsh_plugin_component_official_suffix">" · 官方"</string>
+    <string name="agclio_dsh_plugin_component_enabled_suffix">" · 已启用"</string>
+    <string name="agclio_dsh_plugin_component_disabled_suffix">" · 已停用"</string>
+    <string name="agclio_dsh_plugin_component_actions">插件操作</string>
+    <string name="agclio_dsh_plugin_component_uninstall">卸载</string>
+    <string name="agclio_dsh_plugin_component_dialog_install">安装 DSH 插件</string>
+    <string name="agclio_dsh_plugin_component_source_placeholder">例如 @scope/dsh-plugin 或 github:user/repo</string>
+    <string name="agclio_dsh_plugin_component_source_label">npm 包名或 Git 地址</string>
+    <string name="agclio_dsh_plugin_component_source_title">安装源</string>
+    <string name="agclio_dsh_plugin_component_source_mirror">国内镜像</string>
+    <string name="agclio_dsh_plugin_component_source_npm">npm 官方</string>
+    <string name="agclio_dsh_plugin_component_source_default">引擎默认</string>
+    <string name="agclio_dsh_plugin_component_installed_version">已安装 v%1$s</string>
+    <string name="agclio_dsh_plugin_component_update_version">更新到 v%1$s</string>
+    <string name="agclio_dsh_plugin_component_connector_status">连接器账号 · %1$s</string>
+    <string name="agclio_dsh_plugin_component_connector_connected">已连接</string>
+    <string name="agclio_dsh_plugin_component_connector_connecting">连接中</string>
+    <string name="agclio_dsh_plugin_component_connector_checking">检查中</string>
+    <string name="agclio_dsh_plugin_component_connector_unavailable">不可用</string>
+    <string name="agclio_dsh_plugin_component_connector_disconnected">未连接</string>
+    <string name="agclio_dsh_plugin_component_connector_invalid_link">授权链接格式无效</string>
+    <string name="agclio_dsh_plugin_component_connector_bad_scheme">不支持的授权链接协议</string>
+    <string name="agclio_dsh_plugin_component_connector_browser_failed">无法打开系统浏览器完成授权</string>
+</resources>

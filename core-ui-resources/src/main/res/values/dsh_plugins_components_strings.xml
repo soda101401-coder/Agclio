@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_dsh_plugin_component_search_hint">Search plugin names or keywords</string>
+    <string name="agclio_dsh_plugin_component_search">Search</string>
+    <string name="agclio_dsh_plugin_component_market_loading">Loading the official plugin marketplace…</string>
+    <string name="agclio_dsh_plugin_component_market_no_index">No marketplace index configured</string>
+    <string name="agclio_dsh_plugin_component_market_no_matches">No matching plugins</string>
+    <string name="agclio_dsh_plugin_component_market_no_index_detail">You can still install an npm package or Git address from Installed › Install plugin.</string>
+    <string name="agclio_dsh_plugin_component_market_no_matches_detail">Try another search term or install a package by name.</string>
+    <string name="agclio_dsh_plugin_component_installed">Installed</string>
+    <string name="agclio_dsh_plugin_component_can_update">Update available</string>
+    <string name="agclio_dsh_plugin_component_installing">Installing…</string>
+    <string name="agclio_dsh_plugin_component_install">Install</string>
+    <string name="agclio_dsh_plugin_component_updating">Updating…</string>
+    <string name="agclio_dsh_plugin_component_unsupported_platform">This plugin does not support the current platform</string>
+    <string name="agclio_dsh_plugin_component_missing_dependency">Runtime dependency missing</string>
+    <string name="agclio_dsh_plugin_component_official_suffix">" · Official"</string>
+    <string name="agclio_dsh_plugin_component_enabled_suffix">" · Enabled"</string>
+    <string name="agclio_dsh_plugin_component_disabled_suffix">" · Disabled"</string>
+    <string name="agclio_dsh_plugin_component_actions">Plugin actions</string>
+    <string name="agclio_dsh_plugin_component_uninstall">Uninstall</string>
+    <string name="agclio_dsh_plugin_component_dialog_install">Install DSH plugin</string>
+    <string name="agclio_dsh_plugin_component_source_placeholder">e.g. @scope/dsh-plugin or github:user/repo</string>
+    <string name="agclio_dsh_plugin_component_source_label">npm package or Git address</string>
+    <string name="agclio_dsh_plugin_component_source_title">Installation source</string>
+    <string name="agclio_dsh_plugin_component_source_mirror">Domestic mirror</string>
+    <string name="agclio_dsh_plugin_component_source_npm">Official npm registry</string>
+    <string name="agclio_dsh_plugin_component_source_default">Engine default</string>
+    <string name="agclio_dsh_plugin_component_installed_version">Installed v%1$s</string>
+    <string name="agclio_dsh_plugin_component_update_version">Update to v%1$s</string>
+    <string name="agclio_dsh_plugin_component_connector_status">Connector account · %1$s</string>
+    <string name="agclio_dsh_plugin_component_connector_connected">Connected</string>
+    <string name="agclio_dsh_plugin_component_connector_connecting">Connecting</string>
+    <string name="agclio_dsh_plugin_component_connector_checking">Checking</string>
+    <string name="agclio_dsh_plugin_component_connector_unavailable">Unavailable</string>
+    <string name="agclio_dsh_plugin_component_connector_disconnected">Disconnected</string>
+    <string name="agclio_dsh_plugin_component_connector_invalid_link">Invalid authorization link</string>
+    <string name="agclio_dsh_plugin_component_connector_bad_scheme">Unsupported authorization link scheme</string>
+    <string name="agclio_dsh_plugin_component_connector_browser_failed">Could not open the browser for authorization</string>
+</resources>

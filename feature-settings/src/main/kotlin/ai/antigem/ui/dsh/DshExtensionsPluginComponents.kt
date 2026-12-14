@@ -1,5 +1,8 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalResources
+
 import ai.antigem.protocol.dsh.DshConnectorAccount
 import ai.antigem.protocol.dsh.DshConnectorButton
 import ai.antigem.protocol.dsh.DshMarketIndexSummary
@@ -57,6 +60,7 @@ internal fun DshPluginMarketTab(
     onInstallPlugin: (DshMarketPlugin) -> Unit,
     onUpdatePlugin: (DshMarketPlugin, String) -> Unit
 ) {
+    val resources = LocalResources.current
     // Official Plugin Market tab
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -66,11 +70,11 @@ internal fun DshPluginMarketTab(
         DsTextField(
             value = marketQuery,
             onValueChange = onMarketQueryChange,
-            placeholder = "搜索插件名称或关键词",
+            placeholder = resources.getString(R.string.agclio_dsh_plugin_component_search_hint),
             modifier = Modifier.weight(1f)
         )
         DsButton(
-            text = "搜索",
+            text = resources.getString(R.string.agclio_dsh_plugin_component_search),
             leadingIcon = DsRoundedIcons.Search,
             enabled = !marketLoading,
             onClick = onSearch
@@ -78,12 +82,12 @@ internal fun DshPluginMarketTab(
     }
 
     if (marketLoading) {
-        DsLoadingRow("正在加载官方插件市场…")
+        DsLoadingRow(resources.getString(R.string.agclio_dsh_plugin_component_market_loading))
     } else if (marketPlugins.isEmpty()) {
         DsEmptyState(
             icon = DsRoundedIcons.Store,
-            title = if (marketIndexes.isEmpty()) "未配置市场索引源" else "未找到匹配插件",
-            subtitle = if (marketIndexes.isEmpty()) "仍可通过「已安装 › 安装插件」直接输入 npm 包名或 Git 地址安装。" else "换个关键词试试，或直接输入包名安装。"
+            title = if (marketIndexes.isEmpty()) resources.getString(R.string.agclio_dsh_plugin_component_market_no_index) else resources.getString(R.string.agclio_dsh_plugin_component_market_no_matches),
+            subtitle = if (marketIndexes.isEmpty()) resources.getString(R.string.agclio_dsh_plugin_component_market_no_index_detail) else resources.getString(R.string.agclio_dsh_plugin_component_market_no_matches_detail)
         )
     } else {
         marketPlugins.forEach { plugin ->
@@ -114,11 +118,11 @@ internal fun DshPluginMarketTab(
                                 DsStatusPill(label = "v$v", tone = DsStatusTone.NEUTRAL)
                             }
                             if (isInstalled) {
-                                val installedLabel = installedVersion?.let { "已安装 v$it" } ?: "已安装"
+                                val installedLabel = installedVersion?.let { resources.getString(R.string.agclio_dsh_plugin_component_installed_version, it) } ?: resources.getString(R.string.agclio_dsh_plugin_component_installed)
                                 DsStatusPill(label = installedLabel, tone = DsStatusTone.SUCCESS)
                             }
                             if (updateTarget != null) {
-                                DsStatusPill(label = "可更新", tone = DsStatusTone.WARNING)
+                                DsStatusPill(label = resources.getString(R.string.agclio_dsh_plugin_component_can_update), tone = DsStatusTone.WARNING)
                             }
                         }
                         Text(
@@ -134,14 +138,14 @@ internal fun DshPluginMarketTab(
                     }
                     if (!isInstalled) {
                         DsButton(
-                            text = if (isBusy) "安装中…" else "安装",
+                            text = if (isBusy) resources.getString(R.string.agclio_dsh_plugin_component_installing) else resources.getString(R.string.agclio_dsh_plugin_component_install),
                             leadingIcon = DsRoundedIcons.Download,
                             enabled = !isBusy && plugin.compatible,
                             onClick = { onInstallPlugin(plugin) }
                         )
                     } else if (updateTarget != null) {
                         DsButton(
-                            text = if (isBusy) "更新中…" else "更新到 v$updateTarget",
+                            text = if (isBusy) resources.getString(R.string.agclio_dsh_plugin_component_updating) else resources.getString(R.string.agclio_dsh_plugin_component_update_version, updateTarget),
                             leadingIcon = DsRoundedIcons.Refresh,
                             enabled = !isBusy && plugin.compatible,
                             onClick = { onUpdatePlugin(plugin, updateTarget) }
@@ -165,10 +169,11 @@ internal fun DshBundleCard(
     latestVersion: String? = null,
     onUpdate: ((String) -> Unit)? = null
 ) {
+    val resources = LocalResources.current
     val readableError = bundle.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
         when (err) {
-            "unsupported-platform" -> "当前平台不支持此插件"
-            "missing-dependency" -> "缺少运行依赖"
+            "unsupported-platform" -> resources.getString(R.string.agclio_dsh_plugin_component_unsupported_platform)
+            "missing-dependency" -> resources.getString(R.string.agclio_dsh_plugin_component_missing_dependency)
             else -> err
         }
     }
@@ -181,10 +186,10 @@ internal fun DshBundleCard(
         meta = buildString {
             append(bundle.name)
             bundle.version?.takeIf { it.isNotBlank() }?.let { append(" · v").append(it) }
-            if (bundle.official) append(" · 官方")
-            if (bundle.enabled) append(" · 已启用") else append(" · 已停用")
+            if (bundle.official) append(resources.getString(R.string.agclio_dsh_plugin_component_official_suffix))
+            if (bundle.enabled) append(resources.getString(R.string.agclio_dsh_plugin_component_enabled_suffix)) else append(resources.getString(R.string.agclio_dsh_plugin_component_disabled_suffix))
         },
-        menuLabel = "插件操作",
+        menuLabel = resources.getString(R.string.agclio_dsh_plugin_component_actions),
         checked = bundle.enabled,
         onCheckedChange = onToggle.takeIf { !busy && bundle.readOnlyReason == null },
         menu = if (hasMenuActions) {
@@ -210,7 +215,7 @@ internal fun DshBundleCard(
                 }
                 if (latestVersion != null && onUpdate != null) {
                     ai.antigem.ui.designsystem.DsActionItem(
-                        text = { Text("更新到 v$latestVersion") },
+                        text = { Text(resources.getString(R.string.agclio_dsh_plugin_component_update_version, latestVersion)) },
                         leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                         enabled = !busy,
                         onClick = { onUpdate.invoke(latestVersion) },
@@ -218,7 +223,7 @@ internal fun DshBundleCard(
                 }
                 if (onRemove != null) {
                     ai.antigem.ui.designsystem.DsActionItem(
-                        text = { Text("卸载") },
+                        text = { Text(resources.getString(R.string.agclio_dsh_plugin_component_uninstall)) },
                         leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
                         destructive = true,
                         enabled = !busy,
@@ -239,7 +244,7 @@ internal fun DshBundleCard(
             }
             account?.let { acc ->
                 Text(
-                    text = "连接器账号 · " + (acc.badge?.takeIf { it.isNotBlank() } ?: connectorPhaseLabel(acc.phase)),
+                    text = resources.getString(R.string.agclio_dsh_plugin_component_connector_status, acc.badge?.takeIf { it.isNotBlank() } ?: connectorPhaseLabel(resources, acc.phase)),
                     style = MaterialTheme.typography.labelLarge,
                 )
                 listOfNotNull(acc.statusText, acc.detail, acc.noticeText, acc.failureText)
@@ -256,23 +261,23 @@ internal fun DshBundleCard(
     )
 }
 
-private fun connectorPhaseLabel(phase: String): String = when (phase) {
-    "connected" -> "已连接"
-    "connecting" -> "连接中"
-    "checking" -> "检查中"
-    "unavailable" -> "不可用"
-    "disconnected" -> "未连接"
+private fun connectorPhaseLabel(resources: android.content.res.Resources, phase: String): String = when (phase) {
+    "connected" -> resources.getString(R.string.agclio_dsh_plugin_component_connector_connected)
+    "connecting" -> resources.getString(R.string.agclio_dsh_plugin_component_connector_connecting)
+    "checking" -> resources.getString(R.string.agclio_dsh_plugin_component_connector_checking)
+    "unavailable" -> resources.getString(R.string.agclio_dsh_plugin_component_connector_unavailable)
+    "disconnected" -> resources.getString(R.string.agclio_dsh_plugin_component_connector_disconnected)
     else -> phase
 }
 
 private val CONNECTOR_LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "::1", "[::1]")
 
 internal fun openConnectorAuthorizationUrl(context: Context, rawUrl: String): String? {
-    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return "授权链接格式无效"
+    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return context.getString(R.string.agclio_dsh_plugin_component_connector_invalid_link)
     val scheme = uri.scheme?.lowercase()
     val host = uri.host?.lowercase()
     val allowed = scheme == "https" || (scheme == "http" && host != null && host in CONNECTOR_LOOPBACK_HOSTS)
-    if (!allowed) return "不支持的授权链接协议"
+    if (!allowed) return context.getString(R.string.agclio_dsh_plugin_component_connector_bad_scheme)
     return runCatching {
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -280,7 +285,7 @@ internal fun openConnectorAuthorizationUrl(context: Context, rawUrl: String): St
         context.startActivity(intent)
         null
     }.getOrElse { err ->
-        err.message ?: "无法打开系统浏览器完成授权"
+        err.message ?: context.getString(R.string.agclio_dsh_plugin_component_connector_browser_failed)
     }
 }
 
@@ -290,13 +295,14 @@ internal fun DshInstallPluginDialog(
     onDismiss: () -> Unit,
     onInstall: (spec: String, registry: String?) -> Unit
 ) {
+    val resources = LocalResources.current
     var spec by remember { mutableStateOf("") }
     var regTab by remember { mutableIntStateOf(0) } // 0: mirror, 1: official, 2: default
 
     DsConfirmDialog(
-        title = "安装 DSH 插件",
-        confirmLabel = "安装",
-        dismissLabel = "取消",
+        title = resources.getString(R.string.agclio_dsh_plugin_component_dialog_install),
+        confirmLabel = resources.getString(R.string.agclio_dsh_plugin_component_install),
+        dismissLabel = resources.getString(R.string.accounts_ui_cancel),
         confirmEnabled = spec.trim().isNotEmpty(),
         onConfirm = {
             val reg = when (regTab) {
@@ -311,15 +317,15 @@ internal fun DshInstallPluginDialog(
         DsTextField(
             value = spec,
             onValueChange = { spec = it },
-            label = "npm 包名或 Git 地址",
-            placeholder = "例如 @scope/dsh-plugin 或 github:user/repo"
+            label = resources.getString(R.string.agclio_dsh_plugin_component_source_label),
+            placeholder = resources.getString(R.string.agclio_dsh_plugin_component_source_placeholder)
         )
-        Text("安装源", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(resources.getString(R.string.agclio_dsh_plugin_component_source_title), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         DsSlidingSelector(
             options = listOf(
-                DsSegmentOption(0, "国内镜像"),
-                DsSegmentOption(1, "npm 官方"),
-                DsSegmentOption(2, "引擎默认")
+                DsSegmentOption(0, resources.getString(R.string.agclio_dsh_plugin_component_source_mirror)),
+                DsSegmentOption(1, resources.getString(R.string.agclio_dsh_plugin_component_source_npm)),
+                DsSegmentOption(2, resources.getString(R.string.agclio_dsh_plugin_component_source_default))
             ),
             selected = regTab,
             onSelect = { regTab = it },
