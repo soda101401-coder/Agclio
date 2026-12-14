@@ -306,7 +306,7 @@ object DshLocalRuntime {
                 mapOf(
                     "DSH_HOME" to AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.DSH),
                     "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestDshNodeCompileCacheDir(context, runtime),
-                    "NODE_OPTIONS" to "--max-old-space-size=${GuestNodeLauncher.computeNodeOldSpaceMb(context)}",
+                    "NODE_OPTIONS" to GuestNodeLauncher.daemonNodeOptions(context),
                     "UV_THREADPOOL_SIZE" to "2",
                 )
             },

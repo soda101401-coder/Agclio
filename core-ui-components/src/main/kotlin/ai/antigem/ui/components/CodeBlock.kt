@@ -698,6 +698,10 @@ object CodeBlockCache {
         getOrCompute(code, language)
     }
 
+    fun trimMemory(maxEntries: Int = 64) {
+        cache.trimToSize(maxEntries)
+    }
+
     fun peek(code: String, language: String, palette: SyntaxPalette = SyntaxPalette.current()): CachedCodeBlock? {
         return cache.get(CacheKey(code, CodeSyntax.normalize(language), palette))
     }

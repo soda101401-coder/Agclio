@@ -25,6 +25,29 @@ internal object GuestNodeLauncher {
         return ((quarterMb / 128L) * 128L).coerceIn(512L, 1536L).toInt()
     }
 
+    /**
+     * Compact V8 memory budget for long-lived background Node daemons (dsh web, Paseo):
+     * keeps agent switching instant (no teardown) while preventing V8 from letting idle
+     * old-space pages balloon to desktop sizes on high-RAM phones.
+     */
+    fun computeDaemonOldSpaceMb(context: Context): Int {
+        val totalMb = runCatching {
+            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val info = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(info)
+            info.totalMem / (1024L * 1024L)
+        }.getOrDefault(0L)
+        return when {
+            totalMb <= 0L -> 256
+            totalMb < 7_000L -> 192
+            totalMb < 13_000L -> 256
+            else -> 384
+        }
+    }
+
+    fun daemonNodeOptions(context: Context): String =
+        "--max-old-space-size=${computeDaemonOldSpaceMb(context)} --optimize-for-size"
+
     fun resolveGuestNodeBinary(context: Context, runtime: RuntimeEnvironment): String? {
         val pathDirs = runtime.processEnvironmentDefaults()["PATH"]
             .orEmpty()

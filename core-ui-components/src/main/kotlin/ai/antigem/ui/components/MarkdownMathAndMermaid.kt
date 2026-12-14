@@ -34,6 +34,10 @@ private data class MathCacheKey(
 
 private val mathDrawableCache = android.util.LruCache<MathCacheKey, JLatexMathDrawable>(150)
 
+fun trimNativeMathCache(maxEntries: Int = 24) {
+    mathDrawableCache.trimToSize(maxEntries)
+}
+
 /**
  * 100% Native Android Canvas JLaTeXMath Renderer:
  * Renders limits, integrals, fractions, matrices, square roots, and complex LaTeX formulas

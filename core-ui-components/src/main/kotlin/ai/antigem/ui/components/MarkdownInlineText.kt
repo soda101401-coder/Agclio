@@ -211,6 +211,10 @@ object MarkdownTextCache {
     )
     private val cache = android.util.LruCache<CacheKey, FormattedInlineResult>(600)
 
+    fun trimMemory(maxEntries: Int = 96) {
+        cache.trimToSize(maxEntries)
+    }
+
     private fun makeKey(
         text: String,
         isStrikethrough: Boolean,

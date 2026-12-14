@@ -190,6 +190,9 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         ) {
             runCatching { ai.antigem.data.remote.HubMediaResolver.clearRamCache() }
+            runCatching { ai.antigem.ui.components.CodeBlockCache.trimMemory() }
+            runCatching { ai.antigem.ui.components.MarkdownTextCache.trimMemory() }
+            runCatching { ai.antigem.ui.components.trimNativeMathCache() }
             ai.antigem.data.local.LocalAgentLifecycleSignal.notifyTrimMemory(level)
             applicationScope.launch {
                 runCatching { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext) }
