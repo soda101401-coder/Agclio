@@ -83,7 +83,13 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
                 }
             }
         } else {
-            DshNotConnectedCard(backend, subtitle = "连接 DSH 引擎后可查看原生技能。")
+            SettingsContentCard {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Skills,
+                    title = "连接 DSH 引擎后可查看原生技能",
+                    kind = DsEmptyStateKind.INLINE
+                )
+            }
         }
     }
 }
