@@ -432,6 +432,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         claudeBackend.isCurrentChatActivelyRunning,
         openCodeBackend.isCurrentChatActivelyRunning,
         codexBackend.isCurrentChatActivelyRunning,
+        dshBackend.isStreaming,
+        dshBackend.conversations.hasRunningChat(),
         claudeBackend.conversations.hasRunningChat(),
         openCodeBackend.conversations.hasRunningChat(),
         codexBackend.conversations.hasRunningChat(),
