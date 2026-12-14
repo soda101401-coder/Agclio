@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_chat_shell_workspace_unset">No workspace selected</string>
+    <string name="agclio_chat_shell_native_session_changes">Native session changes</string>
+    <string name="agclio_chat_shell_native_terminal">Native terminal</string>
+    <string name="agclio_chat_shell_manage_acp">Manage ACP</string>
+    <string name="agclio_chat_shell_acp_agent_count">ACP agents (%1$d)</string>
+    <string name="agclio_chat_shell_claude_signed_out">Claude Code is signed out</string>
+    <string name="agclio_chat_shell_claude_signing_in">Completing Claude sign-in…</string>
+    <string name="agclio_chat_shell_claude_not_installed">Claude Code is not installed on this device</string>
+    <string name="agclio_chat_shell_claude_restart_required">Restart the local service to use Claude Code</string>
+    <string name="agclio_chat_shell_claude_bridge_offline">The local service is offline. Claude Code is not available.</string>
+    <string name="agclio_chat_shell_sign_in">Sign in</string>
+    <string name="agclio_chat_shell_open">Open</string>
+    <string name="agclio_chat_shell_install">Install</string>
+    <string name="agclio_chat_shell_restart">Restart</string>
+    <string name="agclio_chat_shell_retry">Retry</string>
+    <string name="agclio_chat_shell_pending_confirmation">Awaiting confirmation</string>
+    <string name="agclio_chat_shell_export_sanitized_title">Export sanitized OpenCode JSON</string>
+    <string name="agclio_chat_shell_export_raw_title">Back up raw OpenCode JSON</string>
+    <string name="agclio_chat_shell_export_sanitized_message">OpenCode removes sensitive content from the native session. Importing this file cannot restore the original text.</string>
+    <string name="agclio_chat_shell_export_raw_message">Raw JSON can contain chat content, file data, and sensitive paths. This is a native session record, not a backup of workspace files or snapshots.</string>
+    <string name="agclio_chat_shell_export">Export</string>
+    <string name="agclio_chat_shell_switch_engine">Switch engine and continue</string>
+    <string name="agclio_chat_shell_rename_local">Rename local title</string>
+    <string name="agclio_chat_shell_mark_unread">Mark unread</string>
+    <string name="agclio_chat_shell_export_sanitized">Export sanitized JSON</string>
+    <string name="agclio_chat_shell_export_raw">Back up raw JSON</string>
+    <string name="agclio_chat_shell_move_workspace">Move to current workspace</string>
+    <string name="agclio_chat_shell_native_export_unavailable">Native export is not available.</string>
+    <string name="agclio_chat_shell_native_export_saved">Saved: %1$s</string>
+    <string name="agclio_chat_shell_native_export_failed">Native export failed: %1$s</string>
+</resources>

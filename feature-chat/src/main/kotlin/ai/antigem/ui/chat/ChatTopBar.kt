@@ -170,7 +170,7 @@ internal fun ChatTopBar(
                     usesAppProject && conversationDirectory.isNotBlank() ->
                         File(conversationDirectory.trimEnd('/')).name.ifBlank { workspaceLabel }
                     else -> defaultPaseoWorkspace?.displayName
-                        ?: if (usesAppProject) selectProjectLabel else "未设置工作区"
+                        ?: if (usesAppProject) selectProjectLabel else stringResource(R.string.agclio_chat_shell_workspace_unset)
                 }
             } else remember(currentConv?.workspaceUri, isChatStarted, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel) {
                 val convUri = currentConv?.workspaceUri

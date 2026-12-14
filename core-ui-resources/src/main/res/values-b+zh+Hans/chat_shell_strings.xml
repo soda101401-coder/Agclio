@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_chat_shell_workspace_unset">未设置工作区</string>
+    <string name="agclio_chat_shell_native_session_changes">原生会话变更</string>
+    <string name="agclio_chat_shell_native_terminal">原生终端</string>
+    <string name="agclio_chat_shell_manage_acp">管理 ACP</string>
+    <string name="agclio_chat_shell_acp_agent_count">ACP 智能体（%1$d）</string>
+    <string name="agclio_chat_shell_claude_signed_out">Claude Code 未登录</string>
+    <string name="agclio_chat_shell_claude_signing_in">正在完成 Claude 登录…</string>
+    <string name="agclio_chat_shell_claude_not_installed">这台设备上没有 Claude Code</string>
+    <string name="agclio_chat_shell_claude_restart_required">重启本地服务以使用 Claude Code</string>
+    <string name="agclio_chat_shell_claude_bridge_offline">本地服务已离线，暂无法连接 Claude Code</string>
+    <string name="agclio_chat_shell_sign_in">登录</string>
+    <string name="agclio_chat_shell_open">打开</string>
+    <string name="agclio_chat_shell_install">安装</string>
+    <string name="agclio_chat_shell_restart">重启</string>
+    <string name="agclio_chat_shell_retry">重试</string>
+    <string name="agclio_chat_shell_pending_confirmation">待确认</string>
+    <string name="agclio_chat_shell_export_sanitized_title">导出脱敏 OpenCode JSON</string>
+    <string name="agclio_chat_shell_export_raw_title">备份原始 OpenCode JSON</string>
+    <string name="agclio_chat_shell_export_sanitized_message">由 OpenCode 脱敏原生会话内容，原始文本不可通过导入恢复。</string>
+    <string name="agclio_chat_shell_export_raw_message">原始 JSON 可能包含聊天内容、文件数据和敏感路径。它是原生会话记录，不是工作区文件或快照备份。</string>
+    <string name="agclio_chat_shell_export">导出</string>
+    <string name="agclio_chat_shell_switch_engine">切换引擎继续</string>
+    <string name="agclio_chat_shell_rename_local">修改本地标题</string>
+    <string name="agclio_chat_shell_mark_unread">标为未读</string>
+    <string name="agclio_chat_shell_export_sanitized">导出脱敏 JSON</string>
+    <string name="agclio_chat_shell_export_raw">备份原始 JSON</string>
+    <string name="agclio_chat_shell_move_workspace">移动到当前工作区</string>
+    <string name="agclio_chat_shell_native_export_unavailable">原生导出不可用。</string>
+    <string name="agclio_chat_shell_native_export_saved">已保存：%1$s</string>
+    <string name="agclio_chat_shell_native_export_failed">原生导出失败：%1$s</string>
+</resources>

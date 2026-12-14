@@ -27,11 +27,11 @@ fun ClaudeStatusBanner(
     modifier: Modifier = Modifier
 ) {
     val (text, action) = when (state) {
-        ClaudeStatus.SIGNED_OUT -> "Claude Code 未登录" to ("登录" to onSignIn)
-        ClaudeStatus.SIGNING_IN -> "正在完成 Claude 登录…" to ("打开" to onSignIn)
-        ClaudeStatus.NOT_INSTALLED -> "这台设备上没有 Claude Code" to ("安装" to onSetup)
-        ClaudeStatus.BRIDGE_OUTDATED -> "重启本地服务以使用 Claude Code" to ("重启" to onRestartServer)
-        ClaudeStatus.BRIDGE_OFFLINE -> "本地服务已离线，暂无法连接 Claude Code" to ("重试" to onRetry)
+        ClaudeStatus.SIGNED_OUT -> stringResource(R.string.agclio_chat_shell_claude_signed_out) to (stringResource(R.string.agclio_chat_shell_sign_in) to onSignIn)
+        ClaudeStatus.SIGNING_IN -> stringResource(R.string.agclio_chat_shell_claude_signing_in) to (stringResource(R.string.agclio_chat_shell_open) to onSignIn)
+        ClaudeStatus.NOT_INSTALLED -> stringResource(R.string.agclio_chat_shell_claude_not_installed) to (stringResource(R.string.agclio_chat_shell_install) to onSetup)
+        ClaudeStatus.BRIDGE_OUTDATED -> stringResource(R.string.agclio_chat_shell_claude_restart_required) to (stringResource(R.string.agclio_chat_shell_restart) to onRestartServer)
+        ClaudeStatus.BRIDGE_OFFLINE -> stringResource(R.string.agclio_chat_shell_claude_bridge_offline) to (stringResource(R.string.agclio_chat_shell_retry) to onRetry)
         else -> return
     }
     val tone = when (state) {

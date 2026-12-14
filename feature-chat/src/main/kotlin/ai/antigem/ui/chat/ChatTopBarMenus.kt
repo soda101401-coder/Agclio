@@ -80,7 +80,7 @@ internal fun ChatTopBarSessionStatsSheet(
                 Column(Modifier.fillMaxWidth()) {
                     onOpenNativeReview?.let { open ->
                         ai.antigem.ui.designsystem.DsSettingsRow(
-                            title = "原生会话变更",
+                            title = stringResource(R.string.agclio_chat_shell_native_session_changes),
                             icon = DsRoundedIcons.Diff,
                             showChevron = true,
                             onClick = {
@@ -94,7 +94,7 @@ internal fun ChatTopBarSessionStatsSheet(
                     }
                     onOpenNativeTerminals?.let { open ->
                         ai.antigem.ui.designsystem.DsSettingsRow(
-                            title = "原生终端",
+                            title = stringResource(R.string.agclio_chat_shell_native_terminal),
                             icon = DsRoundedIcons.Terminal,
                             showChevron = true,
                             onClick = {
@@ -220,7 +220,7 @@ internal fun TopBarAgentDropdownPopover(
         ) { showingAcpSubmenu ->
             if (showingAcpSubmenu) {
                 DsPopupBackHeader(
-                    title = "ACP 智能体 (${customAcpProviders.size})",
+                    title = stringResource(R.string.agclio_chat_shell_acp_agent_count, customAcpProviders.size),
                     onBack = { acpSubmenuOpen = false },
                 )
                 customAcpProviders.forEach { provider ->
@@ -247,7 +247,7 @@ internal fun TopBarAgentDropdownPopover(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                     DsActionItem(
-                        text = { Text("管理 ACP") },
+                        text = { Text(stringResource(R.string.agclio_chat_shell_manage_acp)) },
                         enabled = interactive,
                         onClick = { closeWithAction(onOpenAcpSettings) },
                         leadingIcon = {
@@ -279,7 +279,7 @@ internal fun TopBarAgentDropdownPopover(
                         DsActionItem(
                             text = {
                                 Text(
-                                    "ACP 智能体 (${customAcpProviders.size})",
+                                    stringResource(R.string.agclio_chat_shell_acp_agent_count, customAcpProviders.size),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -342,7 +342,7 @@ internal fun TopBarAgentDropdownPopover(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                         DsActionItem(
-                            text = { Text("管理 ACP") },
+                            text = { Text(stringResource(R.string.agclio_chat_shell_manage_acp)) },
                             enabled = interactive,
                             onClick = { closeWithAction(onOpenAcpSettings) },
                             leadingIcon = {

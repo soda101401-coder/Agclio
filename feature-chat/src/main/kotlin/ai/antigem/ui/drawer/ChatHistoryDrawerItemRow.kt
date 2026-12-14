@@ -237,7 +237,7 @@ internal fun ChatHistoryItemRow(
                 color = AppColors.warning.copy(alpha = 0.16f)
             ) {
                 Text(
-                    text = "待确认",
+                    text = stringResource(R.string.agclio_chat_shell_pending_confirmation),
                     style = MaterialTheme.typography.labelSmall,
                     color = AppColors.warning,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
@@ -296,7 +296,7 @@ internal fun ChatHistoryItemRow(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "运行中",
+                        text = stringResource(R.string.agclio_execution_state_running),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -327,10 +327,10 @@ internal fun ChatHistoryItemRow(
         var nativeExportBusy by remember(conv.id) { mutableStateOf(false) }
         nativeExport?.let { sanitize ->
             DsConfirmDialog(
-                title = if (sanitize) "导出脱敏 OpenCode JSON" else "备份原始 OpenCode JSON",
-                message = if (sanitize) "由 OpenCode 脱敏原生会话内容，原始文本不可通过导入恢复。"
-                    else "原始 JSON 可能包含聊天内容、文件数据和敏感路径。它是原生会话记录，不是工作区文件或快照备份。",
-                confirmLabel = "导出", dismissLabel = "取消",
+                title = if (sanitize) stringResource(R.string.agclio_chat_shell_export_sanitized_title) else stringResource(R.string.agclio_chat_shell_export_raw_title),
+                message = if (sanitize) stringResource(R.string.agclio_chat_shell_export_sanitized_message)
+                    else stringResource(R.string.agclio_chat_shell_export_raw_message),
+                confirmLabel = stringResource(R.string.agclio_chat_shell_export), dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 confirmEnabled = !nativeExportBusy,
                 onDismiss = { nativeExport = null },
                 onConfirm = {
@@ -339,13 +339,13 @@ internal fun ChatHistoryItemRow(
                         nativeExportBusy = true
                         scope.launch {
                             try {
-                                val loader = claudeActions?.exportOpenCode ?: error("原生导出不可用。")
+                                val loader = claudeActions?.exportOpenCode ?: error(context.getString(R.string.agclio_chat_shell_native_export_unavailable))
                                 val content = loader(conv.id, sanitize).getOrThrow()
                                 val name = ConversationExportHelper.saveNativeJson(context, conv.title, content, sanitize).getOrThrow()
-                                AppToastHelper.showToast("已保存：$name", ChatToastType.SUCCESS)
+                                AppToastHelper.showToast(context.getString(R.string.agclio_chat_shell_native_export_saved, name), ChatToastType.SUCCESS)
                             } catch (failure: Exception) {
                                 if (failure is kotlinx.coroutines.CancellationException) throw failure
-                                AppToastHelper.showToast("原生导出失败：${failure.message}", ChatToastType.ERROR)
+                                AppToastHelper.showToast(context.getString(R.string.agclio_chat_shell_native_export_failed, failure.message.orEmpty()), ChatToastType.ERROR)
                             } finally { nativeExportBusy = false }
                         }
                     }
@@ -443,7 +443,7 @@ internal fun ChatHistoryItemRow(
                     }
                 )
                 if (!isSubagent && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) DsActionItem(
-                    text = { Text("切换引擎继续") },
+                    text = { Text(stringResource(R.string.agclio_chat_shell_switch_engine)) },
                     leadingIcon = {
                         Icon(
                             imageVector = DsRoundedIcons.History,
@@ -457,7 +457,7 @@ internal fun ChatHistoryItemRow(
                 )
                 if (claudeActions != null) {  // every agent: AGY renames go to the daemon annotations
                     DsActionItem(
-                        text = { Text(if (conv.acpProvider != null) "修改本地标题" else stringResource(R.string.agy_cloud_ui_rename)) },
+                        text = { Text(if (conv.acpProvider != null) stringResource(R.string.agclio_chat_shell_rename_local) else stringResource(R.string.agy_cloud_ui_rename)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = DsRoundedIcons.Edit,
@@ -474,7 +474,7 @@ internal fun ChatHistoryItemRow(
                     !conv.hasUnread && !isSelected && claudeActions?.markUnread != null
                 ) {
                     DsActionItem(
-                        text = { Text("标为未读") },
+                        text = { Text(stringResource(R.string.agclio_chat_shell_mark_unread)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = DsRoundedIcons.Notifications,
@@ -538,11 +538,11 @@ internal fun ChatHistoryItemRow(
                 val nativeOpenCode = conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
                     conv.acpProvider == null && !conv.paseo
                 if (nativeOpenCode && claudeActions?.exportOpenCode != null && !nativeExportBusy) {
-                    DsActionItem(text = { Text("导出脱敏 JSON") }, onClick = dismissThen { nativeExport = true })
-                    DsActionItem(text = { Text("备份原始 JSON") }, onClick = dismissThen { nativeExport = false })
+                    DsActionItem(text = { Text(stringResource(R.string.agclio_chat_shell_export_sanitized)) }, onClick = dismissThen { nativeExport = true })
+                    DsActionItem(text = { Text(stringResource(R.string.agclio_chat_shell_export_raw)) }, onClick = dismissThen { nativeExport = false })
                 }
                 if (nativeOpenCode && !isSubagent && !isSelected && !isActivelyRunning && claudeActions?.moveOpenCode != null) {
-                    DsActionItem(text = { Text("移动到当前工作区") },
+                    DsActionItem(text = { Text(stringResource(R.string.agclio_chat_shell_move_workspace)) },
                         onClick = dismissThen { claudeActions.moveOpenCode?.invoke(conv.id) })
                 }
                 DsActionItem(

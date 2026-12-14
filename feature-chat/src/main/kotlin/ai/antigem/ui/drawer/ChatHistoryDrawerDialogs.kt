@@ -255,7 +255,7 @@ fun SearchChatsDialog(
     var selectedTimeFilter by remember { mutableStateOf("All") }
     var selectedWorkspaceFilter by remember { mutableStateOf("All") }
 
-    val fallbackWorkspaceName = "工作区"
+    val fallbackWorkspaceName = stringResource(R.string.main_ui_workspace)
     val workspaces = remember(conversations) {
         val list = mutableListOf("All")
         conversations.forEach { conv ->
