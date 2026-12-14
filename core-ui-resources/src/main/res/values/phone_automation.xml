@@ -5,7 +5,7 @@
     <string name="phone_safe">Confirm high-risk actions</string>
     <string name="phone_auto">Fully automatic</string>
     <string name="phone_safe_note">Routine actions run directly. Review detected sensitive taps, unknown targets, form submissions, intents, app changes and shell commands in notifications or here within 45 seconds. Detection depends on screen labels.</string>
-    <string name="phone_auto_note">Agclio skips its own review. For local Codex, the foreground UI tree skips its extra prompt in a new or reconnected chat. Other approvals still apply. After changing modes, open a new local Codex chat.</string>
+    <string name="phone_auto_note">This mode applies immediately to connected agents. Client approvals still apply. In a new or reconnected local Codex chat, foreground UI reads skip the extra prompt.</string>
     <string name="phone_auto_title">Allow fully automatic phone control?</string>
     <string name="phone_auto_warning">Agents may send messages, delete data, make purchases and run authorized commands without asking again. This applies to every connected Android MCP client.</string>
     <string name="phone_enable">Enable</string>
@@ -19,7 +19,14 @@
     <string name="phone_connected">Connected · %1$d tools</string>
     <string name="phone_saved">Configuration saved. Refresh tools or open a new conversation.</string>
     <string name="phone_failed">Unable to connect. Check the local Codex service and the Android preset in MCP settings.</string>
-    <string name="phone_local">Available with local Codex</string>
+    <string name="phone_codex_shortcut_unavailable">Shortcut requires local Codex</string>
+    <string name="phone_preset_summary">View and control this phone</string>
+    <string name="phone_preset_unavailable">Local phone service is not connected</string>
+    <string name="phone_preset_android_unavailable">Android · Local service not connected</string>
+    <string name="phone_preset_old_address">Old phone address. Edit to use the current address.</string>
+    <string name="phone_preset_old_address_assigned">Old phone address. Unassign, edit, then reassign.</string>
+    <string name="phone_shared_mcp">Connect other agents</string>
+    <string name="phone_shared_mcp_note">Use the shared Android MCP preset</string>
     <string name="phone_connect_note">Add the Android MCP preset and reload tools</string>
     <string name="phone_connect_access">Enable accessibility and connect local Codex</string>
     <string name="phone_needs_access">Enable accessibility above to connect</string>
@@ -32,6 +39,6 @@
     <string name="phone_review">Review phone action</string>
     <string name="phone_once">Allow once</string>
     <string name="phone_reject">Deny</string>
-    <string name="phone_guide">Connect local Codex here. For Claude Code, OpenCode and Antigravity, add Android in MCP settings. Refresh the tools and use /automation to start a task.</string>
+    <string name="phone_guide">Connect local Codex here, or assign the Android preset in Shared Extensions → MCP. The client must support HTTP MCP. Refresh its tools or open a new chat. Use /automation to start.</string>
     <string name="phone_guide_shell">Use Shizuku or ADB for system commands. Installing APKs from Linux paths requires ADB.</string>
 </resources>

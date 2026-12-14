@@ -27,12 +27,11 @@ class AndroidLocalBridgeServer private constructor() {
 
     enum class McpEndpoint(val serverName: String) {
         TERMINAL("terminal_mcp"),
-        ANDROID(AndroidPhoneReadScope.SERVER),
+        ANDROID(AndroidAutomationMcpPreset.SERVER),
         THEME("theme_mcp"),
     }
 
     companion object {
-        const val ANDROID_AUTOMATION_MCP_NAME = AndroidPhoneReadScope.SERVER
         const val THEME_MCP_NAME = "theme_mcp"
         private const val TAG = "AndroidBridgeServer"
         private const val MAX_HEADER_BYTES = 64 * 1024
@@ -61,6 +60,12 @@ class AndroidLocalBridgeServer private constructor() {
 
     @Synchronized
     fun listeningPort(): Int? = serverSocket?.takeIf { it.isBound && !it.isClosed }?.localPort
+
+    /** A connection preset, not a live permission grant. Never write a guessed Android port. */
+    @Synchronized
+    fun androidAutomationPreset(): AndroidAutomationMcpPreset? =
+        if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) null
+        else AndroidAutomationMcpPreset.forListener(listeningPort(), cachedDeviceId)
 
     @Synchronized
     fun start(context: Context, port: Int = DEFAULT_PORT) {
@@ -316,7 +321,7 @@ class AndroidLocalBridgeServer private constructor() {
             runBlocking {
                 when {
                     path == "/terminal" -> handleMcpHttp(McpEndpoint.TERMINAL, method, body, out)
-                    path == "/android" -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out,
+                    path == AndroidAutomationMcpPreset.PATH -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out,
                         headers[AndroidPhoneReadScope.HEADER.lowercase()])
                     path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
                     path == "/api/health" -> {
@@ -355,7 +360,7 @@ class AndroidLocalBridgeServer private constructor() {
             if (out != null && req != null && !out.used) {
                 runCatching {
                     val path = req.rawPath.substringBefore("?")
-                    if (path == "/terminal" || path == "/android" || path == "/theme") {
+                    if (path == "/terminal" || path == AndroidAutomationMcpPreset.PATH || path == "/theme") {
                         val id = runCatching { JSONObject(req.body).opt("id") }.getOrNull()
                         sendResponse(out, 200, "application/json", jsonRpcError(id, -32603, "Internal error: ${t.message ?: t.javaClass.simpleName}").toString())
                     } else {
@@ -516,12 +521,13 @@ class AndroidLocalBridgeServer private constructor() {
                     })
                 } else {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
-                    val result = if (endpoint == McpEndpoint.ANDROID && phoneReadScope != null &&
-                        toolName == AndroidPhoneReadScope.TOOL) {
-                        val threadId = params.optJSONObject("_meta")?.optString("threadId")
-                        ai.antigem.data.automation.AndroidAutomation.call(appContext!!, toolName, args) {
-                            AndroidPhoneReadScope.allows(phoneReadScope, threadId)
-                        }
+                    val result = if (endpoint == McpEndpoint.ANDROID) {
+                        val scopedRead = if (phoneReadScope != null && toolName == AndroidPhoneReadScope.TOOL) {
+                            val threadId = params.optJSONObject("_meta")?.optString("threadId")
+                            val verify = { AndroidPhoneReadScope.allows(phoneReadScope, threadId) }
+                            verify
+                        } else null
+                        ai.antigem.data.automation.AndroidAutomation.call(appContext!!, toolName, args, scopedRead)
                     } else executeMcpToolCall(toolName, args)
                     res.put("result", result)
                 }
@@ -620,7 +626,6 @@ class AndroidLocalBridgeServer private constructor() {
     }
 
     private suspend fun executeMcpToolCall(toolName: String, args: JSONObject): JSONObject {
-        if (toolName.startsWith("android_")) return ai.antigem.data.automation.AndroidAutomation.call(appContext!!, toolName, args)
         LocalMcpRegistry.providerForTool(toolName)?.let { return it.callTool(appContext!!, toolName, args) }
 
         val tBridge = LocalTerminalBridge.instance

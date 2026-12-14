@@ -53,7 +53,8 @@ private data class McpPreset(
     val accent: Color,
     val spec: ai.antigem.domain.model.McpServerSpec?,
     val onClick: (() -> Unit)? = null,
-    val added: Boolean = false
+    val added: Boolean = false,
+    val subtitle: String? = null
 )
 
 @Composable
@@ -355,10 +356,12 @@ internal fun McpSubScreen(
                 fun existing(spec: ai.antigem.domain.model.McpServerSpec) = mcpServers.firstOrNull {
                     it.name == spec.serverName
                 }
+                val androidPreset = bridge.instance.androidAutomationPreset()
                 val presets = listOf(
                     McpPreset(stringResource(R.string.shared_mcp_terminal), DsRoundedIcons.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                     McpPreset("Android", DsRoundedIcons.Device, AppColors.accentTeal,
-                        localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
+                        androidPreset?.let { ai.antigem.domain.model.McpServerSpec(serverName = it.name, serverUrl = it.url, headers = it.headers) },
+                        subtitle = if (androidPreset == null) stringResource(R.string.phone_preset_unavailable) else null),
                     McpPreset(stringResource(R.string.shared_mcp_theme), DsRoundedIcons.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
                     McpPreset("Stitch", DsRoundedIcons.Palette, AppColors.accentPink,
                         ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
@@ -368,7 +371,8 @@ internal fun McpSubScreen(
                         DsSettingsGroup(presets.size) { index ->
                             val p = presets[index]
                             val found = p.spec?.let { existing(it) }
-                            DsSettingsRow(title = p.name, icon = p.icon,
+                            DsSettingsRow(title = p.name, icon = p.icon, subtitle = p.subtitle,
+                                enabled = p.spec != null || p.onClick != null,
                                 trailing = {
                                     if (found != null || p.added) ai.antigem.ui.designsystem.DsSelectionCheck()
                                     else Icon(DsRoundedIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

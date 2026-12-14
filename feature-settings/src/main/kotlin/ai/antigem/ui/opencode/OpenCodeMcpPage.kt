@@ -211,9 +211,12 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
     val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
     fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
+    val androidPreset = bridge.instance.androidAutomationPreset()
     val presets = listOf(
         OpenCodeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
-        OpenCodeMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
+        OpenCodeMcpPreset("Android", stringResource(if (androidPreset == null) R.string.phone_preset_unavailable
+            else R.string.phone_preset_summary), DsRoundedIcons.Device,
+            androidPreset?.let { McpDraft(name = it.name, url = it.url, headers = lines(it.headers)) }),
         OpenCodeMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
         OpenCodeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", DsRoundedIcons.Palette,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
@@ -400,7 +403,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         val draftValue = p.draft
         val name = draftValue?.name.orEmpty()
         val added = name.isNotBlank() && servers.any { it.name == name }
-        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, !added && location != null && !loading) {
+        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, draftValue != null && !added && location != null && !loading) {
             if (draftValue != null && location != null && !loading) draft = draftValue
         }
     })

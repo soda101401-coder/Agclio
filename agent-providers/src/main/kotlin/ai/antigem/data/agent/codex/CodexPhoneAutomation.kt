@@ -7,10 +7,10 @@ import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.local.SharedTools
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AndroidAutomationMcpPreset
 import ai.antigem.data.remote.AndroidLocalBridgeServer
 import ai.antigem.data.remote.AndroidPhoneReadScope
 import ai.antigem.domain.model.Conversation
-import android.provider.Settings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,16 +30,14 @@ suspend fun CodexChatBackend.connectPhoneAutomation(): Int {
     check(AndroidAutomation.isServiceRunning())
     val bridge = AndroidLocalBridgeServer.instance
     bridge.start(application)
-    val port = checkNotNull(withTimeoutOrNull(3000) {
+    val preset = checkNotNull(withTimeoutOrNull(3000) {
         while (bridge.listeningPort() == null) delay(50)
-        bridge.listeningPort()
+        bridge.androidAutomationPreset()
     }) { "Android MCP offline" }
-    val id = Settings.Secure.getString(application.contentResolver, Settings.Secure.ANDROID_ID)
-    check(!id.isNullOrBlank())
-    val name = AndroidLocalBridgeServer.ANDROID_AUTOMATION_MCP_NAME
+    val name = preset.name
     val value = buildJsonObject {
-        put("url", "http://127.0.0.1:$port/android")
-        putJsonObject("http_headers") { put("X-Device-Id", id) }
+        put("url", preset.url)
+        putJsonObject("http_headers") { preset.headers.forEach { (key, value) -> put(key, value) } }
         put("enabled", true)
     }
     writeMcp(name, value, target, null, phonePreset = true).getOrThrow()
@@ -66,18 +64,16 @@ private suspend fun CodexChatBackend.phoneReadPlan(
     binding: RustCodexRuntime.Binding?, params: JsonObject, cwd: String?,
 ): PhoneReadPlan? {
     if (binding == null || !phoneReadEligible(binding)) return null
-    val port = AndroidLocalBridgeServer.instance.listeningPort() ?: return null
-    val id = try {
-        Settings.Secure.getString(application.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
-    } catch (_: SecurityException) { return null }
+    val bridge = AndroidLocalBridgeServer.instance
+    val preset = bridge.androidAutomationPreset() ?: return null
     val server = withTimeoutOrNull(2_500) {
         configuredMcpServers(binding, cwd).getOrElse { failure ->
             if (failure is CancellationException) throw failure
             null
         }
     }
-        ?.get(AndroidLocalBridgeServer.ANDROID_AUTOMATION_MCP_NAME) as? JsonObject ?: return null
-    if (!phoneReadEligible(binding)) return null
+        ?.get(preset.name) as? JsonObject ?: return null
+    if (!phoneReadEligible(binding) || bridge.androidAutomationPreset()?.url != preset.url) return null
     val generation = AutomationControl.automaticUiReadGeneration(application) ?: return null
     val scope = AndroidPhoneReadScope.reserve(generation, { AutomationControl.automaticUiReadGeneration(application) }) { threadId ->
         RustCodexRuntime.isActiveBinding(application, binding) &&
@@ -85,10 +81,11 @@ private suspend fun CodexChatBackend.phoneReadPlan(
             store.currentConversation.value?.let { it.id == threadId && !it.isCloud && !it.paseo && it.acpProvider == null } == true &&
             wantedId == threadId && threadOnBinding(threadId, binding)
     }
-    val added = phoneReadOverrides(server, "http://127.0.0.1:$port/android", id, scope.token)
+    val id = preset.headers.getValue(AndroidAutomationMcpPreset.DEVICE_HEADER)
+    val added = phoneReadOverrides(server, preset.url, id, scope.token)
     val previous = params["config"] as? JsonObject
     if (added == null || (params["config"] != null && previous == null) ||
-        previous.orEmpty().keys.any { it == "mcp_servers" || it.startsWith("mcp_servers.${AndroidLocalBridgeServer.ANDROID_AUTOMATION_MCP_NAME}") }) {
+        previous.orEmpty().keys.any { it == "mcp_servers" || it.startsWith("mcp_servers.${preset.name}") }) {
         scope.discard()
         return null
     }

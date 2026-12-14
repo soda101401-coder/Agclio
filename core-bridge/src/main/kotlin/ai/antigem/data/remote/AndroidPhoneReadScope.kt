@@ -4,7 +4,6 @@ import java.util.UUID
 
 /** An extra restriction on the built-in MCP's ordinary device authentication, not a new credential. */
 object AndroidPhoneReadScope {
-    const val SERVER = "android_automation_mcp"
     const val HEADER = "X-Agclio-Phone-Read-Scope"
     const val TOOL = "android_get_ui_tree"
 

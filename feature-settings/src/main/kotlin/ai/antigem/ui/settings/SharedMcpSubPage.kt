@@ -68,6 +68,8 @@ internal fun SharedMcpContent(
     val manager = remember(context, agy, claude, codex, openCode, agents, dsh) {
         SharedMcpManager(context, agy, claude, codex, openCode, agents, dsh)
     }
+    val bridge = AndroidLocalBridgeServer.instance
+    val phone = bridge.androidAutomationPreset()
     val scope = rememberCoroutineScope()
     val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
     val projectPath = project?.path?.takeIf { it.isNotBlank() }
@@ -134,20 +136,30 @@ internal fun SharedMcpContent(
                     ) {
                         val presets = listOf(
                             Triple("terminal", "/terminal", R.string.shared_mcp_terminal),
-                            Triple("android", "/android", R.string.shared_mcp_android),
+                            Triple("android", "", R.string.shared_mcp_android),
                             Triple("theme", "/theme", R.string.shared_mcp_theme)
                         )
                         presets.forEach { (name, path, label) ->
                             DsActionItem(
-                                text = { Text(stringResource(label)) },
+                                text = { Text(stringResource(if (name == "android" && phone == null)
+                                    R.string.phone_preset_android_unavailable else label)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Mcp, null) },
+                                enabled = name != "android" || phone != null,
                                 onClick = {
                                     showPresets = false
-                                    val deviceId = android.provider.Settings.Secure.getString(context.contentResolver,
-                                        android.provider.Settings.Secure.ANDROID_ID).orEmpty()
-                                    editing = null
-                                    draft = McpDraft(name = name, url = "http://127.0.0.1:" + AndroidLocalBridgeServer.instance.boundPort + path,
-                                        headers = if (deviceId.isBlank()) "" else "X-Device-Id: " + deviceId)
+                                    if (name == "android") {
+                                        bridge.androidAutomationPreset()?.let { live ->
+                                            editing = null
+                                            draft = McpDraft(name = name, url = live.url,
+                                                headers = live.headers.entries.joinToString("\n") { (key, value) -> "$key: $value" })
+                                        }
+                                    } else {
+                                        val deviceId = android.provider.Settings.Secure.getString(context.contentResolver,
+                                            android.provider.Settings.Secure.ANDROID_ID).orEmpty()
+                                        editing = null
+                                        draft = McpDraft(name = name, url = "http://127.0.0.1:" + bridge.boundPort + path,
+                                            headers = if (deviceId.isBlank()) "" else "X-Device-Id: " + deviceId)
+                                    }
                                 }
                             )
                         }
@@ -162,6 +174,8 @@ internal fun SharedMcpContent(
             title = stringResource(R.string.shared_mcp_empty))
         list.forEach { def ->
             val canEdit = def.id in snapshot?.editable.orEmpty()
+            val oldPhoneAddress = def.name.equals("android", ignoreCase = true) &&
+                phone?.hasOldAddress(def.url, def.headers) == true
             val canRemove = def.assignments.isEmpty()
             val agyState = snapshot?.states?.get(def.id)?.get(AgentKind.AGY)
             val agyMissing = snapshot?.nativeAgyScope == true && agyState == SharedMcpState.MISSING
@@ -237,7 +251,8 @@ internal fun SharedMcpContent(
                                         onClick = {
                                             expanded = null
                                             editing = def
-                                            draft = McpDraft(name = def.name, remote = def.remote, url = def.url,
+                                            draft = McpDraft(name = def.name, remote = def.remote,
+                                                url = if (oldPhoneAddress) phone?.url ?: def.url else def.url,
                                                 headers = def.headers.entries.joinToString("\n") { it.key + ": " + it.value },
                                                 command = def.command.joinToString(" ") { "'" + it.replace("'", "'\"'\"'") + "'" },
                                                 env = def.env.entries.joinToString("\n") { it.key + "=" + it.value }, isNew = false)
@@ -257,6 +272,8 @@ internal fun SharedMcpContent(
                         }
                     }
                 }
+                if (oldPhoneAddress) Hint(stringResource(if (canEdit) R.string.phone_preset_old_address
+                    else R.string.phone_preset_old_address_assigned))
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm),
@@ -266,7 +283,7 @@ internal fun SharedMcpContent(
                     AgentKind.entries.forEach { agent ->
                         val state = snapshot?.states?.get(def.id)?.get(agent) ?: SharedMcpState.UNAVAILABLE
                         val checked = state == SharedMcpState.ASSIGNED || state == SharedMcpState.PENDING_SESSION || state == SharedMcpState.MISSING
-                        val canToggle = !busy && state in listOf(SharedMcpState.OFF, SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING)
+                        val canToggle = !busy && (!oldPhoneAddress || checked) && state in listOf(SharedMcpState.OFF, SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING)
                         DsPresetChip(
                             label = agentName(agent),
                             selected = checked,
@@ -279,7 +296,7 @@ internal fun SharedMcpContent(
                         DsPresetChip(
                             label = "通用 ACP",
                             selected = acpChecked,
-                            enabled = !busy,
+                            enabled = !busy && (!oldPhoneAddress || acpChecked),
                             onClick = { perform { manager.assignGenericAcp(def.id, !acpChecked) } }
                         )
                     }

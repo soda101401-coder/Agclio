@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.remote.AndroidAutomationMcpPreset
 import ai.antigem.data.remote.AndroidPhoneReadScope
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -10,7 +11,7 @@ import org.junit.Test
 class CodexPhoneReadPolicyTest {
     private val url = "http://127.0.0.1:20816/android"
     private val device = "fixture-device"
-    private val prefix = "mcp_servers.${AndroidPhoneReadScope.SERVER}"
+    private val prefix = "mcp_servers.${AndroidAutomationMcpPreset.SERVER}"
     private val preset = JsonObject(mapOf(
         "url" to JsonPrimitive(url),
         "http_headers" to JsonObject(mapOf("X-Device-Id" to JsonPrimitive(device))),

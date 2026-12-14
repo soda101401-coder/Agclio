@@ -26,7 +26,8 @@ internal fun PhoneAutomationSettings(
     codex: CodexChatBackend?,
     running: Boolean,
     shizuku: ShizukuAutomation.Status,
-    authorize: (() -> Unit) -> Unit
+    authorize: (() -> Unit) -> Unit,
+    onOpenSharedMcp: () -> Unit
 ) {
     val context = LocalContext.current
     val controller = AutomationControl
@@ -75,7 +76,7 @@ internal fun PhoneAutomationSettings(
     SettingsSectionFooter(stringResource(if (status.mode == Mode.AUTO) R.string.phone_auto_note else R.string.phone_safe_note))
 
     val canToggle = status.shell || ready || shizuku == ShizukuAutomation.Status.UNAUTHORIZED
-    DsSettingsGroup(2) { i ->
+    DsSettingsGroup(3) { i ->
         if (i == 0) {
             DsSettingsRow(stringResource(R.string.phone_system), icon = DsRoundedIcons.Terminal,
                 subtitle = if (!ready) stringResource(R.string.phone_system_offline) else null,
@@ -86,12 +87,12 @@ internal fun PhoneAutomationSettings(
                     else if (!ready) ShizukuAutomation.requestPermission()
                     else prompt = R.string.phone_system
                 })
-        } else {
+        } else if (i == 1) {
             DsSettingsRow(
                 stringResource(if (count != null && count!! >= 0) R.string.phone_reconnect else R.string.phone_connect),
                 icon = DsRoundedIcons.Mcp,
                 subtitle = when {
-                    !local -> stringResource(R.string.phone_local)
+                    !local -> stringResource(R.string.phone_codex_shortcut_unavailable)
                     busy -> stringResource(R.string.phone_busy)
                     !running -> stringResource(if (ready) R.string.phone_connect_access else R.string.phone_needs_access)
                     count == null -> stringResource(R.string.phone_connect_note)
@@ -102,6 +103,10 @@ internal fun PhoneAutomationSettings(
                 enabled = local && !busy && (running || ready),
                 onClick = { if (running) connect() else authorize { connect() } }
             )
+        } else {
+            DsSettingsRow(stringResource(R.string.phone_shared_mcp), icon = DsRoundedIcons.Extensions,
+                subtitle = stringResource(R.string.phone_shared_mcp_note), showChevron = true,
+                onClick = onOpenSharedMcp)
         }
     }
 

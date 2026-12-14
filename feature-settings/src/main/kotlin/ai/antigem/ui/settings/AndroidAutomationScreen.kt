@@ -50,7 +50,10 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AndroidAutomationScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend?, cardBg: Color, cardBorder: BorderStroke?, onOpenAdbConnect: () -> Unit) {
+fun AndroidAutomationScreen(
+    codex: ai.antigem.data.agent.codex.CodexChatBackend?, cardBg: Color, cardBorder: BorderStroke?,
+    onOpenAdbConnect: () -> Unit, onOpenSharedMcp: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { AdbConnectManager.init(context); AdbConnectManager.refresh() }
@@ -234,7 +237,7 @@ fun AndroidAutomationScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend?
             }
         }
 
-        PhoneAutomationSettings(codex, running, shizuku, ::enableService)
+        PhoneAutomationSettings(codex, running, shizuku, ::enableService, onOpenSharedMcp)
 
         FeatureGuideRow(
             title = "Android 自动化使用指南",

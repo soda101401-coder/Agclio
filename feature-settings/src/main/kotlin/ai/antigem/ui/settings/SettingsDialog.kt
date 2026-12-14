@@ -688,7 +688,8 @@ fun SettingsDialog(
                             codex = codex.takeIf { ai.antigem.domain.model.AgentKind.CODEX in enabledAgents },
                             cardBg = cardBg,
                             cardBorder = cardBorder,
-                            onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT }
+                            onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT },
+                            onOpenSharedMcp = { currentSection = SettingsSection.EXTENSIONS }
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
