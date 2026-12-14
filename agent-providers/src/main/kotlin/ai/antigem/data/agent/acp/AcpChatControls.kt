@@ -80,17 +80,29 @@ internal fun AcpChatBackend.SessionState.mapControls(
     } else (legacyModels?.get("availableModels") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         .mapNotNull { item -> item.text("modelId")?.let { nativeModel(it, item.text("name"), item.text("description")) } }
     // Categories affect presentation only. Preserve explicitly advertised semantics;
-    // retain exact legacy aliases for older integrations without category metadata.
-    fun semanticCategory(optionId: String, category: String?): String? = when (category) {
-        "thinking_level" -> "thought_level"
-        null -> when (optionId) {
-        "effort", "reasoning_effort", "reasoning", "thinking", "thinking_level", "thought_level" -> "thought_level"
-        "fast", "speed" -> "speed"
-        "permission", "permission_mode", "permissionMode", "tool_approval" -> "permission"
-        "mode", LEGACY_MODE -> "mode"
-        else -> null
+    // normalize known ACP permission/mode aliases so frontend controls and localization stay aligned.
+    fun semanticCategory(optionId: String, category: String?): String? {
+        val normalizedCategory = category?.trim()?.lowercase()
+        val normalizedId = optionId.trim().lowercase()
+        return when (normalizedCategory) {
+            "thinking_level", "reasoning_effort", "reasoning" -> "thought_level"
+            "permission", "permissions", "permission_mode", "permissionmode",
+            "tool_approval", "approval", "approval_policy", "approvalpolicy",
+            "sandbox", "sandbox_mode", "sandboxmode" -> "permission"
+            "mode", "execution_mode", "executionmode", "agent_mode", "agentmode",
+            "session_mode", "sessionmode", "collaboration_mode" -> "mode"
+            null -> when (normalizedId) {
+                "effort", "reasoning_effort", "reasoning", "thinking", "thinking_level", "thought_level" -> "thought_level"
+                "fast", "speed", "service_tier" -> "speed"
+                "permission", "permissions", "permission_mode", "permissionmode",
+                "tool_approval", "approval", "approval_policy", "approvalpolicy",
+                "sandbox", "sandbox_mode", "sandboxmode" -> "permission"
+                "mode", LEGACY_MODE, "execution_mode", "executionmode",
+                "agent_mode", "agentmode", "session_mode", "sessionmode" -> "mode"
+                else -> null
+            }
+            else -> category
         }
-        else -> category
     }
 
     val controls = options.filterNot { it === model }.mapNotNull { option ->

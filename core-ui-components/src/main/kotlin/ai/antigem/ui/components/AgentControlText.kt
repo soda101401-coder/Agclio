@@ -43,16 +43,16 @@ object AgentControlText {
     }
 
     internal fun titleRes(label: String): Int? = when (normalized(label)) {
-        "permission", "permissions", "permission mode" -> R.string.agent_control_permissions
-        "mode", "execution mode", "agent mode" -> R.string.agent_control_mode
+        "permission", "permissions", "permission mode", "permission policy" -> R.string.agent_control_permissions
+        "mode", "execution mode", "agent mode", "session mode", "collaboration mode" -> R.string.agent_control_mode
         "reasoning", "reasoning effort", "thinking level", "thinking", "effort" -> R.string.agent_control_reasoning
         "model variant", "variant" -> R.string.agent_control_variant
         "speed", "service tier" -> R.string.agent_control_speed
         "fast", "fast mode" -> R.string.agent_control_fast
         "auto accept" -> R.string.agent_control_auto_accept
         "plan", "plan mode" -> R.string.quick_permission_plan
-        "approval policy" -> R.string.agent_control_approval_policy
-        "sandbox mode" -> R.string.agent_control_sandbox
+        "approval", "tool approval", "approval policy" -> R.string.agent_control_approval_policy
+        "sandbox", "sandbox mode" -> R.string.agent_control_sandbox
         "network access" -> R.string.agent_control_network
         "web search" -> R.string.agent_control_web_search
         else -> null
@@ -78,15 +78,22 @@ object AgentControlText {
             // Paseo Codex's "auto" is Default Permissions; Claude's "auto" is a classifier.
             // The advertised label (not the ambiguous ID) distinguishes these policies.
             return when (label) {
-                "default", "default permissions" -> R.string.quick_permission_default
-                "always ask", "manual", "request review" -> R.string.quick_permission_manual
+                "default", "default permissions", "default mode" -> R.string.quick_permission_default
+                "always ask", "manual", "request review", "ask", "ask always",
+                "ask before edits", "ask before running", "ask on request",
+                "on-request", "on request", "untrusted", "suggest" -> R.string.quick_permission_manual
                 "auto-review", "auto review", "auto mode" -> R.string.quick_permission_smart
-                "accept file edits", "accept edits" -> R.string.quick_permission_edit
-                "bypass", "bypass permissions" -> R.string.quick_permission_full_authority
-                "full access" -> R.string.quick_permission_complete
+                "accept file edits", "accept edits", "auto-edit", "auto edit",
+                "auto-edits", "auto edits", "edit automatically",
+                "workspace-write", "workspace write" -> R.string.quick_permission_edit
+                "full-auto", "full auto", "auto-approve", "auto approve",
+                "yolo", "yolo mode", "allow all", "never" -> R.string.quick_permission_auto
+                "bypass", "bypass permissions", "danger-full-access", "danger full access",
+                "full authority", "unrestricted", "don't ask", "dontask", "skip permissions" -> R.string.quick_permission_full_authority
+                "full access", "full-access" -> R.string.quick_permission_complete
                 "plan", "plan mode" -> R.string.quick_permission_plan
-                "build" -> R.string.quick_permission_build
-                "read only", "read-only" -> R.string.quick_permission_read_only
+                "build", "code", "agent", "act" -> R.string.quick_permission_build
+                "read only", "read-only", "readonly", "ask only", "architect" -> R.string.quick_permission_read_only
                 "inherit", "use global settings" -> R.string.quick_permission_inherit
                 else -> null
             }
@@ -111,24 +118,24 @@ object AgentControlText {
     private fun description(context: Context, value: String): String =
         descriptionRes(value.trim())?.let { context.getString(it) } ?: value
 
-    internal fun descriptionRes(value: String): Int? = when (value) {
-        "Edit files and run commands with Codex's default approval flow." -> R.string.agent_control_desc_codex_default
-        "Same workspace-write permissions as Default, but eligible `on-request` approvals are routed through the auto-reviewer subagent." -> R.string.agent_control_desc_codex_review
-        "Edit files, run commands, and access the network without additional prompts." -> R.string.agent_control_desc_codex_full
-        "Analyze the codebase without executing tools or edits" -> R.string.agent_control_desc_claude_plan
-        "Prompts for permission the first time a tool is used" -> R.string.agent_control_desc_claude_ask
-        "Automatically approves edit-focused tools without prompting" -> R.string.agent_control_desc_claude_edit
-        "Uses a model classifier to review permission prompts automatically" -> R.string.agent_control_desc_claude_auto
-        "Skip all permission prompts (use with caution)" -> R.string.agent_control_desc_claude_bypass
-        "Allows edits and tool execution for implementation work" -> R.string.agent_control_desc_build
-        "Read-only planning mode that avoids file edits" -> R.string.agent_control_desc_plan
-        "Automatically approves OpenCode tool permission prompts.", "Auto accept permission prompts" -> R.string.agent_control_desc_auto_accept
-        "Choose processing speed. Faster tiers increase usage." -> R.string.agent_control_desc_speed
-        "Switch Codex into planning-only collaboration mode" -> R.string.agent_control_desc_codex_plan
-        "Lower latency responses at higher token cost" -> R.string.agent_control_desc_fast
-        "Let Claude plan workflows for substantive tasks" -> R.string.agent_control_desc_ultracode
-        "Slower processing, reduced usage" -> R.string.agent_control_desc_flex
-        "Ask before edits and commands, per your permission settings." -> R.string.agent_control_desc_agy_default
+    internal fun descriptionRes(value: String): Int? = when (value.trim().trimEnd('.').lowercase(Locale.ROOT)) {
+        "edit files and run commands with codex's default approval flow" -> R.string.agent_control_desc_codex_default
+        "same workspace-write permissions as default, but eligible `on-request` approvals are routed through the auto-reviewer subagent" -> R.string.agent_control_desc_codex_review
+        "edit files, run commands, and access the network without additional prompts" -> R.string.agent_control_desc_codex_full
+        "analyze the codebase without executing tools or edits" -> R.string.agent_control_desc_claude_plan
+        "prompts for permission the first time a tool is used" -> R.string.agent_control_desc_claude_ask
+        "automatically approves edit-focused tools without prompting" -> R.string.agent_control_desc_claude_edit
+        "uses a model classifier to review permission prompts automatically" -> R.string.agent_control_desc_claude_auto
+        "skip all permission prompts (use with caution)" -> R.string.agent_control_desc_claude_bypass
+        "allows edits and tool execution for implementation work" -> R.string.agent_control_desc_build
+        "read-only planning mode that avoids file edits" -> R.string.agent_control_desc_plan
+        "automatically approves opencode tool permission prompts", "auto accept permission prompts" -> R.string.agent_control_desc_auto_accept
+        "choose processing speed. faster tiers increase usage" -> R.string.agent_control_desc_speed
+        "switch codex into planning-only collaboration mode" -> R.string.agent_control_desc_codex_plan
+        "lower latency responses at higher token cost" -> R.string.agent_control_desc_fast
+        "let claude plan workflows for substantive tasks" -> R.string.agent_control_desc_ultracode
+        "slower processing, reduced usage" -> R.string.agent_control_desc_flex
+        "ask before edits and commands, per your permission settings" -> R.string.agent_control_desc_agy_default
         else -> null
     }
 }

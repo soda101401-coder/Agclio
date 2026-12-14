@@ -26,4 +26,14 @@ class AgentControlTextTest {
         assertNull(AgentControlText.choiceRes(variant, choice))
         assertEquals("xhigh", choice.id)
     }
+
+    @Test fun commonAcpPermissionLabelsAndTitlesLocalizeCleanly() {
+        val control = AgentControl("approval_policy", "Approval Policy", "on-request", emptyList(), category = "permission")
+        assertEquals(R.string.agent_control_approval_policy, AgentControlText.titleRes(control.label))
+        assertEquals(R.string.quick_permission_manual, AgentControlText.choiceRes(control, AgentControlChoice("on-request", "on-request")))
+        assertEquals(R.string.quick_permission_edit, AgentControlText.choiceRes(control, AgentControlChoice("auto_edit", "Auto Edit")))
+        assertEquals(R.string.quick_permission_auto, AgentControlText.choiceRes(control, AgentControlChoice("yolo", "YOLO")))
+        assertEquals(R.string.quick_permission_full_authority, AgentControlText.choiceRes(control, AgentControlChoice("danger-full-access", "danger-full-access")))
+        assertEquals(R.string.agent_control_desc_agy_default, AgentControlText.descriptionRes("Ask before edits and commands, per your permission settings"))
+    }
 }
