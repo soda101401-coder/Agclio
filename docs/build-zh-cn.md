@@ -9,12 +9,14 @@
 
 ### 云机固定编译入口
 
-接入项目云机，在持久工具目录 `agclio-apk-lab` 下读取唯一的 `cloud-build.env`（已知完整路径也可通过 `AGCLIO_CLOUD_PROFILE` 指定）。它指向固定 checkout、JDK、SDK/NDK、Gradle/Cargo/Rust 缓存和日志目录；不要从 `/tmp`、旧出包目录或团队实验区选工具。配置在 Git 之外，不含签名。按要求固定本轮主线 SHA；先确认该 checkout 干净，保持缓存不动。
+接入项目云机，从固定工具目录 `agclio-apk-lab` 读取唯一的 `cloud-build.env`（也可用 `AGCLIO_CLOUD_PROFILE` 指定已核实的位置）。它指向正式 checkout、JDK、SDK/NDK、Gradle/Cargo/Rust 缓存和日志目录，文件在 Git 之外且不含签名。云机重连可见的文件可能回到较早状态；每次先核对计划编译的 `main` SHA、配置和工具，不从 `/tmp`、旧出包目录或团队实验区凑工具。缺项或离线依赖未命中时，保持本机缓存不动，直接走 GitHub 的 `release-compile`。
 
 ```bash
 (
   set -euo pipefail
-  source "${AGCLIO_CLOUD_PROFILE:-./cloud-build.env}"
+  profile="${AGCLIO_CLOUD_PROFILE:-./cloud-build.env}"
+  test -r "$profile" || { echo '固定云机配置未找到，请用 GitHub release-compile'; exit 1; }
+  source "$profile"
   cd "$AGCLIO_COMPILE_DIR"
   test -z "$(git status --porcelain)"
   sha=$(git rev-parse HEAD)
@@ -35,6 +37,8 @@
 ```
 
 终端和上述日志记录实际任务与退出状态；此流程不生成 APK。Backdrop 2.0.2 的 Android AAR 要求 compile SDK 37.2，不能用 37.1 或关闭依赖检查代替。缺配置、SDK 或离线依赖时先报出确切缺项，不另开工作区或清缓存；需要转到 CI 则只选 `CI Verification → release-compile`，核对该次运行 SHA。
+
+云机只保留一个正式编译工作区。临时 clone/worktree 任务结束后即移除：先确认补丁已交付或另行安全保存，没有独有提交、未提交文件、唯一产物、关联 worktree 或活跃进程。每日兜底清理只处理白名单内可重建的旧中间产物和确认可恢复的闲置副本；正式工具链、依赖缓存、签名、源码和交付产物不动。
 
 ## ARM64 APK 构建
 
