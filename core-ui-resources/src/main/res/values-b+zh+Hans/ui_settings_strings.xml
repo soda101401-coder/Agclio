@@ -682,4 +682,8 @@
     <string name="workspace_picker_add">添加工作区</string>
     <string name="servers_settings_screen_connection_incomplete">未完全连接</string>
     <string name="servers_settings_screen_ssh_tunnel_address_hint">SSH 隧道使用 127.0.0.1 与服务端监听端口。</string>
+    <string name="ssh_test_missing_host_user">请先填写主机和用户名</string>
+    <string name="ssh_test_connecting">正在连接 %1$s…</string>
+    <string name="ssh_test_success">SSH 可用：%1$s</string>
+    <string name="ssh_test_failure">SSH 连接失败</string>
 </resources>

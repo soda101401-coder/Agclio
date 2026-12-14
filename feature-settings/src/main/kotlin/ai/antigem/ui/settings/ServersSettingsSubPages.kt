@@ -641,18 +641,18 @@ internal fun ServersSshPage(
         DsHairlineDivider()
         DsSettingsRow(
             title = stringResource(R.string.servers_settings_screen_test_ssh),
-            subtitle = if (isTestingSsh) "正在测试连接…" else null,
+            subtitle = if (isTestingSsh) stringResource(R.string.settings_dialog_testing) else null,
             icon = DsRoundedIcons.Gauge,
             showChevron = true,
             enabled = !isTestingSsh,
             onClick = {
                 val host = sshHost.trim()
                 if (host.isBlank() || sshUser.isBlank()) {
-                    onSshTestStatusChange(false to "请先填写主机和用户名")
+                    onSshTestStatusChange(false to context.getString(R.string.ssh_test_missing_host_user))
                     return@DsSettingsRow
                 }
                 onIsTestingSshChange(true)
-                onSshTestStatusChange(null to "正在连接 $host…")
+                onSshTestStatusChange(null to context.getString(R.string.ssh_test_connecting, host))
                 val prevKey = AuthPreferences.currentSshPrivateKey
                 val prevPass = AuthPreferences.currentSshKeyPassphrase
                 AuthPreferences.currentSshPrivateKey = sshKey.trim()
@@ -663,8 +663,8 @@ internal fun ServersSshPage(
                     AuthPreferences.currentSshKeyPassphrase = prevPass
                     onIsTestingSshChange(false)
                     onSshTestStatusChange(res.fold(
-                        { true to ("SSH 可用：" + it.replace('\n', ' ')) },
-                        { false to (it.message ?: "SSH 连接失败") }
+                        { true to context.getString(R.string.ssh_test_success, it.replace('\n', ' ')) },
+                        { false to (it.message ?: context.getString(R.string.ssh_test_failure)) }
                     ))
                 }
             },

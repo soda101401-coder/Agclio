@@ -683,4 +683,8 @@
     <string name="workspace_picker_add">Add workspace</string>
     <string name="servers_settings_screen_connection_incomplete">Not fully connected</string>
     <string name="servers_settings_screen_ssh_tunnel_address_hint">SSH tunnel mode uses 127.0.0.1 and the ports the services listen on.</string>
+    <string name="ssh_test_missing_host_user">Enter the SSH host and username first.</string>
+    <string name="ssh_test_connecting">Connecting to %1$s…</string>
+    <string name="ssh_test_success">SSH is available: %1$s</string>
+    <string name="ssh_test_failure">SSH connection failed</string>
 </resources>
