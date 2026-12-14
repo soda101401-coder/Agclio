@@ -81,19 +81,19 @@ internal fun ShellSettingsCard(
     SettingsContentCard {
         SectionHeader(
             icon = DsRoundedIcons.Terminal,
-            title = "终端执行器",
-            subtitle = "限制每条命令最多能运行多久以及单流输出长度上限。",
+            title = stringResource(R.string.agclio_dsh_engine_shell),
+            subtitle = stringResource(R.string.agclio_dsh_engine_shell_description),
             badge = when {
-                !available -> "未加载" to DsStatusTone.NEUTRAL
-                !writable -> "只读" to DsStatusTone.WARNING
-                isDirty -> "未保存" to DsStatusTone.WARNING
+                !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
+                !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
+                isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
                 else -> shellNs!!.ns to DsStatusTone.NEUTRAL
             }
         )
 
         if (!available) {
             Text(
-                "当前引擎未加载 `bash-sandbox` 或 `pwsh-sandbox` 命名空间，暂时无法配置。",
+                stringResource(R.string.agclio_dsh_engine_shell_unavailable),
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -105,9 +105,9 @@ internal fun ShellSettingsCard(
         DsTextField(
             value = timeoutText,
             onValueChange = { timeoutText = it },
-            label = "命令超时（毫秒，timeoutMs）",
-            placeholder = shellNs!!.base.longField("timeoutMs")?.let { "默认 $it" } ?: "留空使用默认值",
-            supportingText = if (timeoutInvalid) "请填正整数；留空表示使用默认值。" else "单条命令允许运行的最长时间，超时即终止。",
+            label = stringResource(R.string.agclio_dsh_engine_timeout),
+            placeholder = shellNs!!.base.longField("timeoutMs")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+            supportingText = if (timeoutInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_timeout_help),
             isError = timeoutInvalid,
             enabled = !disabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -116,9 +116,9 @@ internal fun ShellSettingsCard(
         DsTextField(
             value = maxOutputText,
             onValueChange = { maxOutputText = it },
-            label = "单流输出上限（字节，maxOutputBytes）",
-            placeholder = shellNs.base.longField("maxOutputBytes")?.let { "默认 $it" } ?: "留空使用默认值",
-            supportingText = if (maxOutputInvalid) "请填正整数；留空表示使用默认值。" else "超出部分会转存到临时文件，而不是被丢弃。",
+            label = stringResource(R.string.agclio_dsh_engine_max_output),
+            placeholder = shellNs.base.longField("maxOutputBytes")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+            supportingText = if (maxOutputInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_output_help),
             isError = maxOutputInvalid,
             enabled = !disabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -175,19 +175,19 @@ internal fun AgentLoopSettingsCard(
     SettingsContentCard {
         SectionHeader(
             icon = DsRoundedIcons.Runtime,
-            title = "Agent 循环并行上限",
-            subtitle = "控制 Agent 在单步内同时派发工具调用的并行数量上限。",
+            title = stringResource(R.string.agclio_dsh_engine_loop),
+            subtitle = stringResource(R.string.agclio_dsh_engine_loop_description),
             badge = when {
-                !available -> "未加载" to DsStatusTone.NEUTRAL
-                !writable -> "只读" to DsStatusTone.WARNING
-                isDirty -> "未保存" to DsStatusTone.WARNING
+                !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
+                !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
+                isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
                 else -> null
             }
         )
 
         if (!available) {
             Text(
-                "当前引擎未加载 `agent-loop` 命名空间，暂时无法配置。",
+                stringResource(R.string.agclio_dsh_engine_loop_unavailable),
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -199,9 +199,9 @@ internal fun AgentLoopSettingsCard(
         DsTextField(
             value = maxParallelText,
             onValueChange = { maxParallelText = it },
-            label = "并行工具调用数（maxParallelToolCalls）",
-            placeholder = loopNs!!.base.intField("maxParallelToolCalls")?.let { "默认 $it" } ?: "留空使用默认值",
-            supportingText = if (invalid) "请填正整数；留空表示使用默认值。" else "同一步内最多同时运行多少个可并行的工具调用。",
+            label = stringResource(R.string.agclio_dsh_engine_parallel_tools),
+            placeholder = loopNs!!.base.intField("maxParallelToolCalls")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+            supportingText = if (invalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_parallel_help),
             isError = invalid,
             enabled = !disabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -315,8 +315,8 @@ internal fun SectionActionRow(
     Spacer(Modifier.height(4.dp))
     if (canDiscard) {
         DsActionPair(
-            secondaryLabel = "放弃修改",
-            primaryLabel = if (saving) "保存中…" else "保存",
+            secondaryLabel = stringResource(R.string.agclio_dsh_engine_discard),
+            primaryLabel = if (saving) stringResource(R.string.agclio_dsh_engine_saving) else stringResource(R.string.agclio_dsh_engine_save),
             onSecondary = onDiscard,
             onPrimary = onSave,
             primaryEnabled = canSave,
@@ -325,7 +325,7 @@ internal fun SectionActionRow(
         )
     } else {
         DsButton(
-            text = if (saving) "保存中…" else "保存",
+            text = if (saving) stringResource(R.string.agclio_dsh_engine_saving) else stringResource(R.string.agclio_dsh_engine_save),
             kind = DsButtonKind.PRIMARY,
             leadingIcon = DsRoundedIcons.Save,
             enabled = canSave,

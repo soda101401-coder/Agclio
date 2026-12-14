@@ -79,7 +79,7 @@ fun DshEngineSettingsPage(
                     namespaces = list.associateBy { it.ns }
                 }
                 .onFailure { err ->
-                    feedback = (err.message ?: "读取引擎运行参数失败") to false
+                    feedback = (err.message ?: context.getString(R.string.agclio_dsh_engine_read_failed)) to false
                 }
             loading = false
         }
@@ -155,9 +155,9 @@ fun DshEngineSettingsPage(
         ) {
             DsStatusPill(
                 label = when {
-                    loading -> "同步中…"
-                    namespaces.isEmpty() -> "未加载配置"
-                    else -> "已加载 ${namespaces.size} 个命名空间"
+                    loading -> stringResource(R.string.agclio_dsh_engine_syncing)
+                    namespaces.isEmpty() -> stringResource(R.string.agclio_dsh_engine_not_loaded)
+                    else -> stringResource(R.string.agclio_dsh_engine_namespaces_count, namespaces.size)
                 },
                 tone = when {
                     loading -> DsStatusTone.WARNING
@@ -179,53 +179,53 @@ fun DshEngineSettingsPage(
         }
 
         if (loading && namespaces.isEmpty()) {
-            DsLoadingRow("正在读取 DSH 引擎运行参数…")
+            DsLoadingRow(stringResource(R.string.agclio_dsh_engine_loading))
             return@SettingsPageBody
         }
 
         var activeSection by remember { mutableStateOf<String?>(null) }
 
         val webNs = namespaces[NS_WEB]
-        val webSearchSummary = webNs?.value.stringField("searchProvider")?.takeIf { it.isNotBlank() } ?: "自动跟随"
+        val webSearchSummary = webNs?.value.stringField("searchProvider")?.takeIf { it.isNotBlank() } ?: stringResource(R.string.agclio_dsh_engine_automatic)
         val limitsNs = namespaces[NS_SUBAGENT]
         val subagentSummary = listOfNotNull(
-            limitsNs?.value.intField("maxDepth")?.let { "深度 $it" },
-            limitsNs?.value.intField("maxActiveSubagents")?.let { "并发 $it" }
-        ).joinToString(" · ").ifBlank { "默认并发与模型策略" }
+            limitsNs?.value.intField("maxDepth")?.let { stringResource(R.string.agclio_dsh_engine_depth_value, it) },
+            limitsNs?.value.intField("maxActiveSubagents")?.let { stringResource(R.string.agclio_dsh_engine_parallel_value, it) }
+        ).joinToString(" · ").ifBlank { stringResource(R.string.agclio_dsh_engine_subagents_default) }
         val shellNs = namespaces[NS_BASH_SANDBOX] ?: namespaces[NS_PWSH_SANDBOX]
         val shellSummary = listOfNotNull(
-            shellNs?.value.longField("timeoutMs")?.let { "${it / 1000}s 超时" },
-            shellNs?.value.longField("maxOutputBytes")?.let { "${it / 1024} KB 上限" }
-        ).joinToString(" · ").ifBlank { "默认超时与输出上限" }
+            shellNs?.value.longField("timeoutMs")?.let { stringResource(R.string.agclio_dsh_engine_timeout_value, it / 1000) },
+            shellNs?.value.longField("maxOutputBytes")?.let { stringResource(R.string.agclio_dsh_engine_output_value, it / 1024) }
+        ).joinToString(" · ").ifBlank { stringResource(R.string.agclio_dsh_engine_shell_default) }
         val loopNs = namespaces[NS_AGENT_LOOP]
-        val loopSummary = loopNs?.value.intField("maxParallelToolCalls")?.let { "单步最多并行 $it 个工具" } ?: "默认并行上限"
+        val loopSummary = loopNs?.value.intField("maxParallelToolCalls")?.let { stringResource(R.string.agclio_dsh_engine_per_step, it) } ?: stringResource(R.string.agclio_dsh_engine_loop_default)
 
-        SettingsSection(title = "运行参数") {
+        SettingsSection(title = stringResource(R.string.agclio_dsh_engine_runtime)) {
             DsSettingsGroup(4) { idx ->
                 when (idx) {
                     0 -> DsSettingsRow(
-                        title = "联网搜索与网页抓取",
+                        title = stringResource(R.string.agclio_dsh_engine_web),
                         subtitle = webSearchSummary,
                         icon = DsRoundedIcons.Search,
                         showChevron = true,
                         onClick = { activeSection = "web" }
                     )
                     1 -> DsSettingsRow(
-                        title = "子 Agent 模型与并发",
+                        title = stringResource(R.string.agclio_dsh_engine_subagents),
                         subtitle = subagentSummary,
                         icon = DsRoundedIcons.Agent,
                         showChevron = true,
                         onClick = { activeSection = "subagent" }
                     )
                     2 -> DsSettingsRow(
-                        title = "终端执行器",
+                        title = stringResource(R.string.agclio_dsh_engine_shell),
                         subtitle = shellSummary,
                         icon = DsRoundedIcons.Terminal,
                         showChevron = true,
                         onClick = { activeSection = "shell" }
                     )
                     else -> DsSettingsRow(
-                        title = "Agent 循环并行上限",
+                        title = stringResource(R.string.agclio_dsh_engine_loop),
                         subtitle = loopSummary,
                         icon = DsRoundedIcons.Runtime,
                         showChevron = true,
@@ -249,19 +249,19 @@ fun DshEngineSettingsPage(
                         expectedRevision = sessionLogNs.revision
                     )
                         .onSuccess {
-                            feedback = (if (next) "已开启使用官方模型 API 时上传会话日志" else "已关闭使用官方模型 API 时上传会话日志") to true
+                            feedback = (if (next) context.getString(R.string.agclio_dsh_engine_logs_on) else context.getString(R.string.agclio_dsh_engine_logs_off)) to true
                         }
                         .onFailure { err ->
-                            feedback = (err.message ?: "保存会话日志上传设置失败") to false
+                            feedback = (err.message ?: context.getString(R.string.agclio_dsh_engine_logs_failed)) to false
                         }
                     savingSection = null
                 }
             }
-            SettingsSection(title = "数据与隐私") {
+            SettingsSection(title = stringResource(R.string.agclio_dsh_engine_privacy)) {
                 DsSettingsGroup(1) {
                     DsSettingsRow(
-                        title = "使用官方模型 API 时上传会话日志",
-                        subtitle = if (!sessionLogNs.writable) "只读 · 帮助改进 DeepSeek 模型与产品" else "帮助改进 DeepSeek 模型与产品",
+                        title = stringResource(R.string.agclio_dsh_engine_upload_logs),
+                        subtitle = if (!sessionLogNs.writable) stringResource(R.string.agclio_dsh_engine_upload_readonly) else stringResource(R.string.agclio_dsh_engine_upload_detail),
                         icon = DsRoundedIcons.Security,
                         enabled = !logDisabled,
                         onClick = { if (!logDisabled) toggleSessionLog(!logEnabled) },
@@ -279,10 +279,10 @@ fun DshEngineSettingsPage(
 
         activeSection?.let { sectionKey ->
             val subTitle = when (sectionKey) {
-                "web" -> "联网搜索与网页抓取"
-                "subagent" -> "子 Agent 模型与并发"
-                "shell" -> "终端执行器"
-                else -> "Agent 循环并行上限"
+                "web" -> stringResource(R.string.agclio_dsh_engine_web)
+                "subagent" -> stringResource(R.string.agclio_dsh_engine_subagents)
+                "shell" -> stringResource(R.string.agclio_dsh_engine_shell)
+                else -> stringResource(R.string.agclio_dsh_engine_loop)
             }
             SettingsSubPage(title = subTitle, onBack = { activeSection = null }) {
                 feedback?.let { (msg, ok) ->
@@ -309,14 +309,14 @@ fun DshEngineSettingsPage(
                                 if (apiOps.isNotEmpty()) {
                                     val ns = namespaces[NS_WEB_DEEPSEEK_API]
                                     applyMutation(NS_WEB_DEEPSEEK_API, apiOps, ns?.revision)
-                                        .onFailure { failedMsg = it.message ?: "保存 DeepSeek Search/Fetch API 设置失败" }
+                                        .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_search_api_failed) }
                                 }
                                 if (failedMsg == null && webOps.isNotEmpty()) {
                                     val ns = namespaces[NS_WEB]
                                     applyMutation(NS_WEB, webOps, ns?.revision)
-                                        .onFailure { failedMsg = it.message ?: "保存网页搜索与获取提供方失败" }
+                                        .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_web_providers_failed) }
                                 }
-                                feedback = if (failedMsg == null) "已保存联网搜索与网页抓取设置" to true else failedMsg!! to false
+                                feedback = if (failedMsg == null) context.getString(R.string.agclio_dsh_engine_web_saved) to true else failedMsg!! to false
                                 savingSection = null
                             }
                         }
@@ -335,14 +335,14 @@ fun DshEngineSettingsPage(
                                 if (limitOps.isNotEmpty()) {
                                     val ns = namespaces[NS_SUBAGENT]
                                     applyMutation(NS_SUBAGENT, limitOps, ns?.revision)
-                                        .onFailure { failedMsg = it.message ?: "保存子智能体运行限制失败" }
+                                        .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_sub_limits_failed) }
                                 }
                                 if (failedMsg == null && modelOps.isNotEmpty()) {
                                     val ns = namespaces[NS_SUBAGENT_MODEL_SELECTION]
                                     applyMutation(NS_SUBAGENT_MODEL_SELECTION, modelOps, ns?.revision)
-                                        .onFailure { failedMsg = it.message ?: "保存子智能体模型选择失败" }
+                                        .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_sub_models_failed) }
                                 }
-                                feedback = if (failedMsg == null) "已保存子 Agent 模型与并发设置" to true else failedMsg!! to false
+                                feedback = if (failedMsg == null) context.getString(R.string.agclio_dsh_engine_sub_saved) to true else failedMsg!! to false
                                 savingSection = null
                             }
                         }
@@ -356,8 +356,8 @@ fun DshEngineSettingsPage(
                                 savingSection = "shell"
                                 feedback = null
                                 applyMutation(targetNs.ns, ops, targetNs.revision)
-                                    .onSuccess { feedback = "已保存终端执行器设置" to true }
-                                    .onFailure { feedback = (it.message ?: "保存终端执行器设置失败") to false }
+                                    .onSuccess { feedback = context.getString(R.string.agclio_dsh_engine_shell_saved) to true }
+                                    .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_shell_failed)) to false }
                                 savingSection = null
                             }
                         }
@@ -371,8 +371,8 @@ fun DshEngineSettingsPage(
                                 savingSection = "agent-loop"
                                 feedback = null
                                 applyMutation(targetNs.ns, ops, targetNs.revision)
-                                    .onSuccess { feedback = "已保存 Agent 循环并发设置" to true }
-                                    .onFailure { feedback = (it.message ?: "保存 Agent 循环设置失败") to false }
+                                    .onSuccess { feedback = context.getString(R.string.agclio_dsh_engine_loop_saved) to true }
+                                    .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_loop_failed)) to false }
                                 savingSection = null
                             }
                         }
