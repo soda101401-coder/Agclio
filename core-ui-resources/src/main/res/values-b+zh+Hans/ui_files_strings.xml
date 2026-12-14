@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="explorer_places_recent">最近</string>
+    <string name="explorer_places_load_failed">无法加载位置</string>
+    <string name="explorer_places_empty">暂无位置</string>
     <string name="explorer_components_link">"链接"</string>
     <string name="explorer_components_more_for">"%1$s 的更多内容"</string>
     <string name="explorer_components_places">"位置"</string>

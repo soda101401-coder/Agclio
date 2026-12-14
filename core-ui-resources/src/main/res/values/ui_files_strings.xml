@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="explorer_places_recent">Recent folders</string>
+    <string name="explorer_places_load_failed">Could not load places</string>
+    <string name="explorer_places_empty">No places yet</string>
     <string name="explorer_components_link">"Link"</string>
     <string name="explorer_components_more_for">"More for %1$s"</string>
     <string name="explorer_components_places">"Places"</string>

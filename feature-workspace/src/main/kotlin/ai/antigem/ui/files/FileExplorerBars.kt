@@ -1255,11 +1255,6 @@ internal fun FileExplorerFloatingBottomDock(
                                     }
                                     FileDockPage.PROJECTS -> {
                                         state.dockPage = FileDockPage.PROJECTS
-                                        if (state.roots.isEmpty()) {
-                                            state.scope.launch {
-                                                state.roots = state.src().roots().second
-                                            }
-                                        }
                                     }
                                 }
                             },

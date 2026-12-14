@@ -6,6 +6,9 @@ import ai.antigem.data.files.ExplorerRoot
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.bounceWhenNotScrollable
 import ai.antigem.ui.components.rememberBouncyOverscrollEffect
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -23,13 +26,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
@@ -45,7 +53,10 @@ internal fun FileExplorerProjectsPage(
     onOpenPath: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val roots: List<ExplorerRoot> = state.roots
+    var places by remember(state.side) { mutableStateOf<Pair<String, List<ExplorerRoot>>?>(null) }
+    var retry by remember(state.side) { mutableIntStateOf(0) }
+    val roots = places?.second.orEmpty()
+    val failed = places?.let { (home, entries) -> home.isBlank() && entries.isEmpty() } == true
     val projects = state.projects
     val recent = remember(roots, projects, state.path) {
         ExplorerPrefs.recentFolders().filter { r ->
@@ -63,15 +74,19 @@ internal fun FileExplorerProjectsPage(
             .collect { state.contentScrolled = it }
     }
 
-    LaunchedEffect(state.side) {
-        if (state.roots.isEmpty()) {
-            state.roots = state.src().roots().second
+    LaunchedEffect(state.side, retry) {
+        places = try {
+            state.src().roots()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            "" to emptyList()
         }
     }
 
     Box(modifier.fillMaxSize()) {
         DsMorphingContent(
-            targetState = roots.isEmpty() && projects.isEmpty() && recent.isEmpty(),
+            targetState = places == null && projects.isEmpty() && recent.isEmpty(),
             modifier = Modifier.fillMaxSize(),
             label = "file_explorer_projects_page_state"
         ) { loadingPlaces ->
@@ -99,6 +114,26 @@ internal fun FileExplorerProjectsPage(
                     ),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    if (failed) {
+                        item(key = "places_error") {
+                            DsHintBanner(
+                                text = stringResource(R.string.explorer_places_load_failed),
+                                tone = DsStatusTone.DANGER,
+                                actionLabel = stringResource(R.string.shared_tools_retry),
+                                onAction = {
+                                    places = null
+                                    retry++
+                                }
+                            )
+                        }
+                    } else if (places != null && roots.isEmpty() && projects.isEmpty() && recent.isEmpty()) {
+                        item(key = "places_empty") {
+                            DsEmptyState(
+                                icon = DsRoundedIcons.Folder,
+                                title = stringResource(R.string.explorer_places_empty)
+                            )
+                        }
+                    }
                     if (projects.isNotEmpty()) {
                         item(key = "section_projects") {
                             SectionLabel(stringResource(R.string.agy_cloud_ui_projects))
@@ -129,7 +164,7 @@ internal fun FileExplorerProjectsPage(
                     }
                     if (recent.isNotEmpty()) {
                         item(key = "section_recent") {
-                            SectionLabel("最近")
+                            SectionLabel(stringResource(R.string.explorer_places_recent))
                         }
                         items(recent, key = { "h_$it" }) { p ->
                             PlaceRow(

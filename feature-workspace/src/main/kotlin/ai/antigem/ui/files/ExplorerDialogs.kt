@@ -121,7 +121,7 @@ internal fun PlacesSheet(
                         }
                         val rec = recent.filter { r -> roots.none { it.path == r } && projects.none { it.path == r } }
                         if (rec.isNotEmpty()) {
-                            item { SectionLabel("最近") }
+                            item { SectionLabel(stringResource(R.string.explorer_places_recent)) }
                             items(rec, key = { "h$it" }) { p ->
                                 PlaceRow(DsRoundedIcons.History, p.trimEnd('/').substringAfterLast('/').ifBlank { p }, p, currentPath == p) { onPick(p) }
                             }
