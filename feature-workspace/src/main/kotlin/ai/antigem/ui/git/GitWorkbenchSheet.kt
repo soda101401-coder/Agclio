@@ -76,12 +76,15 @@ private enum class GitWorkbenchTab { CHANGES, WORKTREES }
 @Composable
 fun GitWorkbenchSheet(
     workspacePath: String,
+    openWorktreesInitially: Boolean = false,
     onSelectWorkspace: ((path: String, name: String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var activeTab by remember { mutableStateOf(GitWorkbenchTab.CHANGES) }
+    var activeTab by remember(openWorktreesInitially) {
+        mutableStateOf(if (openWorktreesInitially) GitWorkbenchTab.WORKTREES else GitWorkbenchTab.CHANGES)
+    }
     var snapshot by remember { mutableStateOf<GitRepoSnapshot?>(null) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }

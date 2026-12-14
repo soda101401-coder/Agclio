@@ -409,10 +409,6 @@ fun ProjectPickerContent(
                 )
             }
         }
-        if (!editable) {
-            Text(stringResource(R.string.workspace_picker_bound), style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-        }
         val listedProjects = if (activeProject != null && projects.none { it.path == activeProject.path })
             listOf(activeProject) + projects else projects
         LazyColumn(
@@ -425,7 +421,7 @@ fun ProjectPickerContent(
             }
             if (listedProjects.isNotEmpty()) item(key = "local_header") {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     DsSectionHeader(
@@ -436,9 +432,11 @@ fun ProjectPickerContent(
             }
             itemsIndexed(listedProjects, key = { _, project -> project.path }) { index, project ->
                 val projectInstructionsLabel = stringResource(R.string.project_context_title)
+                val displayName = project.name.ifBlank { File(project.path).name.ifBlank { project.path } }
+                val compactPath = project.path.takeIf { it.isNotBlank() && it != displayName }
                 WorkspacePickerRow(
-                    title = project.name.ifBlank { File(project.path).name.ifBlank { project.path } },
-                    description = null, icon = DsRoundedIcons.Folder,
+                    title = displayName,
+                    description = compactPath, icon = DsRoundedIcons.Folder,
                     selected = !cloudSelected && activeProject?.path == project.path,
                     index = index, count = listedProjects.size, enabled = true,
                     onMoreClick = onOpenProjectInstructions?.let { open ->
@@ -467,69 +465,44 @@ fun ProjectPickerContent(
                 }
             }
         }
+        if (!editable) {
+            Text(
+                stringResource(R.string.workspace_picker_bound),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
         if (addActions.isNotEmpty() || onManageWorkspaces != null) {
             DsHairlineDivider(Modifier.padding(vertical = 4.dp))
-            when {
-                addActions.size > 1 -> {
-                    DsActionItem(
-                        text = {
-                            Text(
-                                text = stringResource(R.string.workspace_picker_add),
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        leadingIcon = { Icon(DsRoundedIcons.Add, null, tint = colors.onSurfaceVariant) },
-                        trailingIcon = {
-                            Icon(
-                                DsRoundedIcons.Right,
-                                contentDescription = null,
-                                modifier = Modifier.size(AgclioDesign.iconSizes.md),
-                                tint = colors.onSurfaceVariant
-                            )
-                        },
-                        onClick = { showAddSubmenu = true }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (addActions.size > 1) {
+                    ai.antigem.ui.designsystem.DsButton(
+                        text = stringResource(R.string.workspace_picker_add),
+                        kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
+                        onClick = { showAddSubmenu = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else if (addActions.size == 1) {
+                    val (_, label, action) = addActions.first()
+                    ai.antigem.ui.designsystem.DsButton(
+                        text = label.removeSuffix("…"),
+                        kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
+                        onClick = { onDismiss(); action() },
+                        modifier = Modifier.weight(1f),
                     )
                 }
-                addActions.size == 1 -> {
-                    val (icon, label, action) = addActions.first()
-                    DsActionItem(
-                        text = {
-                            Text(
-                                text = label,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        leadingIcon = { Icon(icon, null, tint = colors.onSurfaceVariant) },
-                        onClick = { onDismiss(); action() }
+                onManageWorkspaces?.let { manage ->
+                    ai.antigem.ui.designsystem.DsButton(
+                        text = manageLabel,
+                        kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
+                        onClick = { onDismiss(); manage() },
+                        modifier = Modifier.weight(1f),
                     )
                 }
-            }
-            onManageWorkspaces?.let { manage ->
-                DsActionItem(
-                    text = {
-                        Text(
-                            text = "$manageLabel…",
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = { Icon(DsRoundedIcons.Settings, null, tint = colors.onSurfaceVariant) },
-                    trailingIcon = {
-                        Icon(
-                            DsRoundedIcons.Right,
-                            contentDescription = null,
-                            modifier = Modifier.size(AgclioDesign.iconSizes.md),
-                            tint = colors.onSurfaceVariant
-                        )
-                    },
-                    onClick = { onDismiss(); manage() }
-                )
             }
         }
             }

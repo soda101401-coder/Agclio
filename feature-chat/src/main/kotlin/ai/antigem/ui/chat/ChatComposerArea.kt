@@ -374,6 +374,12 @@ internal fun ChatComposerArea(
         } else null,
         workspaceAction = if (showBottomWorkspace) {
             {
+                val activeLocalWsPath = state.currentConv
+                    ?.takeIf { !it.isCloud && !it.paseo }
+                    ?.workspaceUri
+                    ?.removePrefix("file://")
+                    ?.takeIf { it.startsWith("/") }
+                    ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.takeIf { it.startsWith("/") }
                 ChatComposerWorkspaceControl(
                     workspaceExpanded = workspaceExpanded,
                     workspaceRuntimeTab = workspaceRuntimeTab,
@@ -382,12 +388,16 @@ internal fun ChatComposerArea(
                     showLocalRuntime = showLocalRuntime,
                     workspaceRuntimeId = workspaceRuntimeId,
                     bottomWorkspaceName = bottomWorkspaceName,
+                    activeLocalWorkspacePath = activeLocalWsPath,
                     panelWidth = panelWidth,
                     panelHeight = panelHeight,
                     onExpandedChange = { workspaceExpanded = it },
                     onRuntimeTabChange = { workspaceRuntimeTab = it },
                     onAnchorChange = { workspaceAnchor = it },
                     onOpenTerminal = callbacks.onOpenTerminal,
+                    onSelectWorktree = { path, name ->
+                        viewModel.selectChatWorkspace(ai.antigem.data.daemon.ProjectItem(name, path))
+                    },
                     workspacePicker = workspacePicker,
                 )
             }

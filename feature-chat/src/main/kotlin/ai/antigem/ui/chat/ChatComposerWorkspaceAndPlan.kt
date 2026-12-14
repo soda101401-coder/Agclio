@@ -130,6 +130,8 @@ internal fun ChatComposerExecutionPlanSlot(
     }
 }
 
+internal enum class WorkspacePopoverTab { PROJECTS, GIT, RUNTIME }
+
 @Composable
 internal fun ChatComposerWorkspaceControl(
     workspaceExpanded: Boolean,
@@ -139,12 +141,14 @@ internal fun ChatComposerWorkspaceControl(
     showLocalRuntime: Boolean,
     workspaceRuntimeId: String?,
     bottomWorkspaceName: String,
+    activeLocalWorkspacePath: String? = null,
     panelWidth: Dp,
     panelHeight: Dp,
     onExpandedChange: (Boolean) -> Unit,
     onRuntimeTabChange: (Boolean) -> Unit,
     onAnchorChange: (IntRect?) -> Unit,
     onOpenTerminal: () -> Unit,
+    onSelectWorktree: ((path: String, name: String) -> Unit)? = null,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -152,6 +156,15 @@ internal fun ChatComposerWorkspaceControl(
     var dotBounds by remember { mutableStateOf<IntRect?>(null) }
     var nameBounds by remember { mutableStateOf<IntRect?>(null) }
     var openedFromDot by remember { mutableStateOf(false) }
+    val showGitTab = showLocalRuntime && !activeLocalWorkspacePath.isNullOrBlank()
+    var activeTab by remember(workspaceRuntimeTab, showGitTab) {
+        mutableStateOf(
+            when {
+                workspaceRuntimeTab -> WorkspacePopoverTab.RUNTIME
+                else -> WorkspacePopoverTab.PROJECTS
+            }
+        )
+    }
     val workspaceDotInteraction = remember { MutableInteractionSource() }
     val workspaceNameInteraction = remember { MutableInteractionSource() }
     val dotPressed by workspaceDotInteraction.collectIsPressedAsState()
@@ -270,20 +283,23 @@ internal fun ChatComposerWorkspaceControl(
                         backdrop = true
                     ) {
                         if (showLocalRuntime) {
+                            val tabs = remember(showGitTab) {
+                                buildList {
+                                    add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.PROJECTS, "项目"))
+                                    if (showGitTab) {
+                                        add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.GIT, "Git"))
+                                    }
+                                    add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.RUNTIME, "环境"))
+                                }
+                            }
                             Column {
                                 ai.antigem.ui.designsystem.DsSlidingSelector(
-                                    options = listOf(
-                                        ai.antigem.ui.designsystem.DsSegmentOption(
-                                            false,
-                                            stringResource(R.string.agy_cloud_ui_projects)
-                                        ),
-                                        ai.antigem.ui.designsystem.DsSegmentOption(
-                                            true,
-                                            stringResource(R.string.workspace_runtime_tab)
-                                        )
-                                    ),
-                                    selected = workspaceRuntimeTab,
-                                    onSelect = onRuntimeTabChange,
+                                    options = tabs,
+                                    selected = activeTab,
+                                    onSelect = { chosen ->
+                                        activeTab = chosen
+                                        onRuntimeTabChange(chosen == WorkspacePopoverTab.RUNTIME)
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(8.dp),
@@ -293,18 +309,36 @@ internal fun ChatComposerWorkspaceControl(
                                 )
                                 Box(Modifier.weight(1f, fill = false)) {
                                     DsSegmentedContent(
-                                        selected = workspaceRuntimeTab,
-                                        indexOf = { if (it) 1 else 0 },
+                                        selected = activeTab,
+                                        indexOf = { tab -> tabs.indexOfFirst { it.value == tab }.coerceAtLeast(0) },
                                         modifier = Modifier.fillMaxWidth(),
                                         label = "workspace_panel_tab"
-                                    ) { isRuntimeTab ->
-                                        if (isRuntimeTab) {
-                                            WorkspaceRuntimePanel(workspaceRuntimeId) {
-                                                onExpandedChange(false)
-                                                onOpenTerminal()
+                                    ) { currentTab ->
+                                        when (currentTab) {
+                                            WorkspacePopoverTab.RUNTIME -> {
+                                                WorkspaceRuntimePanel(workspaceRuntimeId) {
+                                                    onExpandedChange(false)
+                                                    onOpenTerminal()
+                                                }
                                             }
-                                        } else {
-                                            workspacePicker { onExpandedChange(false) }
+                                            WorkspacePopoverTab.GIT -> {
+                                                val gitPath = activeLocalWorkspacePath.orEmpty()
+                                                WorkspaceGitTabPanel(
+                                                    workspacePath = gitPath,
+                                                    onSelectWorktree = { path, name ->
+                                                        onExpandedChange(false)
+                                                        onSelectWorktree?.invoke(path, name)
+                                                    },
+                                                    onOpenWorkbench = { openWorktrees ->
+                                                        onExpandedChange(false)
+                                                        ChatGitWorkbenchState.openWorktrees = openWorktrees
+                                                        ChatGitWorkbenchState.activePath = gitPath
+                                                    },
+                                                )
+                                            }
+                                            WorkspacePopoverTab.PROJECTS -> {
+                                                workspacePicker { onExpandedChange(false) }
+                                            }
                                         }
                                     }
                                 }

@@ -65,13 +65,16 @@ internal fun WorkspaceRuntimeDot(
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
-        modifier.size(32.dp).clip(CircleShape)
+        modifier
+            .height(32.dp)
+            .clip(CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClickLabel = label,
                 onClick = onClick
             )
+            .padding(start = 10.dp, end = 5.dp)
             .semantics { contentDescription = label }
             .graphicsLayer { alpha = if (pressed) 0.68f else 1f },
         contentAlignment = Alignment.Center

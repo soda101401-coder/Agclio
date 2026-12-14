@@ -400,6 +400,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     ChatGitWorkbenchState.activePath?.let { path ->
         ai.antigem.ui.git.GitWorkbenchSheet(
             workspacePath = path,
+            openWorktreesInitially = ChatGitWorkbenchState.openWorktrees,
             onSelectWorkspace = { targetPath, targetName ->
                 viewModel.selectChatWorkspace(ProjectItem(targetName, targetPath))
                 ChatGitWorkbenchState.activePath = null
@@ -611,6 +612,7 @@ private fun ChatPreviewDialogs(
 
 internal object ChatGitWorkbenchState {
     var activePath by mutableStateOf<String?>(null)
+    var openWorktrees by mutableStateOf(false)
 }
 
 /** One workspace selection path shared by the inline composer and other entry points. */
@@ -722,7 +724,8 @@ internal fun ChatWorkspacePicker(
     val openProjectInstructions: (ProjectItem) -> Unit = { project ->
         project.path.takeIf { it.isNotBlank() }?.let(onOpenProjectInstructions)
     }
-    val activeLocalGitPath = activeProj?.path?.takeIf { it.isNotBlank() && !anyCloudSelected && !AuthPreferences.currentRemoteMode }
+    val activeLocalGitPath = if (inline) null
+        else activeProj?.path?.takeIf { it.isNotBlank() && !anyCloudSelected && !AuthPreferences.currentRemoteMode }
     val combinedExtraSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? =
         if (cloudPickerSection == null && activeLocalGitPath == null) null
         else fun androidx.compose.foundation.lazy.LazyListScope.() {
