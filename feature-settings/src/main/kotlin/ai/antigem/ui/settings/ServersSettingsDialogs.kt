@@ -91,7 +91,7 @@ internal fun ServersProfileMenuSubPage(
         onBack = onBack
     ) {
         if (list.isEmpty()) {
-            DsEmptyState(icon = DsRoundedIcons.Folder, title = "暂无配置")
+            DsEmptyState(icon = DsRoundedIcons.Folder, title = stringResource(R.string.runtime_profiles_empty))
         } else {
             DsSettingsGroup(list.size, containerColor = cardBg) { index ->
                 val o = list[index]

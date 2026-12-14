@@ -430,7 +430,7 @@ internal fun ServersSubScreen(
                 add(RuntimePage.PATHS)
             }
         }
-        DsSectionHeader(if (remote) "远程连接与服务" else "本地环境与服务")
+        DsSectionHeader(stringResource(if (remote) R.string.runtime_remote_services else R.string.runtime_local_services))
         DsSettingsGroup(servicePages.size + if (hasAllFilesRow) 1 else 0, containerColor = cardBg) { index ->
             if (index == servicePages.size && hasAllFilesRow) {
                 DsSettingsRow(

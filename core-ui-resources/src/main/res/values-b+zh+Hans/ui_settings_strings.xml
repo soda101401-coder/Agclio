@@ -425,6 +425,9 @@
     <string name="agclio_ui_glow_cyan">青色</string>
     <string name="agclio_ui_glow_multi">彩色</string>
     <string name="agclio_ui_runtime_profiles">配置文件</string>
+    <string name="runtime_remote_services">远程连接与服务</string>
+    <string name="runtime_local_services">本地环境与服务</string>
+    <string name="runtime_profiles_empty">暂无配置</string>
     <string name="agclio_ui_saved_profiles">已保存配置</string>
     <string name="agclio_ui_runtime_server">服务器</string>
     <string name="agclio_ui_runtime_server_detail">直接连接</string>
