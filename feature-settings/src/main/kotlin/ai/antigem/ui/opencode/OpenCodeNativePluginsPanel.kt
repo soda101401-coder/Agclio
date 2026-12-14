@@ -23,6 +23,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ai.antigem.ui.settings.SettingsSection
 
+internal enum class OpenCodePluginLoadStatus { LOADED, FAILED, UNCONFIRMED }
+
+internal fun openCodePluginLoadStatus(state: String): OpenCodePluginLoadStatus = when (state) {
+    "active" -> OpenCodePluginLoadStatus.LOADED
+    "failed" -> OpenCodePluginLoadStatus.FAILED
+    else -> OpenCodePluginLoadStatus.UNCONFIRMED
+}
+
 /** OpenCode owns the plugin runtime; shared Skills remain a separate inventory. */
 @Composable
 internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
@@ -69,7 +77,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
     }
     SettingsSection(
         title = "OpenCode 原生插件",
-        footer = "此处显示 OpenCode 自身加载的插件。共享 Skills 仍在下方管理。桌面 GUI 插件不会在 Android 执行。"
+        footer = "此处只显示当前工作区返回的已启用插件及其加载状态，未列出不等于已卸载。停用或移除请在插件所属的 OpenCode 配置中处理。桌面 GUI 插件不会在 Android 执行。"
     ) {
         val actionRows = buildList {
             if (canInstall) add(Triple("添加 npm 插件", DsRoundedIcons.Add, { pluginSpec = ""; showAddPlugin = true }))
@@ -92,10 +100,10 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                 Text(dir, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        if (busy) DsLoadingRow(label = "正在与 OpenCode 同步插件…")
+        if (busy) DsLoadingRow(label = "正在读取 OpenCode 插件状态…")
         val items = inventory?.entries
         if (!busy && items?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Extensions,
-            title = "当前没有原生插件", kind = DsEmptyStateKind.INLINE)
+            title = "此工作区未返回已启用的 OpenCode 插件", kind = DsEmptyStateKind.INLINE)
         items.orEmpty().forEachIndexed { index, plugin ->
             if (index > 0) DsHairlineDivider()
             val pluginTitle = plugin.id ?: plugin.target ?: plugin.path ?: plugin.sourceType
@@ -115,20 +123,18 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                         "sdk" -> "SDK"
                         else -> plugin.sourceType
                     }
-                    val status = when {
-                        plugin.updating -> "更新中"
-                        plugin.state == "failed" -> "加载失败"
+                    val updates = when {
+                        plugin.updating -> "正在更新包"
                         plugin.outdated -> "有可用更新"
-                        plugin.state == "active" -> "已加载"
-                        else -> plugin.state
+                        else -> null
                     }
-                    Text(listOfNotNull(source, plugin.version).joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
-                    DsStatusPill(label = status, tone = when {
-                        plugin.state == "failed" -> DsStatusTone.DANGER
-                        plugin.outdated -> DsStatusTone.WARNING
-                        plugin.state == "active" && !plugin.updating -> DsStatusTone.SUCCESS
-                        else -> DsStatusTone.NEUTRAL
-                    })
+                    Text(listOfNotNull(source, plugin.version, updates).joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
+                    val (label, tone) = when (openCodePluginLoadStatus(plugin.state)) {
+                        OpenCodePluginLoadStatus.LOADED -> "服务端已加载" to DsStatusTone.SUCCESS
+                        OpenCodePluginLoadStatus.FAILED -> "加载失败" to DsStatusTone.DANGER
+                        OpenCodePluginLoadStatus.UNCONFIRMED -> "未确认加载" to DsStatusTone.NEUTRAL
+                    }
+                    DsStatusPill(label = label, tone = tone)
                     if (plugin.features.isNotEmpty()) Text(plugin.features.joinToString(" · "),
                         style = AgclioDesign.typography.rowSubtitle)
                     plugin.failure?.let {
@@ -149,7 +155,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
             trimmed.matches(Regex("^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*(@[A-Za-z0-9._^~-]+)?$"))
         DsConfirmDialog(
             title = "添加 OpenCode npm 插件",
-            message = "将通过 opencode plugin add 安装并写入当前工作区插件配置。第三方插件可执行代码，请先确认来源可信。",
+            message = "将调用本机 OpenCode 的 plugin add。配置位置由 CLI 决定，可能写入全局配置并影响其他工作区。第三方插件可执行代码，请先确认来源可信。",
             confirmLabel = "安装",
             dismissLabel = "取消",
             confirmEnabled = !busy && validSpec,
@@ -163,7 +169,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                         pageOperation.run {
                             backend.installNativePlugin(before, spec)
                                 .onSuccess {
-                                    AppToastHelper.showToast("已安装 OpenCode 插件：$spec", ChatToastType.SUCCESS)
+                                    AppToastHelper.showToast("OpenCode 已完成添加操作，正在读取当前工作区的加载状态。", ChatToastType.INFO)
                                 }
                                 .onFailure { e ->
                                     AppToastHelper.showToast(e.message ?: "安装插件失败。", ChatToastType.ERROR)
