@@ -45,6 +45,26 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import java.text.NumberFormat
 import java.util.Locale
 
+// Pick one source for counters, timing and payload. A supplement is not a turn boundary.
+internal fun latestTelemetryReply(conversationId: String?, messages: List<ChatMessage>): ChatMessage? {
+    if (conversationId.isNullOrBlank()) return null
+    val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
+    if (start < 0 || messages[start].conversationId != conversationId) return null
+    var latest: ChatMessage? = null
+    var turnId: String? = null
+    for (i in messages.lastIndex downTo start + 1) {
+        val reply = messages[i]
+        if (reply.conversationId != conversationId) return null
+        if (reply.role != MessageRole.ASSISTANT) continue
+        val id = reply.nativeTurnId?.takeIf { it.isNotBlank() } ?: reply.turnUsage?.turnId?.takeIf { it.isNotBlank() }
+        if (turnId != null && id != null && id != turnId) break
+        if (turnId == null) turnId = id
+        if (latest == null) latest = reply
+        if (reply.turnUsage != null || reply.tokenUsage != null || !reply.nativeReportedTokens.isNullOrEmpty()) return reply
+    }
+    return latest
+}
+
 private enum class TelemetryScopeTab {
     TURN,
     SESSION
@@ -90,13 +110,12 @@ fun ChatTelemetryContent(
     val cacheEfficiencyPct = cacheEfficiencyFraction?.let { (it * 100f).toInt() } ?: 0
 
     // Resolve single-turn view data (either focused reply or latest/active turn)
-    val latestAssistant = remember(messages) { messages.lastOrNull { it.role == MessageRole.ASSISTANT } }
-    val targetMessage = focusMessage ?: latestAssistant
-    val resolvedTurnStats: TurnUsageStats? = if (focusMessage != null) {
-        focusMessage.turnUsage ?: focusMessage.tokenUsage?.toTurnUsageStats(focusMessage)
-    } else {
-        activeTurnUsage ?: latestAssistant?.let { last ->
-            last.turnUsage ?: last.tokenUsage?.toTurnUsageStats(last)
+    val targetMessage = focusMessage ?: remember(conversation?.id, messages) {
+        latestTelemetryReply(conversation?.id, messages)
+    }
+    val resolvedTurnStats = targetMessage?.let { reply ->
+        reply.turnUsage ?: reply.tokenUsage?.toTurnUsageStats(reply) ?: activeTurnUsage?.takeIf {
+            focusMessage == null && it.turnId.isNotBlank() && it.turnId == (reply.nativeTurnId ?: reply.id)
         }
     }
     val turnNativeCounters = targetMessage?.nativeReportedTokens

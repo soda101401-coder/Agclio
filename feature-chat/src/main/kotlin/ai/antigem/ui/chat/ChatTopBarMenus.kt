@@ -10,7 +10,6 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
@@ -144,9 +143,6 @@ internal fun ChatTopBarSessionStatsSheet(
                             }
                         }
                     }
-                },
-                activeTurnUsage = remember(messages) {
-                    messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
                 }
             )
         }
