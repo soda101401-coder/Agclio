@@ -3,8 +3,7 @@ package ai.antigem.ui.files
 import ai.antigem.core.resources.R
 import ai.antigem.data.files.ExplorerPrefs
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.components.bounceWhenNotScrollable
-import ai.antigem.ui.components.rememberBouncyOverscrollEffect
+import ai.antigem.ui.components.rememberBouncyLazyScroll
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -55,7 +54,7 @@ internal fun FileExplorerProjectsPage(
         }
     }
     val listState = rememberLazyListState()
-    val listBounce = rememberBouncyOverscrollEffect()
+    val listBounce = rememberBouncyLazyScroll(listState)
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val listBottomPadding = maxOf(bottomOverlayPadding, navBottom) + 16.dp
 
@@ -83,10 +82,11 @@ internal fun FileExplorerProjectsPage(
             } else {
                 LazyColumn(
                     state = listState,
-                    overscrollEffect = listBounce,
+                    overscrollEffect = listBounce.overscrollEffect,
+                    userScrollEnabled = listBounce.userScrollEnabled,
                     modifier = Modifier
                         .fillMaxSize()
-                        .bounceWhenNotScrollable(listBounce),
+                        .then(listBounce.modifier),
                     contentPadding = PaddingValues(
                         start = AgclioDesign.spacing.md,
                         end = AgclioDesign.spacing.md,

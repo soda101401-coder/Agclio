@@ -81,7 +81,7 @@ internal fun CodexChatBackend.startNewChatImpl() {
 internal fun CodexChatBackend.setWorkspaceOfNewChatImpl(path: String) {
     val conv = store.currentConversation.value ?: return
     if (conv.agent != AgentKind.CODEX || conv.id in created) return
-    store.currentConversation.value = conv.withDraftWorkspace(path).copy(isCloud = false, cloudProjectId = null)
+    store.currentConversation.value = conv.withDraftWorkspace(path).copy(cloudProjectId = null)
 }
 
 internal fun CodexChatBackend.setNewChatCloudEnvImpl(envId: String) {
@@ -90,7 +90,6 @@ internal fun CodexChatBackend.setNewChatCloudEnvImpl(envId: String) {
     store.currentConversation.value = conv.copy(
         workspaceUri = "",
         workingDirectory = null,
-        isCloud = true,
         cloudProjectId = envId.trim()
     )
 }

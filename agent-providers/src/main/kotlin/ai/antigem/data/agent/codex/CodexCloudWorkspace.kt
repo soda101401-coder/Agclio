@@ -159,7 +159,7 @@ object CodexCloudWorkspace {
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
             prompt.lines().firstOrNull { it.isNotBlank() }?.trim()?.take(40) ?: "Codex Cloud"
         } else conv.title
-        val updatedConv = conv.copy(title = title, updatedAt = now, modelId = modelId, isCloud = true)
+        val updatedConv = conv.copy(title = title, updatedAt = now, modelId = modelId)
         backend.store.currentConversation.value = updatedConv
         backend._conversations.update { list ->
             listOf(updatedConv) + list.filterNot { it.id == convId }
