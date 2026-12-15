@@ -1,6 +1,10 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.chatContentColors
+import ai.antigem.ui.designsystem.DsIconKind
+import androidx.compose.foundation.shape.CircleShape
+import kotlinx.coroutines.delay
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -600,12 +604,64 @@ fun MarkdownTableView(
             finalWidths.fold(0.dp) { acc, dp -> acc + dp } + gridWidth * (numCols - 1).coerceAtLeast(0).toFloat()
         }
 
+        val tableContext = LocalContext.current
+        var tableCopied by remember(table) { mutableStateOf(false) }
+        LaunchedEffect(tableCopied) {
+            if (tableCopied) {
+                delay(1800)
+                tableCopied = false
+            }
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (style == ChatStyle.MINIMAL) 0f else 0.14f)
         ) {
             val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
 
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.35f else 0.42f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${normalizedRows.size} × $numCols",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                copyTableToClipboard(tableContext, table, label = "Table")
+                                tableCopied = true
+                                AppToastHelper.showToast(
+                                    tableContext.getString(R.string.code_block_copied),
+                                    ChatToastType.SUCCESS
+                                )
+                            }
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (tableCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
+                            contentDescription = stringResource(R.string.copy_text),
+                            tint = if (tableCopied) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = stringResource(if (tableCopied) R.string.code_block_copied else R.string.copy_text),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = if (tableCopied) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                DsHairlineDivider(color = dividerColor)
             Column(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
@@ -717,6 +773,7 @@ fun MarkdownTableView(
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     }
                 }
+            }
             }
         }
     }

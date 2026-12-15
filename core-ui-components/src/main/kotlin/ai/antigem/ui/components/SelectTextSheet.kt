@@ -6,9 +6,6 @@ import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.ui.res.stringResource
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -54,8 +51,11 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
                     copyLabel = stringResource(R.string.full_prompt_dialog_copy_all),
                     onBack = onDismiss,
                     onCopy = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Copied Response", content))
+                        if (markdown) {
+                            copyPlainTextToClipboard(context, content, label = "Markdown")
+                        } else {
+                            copyReadingMarkdownToClipboard(context, content, label = "Copied Response")
+                        }
                         AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_response), ChatToastType.SUCCESS)
                     }
                 )

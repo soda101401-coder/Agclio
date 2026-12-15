@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -462,15 +461,6 @@ internal fun ChatTimeline(
                                                         onSkipChoices = if (isTool) { { toolCall, responses -> viewModel.skipUserChoices(toolCall, feedItem.messageId, responses) } } else null
                                                     )
                                                 }
-                                                // Text is selectable per block: each list item has its own selection container, so a
-                                                // selection never outlives the item when it scrolls away (one container spanning many
-                                                // items crashed). Interactive blocks (tool cards, web views, media) keep their own gestures.
-                                                val selectable = when (feedItem.block) {
-                                                    is MarkdownBlock.Paragraph, is MarkdownBlock.Header, is MarkdownBlock.Bullet,
-                                                    is MarkdownBlock.Numbered, is MarkdownBlock.Task, is MarkdownBlock.Blockquote,
-                                                    is MarkdownBlock.Alert, is MarkdownBlock.Table -> true
-                                                    else -> false
-                                                }
                                                 val replyStyle = ai.antigem.ui.components.LocalChatVisualStyle.current
                                                 val isProcess = isTool ||
                                                     isThought || feedItem.block is MarkdownBlock.AgentError
@@ -480,19 +470,12 @@ internal fun ChatTimeline(
                                                     ai.antigem.ui.components.LocalChatContentMuted provides isProcess,
                                                     ai.antigem.ui.components.LocalDiagnosticActionsInFooter provides (feedItem.messageId in diagnosticFooterIds)
                                                 ) {
-                                                    val quote = when (val block = feedItem.block) {
-                                                        is MarkdownBlock.Paragraph -> block.text
-                                                        is MarkdownBlock.Header -> block.text
-                                                        is MarkdownBlock.Bullet -> block.text
-                                                        is MarkdownBlock.Numbered -> block.text
-                                                        is MarkdownBlock.Blockquote -> block.text
-                                                        else -> null
-                                                    }
-                                                    if (!isReadOnlyChat && !quote.isNullOrBlank()) {
-                                                        SwipeQuoteContent(quote, callbacks.onQuote) {
-                                                            SelectionContainer { blockView() }
-                                                        }
-                                                    } else if (selectable) SelectionContainer { blockView() } else blockView()
+                                                    ChatBlockCopyActions(
+                                                        item = feedItem,
+                                                        messages = messages,
+                                                        onQuote = if (isReadOnlyChat) null else callbacks.onQuote,
+                                                        content = blockView
+                                                    )
                                                 }
                                             }
                                         }

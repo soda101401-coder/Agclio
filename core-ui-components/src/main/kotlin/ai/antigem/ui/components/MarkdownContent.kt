@@ -1,6 +1,12 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.chatContentColors
+import ai.antigem.ui.designsystem.DsIconKind
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -71,6 +77,9 @@ sealed class MarkdownBlock {
     data class Blockquote(val text: String) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
     data class Code(val language: String, val code: String) : MarkdownBlock()
+    /** GPT-style copyable prose card (e.g. ```copy Title or ```draft) rendered in body typography with 1-tap copy. */
+    @androidx.compose.runtime.Immutable
+    data class CopyCard(val title: String? = null, val text: String) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
     data class Math(val latex: String, val isDisplay: Boolean = true) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
@@ -161,6 +170,9 @@ fun MarkdownBlockView(
         }
         is MarkdownBlock.Code -> {
             CodeBlock(code = block.code, language = block.language, modifier = modifier)
+        }
+        is MarkdownBlock.CopyCard -> {
+            CopyableProseCard(title = block.title, text = block.text, modifier = modifier)
         }
         is MarkdownBlock.Table -> {
             MarkdownTableView(table = block, modifier = modifier)
@@ -302,6 +314,14 @@ fun MarkdownBlockView(
         }
 
         is MarkdownBlock.Blockquote -> {
+            val quoteContext = LocalContext.current
+            var quoteCopied by remember(block.text) { mutableStateOf(false) }
+            LaunchedEffect(quoteCopied) {
+                if (quoteCopied) {
+                    delay(1800)
+                    quoteCopied = false
+                }
+            }
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
@@ -309,7 +329,10 @@ fun MarkdownBlockView(
                 shape = RoundedCornerShape(AgclioDesign.radii.sm),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = chatStyle?.quoteFill ?: 0.4f)
             ) {
-                Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                Row(
+                    modifier = Modifier.height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.Top
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
@@ -322,8 +345,32 @@ fun MarkdownBlockView(
                     Spacer(modifier = Modifier.width(10.dp))
                     FormattedInlineText(
                         text = block.text,
-                        modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 7.dp, horizontal = 4.dp)
                     )
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 4.dp, end = 4.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                copyReadingMarkdownToClipboard(quoteContext, block.text, label = "Quote")
+                                quoteCopied = true
+                                AppToastHelper.showToast(
+                                    quoteContext.getString(R.string.code_block_copied),
+                                    ChatToastType.SUCCESS
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (quoteCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
+                            contentDescription = stringResource(R.string.copy_text),
+                            tint = if (quoteCopied) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
         }
@@ -572,3 +619,110 @@ fun AgentErrorCard(
 
 /** Use the same session-scoped file reference resolver as clickable links.
  * Network URLs and content/data URIs retain their normal media handling. */
+
+
+/**
+ * GPT-style in-thread copyable prose card for drafts, emails, replies, and prompts.
+ * Renders in readable body typography instead of monospace code styling with 1-tap clean copy.
+ */
+@Composable
+fun CopyableProseCard(
+    title: String?,
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isDark = isAppInDarkTheme()
+    val scheme = MaterialTheme.colorScheme
+    var copied by remember(text) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+    val shape = RoundedCornerShape(AgclioDesign.radii.md)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        shape = shape,
+        color = scheme.onSurface.copy(alpha = if (isDark) 0.055f else 0.036f),
+        border = BorderStroke(
+            AgclioDesign.borders.hairline,
+            scheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.08f)
+        ),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(scheme.onSurface.copy(alpha = if (isDark) 0.035f else 0.025f))
+                    .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.copy_text),
+                    modifier = Modifier.weight(1f),
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Surface(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            copyReadingMarkdownToClipboard(context, text, label = title ?: "Draft")
+                            copied = true
+                            AppToastHelper.showToast(
+                                context.getString(R.string.code_block_copied),
+                                ChatToastType.SUCCESS
+                            )
+                        },
+                    shape = CircleShape,
+                    color = if (copied) QuotaGreen.copy(alpha = 0.14f) else scheme.surface.copy(alpha = if (isDark) 0.72f else 0.92f),
+                    border = BorderStroke(
+                        AgclioDesign.borders.hairline,
+                        if (copied) Color.Transparent else scheme.onSurface.copy(alpha = 0.08f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (copied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
+                            contentDescription = stringResource(R.string.copy_text),
+                            tint = if (copied) QuotaGreen else scheme.onSurface,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = stringResource(if (copied) R.string.code_block_copied else R.string.copy_text),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = if (copied) QuotaGreen else scheme.onSurface
+                        )
+                    }
+                }
+            }
+            DsHairlineDivider(color = scheme.onSurface.copy(alpha = 0.07f))
+            Text(
+                text = stripInlineMarkdownForReading(text),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.5.sp,
+                    lineHeight = 23.sp
+                ),
+                color = scheme.onSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 13.dp, vertical = 11.dp)
+            )
+        }
+    }
+}

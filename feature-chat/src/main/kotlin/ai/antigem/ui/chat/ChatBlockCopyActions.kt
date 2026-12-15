@@ -1,0 +1,102 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.core.resources.R
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.MarkdownBlock
+import ai.antigem.ui.components.SelectTextSheet
+import ai.antigem.ui.components.copyPlainTextToClipboard
+import ai.antigem.ui.components.copyReadingMarkdownToClipboard
+import ai.antigem.ui.components.responseTextForActions
+import ai.antigem.ui.components.stripInlineMarkdownForReading
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+
+/** Long-press applies to prose only. Tool, code and media cards own their gestures. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ChatBlockCopyActions(
+    item: ChatFeedItem.AssistantBlock,
+    messages: List<ChatMessage>,
+    onQuote: ((String) -> Unit)?,
+    content: @Composable () -> Unit
+) {
+    val markdown = when (val block = item.block) {
+        is MarkdownBlock.Paragraph -> block.text
+        is MarkdownBlock.Header -> block.text
+        is MarkdownBlock.Bullet -> block.text
+        is MarkdownBlock.Numbered -> block.text
+        is MarkdownBlock.Task -> block.text
+        is MarkdownBlock.Blockquote -> block.text
+        is MarkdownBlock.Alert -> block.text
+        else -> null
+    }
+    if (markdown.isNullOrBlank()) {
+        if (item.block is MarkdownBlock.Table) SelectionContainer { content() } else content()
+        return
+    }
+    val context = LocalContext.current
+    val quote = remember(markdown) { stripInlineMarkdownForReading(markdown) }
+    var showMenu by remember(item.key) { mutableStateOf(false) }
+    var showSelection by remember(item.key) { mutableStateOf(false) }
+    val interactive: @Composable () -> Unit = {
+        Box(
+            Modifier.fillMaxWidth().combinedClickable(
+                interactionSource = remember(item.key) { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+                onLongClick = { showMenu = true }
+            )
+        ) {
+            content()
+            DsAnchoredPopup(expanded = showMenu, onDismissRequest = { showMenu = false }, fitContent = true) {
+                BlockAction(stringResource(R.string.copy_text), DsRoundedIcons.Copy) {
+                    copyReadingMarkdownToClipboard(context, markdown, label = "Paragraph")
+                    AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                }
+                BlockAction(stringResource(R.string.message_bubble_select_text), DsRoundedIcons.SelectAll) {
+                    showSelection = true
+                }
+                if (onQuote != null) {
+                    BlockAction(stringResource(R.string.agclio_gesture_quote), DsRoundedIcons.Reply) { onQuote(quote) }
+                }
+                BlockAction("Markdown", DsRoundedIcons.Code) {
+                    copyPlainTextToClipboard(context, markdown, label = "Markdown")
+                    AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                }
+            }
+        }
+    }
+    if (onQuote != null) SwipeQuoteContent(quote, onQuote, interactive) else interactive()
+    if (showSelection) {
+        val fullReply = remember(item.messageId, messages, markdown) {
+            messages.firstOrNull { it.id == item.messageId }?.let { responseTextForActions(it) }
+                ?.takeIf { it.isNotBlank() } ?: markdown
+        }
+        SelectTextSheet(content = fullReply) { showSelection = false }
+    }
+}
+
+@Composable
+private fun BlockAction(label: String, icon: ImageVector, action: () -> Unit) {
+    DsActionItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(icon, contentDescription = null) },
+        onClick = action
+    )
+}

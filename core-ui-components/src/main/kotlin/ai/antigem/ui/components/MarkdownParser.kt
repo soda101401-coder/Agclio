@@ -421,7 +421,15 @@ fun parseMarkdownBlocks(
             } else if (lang.equals("interactive_ui", ignoreCase = true) || lang.equals("interactive_app", ignoreCase = true) || lang.equals("html_app", ignoreCase = true) || lang.equals("canvas_app", ignoreCase = true) || lang.equals("live_preview", ignoreCase = true) || lang.equals("html_preview", ignoreCase = true) || lang.equals("widget", ignoreCase = true) || lang.equals("ui", ignoreCase = true) || lang.equals("mini_app", ignoreCase = true)) {
                 addSpecial(MarkdownBlock.InteractiveUi(htmlCode = codeLines.joinToString("\n").trim(), complete = i < lines.size))
             } else {
-                addSpecial(MarkdownBlock.Code(language = lang, code = codeLines.joinToString("\n")))
+                val rawBody = codeLines.joinToString("\n")
+                val langToken = lang.substringBefore(' ').trim().lowercase()
+                val langTitle = lang.substringAfter(' ', "").trim().takeIf { it.isNotBlank() }
+                val isExplicitCopy = langToken == "copy" || langToken == "draft" || langToken == "prose"
+                if (isExplicitCopy && rawBody.isNotBlank()) {
+                    addSpecial(MarkdownBlock.CopyCard(title = langTitle, text = rawBody.trim()))
+                } else {
+                    addSpecial(MarkdownBlock.Code(language = lang, code = rawBody))
+                }
             }
             i++
             continue

@@ -269,6 +269,7 @@ internal fun MessageContentActionBar(
     text: String,
     modifier: Modifier = Modifier,
     showSelection: Boolean = false,
+    readingModeCopy: Boolean = false,
     quoteText: String? = null,
     copyLabel: Int = R.string.copy_text,
     copiedLabel: Int = R.string.code_block_copied,
@@ -282,8 +283,11 @@ internal fun MessageContentActionBar(
         horizontalArrangement = Arrangement.spacedBy(if (fillWidth) AgclioDesign.spacing.xs else 0.dp)) {
         if (text.isNotBlank()) {
             MessageActionIcon(DsIconKind.Copy.vector, stringResource(copyLabel)) {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Message", text))
+                if (readingModeCopy) {
+                    copyReadingMarkdownToClipboard(context, text, label = "Message")
+                } else {
+                    copyPlainTextToClipboard(context, text, label = "Message")
+                }
                 AppToastHelper.showToast(context.getString(copiedLabel), ChatToastType.SUCCESS)
             }
             if (showSelection) MessageActionIcon(DsIconKind.SelectAll.vector,
@@ -330,6 +334,7 @@ fun AssistantMessageFooter(
             bottom = AgclioDesign.spacing.xxs
         ),
         showSelection = diagnosticText == null,
+        readingModeCopy = diagnosticText == null,
         quoteText = diagnosticText,
         copyLabel = if (diagnosticText == null) R.string.message_bubble_copy_message else R.string.markdown_content_copy_error_details,
         copiedLabel = if (diagnosticText == null) R.string.message_bubble_copied_response else R.string.markdown_content_error_details_copied

@@ -118,6 +118,7 @@ object RenderBundle {
         }
         if (RenderComponent.CHEM in on) lines += "- mhchem in math: `\\ce{H2O}`, `\\pu{25 kJ/mol}`."
         if (RenderComponent.MERMAID in on) lines += "- mermaid ${RenderComponent.MERMAID.version}"
+        lines += "- copy card: wrap ready-to-copy drafts (emails, replies, prompts) in ```copy <title> for a 1-tap readable copy card."
         return buildString {
             append("## Chat formats (use fenced blocks for diagrams and UI)\n")
             append(lines.joinToString("\n"))
