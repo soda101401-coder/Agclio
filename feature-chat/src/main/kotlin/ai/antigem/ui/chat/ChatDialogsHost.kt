@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.runtime.collectAsState
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.domain.model.ChatMessage
@@ -97,8 +96,8 @@ internal fun PendingAgyLoginDialogsHost(
     onForwardLoginCallback: (String, (Result<String>) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
-    val pendingLoginUrl by agyBackend.pendingLoginUrl.collectAsState()
-    val agyLoginIssue by agyBackend.agyLoginIssue.collectAsState()
+    val pendingLoginUrl by agyBackend.pendingLoginUrl.collectAsStateWithLifecycle()
+    val agyLoginIssue by agyBackend.agyLoginIssue.collectAsStateWithLifecycle()
         if (pendingLoginUrl != null) {
             val targetUrl = pendingLoginUrl!!
             val remoteSignIn = AuthPreferences.currentRemoteMode
@@ -508,7 +507,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 /** Tool-stop state is only consumed by the confirmation dialog. */
 @Composable
 private fun TerminatedToolDialogHost(viewModel: ChatViewModel) {
-    val terminatedToolDialogState by viewModel.terminatedToolDialog.collectAsState()
+    val terminatedToolDialogState by viewModel.terminatedToolDialog.collectAsStateWithLifecycle()
     // Command Terminated Action Dialog (When user clicks Stop during command execution)
     terminatedToolDialogState?.let { (toolCall, msgId) ->
         var userFeedback by remember(toolCall.id) { mutableStateOf("") }
@@ -560,9 +559,9 @@ private fun ChatPreviewDialogs(
     fileLinkOpener: ai.antigem.ui.files.FileLinkOpener
 ) {
     val scope = rememberCoroutineScope()
-    val incomingMarkdownPreview by viewModel.incomingMarkdownPreview.collectAsState()
-    val sharedConversationPreview by viewModel.sharedConversationPreview.collectAsState()
-    val isSharedConversationLoading by viewModel.isSharedConversationLoading.collectAsState()
+    val incomingMarkdownPreview by viewModel.incomingMarkdownPreview.collectAsStateWithLifecycle()
+    val sharedConversationPreview by viewModel.sharedConversationPreview.collectAsStateWithLifecycle()
+    val isSharedConversationLoading by viewModel.isSharedConversationLoading.collectAsStateWithLifecycle()
     fun openMarkdownInIde(path: String, fallbackContent: String, dismiss: () -> Unit) {
         dismiss()
         scope.launch {
@@ -649,21 +648,21 @@ internal fun ChatWorkspacePicker(
 
     val agyWorkspace = !isPaseoChat && isAgyChat
     val chatCloudId = if (agyWorkspace) {
-        currentConv?.cloudProjectId ?: ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.collectAsState().value
+        currentConv?.cloudProjectId ?: ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.collectAsStateWithLifecycle().value
     } else null
     val cloudAvailable = agyWorkspace && cloudEnabled
-    val activeAgent = currentConv?.agent ?: viewModel.newChatAgent.collectAsState().value
+    val activeAgent = currentConv?.agent ?: viewModel.newChatAgent.collectAsStateWithLifecycle().value
     val nativeCodex = !isPaseoChat && currentConv?.acpProvider == null &&
         activeAgent == ai.antigem.domain.model.AgentKind.CODEX
     val nativeClaude = !isPaseoChat && currentConv?.acpProvider == null &&
         activeAgent == ai.antigem.domain.model.AgentKind.CLAUDE
-    val codexCloudEnvs by ai.antigem.data.agent.codex.CodexCloudWorkspace.savedEnvs.collectAsState()
+    val codexCloudEnvs by ai.antigem.data.agent.codex.CodexCloudWorkspace.savedEnvs.collectAsStateWithLifecycle()
     LaunchedEffect(nativeCodex) {
         if (nativeCodex) ai.antigem.data.agent.codex.CodexCloudWorkspace.load(pickerContext)
     }
     val codexCloudSelected = nativeCodex && currentConv?.isCloud == true
     val cloudError = if (cloudAvailable && !nativeCodex)
-        ai.antigem.data.agent.agy.AgyCloud.error.collectAsState().value else null
+        ai.antigem.data.agent.agy.AgyCloud.error.collectAsStateWithLifecycle().value else null
     val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = when {
         nativeCodex && !AuthPreferences.currentRemoteMode -> fun androidx.compose.foundation.lazy.LazyListScope.() {
             codexCloudSection(
@@ -701,7 +700,7 @@ internal fun ChatWorkspacePicker(
     val anyCloudSelected = chatCloudId != null || codexCloudSelected
     val isAcp = currentConv?.acpProvider != null
     val acpSession = currentConv?.id?.let { id ->
-        viewModel.acpBackend.sessions.collectAsState().value[id]
+        viewModel.acpBackend.sessions.collectAsStateWithLifecycle().value[id]
     }
     val editable = viewModel.canChangeChatWorkspace(currentConv)
     val allowNoWorkspace = !isAcp || acpSession?.transcript?.provider?.directory.isNullOrBlank()

@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
@@ -63,7 +64,7 @@ import ai.antigem.ui.designsystem.DsJoinedActionPair
 internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId: String,
     initialLiveChildId: String? = null, onOpenTasksTerminal: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val resources = LocalResources.current
-    val sessions by backend.sessions.collectAsState()
+    val sessions by backend.sessions.collectAsStateWithLifecycle()
     val session = sessions[conversationId]
     val isAgy = session?.transcript?.provider?.id == "agy" && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
     val liveChildren = session?.nativeChildren.orEmpty()

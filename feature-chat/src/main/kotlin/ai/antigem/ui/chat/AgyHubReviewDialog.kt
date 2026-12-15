@@ -12,13 +12,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
     val endpoint = AuthPreferences.currentHubUrl
-    val owner by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val owner by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
     var retryNonce by remember(conversationId, endpoint) { mutableIntStateOf(0) }
     var result by remember(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, retryNonce) {
         mutableStateOf<AgyTrajectoryReview.Snapshot?>(null)

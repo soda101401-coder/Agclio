@@ -28,11 +28,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Paseo-specific workspace and child task dialogs.
@@ -93,9 +93,9 @@ internal fun ChatPaseoDialogsHost(
     }
     val delegationParent = currentConv?.takeIf { it.id == delegateParentId && it.paseo }
     if (delegationParent != null) {
-        val paseoWorkspaces by paseoBackend.workspaces.collectAsState()
-        val paseoProviders by paseoBackend.providers.collectAsState()
-        val paseoProfiles by paseoBackend.profiles.collectAsState()
+        val paseoWorkspaces by paseoBackend.workspaces.collectAsStateWithLifecycle()
+        val paseoProviders by paseoBackend.providers.collectAsStateWithLifecycle()
+        val paseoProfiles by paseoBackend.profiles.collectAsStateWithLifecycle()
         PaseoChildTaskDialog(
             workspaces = paseoWorkspaces,
             providers = paseoProviders,
@@ -273,9 +273,9 @@ internal fun ChatModelSheetsHost(
             onDismiss = onDismissModelSelector
         )
     } else if (isPaseoChat && showModelSelector) {
-        val paseoProviders by paseoBackend.providers.collectAsState()
-        val paseoProfiles by paseoBackend.profiles.collectAsState()
-        val paseoConfig by paseoBackend.connectionConfig.collectAsState()
+        val paseoProviders by paseoBackend.providers.collectAsStateWithLifecycle()
+        val paseoProfiles by paseoBackend.profiles.collectAsStateWithLifecycle()
+        val paseoConfig by paseoBackend.connectionConfig.collectAsStateWithLifecycle()
         val paseoSelection = paseoConfig.selection
         val providerId = currentConv?.paseoProvider
         PaseoModelSelectorSheet(

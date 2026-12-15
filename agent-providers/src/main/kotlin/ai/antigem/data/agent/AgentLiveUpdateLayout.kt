@@ -26,6 +26,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.core.resources.AppleChatPalette
 import android.util.Log
 
+private val LIVE_UPDATE_NEWLINE_REGEX = Regex("[\\r\\n]+")
+
 /**
  * Approved single-run live card design: 654 x 164 reference units.
  * Horizontal slots: 29 + 106 + 30 + 348 + 22 + 90 + 29.
@@ -48,7 +50,7 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
 
     private fun fit(text: String, width: Float, bold: Boolean): String {
         paint.typeface = if (bold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
-        val singleLine = text.replace(Regex("[\\r\\n]+"), " ")
+        val singleLine = text.replace(LIVE_UPDATE_NEWLINE_REGEX, " ")
         return TextUtils.ellipsize(singleLine, paint, width.coerceAtLeast(1f), TextUtils.TruncateAt.END).toString()
     }
 

@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -26,7 +27,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit) {
     val endpoint = AuthPreferences.currentHubUrl
-    val owner by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val owner by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
     key(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision) {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
