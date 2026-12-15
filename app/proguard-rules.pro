@@ -16,7 +16,7 @@
 -keepnames class kotlinx.serialization.PolymorphicSerializer
 -keepclassmembers class * {
     @kotlinx.serialization.SerialName <fields>;
-    @kotlinx.serializable <fields>;
+    @kotlinx.serialization.Serializable <fields>;
 }
 
 # OkHttp & Okio
@@ -46,7 +46,7 @@
 
 # Commons Compress & XZ
 -dontwarn org.apache.commons.compress.**
--dontwarn org.tukaani.zz.**
+-dontwarn org.tukaani.xz.**
 -keep class org.apache.commons.compress.** { *; }
 -keep class org.tukaani.xz.** { *; }
 

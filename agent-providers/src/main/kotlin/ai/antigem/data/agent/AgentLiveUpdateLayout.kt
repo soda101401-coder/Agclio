@@ -152,7 +152,7 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
                 moving = moving,
                 openIntent = openIntent,
                 statusTag = statusTag,
-                statusTagColor: Int = statusTagColor,
+                statusTagColor = statusTagColor,
                 frozenChronometer = frozenChronometer
             )
             notification.extras.putAll(Bundle().apply {
