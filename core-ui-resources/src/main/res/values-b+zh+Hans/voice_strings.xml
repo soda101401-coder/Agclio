@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 聊天与语音模式共享文案 -->
+    <string name="voice_dictation_start">开始语音听写</string>
+    <string name="voice_dictation_stop">停止语音听写</string>
+    <string name="voice_dictation_listening">正在聆听…</string>
+    <string name="voice_permission_required">需要麦克风权限才能使用语音输入</string>
+    <string name="voice_mode_open">打开语音模式</string>
+    <string name="voice_mode_title">语音模式</string>
+    <string name="voice_mode_connecting">正在连接…</string>
+    <string name="voice_mode_listening">正在聆听…</string>
+    <string name="voice_mode_thinking">正在思考…</string>
+    <string name="voice_mode_speaking">正在播报…</string>
+    <string name="voice_mode_interrupted">已打断</string>
+    <string name="voice_mode_mute">麦克风静音</string>
+    <string name="voice_mode_unmute">取消静音</string>
+    <string name="voice_mode_interrupt">打断播报</string>
+    <string name="voice_mode_end">结束语音会话</string>
+    <string name="voice_read_aloud">朗读</string>
+    <string name="voice_stop_reading">停止朗读</string>
+    <string name="voice_engine_cascaded">智能体级联</string>
+    <string name="voice_engine_openai_realtime">OpenAI Realtime</string>
+    <string name="voice_engine_gemini_live">Gemini Live</string>
+
+    <!-- 语音设置：通用 -->
+    <string name="voice_settings_provider">服务提供方</string>
+    <string name="voice_settings_provider_system_offline">系统离线</string>
+    <string name="voice_settings_provider_openai_compatible">OpenAI 兼容接口</string>
+    <string name="voice_settings_base_url">接口地址（Base URL）</string>
+    <string name="voice_settings_base_url_placeholder">https://api.openai.com/v1</string>
+    <string name="voice_settings_model">模型</string>
+    <string name="voice_settings_voice">音色</string>
+    <string name="voice_settings_api_key">API 密钥</string>
+    <string name="voice_settings_api_key_saved">已加密保存至本机密钥库</string>
+    <string name="voice_settings_api_key_unset">未配置，更改接口后需重新填写</string>
+    <string name="voice_settings_api_key_show">显示 API 密钥</string>
+    <string name="voice_settings_api_key_hide">隐藏 API 密钥</string>
+
+    <!-- 语音设置：语音听写（STT） -->
+    <string name="voice_settings_section_dictation">语音听写（语音转文字）</string>
+    <string name="voice_settings_section_dictation_subtitle">听写只填入草稿。选择兼容接口会将录音发送到你填写的地址。</string>
+    <string name="voice_settings_dictation_enable">启用语音听写</string>
+    <string name="voice_settings_dictation_enable_desc">在聊天输入框中显示麦克风按钮</string>
+    <string name="voice_settings_language">识别语言</string>
+    <string name="voice_settings_language_placeholder">自动识别（如 zh、en、ja）</string>
+    <string name="voice_settings_prompt_hint">代码术语提示词</string>
+    <string name="voice_settings_prompt_hint_placeholder">Kotlin、Compose、Gradle、kubectl、Rust…</string>
+    <string name="voice_settings_prompt_hint_supporting">提高技术名词、API 标识符与仓库术语的识别准确度</string>
+
+    <!-- 语音设置：朗读与 TTS -->
+    <string name="voice_settings_section_tts">朗读与语音合成（TTS）</string>
+    <string name="voice_settings_section_tts_subtitle">选择兼容接口会把要朗读的文字发送到你填写的地址。</string>
+    <string name="voice_settings_tts_speed">播报语速</string>
+    <string name="voice_settings_tts_speed_value">%1$.2fx</string>
+    <string name="voice_settings_speakable_code_filter">可朗读代码过滤</string>
+    <string name="voice_settings_speakable_code_filter_desc">朗读时自动概括代码块并跳过原始语法符号</string>
+
+    <!-- 语音设置：全双工语音模式 -->
+    <string name="voice_settings_section_voice_mode">语音模式（全双工）</string>
+    <string name="voice_settings_section_voice_mode_subtitle">级联模式用下面的识别服务，文字发给当前智能体，回复按上方设置朗读。实时模式会向所选服务持续发送麦克风音频。</string>
+    <string name="voice_settings_engine">语音引擎</string>
+    <string name="voice_settings_voice_mode_stt_override">语音模式识别提供方</string>
+    <string name="voice_settings_hardware_aec">硬件回声消除（AEC）</string>
+    <string name="voice_settings_hardware_aec_desc">抑制扬声器播报声音回灌至麦克风</string>
+    <string name="voice_settings_barge_in">允许随时打断</string>
+    <string name="voice_settings_barge_in_desc">当你开口说话时自动中止助手播报</string>
+    <string name="voice_settings_auto_send_silence">静音自动发送</string>
+    <string name="voice_settings_auto_send_silence_desc">开启后停顿即发送；关闭后点发送键确认。</string>
+
+    <!-- 语音设置：按需离线语音模型 -->
+    <string name="voice_settings_section_local_models">本地语音模型（按需下载）</string>
+    <string name="voice_settings_section_local_models_subtitle">仅保存模型文件，暂不用于系统离线识别或朗读。</string>
+    <string name="voice_settings_local_models_installed_total">已安装：%1$s</string>
+    <string name="voice_settings_local_models_empty">暂无可用的本地语音模型</string>
+    <string name="voice_settings_model_approx_size">约 %1$d MB</string>
+    <string name="voice_settings_model_installed_size">已安装 · %1$s</string>
+    <string name="voice_settings_model_downloading">正在下载… %1$d%%</string>
+    <string name="voice_settings_model_download">下载</string>
+    <string name="voice_settings_model_delete">删除</string>
+    <string name="voice_settings_model_delete_title">删除本地语音模型？</string>
+    <string name="voice_settings_model_delete_message">确定从本机移除「%1$s」吗？之后可随时重新下载。</string>
+    <string name="voice_settings_model_cancel">取消</string>
+    <string name="voice_settings_model_download_failed">下载失败：%1$s</string>
+    <string name="voice_mode_submit">发送本次语音</string>
+    <string name="voice_muted">已静音</string>
+    <string name="voice_error">语音会话出错</string>
+    <string name="voice_mode_blocked">请先处理附件或引用，等当前任务结束后再开始语音会话。</string>
+</resources>

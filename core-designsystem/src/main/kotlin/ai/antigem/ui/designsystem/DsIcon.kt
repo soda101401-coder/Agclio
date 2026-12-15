@@ -142,6 +142,7 @@ object DsRoundedIcons {
     val Hub by lazy { outline("Hub", "M12 3.5A2.5 2.5 0 1 1 12 8.5A2.5 2.5 0 1 1 12 3.5ZM6 15A2.5 2.5 0 1 1 6 20A2.5 2.5 0 1 1 6 15ZM18 15A2.5 2.5 0 1 1 18 20A2.5 2.5 0 1 1 18 15ZM12 8.5V12M6 15V12H18V15") }
     val Cloud by lazy { outline("Cloud", "M6.5 18A4.5 4.5 0 0 1 6 9Q7 3.5 12.5 4Q18 4 19 10A4 4 0 0 1 18.5 18Z") }
     val Mic by lazy { outline("Mic", "M9 6A3 3 0 0 1 15 6V12A3 3 0 0 1 9 12ZM5.5 11V12A6.5 6.5 0 0 0 18.5 12V11M12 18.5V21") }
+    val MicOff by lazy { outline("MicOff", "M3 3L21 21M9 9V12A3 3 0 0 0 14.12 14.12M15 9.34V6A3 3 0 0 0 9.88 3.88M5.5 11V12A6.5 6.5 0 0 0 16.59 16.59M18.5 12V11M12 18.5V21") }
     val Camera by lazy { outline("Camera", "M6 6.5H8L9.5 4.5Q10 4 11 4H13Q14 4 14.5 4.5L16 6.5H18Q21 6.5 21 9.5V17Q21 20 18 20H6Q3 20 3 17V9.5Q3 6.5 6 6.5ZM16 13A4 4 0 1 1 8 13A4 4 0 1 1 16 13Z") }
     val Image by lazy { outline("Image", "M6 4H18Q21 4 21 7V17Q21 20 18 20H6Q3 20 3 17V7Q3 4 6 4ZM3 16L8.5 10.5L14 16L17 13L21 17", dot = "M17.1 8A1.1 1.1 0 1 1 14.9 8A1.1 1.1 0 1 1 17.1 8Z") }
     val Send by lazy { outline("Send", "M12 20V4M5.5 10.5L12 4L18.5 10.5") }
@@ -310,6 +311,7 @@ enum class DsIconKind(private val provider: () -> ImageVector) {
     Hub({ DsRoundedIcons.Hub }),
     Cloud({ DsRoundedIcons.Cloud }),
     Mic({ DsRoundedIcons.Mic }),
+    MicOff({ DsRoundedIcons.MicOff }),
     Image({ DsRoundedIcons.Image }),
     Send({ DsRoundedIcons.Send }),
     Branch({ DsRoundedIcons.Branch }),

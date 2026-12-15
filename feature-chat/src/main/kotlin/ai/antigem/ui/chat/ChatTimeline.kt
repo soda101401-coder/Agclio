@@ -119,7 +119,8 @@ internal data class ChatTimelineUiState(
     val backgroundTaskCount: Int? = null,
     val visibleRunSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null,
     val dockedQuestionId: String? = null,
-    val showToolResults: Boolean = true
+    val showToolResults: Boolean = true,
+    val speakingMessageId: String? = null
 )
 
 @Stable
@@ -139,7 +140,8 @@ internal data class ChatTimelineCallbacks(
     val onQuote: (String) -> Unit,
     val onOpenAgyNativeChild: (String) -> Unit = {},
     val onOpenCodexNativeChild: (String) -> Unit = {},
-    val onOpenBackgroundTasks: (() -> Unit)? = null
+    val onOpenBackgroundTasks: (() -> Unit)? = null,
+    val onToggleSpeak: (ChatMessage, String) -> Unit = { _, _ -> }
 )
 
 /**
@@ -594,7 +596,9 @@ internal fun ChatTimeline(
                                                     onViewRawPayload = callbacks.onShowRawPayload,
                                                     onShowArtifacts = callbacks.onOpenArtifactsDrawer,
                                                     artifactsCount = artifacts.size,
-                                                    onOpenReplyTelemetry = callbacks.onOpenReplyTelemetry
+                                                    onOpenReplyTelemetry = callbacks.onOpenReplyTelemetry,
+                                                    isSpeaking = state.speakingMessageId == feedItem.message.id,
+                                                    onToggleSpeak = callbacks.onToggleSpeak
                                                 )
                                             }
                                         }

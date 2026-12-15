@@ -163,7 +163,10 @@ fun ChatInputBar(
     onQuickModelDragEnd: ((Boolean) -> Unit)? = null,
     onComposerBoundsChanged: ((IntRect) -> Unit)? = null,
     workspaceCapsuleVisible: Boolean = true,
-    workspaceStatus: (@Composable () -> Unit)? = null
+    workspaceStatus: (@Composable () -> Unit)? = null,
+    isDictating: Boolean = false,
+    onToggleDictation: (() -> Unit)? = null,
+    onStartVoiceMode: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isDark = isAppInDarkTheme()
@@ -729,6 +732,10 @@ fun ChatInputBar(
                         }
 
                         val showStop = isStreaming && (!canSend || showStopWhileSending || !allowQueueWhileStreaming)
+                        if (onToggleDictation != null) {
+                            VoiceInputControl(isDictating, composerControlFill, chatContentColors().interaction, onToggleDictation)
+                            Spacer(Modifier.width(6.dp))
+                        }
                         if (showStop) {
                             DsCircleIconButton(
                                 icon = DsRoundedIcons.Stop,
@@ -743,7 +750,19 @@ fun ChatInputBar(
                             )
                             if (canSend && allowQueueWhileStreaming) Spacer(Modifier.width(8.dp))
                         }
-                        if (!showStop || (canSend && allowQueueWhileStreaming)) {
+                        if (!canSend && !isStreaming && !isDictating && onStartVoiceMode != null) {
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.AudioWave,
+                                contentDescription = stringResource(R.string.voice_mode_open),
+                                onClick = onStartVoiceMode,
+                                size = actionBtnSize,
+                                iconSize = 19.dp,
+                                containerColor = highContrastBg,
+                                contentColor = highContrastFg,
+                                shadowElevation = 0.dp,
+                                border = null
+                            )
+                        } else if (!isDictating && (!showStop || (canSend && allowQueueWhileStreaming))) {
                             // Active-turn input uses the chat interaction accent; normal send and stop remain monochrome.
                             val activeTurnInput = isStreaming && canSend && allowQueueWhileStreaming
                             val sendFill = if (activeTurnInput) chatContentColors().interaction else highContrastBg

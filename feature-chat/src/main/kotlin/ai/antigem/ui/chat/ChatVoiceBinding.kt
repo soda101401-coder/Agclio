@@ -1,0 +1,222 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.core.resources.R
+import ai.antigem.core.voice.*
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.pauseChatMediaForVoice
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+internal class ChatVoiceBinding(
+    val dictating: Boolean,
+    val speakingId: String?,
+    val session: VoiceSessionState,
+    val controller: VoiceModeSessionController,
+    val toggleSpeech: (ChatMessage, String) -> Unit,
+    val toggleDictation: (() -> Unit)?,
+    val startSession: (() -> Unit)?
+)
+
+@Composable
+internal fun rememberChatVoiceBinding(
+    viewModel: ChatViewModel,
+    conversationId: String?,
+    draft: ChatDraftState,
+    visible: Boolean,
+    readOnly: Boolean,
+    messages: List<ChatMessage>,
+    running: Boolean,
+    onSubmitted: () -> Unit
+): ChatVoiceBinding {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    remember(context) { VoicePreferences.init(context) }
+    val settings by VoicePreferences.settings.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val currentOnSubmitted by rememberUpdatedState(onSubmitted)
+    val foreground by rememberUpdatedState(visible)
+    val dictation = remember(context) { VoiceDictationController(context, scope) }
+    val reader = remember(context) { VoiceReadAloudController(context, scope) }
+    val dictationState by dictation.state.collectAsStateWithLifecycle()
+    val readState by reader.state.collectAsStateWithLifecycle()
+    var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
+    var beforeTurn by remember { mutableStateOf<Set<String>?>(null) }
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var grantedBeforeResume by remember { mutableStateOf(false) }
+
+    fun atOrigin(): Boolean = foreground && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+        origin?.matchesDestination(viewModel.currentSendOrigin().snapshot()) == true
+
+    fun canSendVoice() = atOrigin() && viewModel.currentConversation.value?.readOnly != true &&
+        viewModel.attachments.value.isEmpty() && viewModel.pendingThreadContexts.value.isEmpty() &&
+        !viewModel.isCurrentChatActivelyRunning.value
+
+    val controller = remember(viewModel, lifecycle) {
+        VoiceModeSessionController(
+            context.applicationContext, scope,
+            onDispatchAgentPrompt = { prompt ->
+                if (prompt.isBlank() || !canSendVoice()) false else {
+                    val previous = viewModel.messages.value.mapTo(hashSetOf()) { it.id }
+                    val accepted = viewModel.sendMessage(prompt.trim()) == SendMessageResult.SUBMITTED
+                    if (accepted) {
+                        beforeTurn = previous
+                        currentOnSubmitted()
+                    }
+                    accepted
+                }
+            },
+            onInterruptAgent = { if (atOrigin() && beforeTurn != null) viewModel.stopStreaming() }
+        )
+    }
+    val session by controller.state.collectAsStateWithLifecycle()
+
+    fun stopAll() {
+        origin = null
+        beforeTurn = null
+        dictation.cancel()
+        reader.stop()
+        controller.stop()
+    }
+    fun startPending() {
+        val action = pending
+        pending = null
+        grantedBeforeResume = false
+        if (action != null && atOrigin()) action()
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) {
+            pending = null
+            AppToastHelper.showToast(context.getString(R.string.voice_permission_required), ChatToastType.ERROR)
+        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            startPending()
+        } else {
+            grantedBeforeResume = pending != null
+        }
+    }
+    fun withMicrophone(action: () -> Unit) {
+        if (readOnly || !visible || pending != null || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        val selected = viewModel.currentSendOrigin().snapshot()
+        if (selected.conversationId != conversationId) return
+        stopAll()
+        origin = selected
+        pending = action
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startPending()
+        } else {
+            launcher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    DisposableEffect(lifecycle, controller, visible, conversationId, readOnly, settings) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> if (pending == null) stopAll()
+                Lifecycle.Event.ON_STOP -> {
+                    pending = null
+                    grantedBeforeResume = false
+                    stopAll()
+                }
+                Lifecycle.Event.ON_RESUME -> if (grantedBeforeResume) startPending()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            pending = null
+            grantedBeforeResume = false
+            stopAll()
+            dictation.release()
+            reader.release()
+            controller.release()
+        }
+    }
+
+    fun toggleDictation() {
+        if (dictation.state.value.isRecording) {
+            dictation.stop()
+            return
+        }
+        withMicrophone {
+            pauseChatMediaForVoice()
+            reader.stop()
+            val input = draft.inputState
+            val prefix = input.text.toString()
+            var lastDraft = prefix
+            fun applyTranscript(text: String) {
+                if (text.isBlank()) return
+                if (!atOrigin() || input.text.toString() != lastDraft) {
+                    dictation.cancel()
+                    return
+                }
+                lastDraft = if (prefix.isEmpty() || prefix.last().isWhitespace()) prefix + text else "$prefix $text"
+                input.setTextAndPlaceCursorAtEnd(lastDraft)
+            }
+            dictation.start(::applyTranscript, ::applyTranscript) {
+                if (atOrigin()) AppToastHelper.showToast(it, ChatToastType.ERROR)
+            }
+        }
+    }
+    fun startSession() {
+        withMicrophone {
+            if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED && !canSendVoice()) {
+                AppToastHelper.showToast(context.getString(R.string.voice_mode_blocked), ChatToastType.ERROR)
+            } else {
+                pauseChatMediaForVoice()
+                dictation.cancel()
+                reader.stop()
+                beforeTurn = null
+                controller.start()
+            }
+        }
+    }
+    LaunchedEffect(readState.error) {
+        readState.error?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) }
+    }
+    // Ignore everything that existed before this voice turn, even when history is restored.
+    val previous = beforeTurn
+    val reply = if (previous == null || session.engine != VoiceModeEngine.AGENT_CASCADED ||
+        session.phase !in setOf(VoiceSessionPhase.THINKING, VoiceSessionPhase.SPEAKING)) null
+    else {
+        val user = messages.indexOfLast { it.role == MessageRole.USER && it.conversationId == conversationId }
+        if (user < 0 || messages[user].id in previous || messages[user].content.trim() != session.userTranscript.trim()) null
+        else messages.subList(user + 1, messages.size).lastOrNull {
+            it.role == MessageRole.ASSISTANT && it.conversationId == conversationId && it.id !in previous
+        }
+    }
+    LaunchedEffect(reply?.id, reply?.content, reply?.isStreaming, running, previous) {
+        if (reply != null && atOrigin()) {
+            val streaming = reply.isStreaming || running
+            controller.onAgentStreamingText(reply.content, streaming)
+            if (!streaming) beforeTurn = null
+        }
+    }
+    return ChatVoiceBinding(
+        dictating = dictationState.isRecording,
+        speakingId = readState.speakingMessageId.takeIf { readState.isSpeaking },
+        session = session,
+        controller = controller,
+        toggleSpeech = { msg, text ->
+            if (visible && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                msg.conversationId == viewModel.currentConversation.value?.id) {
+                pauseChatMediaForVoice()
+                dictation.cancel()
+                reader.toggle(msg.id, text)
+            }
+        },
+        toggleDictation = if (settings.dictationEnabled && !readOnly) ::toggleDictation else null,
+        startSession = if (!readOnly) ::startSession else null
+    )
+}

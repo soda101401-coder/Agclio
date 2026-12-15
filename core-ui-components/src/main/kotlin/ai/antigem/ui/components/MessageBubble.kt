@@ -50,7 +50,9 @@ fun MessageBubble(
     summarizingModelName: String = "AI",
     pendingQueuedUserMessage: String? = null,
     modifier: Modifier = Modifier,
-    canRetry: Boolean = true
+    canRetry: Boolean = true,
+    isSpeaking: Boolean = false,
+    onToggleSpeak: ((ChatMessage, String) -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -244,6 +246,8 @@ fun MessageBubble(
                         artifactsCount = artifactsCount,
                         canRetry = canRetry,
                         diagnosticText = diagnosticText,
+                        isSpeaking = isSpeaking,
+                        onToggleSpeak = onToggleSpeak,
                         modifier = if (diagnosticText != null) Modifier else Modifier.padding(top = 6.dp)
                     )
                 }
@@ -317,7 +321,9 @@ fun AssistantMessageFooter(
     agent: ai.antigem.domain.model.AgentKind? = null,
     displayModel: String? = null,
     diagnosticText: String? = null,
-    onOpenReplyTelemetry: ((ChatMessage) -> Unit)? = null
+    onOpenReplyTelemetry: ((ChatMessage) -> Unit)? = null,
+    isSpeaking: Boolean = false,
+    onToggleSpeak: ((ChatMessage, String) -> Unit)? = null
 ) {
     val usage = message.tokenUsage
     val responseText = remember(message.content, message.structuredBlocks) { responseTextForActions(message) }
@@ -339,6 +345,14 @@ fun AssistantMessageFooter(
         copyLabel = if (diagnosticText == null) R.string.message_bubble_copy_message else R.string.markdown_content_copy_error_details,
         copiedLabel = if (diagnosticText == null) R.string.message_bubble_copied_response else R.string.markdown_content_error_details_copied
     ) {
+        val speakText = responseText
+        if (diagnosticText == null && onToggleSpeak != null && speakText.isNotBlank()) {
+            MessageActionIcon(
+                icon = if (isSpeaking) DsRoundedIcons.Stop else DsRoundedIcons.VolumeUp,
+                label = stringResource(if (isSpeaking) R.string.voice_stop_reading else R.string.voice_read_aloud),
+                onClick = { onToggleSpeak(message, speakText) }
+            )
+        }
         // a mistaken tap must not replace the reply: ask first
         var confirmRetry by remember { mutableStateOf(false) }
         if (canRetry) MessageActionIcon(

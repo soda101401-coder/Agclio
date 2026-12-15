@@ -260,6 +260,7 @@ dependencies {
   implementation(project(":core-ui-resources"))
   implementation(project(":core-prefs"))
   implementation(project(":core-platform"))
+  implementation(project(":core-voice"))
   implementation("com.github.mwiede:jsch:0.2.20")
   implementation(project(":core-designsystem"))
   implementation(project(":core-navigation"))

@@ -26,7 +26,7 @@ When you are on the Chat screen, you will see:
    - **Account Verification Required**: Displays if your account session needs re-authentication.
 3. **Conversation Stream**: The feed displaying your messages and the AI's replies.
    - **Jump to Bottom**: Tap the floating down arrow to return to the latest message.
-4. **Chat Input Bar**: The bottom area where you type messages, attach files, record voice notes, or speak with live dictation.
+4. **Chat Input Bar**: The bottom area where you type messages, attach files, dictate a draft, or start a voice conversation.
 
 ---
 
@@ -78,23 +78,11 @@ Tap the paperclip icon (**Add attachments**) to open the bottom sheet titled **A
   - Tap any card (**Open [name]**) to preview its contents.
   - Tap the cross button (**Remove**) on a card to detach it before sending.
 
-### C. Voice Input: Voice Notes vs. Transcription
-The microphone button automatically adapts its behavior based on which agent you are currently chatting with (the mode follows the active agent):
+### C. Dictation and voice mode
 
-1. **Claude Chats (`Record and transcribe`)**:
-   - In Claude Code chats, the microphone button has `contentDescription="Record and transcribe"`.
-   - Tapping it records your speech and automatically transcribes it into text directly in the input box so you can review or edit before sending.
-2. **Antigravity & OpenCode Chats (`Record voice note`)**:
-   - In Antigravity and OpenCode chats, the microphone button has `contentDescription="Record voice note"`.
-   - Tapping it opens the audio recording bar with a duration timer and controls from `ChatInputBar.kt`:
-     - **Pause** / **Resume**: Temporarily pause or resume audio capture.
-     - **Cancel recording**: Discards the recorded audio.
-     - **Send voice note**: Sends the recorded audio note directly into the chat.
-     - **Stop & Attach**: Finishes recording and attaches the audio file above the input bar, allowing you to add accompanying typed text before sending.
-3. **Live Dictation (Speech-to-Text)**:
-   - When dictation is running, a banner above the input displays *"Listening... Speak now"*.
-   - Tap **Pause** to hold recording (*"Dictation paused (tap resume to speak)"*), **Resume** to continue, or **Stop** (**Stop Dictation**) when finished.
-   - If no speech was detected, the banner shows *"No speech recognized"*.
+Tap the microphone to dictate into the draft; tap Stop to finish. Review before sending. The waveform opens voice mode when the composer is empty. Microphone access is requested only when you start. Leaving chat or putting the app in the background stops capture. Read Aloud on a response does not require microphone permission.
+
+In **Settings → Voice & Speech**, offline speech uses device services only. Downloaded packs are stored but not yet used for inference. With an API provider, dictation sends audio and speech synthesis sends readable text to your configured endpoint. In cascaded mode the transcript goes to this chat’s agent after a pause, or after confirmation if auto-send is off. Realtime and Live send microphone audio to the selected provider while connected and unmuted.
 
 ---
 
@@ -174,11 +162,6 @@ Whenever you type a forward slash (`/`) into the chat input bar, an auto-complet
   2. If the banner shows *"Dictation paused (tap resume to speak)"*, tap the **Resume** button.
   3. Speak close to the phone microphone and avoid noisy background environments.
 
-### ❌ Symptom: Voice note recording fails or cannot send.
-- **What to check**: Check if audio recording was cancelled or storage is full.
-- **How to fix**:
-  1. Ensure you tap **Send voice note** or **Stop & Attach** rather than **Cancel recording**.
-  2. Ensure the app has storage access to save the temporary `.m4a` audio file.
 
 ### ❌ Symptom: Regenerate response behaves oddly or duplicates answers.
 - **What to check**: Check if you regenerated from an earlier message in the conversation.

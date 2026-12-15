@@ -1,0 +1,195 @@
+package ai.antigem.core.voice
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * OpenAI-compatible HTTP audio client for /audio/transcriptions (STT) and /audio/speech (streaming PCM TTS).
+ */
+class OpenAiAudioClient(
+    private val httpClient: OkHttpClient = defaultHttpClient()
+) {
+    @Serializable
+    private data class SpeechRequestPayload(
+        val model: String,
+        val input: String,
+        val voice: String,
+        val response_format: String = "pcm",
+        val speed: Float = 1.0f
+    )
+
+    @Serializable
+    private data class TranscriptionResponsePayload(
+        val text: String = ""
+    )
+
+    suspend fun transcribe(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        wavBytes: ByteArray,
+        language: String = "",
+        prompt: String = ""
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val endpoint = "${normalizeBaseUrl(baseUrl)}/audio/transcriptions"
+            val multipart = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("model", model.ifBlank { "gpt-transcribe" })
+                .addFormDataPart("response_format", "json")
+                .addFormDataPart(
+                    "file",
+                    "audio.wav",
+                    wavBytes.toRequestBody("audio/wav".toMediaType())
+                )
+                .apply {
+                    val trimmedLang = language.trim()
+                    if (trimmedLang.isNotEmpty()) {
+                        addFormDataPart("language", trimmedLang)
+                    }
+                    val trimmedPrompt = prompt.trim()
+                    if (trimmedPrompt.isNotEmpty()) {
+                        addFormDataPart("prompt", trimmedPrompt)
+                    }
+                }
+                .build()
+
+            val request = Request.Builder()
+                .url(endpoint)
+                .apply {
+                    if (apiKey.isNotBlank()) {
+                        header("Authorization", "Bearer ${apiKey.trim()}")
+                    }
+                }
+                .post(multipart)
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val bodyString = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IOException("Transcription failed (${response.code})")
+                }
+                parseTranscriptionText(bodyString)
+            }
+        }
+    }
+
+    /**
+     * Streams raw 24kHz 16-bit signed little-endian mono PCM chunks directly from /audio/speech.
+     */
+    suspend fun synthesizeToStream(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        voice: String,
+        text: String,
+        speed: Float = 1.0f,
+        onPcmChunk: (ByteArray) -> Unit
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val endpoint = "${normalizeBaseUrl(baseUrl)}/audio/speech"
+            val payloadJson = buildSpeechRequestJson(
+                model = model,
+                input = text,
+                voice = voice,
+                speed = speed
+            )
+            val request = Request.Builder()
+                .url(endpoint)
+                .apply {
+                    if (apiKey.isNotBlank()) {
+                        header("Authorization", "Bearer ${apiKey.trim()}")
+                    }
+                }
+                .post(payloadJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("Speech synthesis failed (${response.code})")
+                }
+                val stream = response.body?.byteStream()
+                    ?: throw IOException("Empty response stream from /audio/speech")
+
+                val readBuffer = ByteArray(4096)
+                var leftoverByte: Byte? = null
+
+                while (isActive) {
+                    val count = stream.read(readBuffer)
+                    if (count <= 0) break
+
+                    val combined: ByteArray = if (leftoverByte != null) {
+                        ByteArray(count + 1).apply {
+                            this[0] = leftoverByte!!
+                            System.arraycopy(readBuffer, 0, this, 1, count)
+                        }.also { leftoverByte = null }
+                    } else {
+                        readBuffer.copyOf(count)
+                    }
+
+                    val evenLength = combined.size and 1.inv()
+                    if (combined.size != evenLength) {
+                        leftoverByte = combined[combined.size - 1]
+                    }
+                    if (evenLength > 0) {
+                        onPcmChunk(
+                            if (evenLength == combined.size) combined else combined.copyOf(evenLength)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        private val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+
+        fun normalizeBaseUrl(baseUrl: String): String =
+            baseUrl.trim().trimEnd('/').also { value ->
+                val url = value.toHttpUrlOrNull()
+                require(url != null && url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
+                    url.query == null && url.fragment == null) { "Enter a valid HTTPS endpoint without credentials." }
+            }
+
+        fun buildSpeechRequestJson(
+            model: String,
+            input: String,
+            voice: String,
+            speed: Float = 1.0f
+        ): String = json.encodeToString(
+            SpeechRequestPayload(
+                model = model.ifBlank { "gpt-4o-mini-tts" },
+                input = input,
+                voice = voice.ifBlank { "marin" },
+                response_format = "pcm",
+                speed = speed.coerceIn(0.25f, 4.0f)
+            )
+        )
+
+        fun parseTranscriptionText(responseJson: String): String =
+            json.decodeFromString(TranscriptionResponsePayload.serializer(), responseJson).text.trim()
+
+        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+}

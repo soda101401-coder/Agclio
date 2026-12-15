@@ -104,7 +104,8 @@ internal data class ChatComposerUiState(
     val showContextUsage: Boolean = true,
     val contextAtComposerTop: Boolean = false,
     val draftAgent: AgentKind,
-    val routedControls: ai.antigem.data.agent.AgentChatControls?
+    val routedControls: ai.antigem.data.agent.AgentChatControls?,
+    val isDictating: Boolean = false
 )
 
 @Stable
@@ -129,7 +130,9 @@ internal data class ChatComposerCallbacks(
     val onUserSentMessage: () -> Unit,
     val onOpenChatTelemetry: () -> Unit = {},
     val onOpenTerminal: () -> Unit = {},
-    val onOpenCodexGoal: () -> Unit = {}
+    val onOpenCodexGoal: () -> Unit = {},
+    val onToggleDictation: (() -> Unit)? = null,
+    val onStartVoiceMode: (() -> Unit)? = null
 )
 
 /**
@@ -483,7 +486,10 @@ internal fun ChatComposerArea(
         focusRequester = chatInputFocusRequester,
         queuedMessages = queuedMessages,
         onSendQueuedNow = { viewModel.sendQueuedNow(currentConv?.id, it) },
-        onDeleteQueued = { viewModel.deleteQueued(currentConv?.id, it) }
+        onDeleteQueued = { viewModel.deleteQueued(currentConv?.id, it) },
+        isDictating = state.isDictating,
+        onToggleDictation = callbacks.onToggleDictation,
+        onStartVoiceMode = callbacks.onStartVoiceMode.takeIf { availability.isOnline && availability.isAuth }
     )
 
     ChatComposerModelControls(

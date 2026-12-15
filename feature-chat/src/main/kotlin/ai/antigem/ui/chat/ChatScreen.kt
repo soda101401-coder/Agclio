@@ -1,6 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.core.voice.VoiceSessionPhase
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.preferences.AuthPreferences
@@ -326,6 +327,15 @@ fun ChatScreen(
     val canOpenCodexSessionActions = !isReadOnlyChat && mode.isCodex &&
         currentConv?.sessionId?.isNotBlank() == true && currentConv?.isCloud != true
 
+    val voice = key(viewModel, currentConv?.id, currentConv?.agent ?: newChatAgent) {
+        rememberChatVoiceBinding(
+            viewModel, currentConv?.id, draftState,
+            visible = isVisible && dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer &&
+                !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open,
+            readOnly = isReadOnlyChat, messages = canonicalMessages,
+            running = isActivelyRunning, onSubmitted = scrollState.onUserSentMessage
+        )
+    }
     val timelineUiState = ChatTimelineUiState(
         currentConv = currentConv,
         conversations = conversations,
@@ -362,7 +372,8 @@ fun ChatScreen(
         visibleRunSnapshot = visibleRunSnapshot,
         dockedQuestionId = dockedQuestionId,
         showToolResults = chatDisplayPolicy.showToolResults,
-        backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount
+        backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount,
+        speakingMessageId = voice.speakingId
     )
     val timelineCallbacks = ChatTimelineCallbacks(
         handleClaudeCommand = commands.handleClaudeCommand,
@@ -406,7 +417,8 @@ fun ChatScreen(
                 draftState.inputState.setTextAndPlaceCursorAtEnd(listOf(draft.trimEnd(), reference).filter { it.isNotBlank() }.joinToString("\n\n") + "\n\n")
                 AppToastHelper.showToast(context.getString(R.string.agclio_gesture_quote_added), ChatToastType.SUCCESS)
             }
-        }
+        },
+        onToggleSpeak = voice.toggleSpeech
     )
     val composerUiState = ChatComposerUiState(
         currentConv = currentConv,
@@ -461,7 +473,8 @@ fun ChatScreen(
         isModelPopoverOpen = showModelPopover,
         showModelQuota = showModelQuota,
         showContextUsage = showContextUsage && !showTopContext,
-        contextAtComposerTop = contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP
+        contextAtComposerTop = contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP,
+        isDictating = voice.dictating
     )
     val composerCallbacks = ChatComposerCallbacks(
         openClaudeSetup = statuses.openClaudeSetup,
@@ -493,7 +506,9 @@ fun ChatScreen(
             dialogs.showSessionStats = true
         },
         onOpenTerminal = onNavigateToTerminal,
-        onOpenCodexGoal = { dialogs.showCodexGoal = true }
+        onOpenCodexGoal = { dialogs.showCodexGoal = true },
+        onToggleDictation = voice.toggleDictation,
+        onStartVoiceMode = voice.startSession
     )
 
     val agentStepPending = !statuses.hasChosenAgents && (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)
@@ -660,6 +675,15 @@ fun ChatScreen(
                 agentStepPending = agentStepPending,
                 onNavigateToIde = onNavigateToIde,
                 onNavigateToTerminal = onNavigateToTerminal,
+            )
+
+            ChatVoiceOverlayHost(
+                visible = voice.session.phase != VoiceSessionPhase.IDLE,
+                state = voice.session,
+                onToggleMute = voice.controller::toggleMute,
+                onInterrupt = voice.controller::interrupt,
+                onSubmit = voice.controller::submitTranscript,
+                onEnd = voice.controller::stop
             )
         }
     }

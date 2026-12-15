@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared chat & voice mode strings -->
+    <string name="voice_dictation_start">Start voice dictation</string>
+    <string name="voice_dictation_stop">Stop voice dictation</string>
+    <string name="voice_dictation_listening">Listening…</string>
+    <string name="voice_permission_required">Microphone permission is required for voice input</string>
+    <string name="voice_mode_open">Open voice mode</string>
+    <string name="voice_mode_title">Voice Mode</string>
+    <string name="voice_mode_connecting">Connecting…</string>
+    <string name="voice_mode_listening">Listening…</string>
+    <string name="voice_mode_thinking">Thinking…</string>
+    <string name="voice_mode_speaking">Speaking…</string>
+    <string name="voice_mode_interrupted">Interrupted</string>
+    <string name="voice_mode_mute">Mute microphone</string>
+    <string name="voice_mode_unmute">Unmute microphone</string>
+    <string name="voice_mode_interrupt">Interrupt</string>
+    <string name="voice_mode_end">End voice session</string>
+    <string name="voice_read_aloud">Read aloud</string>
+    <string name="voice_stop_reading">Stop reading</string>
+    <string name="voice_engine_cascaded">Agent Cascaded</string>
+    <string name="voice_engine_openai_realtime">OpenAI Realtime</string>
+    <string name="voice_engine_gemini_live">Gemini Live</string>
+
+    <!-- Voice Settings: common -->
+    <string name="voice_settings_provider">Provider</string>
+    <string name="voice_settings_provider_system_offline">System Offline</string>
+    <string name="voice_settings_provider_openai_compatible">OpenAI Compatible</string>
+    <string name="voice_settings_base_url">Base URL</string>
+    <string name="voice_settings_base_url_placeholder">https://api.openai.com/v1</string>
+    <string name="voice_settings_model">Model</string>
+    <string name="voice_settings_voice">Voice</string>
+    <string name="voice_settings_api_key">API Key</string>
+    <string name="voice_settings_api_key_saved">Stored in encrypted device keystore</string>
+    <string name="voice_settings_api_key_unset">Not set. Enter a new key after changing endpoints.</string>
+    <string name="voice_settings_api_key_show">Show API key</string>
+    <string name="voice_settings_api_key_hide">Hide API key</string>
+
+    <!-- Voice Settings: Dictation (STT) -->
+    <string name="voice_settings_section_dictation">Dictation (Speech-to-Text)</string>
+    <string name="voice_settings_section_dictation_subtitle">Dictation fills the draft. The API option sends audio to the configured address.</string>
+    <string name="voice_settings_dictation_enable">Enable voice dictation</string>
+    <string name="voice_settings_dictation_enable_desc">Show microphone button in chat composer</string>
+    <string name="voice_settings_language">Language</string>
+    <string name="voice_settings_language_placeholder">Auto (e.g. en, zh, ja)</string>
+    <string name="voice_settings_prompt_hint">Coding-term prompt hint</string>
+    <string name="voice_settings_prompt_hint_placeholder">Kotlin, Compose, Gradle, kubectl, Rust…</string>
+    <string name="voice_settings_prompt_hint_supporting">Improves recognition of technical identifiers and repo terms</string>
+
+    <!-- Voice Settings: Read Aloud & TTS -->
+    <string name="voice_settings_section_tts">Read Aloud &amp; Text-to-Speech</string>
+    <string name="voice_settings_section_tts_subtitle">The API option sends the text to be read to your configured address.</string>
+    <string name="voice_settings_tts_speed">Playback speed</string>
+    <string name="voice_settings_tts_speed_value">%1$.2fx</string>
+    <string name="voice_settings_speakable_code_filter">Speakable code filter</string>
+    <string name="voice_settings_speakable_code_filter_desc">Summarize code blocks and strip raw syntax when reading aloud</string>
+
+    <!-- Voice Settings: Voice Mode (Full-Duplex) -->
+    <string name="voice_settings_section_voice_mode">Voice Mode (Full-Duplex)</string>
+    <string name="voice_settings_section_voice_mode_subtitle">Cascaded mode sends the transcript to this agent and reads its reply using the settings above. Live modes stream microphone audio to the selected service.</string>
+    <string name="voice_settings_engine">Voice engine</string>
+    <string name="voice_settings_voice_mode_stt_override">Voice mode STT provider</string>
+    <string name="voice_settings_hardware_aec">Hardware echo cancellation (AEC)</string>
+    <string name="voice_settings_hardware_aec_desc">Suppress speaker playback leaking into the microphone</string>
+    <string name="voice_settings_barge_in">Allow barge-in</string>
+    <string name="voice_settings_barge_in_desc">Interrupt assistant speech automatically when you start talking</string>
+    <string name="voice_settings_auto_send_silence">Auto-send on silence</string>
+    <string name="voice_settings_auto_send_silence_desc">Send after a pause, or turn off to confirm with the send button.</string>
+
+    <!-- Voice Settings: Local Speech Models -->
+    <string name="voice_settings_section_local_models">Local Speech Models (On-Demand)</string>
+    <string name="voice_settings_section_local_models_subtitle">Files only. These downloads do not power system recognition or read-aloud.</string>
+    <string name="voice_settings_local_models_installed_total">Installed: %1$s</string>
+    <string name="voice_settings_local_models_empty">No local speech models available</string>
+    <string name="voice_settings_model_approx_size">~%1$d MB</string>
+    <string name="voice_settings_model_installed_size">Installed · %1$s</string>
+    <string name="voice_settings_model_downloading">Downloading… %1$d%%</string>
+    <string name="voice_settings_model_download">Download</string>
+    <string name="voice_settings_model_delete">Delete</string>
+    <string name="voice_settings_model_delete_title">Delete local speech model?</string>
+    <string name="voice_settings_model_delete_message">Remove \"%1$s\" from this device? You can download it again later.</string>
+    <string name="voice_settings_model_cancel">Cancel</string>
+    <string name="voice_settings_model_download_failed">Download failed: %1$s</string>
+    <string name="voice_mode_submit">Send this turn</string>
+    <string name="voice_muted">Muted</string>
+    <string name="voice_error">Voice session error</string>
+    <string name="voice_mode_blocked">Resolve pending files or references and wait for the current task to finish.</string>
+</resources>

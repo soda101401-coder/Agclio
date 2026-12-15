@@ -293,6 +293,13 @@ private fun MainSettingsMenu(
         ) { onNavigate(section) }
     }
 
+    remember(context) { ai.antigem.core.voice.VoicePreferences.init(context) }
+    val voiceSettings by ai.antigem.core.voice.VoicePreferences.settings.collectAsState()
+    val voiceSummary = stringResource(when (voiceSettings.voiceModeEngine) {
+        ai.antigem.core.voice.VoiceModeEngine.AGENT_CASCADED -> R.string.voice_engine_cascaded
+        ai.antigem.core.voice.VoiceModeEngine.OPENAI_REALTIME -> R.string.voice_engine_openai_realtime
+        ai.antigem.core.voice.VoiceModeEngine.GEMINI_LIVE -> R.string.voice_engine_gemini_live
+    })
     remember(context) { ai.antigem.data.render.RenderBundle.init(context) }
     val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsState()
     val renderTellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
@@ -398,6 +405,7 @@ private fun MainSettingsMenu(
             listOf(
                 row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, themeModeLabel),
                 row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt),
+                row(SettingsSection.VOICE, DsRoundedIcons.AudioWave, c.accentTeal, value = voiceSummary),
                 row(
                     SettingsSection.STEM_RENDERING,
                     DsRoundedIcons.Code,

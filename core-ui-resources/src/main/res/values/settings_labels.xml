@@ -7,6 +7,8 @@
     <string name="settings_section_appearance_subtitle">App theme, colors and chat text size</string>
     <string name="settings_section_chat_title">"Chat"</string>
     <string name="settings_section_chat_subtitle">Chat display, context placement, workspace grouping, Live Updates and Dynamic Island</string>
+    <string name="settings_section_voice_title">"Voice &amp; Speech"</string>
+    <string name="settings_section_voice_subtitle">Dictation, read aloud, full-duplex voice mode &amp; offline speech models</string>
     <string name="settings_section_notifications_title">"Notifications &amp; Feedback"</string>
     <string name="settings_section_extensions_title">"Shared extensions"</string>
     <string name="settings_section_extensions_subtitle">Shared MCP servers &amp; skills assigned across agents (per-agent configs stay separate)</string>
