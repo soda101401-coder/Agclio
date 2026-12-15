@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
  * 3. App opens `authorizeUrl` in the system browser / Custom Tab (RFC 8252).
  * 4. User signs in via WeChat / Phone / Password -> browser redirects to `127.0.0.1:<port>/oauth/callback`.
  * 5. Host exchanges PKCE code and saves grant -> `exchanging -> committing -> succeeded + credential-stored`.
- * 6. Manager invokes `session/initializeDefaultModel()` so `deepseek-account` models work immediately,
+ * 6. Manager asks the host to initialize a default when needed, so `deepseek-account` models work immediately,
  *    then loads [DshAccountProfile] and [DshAccountBalance].
  */
 class DshAccountManager(

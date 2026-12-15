@@ -73,8 +73,21 @@ internal suspend fun DshRpcClient.getAccountBalanceImpl(): DshAccountBalance? =
 internal suspend fun DshRpcClient.getAccountNotificationsImpl(): List<DshAccountNotification> =
     DshExtensionsProtocol.decodeAccountNotifications(call("account/getNotifications", clientArgs()))
 
-internal suspend fun DshRpcClient.initializeDefaultModelImpl() {
-    call("session/initializeDefaultModel")
+internal suspend fun DshRpcClient.initializeDefaultModelImpl() =
+    initializeDshDefaultModel { endpoint -> call(endpoint) }
+
+internal suspend fun initializeDshDefaultModel(invoke: suspend (String) -> Unit) {
+    try {
+        invoke("models/initializeDefaultModel")
+    } catch (failure: DshConnection.HttpStatusException) {
+        if (failure.statusCode != 404) throw failure
+        invoke("session/initializeDefaultModel")
+    } catch (failure: DshRemoteException) {
+        // A withdrawn definition, a denied request, or a failed provider call
+        // may not be retried through a different mutating endpoint.
+        if (failure.code != "gateway/invocation-unavailable") throw failure
+        invoke("session/initializeDefaultModel")
+    }
 }
 
 // ── Sessions, Prompting, Attachments & Session Status ───────────────────────
