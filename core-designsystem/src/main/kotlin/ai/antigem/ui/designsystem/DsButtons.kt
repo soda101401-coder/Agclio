@@ -62,7 +62,7 @@ private fun buttonHorizontalPadding(compact: Boolean): Dp =
     if (compact) AgclioDesign.spacing.md
     else AgclioDesign.spacing.lg + AgclioDesign.spacing.xxs
 
-/** Shared action presentation. Loading suppresses repeat submissions but never owns the request. */
+/** Loading suppresses repeat submissions. [inputEnabled] gates transient surface input, not colors. */
 @Composable
 fun DsButton(
     text: String,
@@ -76,7 +76,8 @@ fun DsButton(
     contentColor: Color? = null,
     minHeight: Dp? = null,
     leadingContent: (@Composable () -> Unit)? = null,
-    size: DsButtonSize? = null
+    size: DsButtonSize? = null,
+    inputEnabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val compact = when (size) {
@@ -115,7 +116,7 @@ fun DsButton(
                 .clickable(
                     interactionSource = interaction,
                     indication = LocalIndication.current,
-                    enabled = enabled && !loading,
+                    enabled = enabled && inputEnabled && !loading,
                     role = Role.Button,
                     onClick = onClick
                 )
@@ -151,7 +152,8 @@ data class DsAction(
 fun DsActionGroup(
     actions: List<DsAction>,
     modifier: Modifier = Modifier,
-    size: DsButtonSize = DsButtonSize.STANDARD
+    size: DsButtonSize = DsButtonSize.STANDARD,
+    inputEnabled: Boolean = true,
 ) {
     if (actions.isEmpty()) return
     val gap = AgclioDesign.spacing.sm
@@ -170,7 +172,8 @@ fun DsActionGroup(
         val horizontal = with(density) { ((maxWidth - gap * (actions.size - 1)) / actions.size).roundToPx() } >= needed
         val actionButton: @Composable (DsAction, Modifier) -> Unit = { action, m ->
             DsButton(action.label, action.onClick, m, action.kind,
-                enabled = action.enabled, loading = action.loading, leadingIcon = action.leadingIcon, size = size)
+                enabled = action.enabled, loading = action.loading, leadingIcon = action.leadingIcon,
+                size = size, inputEnabled = inputEnabled)
         }
         if (horizontal) {
             Row(

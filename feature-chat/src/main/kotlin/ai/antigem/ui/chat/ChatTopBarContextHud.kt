@@ -251,13 +251,14 @@ private fun HudContext(state: TopBarContextHudState, dismiss: () -> Unit) {
         else -> "—"
     }
     val details = stringResource(R.string.agclio_capsule_hud_telemetry)
-    val enabled = state.pull.interactive
+    // The HUD reveal owns appearance; its settled state only gates actions.
+    val inputEnabled = state.pull.interactive
     DsMetricBar(
         label = stringResource(R.string.agclio_capsule_action_context),
         value = metric,
         fraction = fraction,
         tone = tone,
-        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClickLabel = details) {
+        modifier = Modifier.clickable(enabled = inputEnabled, role = Role.Button, onClickLabel = details) {
             dismiss()
             state.onOpenTelemetry()
         }
@@ -273,24 +274,24 @@ private fun HudContext(state: TopBarContextHudState, dismiss: () -> Unit) {
         status?.action?.let { action ->
             DsButton(
                 text = action.label,
-                enabled = enabled,
+                inputEnabled = inputEnabled,
                 size = DsButtonSize.COMPACT,
                 onClick = { dismiss(); action.onClick() }
             )
         }
     }
     val actions = buildList<DsAction> {
-        add(DsAction(details, { dismiss(); state.onOpenTelemetry() }, enabled = enabled, leadingIcon = DsRoundedIcons.Context))
+        add(DsAction(details, { dismiss(); state.onOpenTelemetry() }, leadingIcon = DsRoundedIcons.Context))
         if (state.canCompact) {
             add(DsAction(
                 label = stringResource(if (ctx.isCompacting) R.string.agclio_context_compacting else R.string.slash_compact_label),
                 onClick = { dismiss(); state.onCompact() },
                 kind = DsButtonKind.PRIMARY,
-                enabled = enabled && !state.compactBusy && !ctx.isCompacting,
+                enabled = !state.compactBusy && !ctx.isCompacting,
             ))
         }
     }
-    DsActionGroup(actions, size = DsButtonSize.COMPACT)
+    DsActionGroup(actions, size = DsButtonSize.COMPACT, inputEnabled = inputEnabled)
 }
 
 @Composable
@@ -335,17 +336,17 @@ private fun HudUsage(usage: SessionUsageSummary) {
 
 @Composable
 private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
-    val enabled = state.pull.interactive
+    val inputEnabled = state.pull.interactive
     val review = state.onOpenNativeReview
     val terminals = state.onOpenNativeTerminals
     if (review != null || terminals != null) {
         val actions = buildList<DsAction> {
             if (review != null) add(DsAction(stringResource(R.string.agclio_capsule_hud_diff),
-                { dismiss(); review() }, enabled = enabled, leadingIcon = DsRoundedIcons.Diff))
+                { dismiss(); review() }, leadingIcon = DsRoundedIcons.Diff))
             if (terminals != null) add(DsAction(stringResource(R.string.agclio_capsule_hud_terminal),
-                { dismiss(); terminals() }, enabled = enabled, leadingIcon = DsRoundedIcons.Terminal))
+                { dismiss(); terminals() }, leadingIcon = DsRoundedIcons.Terminal))
         }
-        DsActionGroup(actions, size = DsButtonSize.COMPACT)
+        DsActionGroup(actions, size = DsButtonSize.COMPACT, inputEnabled = inputEnabled)
     }
     var diagnostics by remember { mutableStateOf(false) }
     Column {
@@ -354,13 +355,13 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
             expanded = diagnostics,
             compact = true,
             minHeight = AgclioDesign.sizes.composerActionButton,
-            onToggle = { if (enabled) diagnostics = !diagnostics }
+            onToggle = { if (inputEnabled) diagnostics = !diagnostics }
         )
         DsExpandableContent(diagnostics) {
             DsCompactRow(
                 title = stringResource(R.string.agent_status_ui_server_logs),
                 leading = { Icon(DsRoundedIcons.Server, null) },
-                enabled = enabled,
+                inputEnabled = inputEnabled,
                 onClick = { dismiss(); state.onOpenLocalServerOutput() }
             )
         }

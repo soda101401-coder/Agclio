@@ -48,7 +48,7 @@ fun DsObjectRow(
         selectionMode, selected, onSelectedChange, enabled, compact = false)
 }
 
-/** Compact rows preserve a 48dp touch target; use host indentation for file trees. */
+/** Compact rows preserve a 48dp touch target; [inputEnabled] gates input without changing tint. */
 @Composable
 fun DsCompactRow(
     title: String,
@@ -60,10 +60,11 @@ fun DsCompactRow(
     onLongClick: (() -> Unit)? = null,
     selected: Boolean = false,
     enabled: Boolean = true,
-    titleColor: Color? = null
+    titleColor: Color? = null,
+    inputEnabled: Boolean = true,
 ) {
     DsListRowLayout(title, onClick, modifier, subtitle, leading, trailing, onLongClick,
-        false, selected, null, enabled, compact = true, titleColor = titleColor)
+        false, selected, null, enabled, compact = true, titleColor = titleColor, inputEnabled = inputEnabled)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -81,19 +82,21 @@ private fun DsListRowLayout(
     onSelectedChange: ((Boolean) -> Unit)?,
     enabled: Boolean,
     compact: Boolean,
-    titleColor: Color? = null
+    titleColor: Color? = null,
+    inputEnabled: Boolean = true,
 ) {
     val design = AgclioDesign.spacing
     val colors = MaterialTheme.colorScheme
     val rowColor = dsAnimatedSelectionFill(selected).value
+    val interactive = enabled && inputEnabled
     val interaction = if (selectionMode) {
         Modifier.toggleable(
-            value = selected, enabled = enabled && onSelectedChange != null,
+            value = selected, enabled = interactive && onSelectedChange != null,
             role = Role.Checkbox, onValueChange = { onSelectedChange?.invoke(it) }
         )
     } else {
         Modifier.combinedClickable(
-            enabled = enabled, onClick = onClick,
+            enabled = interactive, onClick = onClick,
             onLongClick = onLongClick
         )
     }
