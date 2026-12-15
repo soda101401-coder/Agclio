@@ -6,7 +6,7 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -25,9 +25,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,14 +38,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.roundToInt
 
 class DsNoticeVisuals(
     override val message: String,
@@ -107,6 +110,44 @@ fun DsToastCollector(
     }
 }
 
+/** A visual slot outlives its Material queue entry. Never deliver a callback to its replacement. */
+internal class DsNoticePresentation(val data: SnackbarData) {
+    val visibility = MutableTransitionState(false)
+    var dragPx by mutableFloatStateOf(0f)
+    var mounted by mutableStateOf(false)
+    private var handled by mutableStateOf(false)
+
+    fun accepts(active: SnackbarData?): Boolean = !handled && active === data
+
+    fun finish(active: SnackbarData?, action: Boolean = false): Boolean {
+        if (!accepts(active)) return false
+        handled = true
+        // Keep the action/queue contract immediate; only visual disposal waits for M08.
+        if (action) data.performAction() else data.dismiss()
+        return true
+    }
+
+    fun canRelease(active: SnackbarData?): Boolean =
+        active !== data && !mounted && !visibility.targetState && !visibility.currentState && visibility.isIdle
+}
+
+@Composable
+private fun DsNoticeFrame(
+    state: SnackbarHostState,
+    content: @Composable (DsNoticePresentation) -> Unit,
+) {
+    val active = state.currentSnackbarData
+    val incoming = remember(state, active) { active?.let(::DsNoticePresentation) }
+    var retained by remember(state) { mutableStateOf<DsNoticePresentation?>(null) }
+    val frame = retained ?: incoming ?: return
+    frame.visibility.targetState = frame.accepts(active)
+    val finished = frame.canRelease(active)
+    SideEffect { retained = if (finished) null else frame }
+    // Keep the popup, card, expansion and drag together through the actual transition,
+    // including interrupted enters and system animation scales other than 1x.
+    content(frame)
+}
+
 @Composable
 fun DsWindowNotificationOverlay(
     state: SnackbarHostState,
@@ -114,23 +155,14 @@ fun DsWindowNotificationOverlay(
     useStatusBarsInset: Boolean = true,
     backdrop: Boolean = true
 ) {
-    val active = state.currentSnackbarData
-    var keepPopup by remember { mutableStateOf(false) }
-    val reducedMotion = AgclioDesign.reducedMotion
-    LaunchedEffect(active, reducedMotion) {
-        if (active != null) keepPopup = true
-        else {
-            delay(AppMotion.Durations.resolve(AppMotion.Durations.NORMAL, reducedMotion).toLong())
-            keepPopup = false
-        }
-    }
-    if (active != null || keepPopup) {
+    DsNoticeFrame(state) { frame ->
         val density = LocalDensity.current
         val statusBarTop = if (useStatusBarsInset) WindowInsets.statusBars.getTop(density) else 0
         val top = statusBarTop + with(density) { topOffsetDp.roundToPx() }
+        // Move the small window, not the card outside its own window's clipping bounds.
         Popup(
             alignment = Alignment.TopCenter,
-            offset = IntOffset(0, top),
+            offset = IntOffset(0, top + frame.dragPx.roundToInt()),
             properties = PopupProperties(
                 focusable = false,
                 dismissOnBackPress = false,
@@ -138,7 +170,7 @@ fun DsWindowNotificationOverlay(
             )
         ) {
             DsClearMaterialBackdrop {
-                DsNotificationSnackbarRenderer(state = state, backdrop = backdrop)
+                DsNotificationContent(state, frame, Modifier, backdrop, windowMoves = true)
             }
         }
     }
@@ -151,32 +183,35 @@ fun DsNotificationSnackbarRenderer(
     modifier: Modifier = Modifier,
     backdrop: Boolean = false
 ) {
+    DsNoticeFrame(state) { frame ->
+        DsNotificationContent(state, frame, modifier, backdrop, windowMoves = false)
+    }
+}
+
+@Composable
+private fun DsNotificationContent(
+    state: SnackbarHostState,
+    frame: DsNoticePresentation,
+    modifier: Modifier,
+    backdrop: Boolean,
+    windowMoves: Boolean,
+) {
     val reduced = AgclioDesign.reducedMotion
-    val active = state.currentSnackbarData
-    var retained by remember { mutableStateOf<SnackbarData?>(null) }
-    SideEffect { if (active != null) retained = active }
-    val transition = remember { MutableTransitionState(false) }
-    transition.targetState = active != null
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val accessibilityManager = LocalAccessibilityManager.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val maxDetailHeight = (screenHeightDp * 0.30f).dp.coerceIn(120.dp, 220.dp)
     val dismissThresholdPx = with(density) { 28.dp.toPx() }
-    val dragOffsetY = remember { Animatable(0f) }
-    var expanded by remember(active) { mutableStateOf(false) }
+    val data = frame.data
+    val interactive = frame.accepts(state.currentSnackbarData)
+    var expanded by remember(frame) { mutableStateOf(false) }
+    var dragging by remember(frame) { mutableStateOf(false) }
+    var release by remember(frame) { mutableIntStateOf(0) }
 
-    LaunchedEffect(active) {
-        if (active != null && dragOffsetY.value != 0f) {
-            dragOffsetY.snapTo(0f)
-        }
-    }
-
-    // M08 timed auto-dismiss: pauses while user expands a log notification so it never vanishes mid-read.
-    LaunchedEffect(active, expanded, accessibilityManager) {
-        val current = active ?: return@LaunchedEffect
-        if (expanded) return@LaunchedEffect
-        val nv = current.visuals as? DsNoticeVisuals ?: return@LaunchedEffect
+    // M08 timed auto-dismiss: never remove an expanded log or interrupt a drag.
+    LaunchedEffect(frame, interactive, expanded, dragging, accessibilityManager) {
+        if (!interactive || expanded || dragging) return@LaunchedEffect
+        val nv = data.visuals as? DsNoticeVisuals ?: return@LaunchedEffect
         val baseMs = if (nv.isLongDuration) 8000L else 4000L
         val hasControls = nv.actionLabel != null || nv.withDismissAction ||
             dsNotificationHasExpandableDetail(nv.message, nv.detail)
@@ -187,19 +222,29 @@ fun DsNotificationSnackbarRenderer(
             containsControls = hasControls
         ) ?: baseMs
         delay(timeoutMs)
-        if (state.currentSnackbarData === current) current.dismiss()
+        frame.finish(state.currentSnackbarData)
     }
-
+    // A new drag or exit cancels this rebound in place; no per-delta jobs can reset an exit.
+    LaunchedEffect(frame, interactive, dragging, release, reduced) {
+        if (!interactive || dragging || frame.dragPx == 0f) return@LaunchedEffect
+        if (reduced) frame.dragPx = 0f
+        else animate(frame.dragPx, 0f, animationSpec = AppMotion.Springs.snappy()) { value, _ ->
+            if (!dragging && frame.accepts(state.currentSnackbarData)) frame.dragPx = value
+        }
+    }
     Box(modifier) {
-        // Preserve Material's queue without stacking its visual transition on top of M08 motion.
+        // Material retains responsibility for the queue and non-Agclio snackbar durations.
         SnackbarHost(hostState = state) { }
-        AnimatedVisibility(
-            visibleState = transition,
-            enter = AppMotion.Transitions.notificationEnter(reduced),
-            exit = AppMotion.Transitions.notificationExit(reduced)
-        ) {
-            val data = active ?: retained
-            if (data != null) {
+        key(frame) {
+            AnimatedVisibility(
+                visibleState = frame.visibility,
+                enter = AppMotion.Transitions.notificationEnter(reduced),
+                exit = AppMotion.Transitions.notificationExit(reduced)
+            ) {
+                DisposableEffect(frame) {
+                    frame.mounted = true
+                    onDispose { frame.mounted = false }
+                }
                 val visuals = data.visuals
                 val noticeVisuals = visuals as? DsNoticeVisuals
                 val type = noticeVisuals?.type ?: ChatToastType.INFO
@@ -209,57 +254,48 @@ fun DsNotificationSnackbarRenderer(
                     detail = noticeVisuals?.detail,
                     type = type,
                     actionLabel = visuals.actionLabel,
-                    onAction = { if (state.currentSnackbarData === data) data.performAction() },
-                    onDismiss = { if (state.currentSnackbarData === data) data.dismiss() },
+                    onAction = { frame.finish(state.currentSnackbarData, action = true) },
+                    onDismiss = { frame.finish(state.currentSnackbarData) },
                     showDismiss = visuals.withDismissAction,
                     showAppLogo = noticeVisuals?.showAppLogo == true,
                     backdrop = backdrop,
                     expanded = expanded,
-                    onExpandedChange = { expanded = it },
+                    onExpandedChange = { if (frame.accepts(state.currentSnackbarData)) expanded = it },
                     maxDetailHeight = maxDetailHeight,
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .graphicsLayer {
-                            val offset = dragOffsetY.value
-                            translationY = offset
-                            if (offset < 0f) {
-                                val fraction = (-offset / (dismissThresholdPx * 2.5f)).coerceIn(0f, 0.12f)
-                                scaleX = 1f - fraction * 0.5f
-                                scaleY = 1f - fraction * 0.5f
-                            }
+                            val offset = frame.dragPx
+                            if (!windowMoves) translationY = offset
+                            val fraction = (-offset / (dismissThresholdPx * 2.5f)).coerceIn(0f, 0.12f)
+                            scaleX = if (reduced) 1f else 1f - fraction * 0.5f
+                            scaleY = scaleX
                         }
                         .then(
-                            if (expanded) Modifier
-                            else Modifier.pointerInput(data, reduced) {
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { _, dragAmount ->
-                                    val next = (dragOffsetY.value + dragAmount * 0.65f).coerceIn(-dismissThresholdPx * 2.4f, 12f)
-                                    scope.launch { dragOffsetY.snapTo(next) }
-                                },
-                                onDragEnd = {
-                                    if (dragOffsetY.value <= -dismissThresholdPx) {
-                                        if (state.currentSnackbarData === data) data.dismiss()
-                                    } else {
-                                        scope.launch {
-                                            if (reduced) dragOffsetY.snapTo(0f)
-                                            else dragOffsetY.animateTo(0f, AppMotion.Springs.snappy())
-                                        }
-                                    }
-                                },
-                                onDragCancel = {
-                                    scope.launch {
-                                        if (reduced) dragOffsetY.snapTo(0f)
-                                        else dragOffsetY.animateTo(0f, AppMotion.Springs.snappy())
-                                    }
+                            when {
+                                !interactive -> Modifier.clearAndSetSemantics {}
+                                expanded -> Modifier
+                                else -> Modifier.pointerInput(frame, dismissThresholdPx) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = { dragging = true },
+                                        onVerticalDrag = { _, amount ->
+                                            if (frame.accepts(state.currentSnackbarData)) {
+                                                frame.dragPx = (frame.dragPx + amount * 0.65f)
+                                                    .coerceIn(-dismissThresholdPx * 2.4f, 12f)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            if (frame.dragPx <= -dismissThresholdPx) frame.finish(state.currentSnackbarData)
+                                            dragging = false
+                                            release++
+                                        },
+                                        onDragCancel = { dragging = false; release++ }
+                                    )
                                 }
-                            )
-                        }
+                            }
                         )
                 )
             }
         }
-    }
-    LaunchedEffect(active, transition.currentState, transition.isIdle) {
-        if (active == null && transition.isIdle && !transition.currentState) retained = null
     }
 }
