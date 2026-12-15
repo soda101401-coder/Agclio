@@ -176,13 +176,14 @@ internal fun ServersSettingsRoute(
  */
 @Composable
 internal fun AgyCliSettingsRoute(
+    useAcp: Boolean? = null,
     agyBackend: ai.antigem.data.agent.agy.AgyChatBackend,
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry?
 ) {
     val agyAuth by agyBackend.agyAuthInfo.collectAsState()
     val context = LocalContext.current
     val acpMode = !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
-        ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"
+        (useAcp ?: (ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"))
     LaunchedEffect(acpMode) {
         if (!acpMode) ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(context)
     }

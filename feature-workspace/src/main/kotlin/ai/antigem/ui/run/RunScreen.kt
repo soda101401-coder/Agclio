@@ -62,12 +62,12 @@ private class RunPanelPrefs(context: Context) {
  * previous screen; [onSendToChat] switches to the chat after a run's output was put in its message box.
  */
 @Composable
-fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit) {
+fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit, onInstallRuntime: (() -> Unit)? = null) {
     val runs by RunManager.runs.collectAsState()
     // Full-screen Back belongs to the retained-route navigation host (M11).
     // results that finish while the screen is in front are seen already (no bubble for them later)
     LaunchedEffect(isVisible, runs) { if (isVisible) RunPanel.markSeen() }
-    RunScreenContent(runs = runs, isVisible = isVisible, onClose = onClose, onSendToChat = onSendToChat)
+    RunScreenContent(runs = runs, isVisible = isVisible, onClose = onClose, onSendToChat = onSendToChat, onInstallRuntime = onInstallRuntime)
 }
 
 /**
@@ -90,7 +90,7 @@ fun RunBubbleHost(isRunScreen: Boolean) {
 }
 
 @Composable
-private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit) {
+private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit, onInstallRuntime: (() -> Unit)?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { RunPanelPrefs(context) }
@@ -142,13 +142,22 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
         requestedFolder?.let { pickFolder(it); RunPanel.requestedFolder.value = null }
     }
 
-    fun start(name: String, command: String, cwd: String?, env: Map<String, String>? = null, args: List<String>? = null) {
+    fun readyToRun(): Boolean {
         if (cannotRun) {
             ai.antigem.ui.components.AppToastHelper.showToast(
                 "这台电脑不允许手机执行命令", ai.antigem.ui.components.ChatToastType.ERROR
             )
-            return
+            return false
         }
+        if (!AuthPreferences.currentRemoteMode && onInstallRuntime != null) {
+            onInstallRuntime()
+            return false
+        }
+        return true
+    }
+
+    fun start(name: String, command: String, cwd: String?, env: Map<String, String>? = null, args: List<String>? = null) {
+        if (!readyToRun()) return
         val resolved = RunConfigManager.resolveVariables(command, null, folder)
         val run = RunManager.start(context, name, RunConfigManager.commandWithOptions(resolved, args, env), resolveCwd(cwd, folder))
         if (folder.isNotBlank()) prefs.remember(folder)
@@ -234,6 +243,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                     isVisible = isVisible,
                     selected = selectedRun ?: runs.lastOrNull(),
                     onSelect = { RunPanel.selectedRunId.value = it },
+                    onRestart = { id -> if (readyToRun()) RunManager.restart(context, id) },
                     onSendToChat = { run ->
                         RunPanel.chatHandoff.value = chatText(run, RunManager.recentOutput(run.id))
                         onSendToChat()

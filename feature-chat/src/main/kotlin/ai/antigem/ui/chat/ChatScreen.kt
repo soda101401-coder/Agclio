@@ -88,7 +88,7 @@ fun ChatScreen(
     val paseoConnected by viewModel.paseoBackend.connected.collectAsStateWithLifecycle()
     val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
 
-    val mode = ChatAgentMode(currentConv)
+    val mode = ChatAgentMode(currentConv, newChatAgent)
     val listedConversationId = remember(conversations, currentConv?.id) {
         currentConv?.id?.takeIf { id -> conversations.any { it.id == id } }
     }
@@ -139,7 +139,9 @@ fun ChatScreen(
         systemConnectionState = systemConnectionState,
         isInitialGracePeriod = isInitialGracePeriod,
         isVisible = isVisible,
-        onOpenSettings = { dialogs.settingsRequest = it },
+        onOpenSettings = { request ->
+            dialogs.settingsRequest = request.copy(returnToChat = true)
+        },
         onShowClaudeLogin = { dialogs.showClaudeLogin = true },
         onResetNativeChildren = { dialogs.nativeChildrenConversation = null; dialogs.nativeLiveChildId = null },
     )
@@ -441,6 +443,7 @@ fun ChatScreen(
         isOpenCodeChat = mode.isOpenCode,
         isCodexChat = mode.isCodex,
         isDshChat = mode.isDsh,
+        setupEntry = statuses.ownerSetup ?: statuses.engineStatus(mode)?.takeIf { it.requiresSetup },
         dshConnected = statuses.dshConnected,
         dshRuntimeStatus = statuses.dshRuntimeStatus,
         dshAccountState = statuses.dshAccountState,

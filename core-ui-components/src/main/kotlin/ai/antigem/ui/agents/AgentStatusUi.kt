@@ -40,8 +40,11 @@ data class AgentStatusEntry(
     val pending: Boolean = false,
     val isReady: Boolean = false,
     val isSignedOut: Boolean = false,
-    val secondaryAction: AgentStatusAction? = null
-)
+    val secondaryAction: AgentStatusAction? = null,
+    val needsInstall: Boolean = false,
+) {
+    val requiresSetup: Boolean get() = !isReady && (needsInstall || isSignedOut)
+}
 
 class AgentStatusAction(val label: String, val onClick: () -> Unit)
 

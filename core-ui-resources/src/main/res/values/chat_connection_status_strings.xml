@@ -43,4 +43,11 @@
     <string name="agclio_chat_connection_provider_connect_failed">Could not connect to %1$s</string>
     <string name="agclio_chat_connection_provider_missing">%1$s not found</string>
     <string name="agclio_chat_connection_provider_missing_details">%1$s was not found in the current Linux runtime. Install it in Custom ACP or check the runtime before reconnecting.</string>
+    <string name="agclio_setup_open_install">Open installer</string>
+    <string name="agclio_setup_install_detail">Install %1$s, then return here to continue.</string>
+    <string name="agclio_setup_original_runtime">Switch back to the environment for this chat before continuing.</string>
+    <string name="agclio_setup_remote_dsh">Check your remote DeepSeek connection and account.</string>
+    <string name="agclio_setup_check_failed">Could not check the status</string>
+    <string name="agclio_setup_dsh_login">Sign in to DeepSeek, then return here to continue.</string>
+    <string name="agclio_setup_dsh_start">Start DeepSeek to continue here.</string>
 </resources>

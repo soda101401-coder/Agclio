@@ -32,11 +32,11 @@ internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean, paseo: Boolean): A
 
 
 /** Classify the focused conversation once, outside the large composable's flow analysis. */
-internal class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?) {
+internal class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?, draftAgent: AgentKind = AgentKind.AGY) {
     private val owner = AgentBackendRegistry.classifyOwner(conversation)
     val isPaseo = owner == Owner.PASEO
     val isAcp = owner == Owner.ACP
-    private val nativeAgent = nativeChatAgent(conversation?.agent, isAcp, isPaseo)
+    private val nativeAgent = nativeChatAgent(conversation?.agent ?: draftAgent, isAcp, isPaseo)
     val isClaude = nativeAgent == AgentKind.CLAUDE
     val isOpenCode = nativeAgent == AgentKind.OPENCODE
     val isCodex = nativeAgent == AgentKind.CODEX

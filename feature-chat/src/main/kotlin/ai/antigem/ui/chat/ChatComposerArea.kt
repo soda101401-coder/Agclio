@@ -80,6 +80,7 @@ internal data class ChatComposerUiState(
     val navStyle: ai.antigem.data.preferences.ChatNavStyle,
     val systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     val isAgyChat: Boolean,
+    val setupEntry: ai.antigem.ui.agents.AgentStatusEntry? = null,
     val isClaudeChat: Boolean,
     val isOpenCodeChat: Boolean,
     val isCodexChat: Boolean,

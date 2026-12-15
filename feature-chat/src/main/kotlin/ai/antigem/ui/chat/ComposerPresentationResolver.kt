@@ -61,8 +61,8 @@ internal fun resolveComposerAvailability(
         state.isCodexChat -> codexState != CodexState.SIGNED_OUT
         state.isOpenCodeChat -> true
         state.isClaudeChat -> claudeChatState != ClaudeStatus.SIGNED_OUT && claudeChatState != ClaudeStatus.SIGNING_IN
-        state.isDshChat -> state.dshAccountState.phase != ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT &&
-            state.dshAccountState.phase != ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNING_IN
+        state.isDshChat -> state.dshAccountState.signedIn ||
+            state.dshAccountState.phase == ai.antigem.data.agent.dsh.DshAccountManager.Phase.UNSUPPORTED
         else -> systemState.status != ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED
     }
     val controlsReady = !state.serverRestarting && when {
@@ -75,20 +75,16 @@ internal fun resolveComposerAvailability(
         else -> !state.agyNotInstalled && systemState.canSend
     }
     val offlineOverride = when {
+        state.setupEntry != null -> state.setupEntry.detail ?: state.setupEntry.label
         hasBackendControls -> "Agent 尚未连接，请稍后重试。"
-        state.isDshChat -> when {
-            state.dshRuntimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING ->
-                "正在安装 DeepSeek Harness (@deepseek-ai/dsh)…"
-            state.dshRuntimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STARTING ->
-                "正在启动本地 DSH 引擎…"
-            !state.dshRuntimeStatus.installed ->
-                "尚未安装 DeepSeek DSH，请前往「设置 → DeepSeek DSH」安装并登录。"
-            else ->
-                "本地 DSH 引擎尚未连接，请先启动或前往「设置 → DeepSeek DSH」检查。"
-        }
         else -> null
     }
     val offlineRes = when {
+        state.isDshChat -> when (state.dshRuntimeStatus.phase) {
+            ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING -> R.string.agclio_settings_dsh_installing
+            ai.antigem.data.local.DshLocalRuntime.Phase.STARTING -> R.string.agclio_settings_dsh_starting
+            else -> R.string.agclio_settings_not_connected
+        }
         hasBackendControls -> null
         state.isCodexChat -> when (codexState) {
             CodexState.NOT_INSTALLED -> R.string.chat_screen_codex_is_not_installed_on_the_server

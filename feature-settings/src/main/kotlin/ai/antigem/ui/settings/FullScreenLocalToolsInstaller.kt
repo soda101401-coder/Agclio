@@ -83,11 +83,14 @@ fun FullScreenLocalToolsInstaller(
     val linuxStates by LinuxEnvironmentManager.states.collectAsState()
     val linuxAvailable = remember(context) { LinuxEnvironmentManager.supported(context) }
 
-    var selectedDistroName by rememberSaveable { mutableStateOf(debian.name) }
-    val selectedDistro = if (selectedDistroName == ubuntu.name) ubuntu else debian
+    val preferred = remember(context) {
+        RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context)) ?: debian
+    }
+    var selectedDistroName by rememberSaveable { mutableStateOf(preferred.name) }
+    val selectedDistro = LinuxTerminalRuntime.entries.firstOrNull { it.name == selectedDistroName } ?: debian
     val debianStatus = linuxStates[debian]
     val ubuntuStatus = linuxStates[ubuntu]
-    val busyLinuxDistro = listOf(debian, ubuntu).firstOrNull { linuxStates[it]?.phase?.busy == true }
+    val busyLinuxDistro = listOf(preferred, debian, ubuntu).firstOrNull { linuxStates[it]?.phase?.busy == true }
     val targetDistro = busyLinuxDistro ?: selectedDistro
     val targetStatus = linuxStates[targetDistro]
     val targetInstalled = remember(context, targetDistro, targetStatus) {
@@ -246,6 +249,23 @@ fun FullScreenLocalToolsInstaller(
 
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 if (linuxAvailable) {
+                    if (preferred != debian && preferred != ubuntu) {
+                        SourceOption(
+                            icon = DsRoundedIcons.Runtime,
+                            title = preferred.title,
+                            leading = { LinuxDistroBrandLogo(preferred.name) },
+                            tag = stringResource(R.string.linux_catalog_current),
+                            description = (if (selectedDistro == preferred) linuxError else null)
+                                ?: linuxInstallLabel(linuxStates[preferred], fallback = missingLinux),
+                            selected = targetDistro == preferred,
+                            onClick = {
+                                if (!checkingLinux && !linuxInstalling) {
+                                    linuxError = null
+                                    selectedDistroName = preferred.name
+                                }
+                            }
+                        )
+                    }
                     SourceOption(
                         icon = DsRoundedIcons.Runtime,
                         title = debian.title,

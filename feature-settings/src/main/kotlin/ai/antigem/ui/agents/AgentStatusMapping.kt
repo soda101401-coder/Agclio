@@ -1,6 +1,8 @@
 package ai.antigem.ui.agents
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.agent.dsh.DshAccountManager
 import ai.antigem.data.agent.claude.ClaudeCliStatus
 import ai.antigem.data.agent.claude.ClaudeStatus
 import ai.antigem.data.agent.codex.CodexState
@@ -78,14 +80,15 @@ fun agyStatusEntry(
     ) = AgentStatusEntry(
         AgentKind.AGY, label, color, detail, action, pending,
         isReady = status == SystemStatus.READY && !pending && !notInstalled,
+        needsInstall = notInstalled && !pending,
         secondaryAction = secondaryAction
     )
-    val settingsAction = onOpenSettings?.let { AgentStatusAction("前往配置", it) }
+    val settingsAction = onOpenSettings?.let { AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), it) }
     return when {
         serverRestarting -> entry(stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
         isAuthBusy -> entry(stringResource(R.string.claude_settings_screen_signing_in), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_finish_signing_in_with_google_in_your), AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth), pending = true)
         status == SystemStatus.OFFLINE && inStartupGrace -> entry(stringResource(R.string.main_ui_starting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_starting_the_local_server), pending = true)
-        notInstalled -> entry(stringResource(R.string.upgrade_201_agy_not_installed), color = AppColors.warning, detail = stringResource(R.string.upgrade_201_agy_install_detail), action = AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onInstall))
+        notInstalled -> entry(stringResource(R.string.upgrade_201_agy_not_installed), color = AppColors.warning, detail = stringResource(R.string.agclio_setup_install_detail, "Antigravity"), action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onInstall))
         status == SystemStatus.OFFLINE && state is SystemConnectionState.Connected -> entry(
             stringResource(R.string.settings_offline),
             detail = stringResource(R.string.main_ui_the_antigravity_hub_is_stopped),
@@ -155,9 +158,10 @@ fun claudeStatusEntry(
         AgentKind.CLAUDE, label, color, detail, action,
         pending = state == ClaudeStatus.CHECKING || state == ClaudeStatus.SIGNING_IN,
         isReady = state == ClaudeStatus.READY,
+        needsInstall = state == ClaudeStatus.NOT_INSTALLED,
         isSignedOut = state == ClaudeStatus.SIGNED_OUT,
         secondaryAction = when (state) {
-            ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.ERROR -> AgentStatusAction("前往配置", onSetup)
+            ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.ERROR -> AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), onSetup)
             else -> null
         }
     )
@@ -165,7 +169,7 @@ fun claudeStatusEntry(
         ClaudeStatus.CHECKING -> entry(stringResource(R.string.main_ui_looking_for_the_claude_code_cli_and))
         ClaudeStatus.BRIDGE_OFFLINE -> entry(error ?: stringResource(R.string.main_ui_the_local_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer))
         ClaudeStatus.BRIDGE_OUTDATED -> entry(error, AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
-        ClaudeStatus.NOT_INSTALLED -> entry(stringResource(R.string.main_ui_the_claude_cli_is_not_installed_on), AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onSetup))
+        ClaudeStatus.NOT_INSTALLED -> entry(stringResource(R.string.agclio_setup_install_detail, "Claude Code"), AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup))
         ClaudeStatus.SIGNED_OUT -> entry(stringResource(R.string.main_ui_sign_in_with_your_claude_subscription_or), AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn))
         ClaudeStatus.SIGNING_IN -> entry(stringResource(R.string.main_ui_finish_signing_in_in_your_browser), AgentStatusAction(stringResource(R.string.artifact_download_open), onSignIn))
         ClaudeStatus.READY -> entry(
@@ -206,13 +210,14 @@ fun openCodeStatusEntry(
         AgentKind.OPENCODE, label, color, detail, action,
         pending = state == OpenCodeState.CHECKING,
         isReady = state == OpenCodeState.READY,
+        needsInstall = state == OpenCodeState.NOT_INSTALLED,
         secondaryAction = secondaryAction
     )
     val settingsAction = onOpenSettings?.let { AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), it) }
     return when (state) {
         OpenCodeState.CHECKING -> entry(stringResource(R.string.main_ui_starting_waiting_for_the_server))
         OpenCodeState.READY -> entry(listOfNotNull(status?.version?.let { "OpenCode $it" }, if (status?.running == true) stringResource(R.string.claude_chat_controls_running_2) else stringResource(R.string.main_ui_starts_with_the_first_message)).joinToString(" · "))
-        OpenCodeState.NOT_INSTALLED -> entry(stringResource(R.string.main_ui_opencode_is_not_installed_yet_the_app), AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onSetup))
+        OpenCodeState.NOT_INSTALLED -> entry(stringResource(R.string.agclio_setup_install_detail, "OpenCode"), AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup))
         OpenCodeState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_opencode_off), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         OpenCodeState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_opencode_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         OpenCodeState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
@@ -254,6 +259,7 @@ fun codexStatusEntry(
         AgentKind.CODEX, label, color, detail, action,
         pending = state == CodexState.CHECKING,
         isReady = state == CodexState.READY,
+        needsInstall = state == CodexState.NOT_INSTALLED,
         isSignedOut = state == CodexState.SIGNED_OUT,
         secondaryAction = secondaryAction
     )
@@ -266,9 +272,8 @@ fun codexStatusEntry(
         )
         CodexState.SIGNED_OUT -> entry(stringResource(R.string.main_ui_sign_in_with_your_chatgpt_account_to), AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn))
         CodexState.NOT_INSTALLED -> entry(
-            if (status?.termux_package == true) stringResource(R.string.main_ui_codex_is_not_installed_yet_pkg_install)
-            else stringResource(R.string.main_ui_codex_is_not_installed_yet_the_app),
-            AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onSetup)
+            stringResource(R.string.agclio_setup_install_detail, "Codex"),
+            AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup)
         )
         CodexState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_codex_off), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         CodexState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_codex_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
@@ -288,99 +293,72 @@ fun claudePlanLabel(raw: String): String = when (raw.lowercase()) {
 
 @Composable
 fun dshStatusEntry(
-    runtimeStatus: ai.antigem.data.local.DshLocalRuntime.Status,
-    accountState: ai.antigem.data.agent.dsh.DshAccountManager.State,
+    runtimeStatus: DshLocalRuntime.Status,
+    accountState: DshAccountManager.State,
     connected: Boolean,
+    remote: Boolean,
     error: String?,
     onSignIn: () -> Unit,
     onSetup: () -> Unit,
     onStart: () -> Unit,
     onRetry: () -> Unit,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: () -> Unit
 ): AgentStatusEntry {
-    val settingsAction = onOpenSettings?.let { AgentStatusAction("前往配置", it) }
+    val settings = AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), onOpenSettings)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val phase = runtimeStatus.phase
+    val signedOut = accountState.phase == DshAccountManager.Phase.SIGNED_OUT
+    val failure = if (connected) accountState.error else error ?: runtimeStatus.error.takeUnless { remote }
     return when {
-        runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = "正在安装 dsh",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            detail = "正在安装 ${ai.antigem.data.local.DshLocalRuntime.NPM_PACKAGE}…",
-            pending = true,
-            secondaryAction = settingsAction
+        !remote && phase == DshLocalRuntime.Phase.INSTALLING -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(R.string.agclio_settings_dsh_installing), muted,
+            pending = true, secondaryAction = settings
         )
-        runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STARTING -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = "正在启动",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            detail = "正在启动本地 DeepSeek Harness 引擎…",
-            pending = true,
-            secondaryAction = settingsAction
+        !remote && phase == DshLocalRuntime.Phase.STARTING -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(R.string.agclio_settings_dsh_starting), muted,
+            pending = true, secondaryAction = settings
         )
-        accountState.signingIn -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = "登录中",
-            color = AppColors.warning,
-            detail = "请在浏览器中完成 DeepSeek 官方账号授权",
-            action = AgentStatusAction("打开登录页", onSignIn),
-            pending = true
+        connected && (accountState.signedIn || accountState.phase == DshAccountManager.Phase.UNSUPPORTED) -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(R.string.main_ui_ready), AppColors.success,
+            detail = accountState.profile?.displayName, isReady = true
         )
-        connected && accountState.signedIn -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = stringResource(R.string.main_ui_ready),
-            color = AppColors.success,
-            detail = listOfNotNull(
-                accountState.profile?.displayName,
-                runtimeStatus.port?.let { "127.0.0.1:$it" }
-            ).joinToString(" · ").ifBlank { "DeepSeek Harness 已连接" },
-            isReady = true
+        remote && (!connected || signedOut) -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(if (connected) R.string.main_ui_not_signed_in else R.string.agclio_settings_not_connected),
+            AppColors.warning, detail = stringResource(R.string.agclio_setup_remote_dsh),
+            action = if (connected) settings else AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
+            secondaryAction = if (connected) null else settings,
+            isSignedOut = connected && signedOut
         )
-        connected && accountState.phase == ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = stringResource(R.string.main_ui_not_signed_in),
-            color = AppColors.warning,
-            detail = "使用 DeepSeek 官方账号登录（支持微信 / 手机号 / 密码，无需 API Key）",
+        connected && accountState.signingIn -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(R.string.agent_secondary_dsh_waiting), muted,
+            detail = stringResource(R.string.main_ui_finish_signing_in_in_your_browser), pending = true
+        )
+        connected && signedOut -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(R.string.main_ui_not_signed_in), AppColors.warning,
+            detail = stringResource(R.string.agclio_setup_dsh_login),
             action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
-            isSignedOut = true,
-            secondaryAction = settingsAction
+            isSignedOut = true
         )
-        connected && accountState.phase == ai.antigem.data.agent.dsh.DshAccountManager.Phase.UNSUPPORTED -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = stringResource(R.string.main_ui_ready),
-            color = AppColors.success,
-            detail = runtimeStatus.baseUrl ?: "DeepSeek Harness 已连接（API Key 模式）",
-            isReady = true
+        !connected && runtimeStatus.missingExecutable && !runtimeStatus.installed -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(R.string.android_dev_screen_not_installed), AppColors.warning,
+            detail = stringResource(R.string.agclio_setup_install_detail, "DeepSeek"),
+            action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup),
+            needsInstall = true
         )
-        connected -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = "检查登录状态",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            detail = "已连接本地 DSH 引擎，正在同步 DeepSeek 账号状态…",
-            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
-            pending = true,
-            secondaryAction = settingsAction
+        !failure.isNullOrBlank() || (!connected && phase == DshLocalRuntime.Phase.ERROR) -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(R.string.agclio_setup_check_failed), AppColors.danger,
+            detail = failure, action = AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
+            secondaryAction = settings
         )
-        !runtimeStatus.installed -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = stringResource(R.string.android_dev_screen_not_installed),
-            color = AppColors.warning,
-            detail = "尚未安装 @deepseek-ai/dsh，点击前往安装并登录 DeepSeek 官方账号",
-            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onSetup)
-        )
-        runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.ERROR || !error.isNullOrBlank() -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = stringResource(R.string.markdown_content_error),
-            color = AppColors.danger,
-            detail = error ?: runtimeStatus.error ?: "DSH 引擎连接失败",
-            action = AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
-            secondaryAction = settingsAction
+        connected || !runtimeStatus.installed -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(R.string.bridge_ui_checking), muted,
+            pending = true, secondaryAction = settings
         )
         else -> AgentStatusEntry(
-            agent = AgentKind.DSH,
-            label = stringResource(R.string.main_ui_server_offline),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            detail = "本地 DSH 引擎未启动，启动后即可使用 DeepSeek Harness",
+            AgentKind.DSH, stringResource(R.string.agclio_settings_not_connected), muted,
+            detail = stringResource(R.string.agclio_setup_dsh_start),
             action = AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onStart),
-            secondaryAction = settingsAction
+            secondaryAction = settings
         )
     }
 }

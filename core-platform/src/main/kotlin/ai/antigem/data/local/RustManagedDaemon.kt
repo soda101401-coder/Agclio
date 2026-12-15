@@ -83,6 +83,8 @@ internal class RustManagedDaemon(
         val port: Int? = null,
         val error: String? = null,
         val recentLogs: List<String> = emptyList(),
+        // A fresh or failed probe is not evidence that the CLI is absent.
+        val missingExecutable: Boolean = false,
     )
 
     data class NativeSession(
@@ -222,6 +224,7 @@ internal class RustManagedDaemon(
             current.copy(
                 phase = nextPhase,
                 installed = binary != null,
+                missingExecutable = runtime != null && binary == null && nextPhase == Phase.STOPPED,
                 binaryPath = binary,
                 runtimeId = runtime?.id,
                 baseUrl = active?.session?.baseUrl,
@@ -247,7 +250,7 @@ internal class RustManagedDaemon(
             clearLogs()
             lastInstallLogPublishMs = 0L
             appendLog("准备在 ${runtime.id} 中安装 ${spec.npmPackage}...")
-            publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
+            publishState(_state.value.copy(phase = Phase.INSTALLING, missingExecutable = false, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
             binaryCache.remove(runtime.id)
             val progress: suspend (String) -> Unit = { line ->
                 publishInstallLogLine(line)
@@ -345,7 +348,7 @@ internal class RustManagedDaemon(
                 clearLogs()
                 lastInstallLogPublishMs = 0L
                 appendLog("准备在 ${runtime.id} 中安装 ${spec.npmPackage}...")
-                publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
+                publishState(_state.value.copy(phase = Phase.INSTALLING, missingExecutable = false, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
                 val progress: suspend (String) -> Unit = { publishInstallLogLine(it) }
                 val customResult = spec.customInstall?.invoke(
                     context, runtime, false, sanitizedBaseEnv(runtime), progress
@@ -359,7 +362,7 @@ internal class RustManagedDaemon(
             }
             if (binary == null) {
                 val msg = "未安装 ${spec.displayName}，请先安装 ${spec.npmPackage}"
-                publishState(_state.value.copy(phase = Phase.ERROR, installed = false, runtimeId = runtime.id, error = msg, recentLogs = snapshotLogs()))
+                publishState(_state.value.copy(phase = Phase.ERROR, installed = false, missingExecutable = true, runtimeId = runtime.id, error = msg, recentLogs = snapshotLogs()))
                 throw IOException(msg)
             }
 
@@ -748,6 +751,7 @@ internal class RustManagedDaemon(
     ): State = _state.value.copy(
         phase = phase,
         runtimeId = runtimeId,
+        missingExecutable = false,
         baseUrl = null,
         authority = null,
         callbackOrigin = null,

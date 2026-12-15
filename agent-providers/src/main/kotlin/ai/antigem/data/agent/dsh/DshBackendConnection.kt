@@ -132,6 +132,10 @@ internal fun DshBackendService.scheduleLocalAutoRestart() {
  * establishes `/api/remote.mux`, attaches [accountManager], and loads sessions + models.
  */
 internal suspend fun DshBackendService.connectLocalImpl(autoInstallIfMissing: Boolean = false): Result<Unit> = connectMutex.withLock {
+    // A failed remote connection (including OAuth) must never start a local engine.
+    if (DshLocalRuntime.usesRemoteEndpoint(context)) {
+        return@withLock Result.failure(IOException("DSH is configured for a remote server"))
+    }
     userDisconnected.set(false)
     if (currentLocalRpc() != null) {
         return@withLock Result.success(Unit)
@@ -166,8 +170,15 @@ internal suspend fun DshBackendService.connectLocalImpl(autoInstallIfMissing: Bo
  */
 internal suspend fun DshBackendService.connectRemoteImpl(
     baseUrlOrLaunchUrl: String,
-    hostHeader: String? = null
+    hostHeader: String? = null,
+    restoreSaved: Boolean = false
 ): Result<Unit> = connectMutex.withLock {
+    // A queued resume must not restore a server the user just replaced or cleared.
+    if (restoreSaved && (baseUrlOrLaunchUrl.isBlank() ||
+            baseUrlOrLaunchUrl != preferences.remoteBaseUrl.value ||
+            hostHeader != preferences.remoteHostHeader.value ||
+            mux != null || _connected.value)
+    ) return@withLock Result.success(Unit)
     return@withLock try {
         _error.value = null
         val parsedLaunch = DshProtocol.parseLaunchUrl(baseUrlOrLaunchUrl)
@@ -176,7 +187,10 @@ internal suspend fun DshBackendService.connectRemoteImpl(
         val effectiveHost = hostHeader?.takeIf { it.isNotBlank() }
             ?: parsedLaunch?.authority
             ?: DshConnection.extractAuthority(baseUrl)
-        preferences.setRemoteEndpoint(baseUrl, effectiveHost)
+        if (!restoreSaved) {
+            userDisconnected.set(false)
+            preferences.setRemoteEndpoint(baseUrl, effectiveHost)
+        }
         establishConnection(
             baseUrl = baseUrl,
             hostHeader = effectiveHost,
@@ -215,6 +229,12 @@ internal suspend fun DshBackendService.startOfficialSignInImpl(autoInstallIfMiss
 internal suspend fun DshBackendService.onAppForegroundedImpl() {
     val remoteMode = DshLocalRuntime.usesRemoteEndpoint(context)
     if (remoteMode) {
+        if (mux == null) {
+            if (!userDisconnected.get() && _error.value == null && DshLocalRuntime.isAgentEnabled(context)) {
+                connectRemoteImpl(preferences.remoteBaseUrl.value, preferences.remoteHostHeader.value, restoreSaved = true)
+            }
+            return
+        }
         mux?.reconnectNow()
         if (_connected.value && rpc != null) {
             coroutineScope {

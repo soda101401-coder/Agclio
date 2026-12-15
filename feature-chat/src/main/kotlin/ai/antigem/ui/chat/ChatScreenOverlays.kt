@@ -64,7 +64,20 @@ internal fun ChatSettingsOverlay(
     val reducedMotion = AgclioDesign.reducedMotion
     SideEffect { if (request != null) lastRequest = request }
     LaunchedEffect(visible) {
-        if (visible) skipSettingsExit = false
+        if (visible) {
+            skipSettingsExit = false
+            return@LaunchedEffect
+        }
+        // Both system back and the header lead here. Re-read the requested agent only.
+        val closed = lastRequest?.takeIf { it.returnToChat } ?: return@LaunchedEffect
+        when {
+            closed.codexPage != null -> viewModel.codexBackend.refreshStatus()
+            closed.openCodePage != null -> viewModel.openCodeBackend.refreshStatus()
+            closed.claudePage != null -> viewModel.claudeAccount.refreshStatus()
+            closed.dshPage != null -> viewModel.dshBackend.refreshAccountInfo()
+            closed.section == ai.antigem.ui.settings.SettingsSection.AGY_CLI &&
+                !(closed.agyUseAcp ?: statuses.selectedAgyAcpMode) -> ai.antigem.data.remote.BridgeInfo.refreshAgyCli()
+        }
     }
     AnimatedVisibility(
         visible = visible,
@@ -91,8 +104,10 @@ internal fun ChatSettingsOverlay(
             isApplyingAgents = statuses.isApplyingAgents,
             onApplyAgents = { viewModel.applyAgents(it) },
             initialSection = active.section,
+            returnToCaller = active.returnToChat,
             agySettingsUseAcp = active.agyUseAcp.takeIf {
-                active.section == ai.antigem.ui.settings.SettingsSection.COMMANDS ||
+                active.section == ai.antigem.ui.settings.SettingsSection.AGY_CLI ||
+                    active.section == ai.antigem.ui.settings.SettingsSection.COMMANDS ||
                     active.section == ai.antigem.ui.settings.SettingsSection.MCP
             },
             agyConfigRuntimeId = active.agyConfigRuntimeId,
@@ -140,11 +155,12 @@ internal fun ChatAccountsDialogHost(
     val runtimeGate = statuses.localRuntimeEntry
     fun gated(entry: ai.antigem.ui.agents.AgentStatusEntry?): ai.antigem.ui.agents.AgentStatusEntry? =
         entry?.takeIf { it.agent in statuses.enabledAgents }?.let {
-            runtimeGate?.copy(agent = it.agent) ?: it
+            if (it.agent == ai.antigem.domain.model.AgentKind.DSH && statuses.dshRemote) it
+            else runtimeGate?.copy(agent = it.agent) ?: it
         }
-    val openRuntimeSetup = {
+    val openRuntimeSetup: () -> Unit = {
         scope.launch { drawerState.close() }
-        onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.SERVERS))
+        runtimeGate?.action?.onClick?.invoke()
     }
     ai.antigem.ui.agents.AccountsDialog(
         agy = gated(overviewAgy),
@@ -154,7 +170,7 @@ internal fun ChatAccountsDialogHost(
         onAgySettings = if (runtimeGate != null) openRuntimeSetup else {
             {
                 scope.launch { drawerState.close() }
-                onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
+                onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI, returnToChat = true))
             }
         },
         claude = gated(statuses.claudeEntry),
@@ -164,6 +180,7 @@ internal fun ChatAccountsDialogHost(
                 scope.launch { drawerState.close() }
                 onOpenSettings(ChatSettingsRequest(
                     section = ai.antigem.ui.settings.SettingsSection.CLAUDE_PAGE,
+                    returnToChat = true,
                     claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
                 ))
             }
@@ -178,7 +195,9 @@ internal fun ChatAccountsDialogHost(
                 scope.launch { drawerState.close() }
                 onOpenSettings(ChatSettingsRequest(
                     section = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE,
-                    codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
+                    codexPage = if (statuses.codexEntry?.needsInstall == true) ai.antigem.ui.codex.CodexSettingsPage.SERVER
+                        else ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT,
+                    returnToChat = true,
                 ))
             }
         },
@@ -191,21 +210,24 @@ internal fun ChatAccountsDialogHost(
                 scope.launch { drawerState.close() }
                 onOpenSettings(ChatSettingsRequest(
                     section = ai.antigem.ui.settings.SettingsSection.OPENCODE_PAGE,
+                    returnToChat = true,
                     openCodePage = if (overviewOpenCode.isReady) ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
                         else ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER
                 ))
             }
         },
         dsh = gated(statuses.dshEntry),
-        dshIdentity = if (runtimeGate != null) null else statuses.dshAccountState.profile?.let { profile ->
+        dshIdentity = if (runtimeGate != null && !statuses.dshRemote) null else statuses.dshAccountState.profile?.let { profile ->
             listOfNotNull(profile.name, profile.contact).distinct().joinToString(" · ").ifBlank { null }
         },
-        onDshSettings = if (runtimeGate != null) openRuntimeSetup else {
+        onDshSettings = if (runtimeGate != null && !statuses.dshRemote) openRuntimeSetup else {
             {
                 scope.launch { drawerState.close() }
                 onOpenSettings(ChatSettingsRequest(
                     section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
-                    dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT
+                    dshPage = if (statuses.dshEntry?.needsInstall == true || (statuses.dshRemote && !statuses.dshConnected))
+                        ai.antigem.ui.dsh.DshSettingsPage.SERVER else ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT,
+                    returnToChat = true,
                 ))
             }
         },

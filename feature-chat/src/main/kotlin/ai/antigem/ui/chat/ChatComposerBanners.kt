@@ -107,6 +107,20 @@ internal fun ChatComposerAgentBanners(
         ai.antigem.ui.opencode.OpenCodeNativeRevertPanel(openCodeBackend, currentConv?.id, isActivelyRunning)
     }
 
+    // Empty chats already have the home prompt. Do not add a second reconnect action.
+    val setup = state.setupEntry?.takeUnless { isReadOnlyChat }
+    if (messages.isNotEmpty() && setup != null) {
+        setup.action?.let { action ->
+            ai.antigem.ui.designsystem.DsConnectionNotice(
+                title = setup.label,
+                detail = setup.detail,
+                actionLabel = action.label,
+                onAction = action.onClick,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md)
+            )
+        }
+    }
+
     // Claude startup/status and live subagent navigation; model options live in the shared popover.
     if (isClaudeChat) {
         DsExpandableContent(
@@ -114,7 +128,7 @@ internal fun ChatComposerAgentBanners(
         ) {
             ai.antigem.ui.claude.ClaudeStartupNotice(state.claudeStartup ?: "")
         }
-        if (messages.isNotEmpty() && !state.serverRestarting) {
+        if (messages.isNotEmpty() && !state.serverRestarting && setup == null) {
             ai.antigem.ui.claude.ClaudeStatusBanner(
                 state = claudeChatState,
                 onSignIn = { callbacks.onOpenClaudeLogin() },
@@ -144,7 +158,7 @@ internal fun ChatComposerAgentBanners(
     }
     // Only surface ACP connection/install strip above composer when disconnected or connecting;
     // reasoning tiers & execution permissions live in the clean Level-1 ComposerModelCardPopover.
-    if (hasBackendControls && !isReadOnlyChat) {
+    if (hasBackendControls && !isReadOnlyChat && setup == null) {
         activeControls?.takeIf { it.connection != AgentConnection.READY }?.let { controls ->
             val isCustomAcp = currentConv?.acpProvider?.let {
                 it.isNotBlank() && it !in setOf("agy", "codex", "claude", "opencode")
@@ -190,7 +204,7 @@ internal fun ChatComposerLiveStrips(
     // DSH account quota / session-expired / sign-in-required inline alert banner.
     val dshAccountAlert by viewModel.dshBackend.accountAlert.collectAsStateWithLifecycle()
     val dshAccountState by viewModel.dshBackend.accountState.collectAsStateWithLifecycle()
-    DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshAccountAlert != null) {
+    DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && state.setupEntry == null && dshAccountAlert != null) {
         dshAccountAlert?.let { alert ->
             ai.antigem.ui.dsh.DshAccountAlertBanner(
                 alert = alert,

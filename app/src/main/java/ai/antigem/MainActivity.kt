@@ -354,19 +354,29 @@ class MainActivity : ComponentActivity() {
 
             val isInstalledState by remember(context) { RuntimeEnvironments.observeInstalled(context) }
                 .collectAsState(initial = RuntimeEnvironments.current(context).isInstalled)
+            val remoteMode by remember { appAuthPrefs.observeRemoteMode() }
+                .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
             var hasSkippedInstaller by rememberSaveable { mutableStateOf(false) }
 
             var installerPresented by rememberSaveable { mutableStateOf(false) }
             // Let an installer already on screen finish its success flow after readiness becomes true.
             val showFullScreenInstaller = (!isInstalledState || installerPresented) && !hasSkippedInstaller &&
-                !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+                !remoteMode && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
 
+            var resumeInstaller by rememberSaveable { mutableStateOf(false) }
             val appNavigator = remember {
                 object : ai.antigem.navigation.AppNavigator {
                     override fun navigateTo(route: AppRoute) = navigateToRoute(route)
                     override fun navigateBack(): Boolean = goBack()
+                    override fun openRuntimeSetup() {
+                        if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+                            !RuntimeEnvironments.current(context).isInstalled) resumeInstaller = true
+                    }
                 }
             }
+
+            val installRuntime = if (!isInstalledState && !remoteMode && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint())
+                appNavigator::openRuntimeSetup else null
 
             Box(modifier = Modifier.fillMaxSize()) {
                 GeminiTheme(
@@ -407,6 +417,19 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         } else {
+                            if (resumeInstaller && !remoteMode && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+                                ai.antigem.ui.designsystem.DsFullScreenDialog(onDismissRequest = { resumeInstaller = false }) {
+                                    ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
+                                        authPreferences = appAuthPrefs,
+                                        onSkip = { resumeInstaller = false },
+                                        onComplete = {
+                                            resumeInstaller = false
+                                            chatViewModel.paseoBackend.startOnAppLaunch()
+                                            ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
+                                        }
+                                    )
+                                }
+                            }
                             val backProgress = rememberAppPredictiveBackProgress(
                                 enabled = currentViewMode != AppViewMode.CHAT,
                                 holdOffscreenAfterCommit = false,
@@ -514,6 +537,7 @@ class MainActivity : ComponentActivity() {
                                         if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && (terminalSessions.isNotEmpty() || backDestination == AppViewMode.TERMINAL))) {
                                             CompositionLocalProvider(LocalMaterialPageActive provides (isTerminalVisible || previewMode == AppViewMode.TERMINAL)) {
                                             ai.antigem.ui.components.LocalTerminalContent(
+                                                onInstallRuntime = installRuntime,
                                                 isVisible = isTerminalVisible,
                                                 onClose = {
                                                     if (activeMode == AppViewMode.TERMINAL) goBack()
@@ -590,6 +614,7 @@ class MainActivity : ComponentActivity() {
                                         if (hasEverOpenedRun) {
                                             CompositionLocalProvider(LocalMaterialPageActive provides (currentViewMode == AppViewMode.RUN || previewMode == AppViewMode.RUN)) {
                                             ai.antigem.ui.run.RunScreen(
+                                                onInstallRuntime = installRuntime,
                                                 isVisible = currentViewMode == AppViewMode.RUN,
                                                 onClose = {
                                                     goBack()

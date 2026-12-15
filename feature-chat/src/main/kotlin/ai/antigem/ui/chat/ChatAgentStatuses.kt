@@ -1,6 +1,10 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.ui.agents.AgentStatusAction
+import ai.antigem.ui.agents.AgentStatusEntry
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AppColors
@@ -38,6 +42,7 @@ internal data class ChatSettingsRequest(
     val codexMcpThreadId: String? = null,
     val claudeMcpConversation: ai.antigem.domain.model.Conversation? = null,
     val openCodeMcpConversation: ai.antigem.domain.model.Conversation? = null,
+    val returnToChat: Boolean = false,
 )
 
 @Composable
@@ -140,12 +145,15 @@ internal data class ChatAgentStatuses(
     val openClaudeChatLogin: () -> Unit,
     val openClaudeSettings: (ai.antigem.ui.claude.ClaudeSettingsPage) -> Unit,
     val localRuntimeEntry: ai.antigem.ui.agents.AgentStatusEntry? = null,
+    val dshRemote: Boolean = false,
+    val ownerSetup: AgentStatusEntry? = null,
 ) {
     val openClaudeSetup: () -> Unit = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
 
     fun engineStatus(mode: ChatAgentMode): ai.antigem.ui.agents.AgentStatusEntry? = when {
-        localRuntimeEntry != null -> localRuntimeEntry
-        isAgyAcpChat && agyAcpAccount?.state == "unauthenticated" -> agyEntry
+        ownerSetup != null -> ownerSetup
+        localRuntimeEntry != null && !(mode.isDsh && dshRemote) -> localRuntimeEntry
+        isAgyAcpChat && agyEntry?.requiresSetup == true -> agyEntry
         mode.isAgy -> agyEntry
         mode.isClaude -> claudeSessionEntry?.takeUnless { claudeChatState != claudeOwnerState && !serverRestarting }
         mode.isOpenCode -> openCodeEntry
@@ -193,17 +201,22 @@ internal fun rememberChatAgentStatuses(
     val scopedCodexState = if (codexInSelectedRuntime) codexState else focusedCodexSnapshot?.state
     val scopedCodexAccount = if (codexInSelectedRuntime) codexAccount else focusedCodexSnapshot?.account
 
-    val dshRuntimeStatus by dshBackend.runtimeStatus.collectAsStateWithLifecycle()
+    val dshRemoteUrl by dshBackend.remoteBaseUrl.collectAsStateWithLifecycle()
+    val dshRemote = dshRemoteUrl.isNotBlank()
+    val observedDshRuntime by dshBackend.runtimeStatus.collectAsStateWithLifecycle()
+    val dshRuntimeStatus = observedDshRuntime.takeIf { !dshRemote && it.runtimeId == runtimeSelection.id }
+        ?: ai.antigem.data.local.DshLocalRuntime.Status()
     val dshAccountState by dshBackend.accountState.collectAsStateWithLifecycle()
-    val dshConnected by dshBackend.connected.collectAsStateWithLifecycle()
+    val observedDshConnected by dshBackend.connected.collectAsStateWithLifecycle()
+    val dshConnected = observedDshConnected && (dshRemote || observedDshRuntime.runtimeId == runtimeSelection.id)
     val dshError by dshBackend.conversationError.collectAsStateWithLifecycle()
     val dshPendingApprovals = if (mode.isDsh) dshBackend.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
     val dshPendingQuestions = if (mode.isDsh) dshBackend.pendingQuestions.collectAsStateWithLifecycle().value else emptyList()
 
-    LaunchedEffect(currentConv?.id, mode.isCodex, mode.isOpenCode, mode.isDsh, runtimeSelection.id) {
+    LaunchedEffect(currentConv?.id, mode.isCodex, mode.isOpenCode, mode.isDsh, runtimeSelection.id, runtimeSelection.isInstalled, dshRemote) {
         if (mode.isCodex) codexBackend.refreshModels()
         if (mode.isOpenCode) openCodeBackend.refreshChatModels()
-        if (mode.isDsh) {
+        if (mode.isDsh && (dshRemote || runtimeSelection.isInstalled)) {
             if (!dshBackend.connected.value || dshBackend.availableModels.value.isEmpty()) dshBackend.refreshModels()
         }
     }
@@ -244,7 +257,6 @@ internal fun rememberChatAgentStatuses(
     val claudeState by viewModel.claudeAccount.state.collectAsStateWithLifecycle()
     val claudeNativeAccount = if (mode.isClaude) viewModel.claudeAccount.sessionAccount.collectAsStateWithLifecycle().value else null
     val claudeStatusError by viewModel.claudeAccount.statusError.collectAsStateWithLifecycle()
-    val claudeNeedsLogin = if (mode.isClaude) claudeBackend.needsLogin.collectAsStateWithLifecycle().value else false
     val claudeSessionOwner = currentConv?.id?.takeIf { mode.isClaude }?.let(claudeBackend::nativeRuntimeId)
     val claudeBound = mode.isClaude && currentConv?.id?.let(claudeBackend::requiresNativeAccount) == true
     val claudeSessionAccount = claudeNativeAccount?.takeIf { it.sessionId == currentConv?.id && it.runtimeId == claudeSessionOwner }
@@ -261,9 +273,6 @@ internal fun rememberChatAgentStatuses(
             context.getString(R.string.agclio_chat_connection_claude_login_in_runtime, claudeSessionOwner ?: context.getString(R.string.agclio_chat_connection_unknown_runtime)),
             ChatToastType.INFO
         ) else onShowClaudeLogin()
-    }
-    LaunchedEffect(claudeNeedsLogin, claudeChatState, claudeForeignRuntime) {
-        if (claudeNeedsLogin && mode.isClaude && claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT) openClaudeChatLogin()
     }
     val openClaudeSettings: (ai.antigem.ui.claude.ClaudeSettingsPage) -> Unit = { page ->
         onOpenSettings(ChatSettingsRequest(claudePage = page))
@@ -299,9 +308,9 @@ internal fun rememberChatAgentStatuses(
         ai.antigem.data.local.LocalServerManager.restartServer(context)
     }
 
-    val selectedAgyAcpMode = !AuthPreferences.currentRemoteMode &&
+    val selectedAgyAcpMode = !AuthPreferences.isRemoteEndpoint() &&
         ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp"
-    val agyAcpMode = !AuthPreferences.currentRemoteMode &&
+    val agyAcpMode = !AuthPreferences.isRemoteEndpoint() &&
         (currentConv?.acpProvider == "agy" || selectedAgyAcpMode)
     val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsStateWithLifecycle()
     val focusedAgyAcpAccount by viewModel.focusedAgyAcpAccount.collectAsStateWithLifecycle()
@@ -371,23 +380,35 @@ internal fun rememberChatAgentStatuses(
             onRestartServer = restartLocalServer,
             notInstalled = agyNotInstalled,
             onInstall = {
-                ai.antigem.data.remote.BridgeInfo.installAgy()
-                onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
+                onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = false))
             },
             onOpenSettings = {
-                onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
+                onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = false))
             }
         )
     } else null
     val agyEntry = if (showAgyStatus) {
         if (isAgyAcpChat || (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true))) {
-            agyAcpStatusEntry(
+            val missing = rememberMissingAgyCli(
+                runtimeSelection,
+                enabled = isVisible && agyAcpMode && (isAgyAcpChat || mode.isAgy) &&
+                    (!isAgyAcpChat || agyAcpSessionRuntimeId == runtimeSelection.id) &&
+                    agyAcpAccount?.verifiedSession != true && !agyAcpSigningIn,
+            )
+            if (missing) AgentStatusEntry(
+                AgentKind.AGY, stringResource(R.string.upgrade_201_agy_not_installed), AppColors.warning,
+                detail = stringResource(R.string.agclio_setup_install_detail, "Antigravity"),
+                action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install)) {
+                    onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = true))
+                },
+                needsInstall = true,
+            ) else agyAcpStatusEntry(
                 account = agyAcpAccount,
                 overview = false,
                 signingIn = agyAcpSigningIn,
                 onSignIn = startAgyAcpSignIn,
                 onOpenSettings = {
-                    onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
+                    onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = true))
                 },
             )
         } else agyHubEntry
@@ -411,7 +432,8 @@ internal fun rememberChatAgentStatuses(
         state = claudeChatState, status = claudeSessionAccount?.status,
         error = claudeSessionAccount?.error ?: if (claudeSessionOwner == null) stringResource(R.string.agclio_chat_connection_claude_runtime_unknown) else null,
         serverRestarting = false,
-        onSignIn = openClaudeChatLogin, onSetup = openClaudeChatLogin,
+        onSignIn = openClaudeChatLogin,
+        onSetup = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) },
         onRestartServer = { viewModel.refreshClaudeChatAccount() }, onRetry = { viewModel.refreshClaudeChatAccount() }
     ) else claudeEntry
     val openCodeEntry = if (mode.isOpenCode || AgentKind.OPENCODE in enabledAgents) {
@@ -420,7 +442,6 @@ internal fun rememberChatAgentStatuses(
             status = openCodeStatus,
             serverRestarting = if (nativeOpenCode) rustRestarting else serverRestarting,
             onSetup = {
-                openCodeBackend.startCliJob("install")
                 onOpenSettings(ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER))
             },
             onRestartServer = {
@@ -441,8 +462,7 @@ internal fun rememberChatAgentStatuses(
             account = codexAccount,
             serverRestarting = if (nativeCodex) rustRestarting else serverRestarting,
             onSetup = {
-                codexBackend.startCliJob("install")
-                onOpenSettings(ChatSettingsRequest(codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT))
+                onOpenSettings(ChatSettingsRequest(codexPage = ai.antigem.ui.codex.CodexSettingsPage.SERVER))
             },
             onSignIn = {
                 onOpenSettings(ChatSettingsRequest(
@@ -464,11 +484,8 @@ internal fun rememberChatAgentStatuses(
             }
         )
     } else null
-    val openCodexAccountSettings = {
-        onOpenSettings(ChatSettingsRequest(
-            section = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE,
-            codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
-        ))
+    val openOwnerSettings = {
+        onOpenSettings(ChatSettingsRequest(section = SettingsSection.SERVERS))
     }
     val codexSessionEntry = if (codexOwner != null && !codexInSelectedRuntime) {
         val state = scopedCodexState ?: ai.antigem.data.agent.codex.CodexState.CHECKING
@@ -477,18 +494,20 @@ internal fun rememberChatAgentStatuses(
             status = null,
             account = scopedCodexAccount,
             serverRestarting = false,
-            onSetup = openCodexAccountSettings,
-            onSignIn = openCodexAccountSettings,
+            onSetup = openOwnerSettings,
+            onSignIn = openOwnerSettings,
             onRestartServer = { codexBackend.retryConnections() },
             onRetry = { codexBackend.retryConnections() },
-            onOpenSettings = openCodexAccountSettings
+            onOpenSettings = openOwnerSettings
         )
     } else codexEntry
     val linuxInstallStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
-    val activeLinuxInstall = linuxInstallStates.values.firstOrNull { it.phase.busy }
-    val isLocalRuntimeMissing = !AuthPreferences.currentRemoteMode &&
+    val activeLinuxInstall = RuntimeEnvironments.independentDistro(runtimeSelection)
+        ?.let { linuxInstallStates[it] }?.takeIf { it.phase.busy }
+    val isLocalRuntimeMissing = !AuthPreferences.isRemoteEndpoint() &&
         currentConv?.isCloud != true &&
         !mode.isPaseo &&
+        !(isAgyAcpChat && agyAcpSessionRuntimeId == null) &&
         !runtimeSelection.isInstalled
     val openDshAccountSettings = {
         onOpenSettings(ChatSettingsRequest(
@@ -509,8 +528,9 @@ internal fun rememberChatAgentStatuses(
             connected = dshConnected,
             error = dshError,
             onSignIn = openDshAccountSettings,
-            onSetup = openDshAccountSettings,
-            onStart = { dshBackend.start(autoInstallIfMissing = true) },
+            remote = dshRemote,
+            onSetup = openDshServerSettings,
+            onStart = { dshBackend.start(autoInstallIfMissing = false) },
             onRetry = { dshBackend.retryConnections() },
             onOpenSettings = openDshServerSettings
         )
@@ -532,9 +552,7 @@ internal fun rememberChatAgentStatuses(
         }
         val installing = activeLinuxInstall != null
         val percent = activeLinuxInstall?.percent?.takeIf { it > 0 }
-        val openRuntimeSetup = {
-            onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.SERVERS))
-        }
+        val navigator = ai.antigem.navigation.LocalAppNavigator.current
         ai.antigem.ui.agents.AgentStatusEntry(
             agent = currentAgent,
             label = if (installing) stringResource(R.string.agclio_chat_connection_runtime_installing) else stringResource(R.string.agclio_chat_connection_runtime_missing),
@@ -546,17 +564,41 @@ internal fun rememberChatAgentStatuses(
             },
             action = ai.antigem.ui.agents.AgentStatusAction(
                 if (installing) stringResource(R.string.agclio_chat_connection_runtime_progress) else stringResource(R.string.agclio_chat_connection_runtime_install),
-                openRuntimeSetup
+                navigator::openRuntimeSetup
             ),
+            needsInstall = true,
             pending = installing,
             isReady = false,
-            secondaryAction = if (installing) null else ai.antigem.ui.agents.AgentStatusAction(stringResource(R.string.agclio_chat_connection_connect_remote), openRuntimeSetup)
+            secondaryAction = if (installing) null else ai.antigem.ui.agents.AgentStatusAction(stringResource(R.string.agclio_chat_connection_connect_remote)) {
+                onOpenSettings(ChatSettingsRequest(section = SettingsSection.SERVERS))
+            }
         )
     } else null
     val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexSessionEntry, dshEntry)
         .filter { it.agent in enabledAgents }
 
+    // A historical session can belong to another runtime; never install or sign in on its behalf here.
+    val foreignEntry = when {
+        mode.isCodex && codexOwner != null && !codexInSelectedRuntime -> codexSessionEntry
+        mode.isOpenCode && currentConv?.id?.let(openCodeBackend::nativeRuntimeId)?.let { it != runtimeSelection.id } == true -> openCodeEntry
+        claudeForeignRuntime -> claudeSessionEntry
+        isAgyAcpChat && agyAcpSessionRuntimeId != null && agyAcpSessionRuntimeId != runtimeSelection.id -> agyEntry
+        else -> null
+    }
+    val ownerSetup = foreignEntry?.takeIf { it.requiresSetup || isLocalRuntimeMissing }?.copy(
+        label = stringResource(R.string.agclio_setup_original_runtime),
+        detail = null,
+        isReady = false,
+        needsInstall = false,
+        isSignedOut = false,
+        action = AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings)) {
+            onOpenSettings(ChatSettingsRequest(section = SettingsSection.SERVERS))
+        },
+        secondaryAction = null,
+    )
     return ChatAgentStatuses(
+        dshRemote = dshRemote,
+        ownerSetup = ownerSetup,
         runtimeSelection = runtimeSelection,
         enabledAgents = enabledAgents,
         hasChosenAgents = hasChosenAgents,
@@ -610,4 +652,24 @@ internal fun rememberChatAgentStatuses(
         openClaudeSettings = openClaudeSettings,
         localRuntimeEntry = localRuntimeEntry,
     )
+}
+
+@Composable
+private fun rememberMissingAgyCli(runtime: ai.antigem.data.local.RuntimeEnvironment, enabled: Boolean): Boolean {
+    if (!enabled || !runtime.isInstalled || !runtime.supportsStdio) return false
+    val job by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "agy") }
+        .collectAsStateWithLifecycle(initialValue = null)
+    var missing by remember(runtime.id, job?.running, job?.exitCode) { mutableStateOf(false) }
+    LaunchedEffect(runtime.id, job?.running, job?.exitCode) {
+        if (job?.running == true) return@LaunchedEffect
+        missing = try {
+            !RuntimeEnvironments.hasCli(runtime, "agy")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The existing account screen reports and retries probe failures.
+            false
+        }
+    }
+    return missing
 }

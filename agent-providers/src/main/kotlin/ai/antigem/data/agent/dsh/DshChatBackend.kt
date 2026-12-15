@@ -395,6 +395,7 @@ class DshChatBackend(
     }
 
     fun refreshModels() {
+        if (remoteBaseUrl.value.isNotBlank()) return onAppForegrounded()
         scope.launch {
             _isRefreshingModels.value = true
             try {
@@ -775,6 +776,15 @@ class DshChatBackend(
     }
 
     override fun retryConnections() {
+        val remote = remoteBaseUrl.value
+        if (remote.isNotBlank()) {
+            val host = remoteHostHeader.value
+            scope.launch {
+                if (service.connected.value) service.onAppForegrounded()
+                else service.connectRemoteImpl(remote, host, restoreSaved = true)
+            }
+            return
+        }
         scope.launch {
             _isRefreshingModels.value = true
             try {

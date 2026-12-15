@@ -66,7 +66,8 @@ fun LocalTerminalContent(
     /** Whether this terminal container is currently the visible active screen (releases native TerminalView focus when false). */
     isVisible: Boolean = true,
     /** Apply IME animation target padding directly; disable when hosted inside a parent that already applies IME insets (e.g. IdeScreen). */
-    applyImePadding: Boolean = true
+    applyImePadding: Boolean = true,
+    onInstallRuntime: (() -> Unit)? = null,
 ) = ai.antigem.theme.DarkWorkspaceTheme {
     val context = LocalContext.current
 
@@ -80,7 +81,7 @@ fun LocalTerminalContent(
     var hasEverHadSessions by remember { mutableStateOf(false) }
 
     // Ensure service-owned and legacy terminal sessions are restored or created.
-    LaunchedEffect(customSession) {
+    LaunchedEffect(customSession, onInstallRuntime != null) {
         if (customSession == null && sessions.isEmpty()) {
             LocalTerminalManager.getOrCreateOrRestoreSessions(context)
         }
@@ -108,7 +109,12 @@ fun LocalTerminalContent(
                 .background(backgroundColor),
             contentAlignment = Alignment.Center
         ) {
-            if (restoreStatus == null) {
+            if (onInstallRuntime != null && customSession == null && !isSyncingTmux) {
+                DsActionItem(
+                    text = { Text(stringResource(R.string.agclio_chat_connection_runtime_install)) },
+                    onClick = onInstallRuntime
+                )
+            } else if (restoreStatus == null) {
                 ai.antigem.ui.designsystem.DsLoadingRow(
                     label = stringResource(R.string.local_terminal_dialog_restoring_active_terminal_sessions)
                 )

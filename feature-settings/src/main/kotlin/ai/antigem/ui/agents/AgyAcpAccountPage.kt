@@ -106,16 +106,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             failure = context.getString(R.string.agclio_agy_account_runtime_unavailable)
             return@run
         }
-        cliAvailable = withContext(Dispatchers.IO) {
-            try {
-                RuntimeEnvironments.resolveManagedCli(selected, "agy") ?: selected.resolveExecutable("agy", selected.homePath)
-                true
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: java.io.IOException) {
-                false
-            }
-        }
+        cliAvailable = null
+        cliAvailable = RuntimeEnvironments.hasCli(selected, "agy")
         if (cliAvailable == true) backend.probeAgyAccount(targetRuntimeId = selected.id)
     }
 

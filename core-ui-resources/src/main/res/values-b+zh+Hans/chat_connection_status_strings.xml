@@ -43,4 +43,11 @@
     <string name="agclio_chat_connection_provider_connect_failed">%1$s 连接失败</string>
     <string name="agclio_chat_connection_provider_missing">未找到 %1$s</string>
     <string name="agclio_chat_connection_provider_missing_details">当前 Linux 环境未检测到 %1$s，可在「自定义 ACP」一键安装或检查运行环境后再连接</string>
+    <string name="agclio_setup_open_install">去安装</string>
+    <string name="agclio_setup_install_detail">安装 %1$s 后，返回这里继续。</string>
+    <string name="agclio_setup_original_runtime">请切回这段对话原来的运行环境，再继续设置。</string>
+    <string name="agclio_setup_remote_dsh">请检查 DeepSeek 的远程连接和账号。</string>
+    <string name="agclio_setup_check_failed">暂时无法确认状态</string>
+    <string name="agclio_setup_dsh_login">登录 DeepSeek 后，返回这里继续。</string>
+    <string name="agclio_setup_dsh_start">启动 DeepSeek 后就能在这里继续。</string>
 </resources>

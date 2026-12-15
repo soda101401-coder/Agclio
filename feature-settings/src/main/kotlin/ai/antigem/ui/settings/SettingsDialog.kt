@@ -184,7 +184,8 @@ fun SettingsDialog(
     agyConfigRuntimeId: String? = null,
     agyConfigWorkspace: String? = null,
     claudeMcpConversation: ai.antigem.domain.model.Conversation? = null,
-    openCodeMcpConversation: ai.antigem.domain.model.Conversation? = null
+    openCodeMcpConversation: ai.antigem.domain.model.Conversation? = null,
+    returnToCaller: Boolean = false,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val entrySection = when {
@@ -237,14 +238,16 @@ fun SettingsDialog(
     var selectedAgents by remember(enabledAgents) { mutableStateOf(enabledAgents) }
 
     // The existing parent contract determines the destinations; only committed Back changes it.
-    val sectionStack = remember(currentSection, isActive) {
+    // Server settings own a pending-changes confirmation before leaving.
+    val entryRoot = if (returnToCaller && entrySection != SettingsSection.SERVERS) entrySection else SettingsSection.MAIN
+    val sectionStack = remember(currentSection, isActive, entryRoot) {
         if (!isActive) listOf(currentSection)
         else generateSequence(currentSection) { section ->
-            section.parent.takeUnless { section == SettingsSection.MAIN }
+            section.parent.takeUnless { section == SettingsSection.MAIN || section == entryRoot }
         }.toList().asReversed()
     }
     val rootBackProgress = rememberAppPredictiveBackProgress(
-        enabled = isActive && currentSection == SettingsSection.MAIN,
+        enabled = isActive && sectionStack.size == 1,
         holdOffscreenAfterCommit = true
     ) { previewed ->
         if (previewed && onPredictiveDismiss != null) onPredictiveDismiss()
@@ -272,7 +275,7 @@ fun SettingsDialog(
             AppPageNavDisplay(
                 backStack = sectionStack,
                 onBack = {
-                    if (isActive && currentSection != SettingsSection.MAIN) {
+                    if (isActive && sectionStack.size > 1) {
                         if (currentSection == SettingsSection.SERVERS) runtimeBackRequest++
                         else currentSection = currentSection.parent
                     }
@@ -314,7 +317,7 @@ fun SettingsDialog(
                             SettingsTopBar(
                                 title = headerTitle,
                                 onBack = {
-                                    if (isRoot) onDismiss()
+                                    if (isRoot || section == entryRoot) onDismiss()
                                     else if (section == SettingsSection.SERVERS) runtimeBackRequest++
                                     else currentSection = section.parent
                                 },
@@ -397,7 +400,12 @@ fun SettingsDialog(
                             cardBorder = cardBorder,
                             onOpenLocalTerminal = onOpenLocalTerminal,
                             backRequest = runtimeBackRequest,
-                            onNavigateBack = { if (currentSection == SettingsSection.SERVERS) currentSection = SettingsSection.SERVERS.parent }
+                            onNavigateBack = {
+                                if (currentSection == SettingsSection.SERVERS) {
+                                    if (returnToCaller && entrySection == SettingsSection.SERVERS) onDismiss()
+                                    else currentSection = SettingsSection.SERVERS.parent
+                                }
+                            }
                         )
 
                         SettingsSection.SLASH_COMMANDS -> CustomSlashCommandsScreen()
@@ -502,6 +510,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.AGY_CLI -> AgyCliSettingsRoute(
+                            useAcp = agySettingsUseAcp,
                             agyBackend = agyBackend,
                             agyStatus = agyStatus
                         )
@@ -662,7 +671,8 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.DSH_PAGE -> if (dsh != null && ai.antigem.domain.model.AgentKind.DSH in enabledAgents) {
-                            ai.antigem.ui.dsh.DshSettingsScreen(dsh, dshPage)
+                            ai.antigem.ui.dsh.DshSettingsScreen(dsh, dshPage,
+                                onOpenServer = { dshPage = ai.antigem.ui.dsh.DshSettingsPage.SERVER })
                         } else {
                             SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(

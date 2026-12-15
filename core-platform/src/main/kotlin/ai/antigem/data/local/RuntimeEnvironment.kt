@@ -725,6 +725,16 @@ object RuntimeEnvironments {
             lease.use { operation() }
         }
 
+    /** False only for a confirmed missing binary, never an inaccessible environment. */
+    suspend fun hasCli(runtime: RuntimeEnvironment, id: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            resolveManagedCli(runtime, id) ?: runtime.resolveExecutable(id, runtime.homePath)
+            true
+        } catch (_: RuntimeExecutableNotFound) {
+            false
+        }
+    }
+
     /** Resolve a CLI actually installed in the bound environment (no runtime store
      * mounting, copying, or projection). Returns null when the environment does not
      * have the CLI installed yet so callers can fall back to PATH or prompt import. */

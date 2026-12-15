@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -56,10 +55,10 @@ internal fun RunsView(
     isVisible: Boolean,
     selected: RunEntry?,
     onSelect: (String) -> Unit,
+    onRestart: (String) -> Unit,
     onSendToChat: (RunEntry) -> Unit,
     onBackToCommands: () -> Unit
 ) {
-    val context = LocalContext.current
     var runToStopAndClose by remember { mutableStateOf<RunEntry?>(null) }
     DsMorphingContent(
         targetState = selected == null,
@@ -168,7 +167,7 @@ internal fun RunsView(
             DsIconButton(
                 icon = DsRoundedIcons.Refresh,
                 label = stringResource(R.string.run_screen_run_again),
-                onClick = { RunManager.restart(context, selected.id) },
+                onClick = { onRestart(selected.id) },
                 tint = MaterialTheme.colorScheme.onSurface,
                 iconSize = 24.dp
             )

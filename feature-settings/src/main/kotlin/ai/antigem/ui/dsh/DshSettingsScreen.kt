@@ -122,7 +122,7 @@ fun DshSettingsGroup(
         DshAccountManager.Phase.SIGNING_IN -> stringResource(R.string.agclio_settings_dsh_signing_in)
         DshAccountManager.Phase.UNSUPPORTED -> stringResource(R.string.agclio_settings_dsh_manual_api_key)
         DshAccountManager.Phase.SIGNED_OUT -> stringResource(R.string.agclio_settings_dsh_signed_out)
-        DshAccountManager.Phase.UNKNOWN -> if (connected) stringResource(R.string.agclio_settings_dsh_signed_out) else stringResource(R.string.agclio_settings_not_connected)
+        DshAccountManager.Phase.UNKNOWN -> if (connected) stringResource(R.string.bridge_ui_checking) else stringResource(R.string.agclio_settings_not_connected)
     }
     val accountColor: Color? = when (accountState.phase) {
         DshAccountManager.Phase.SIGNED_IN -> QuotaGreen
@@ -134,7 +134,11 @@ fun DshSettingsGroup(
         DshLocalRuntime.Phase.INSTALLING -> stringResource(R.string.agclio_settings_dsh_installing)
         DshLocalRuntime.Phase.STARTING -> stringResource(R.string.agclio_settings_dsh_starting)
         DshLocalRuntime.Phase.ERROR -> stringResource(R.string.agclio_settings_dsh_start_failed)
-        DshLocalRuntime.Phase.STOPPED -> if (runtimeStatus.installed) stringResource(R.string.agclio_settings_dsh_installed_stopped) else stringResource(R.string.agclio_settings_dsh_not_installed)
+        DshLocalRuntime.Phase.STOPPED -> stringResource(when {
+            runtimeStatus.installed -> R.string.agclio_settings_dsh_installed_stopped
+            runtimeStatus.missingExecutable -> R.string.agclio_settings_dsh_not_installed
+            else -> R.string.agclio_settings_not_connected
+        })
     }
     val engineColor: Color? = when (runtimeStatus.phase) {
         DshLocalRuntime.Phase.RUNNING -> QuotaGreen
@@ -220,10 +224,11 @@ fun DshSettingsGroup(
 fun DshSettingsScreen(
     backend: DshChatBackend,
     page: DshSettingsPage = DshSettingsPage.ACCOUNT,
+    onOpenServer: () -> Unit = {},
     onBack: () -> Unit = {}
 ) {
     when (page) {
-        DshSettingsPage.ACCOUNT -> DshAccountPage(backend)
+        DshSettingsPage.ACCOUNT -> DshAccountPage(backend, onOpenServer)
         DshSettingsPage.SERVER -> DshServerPage(backend)
         DshSettingsPage.MODELS -> DshModelsSettingsPage(backend, onBack)
         DshSettingsPage.ENGINE -> DshEngineSettingsPage(backend, onBack)
@@ -238,8 +243,13 @@ fun DshSettingsScreen(
 }
 
 @Composable
-private fun DshAccountPage(backend: DshChatBackend) {
+private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
     val context = LocalContext.current
+    val remoteUrl by backend.remoteBaseUrl.collectAsState()
+    val remote = remoteUrl.isNotBlank()
+    val navigator = ai.antigem.navigation.LocalAppNavigator.current
+    val installed by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeInstalled(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled)
     val runtimeStatus by backend.runtimeStatus.collectAsState()
     val accountState by backend.accountState.collectAsState()
     val connected by backend.connected.collectAsState()
@@ -253,8 +263,8 @@ private fun DshAccountPage(backend: DshChatBackend) {
     var apiKeyFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var confirmClearApiKey by remember { mutableStateOf(false) }
 
-    LaunchedEffect(backend) {
-        backend.refreshAccountInfo()
+    LaunchedEffect(backend, installed, remote) {
+        if (installed || remote) backend.refreshAccountInfo()
     }
 
     OnAppResume {
@@ -283,8 +293,11 @@ private fun DshAccountPage(backend: DshChatBackend) {
                     ).joinToString(" · ").ifBlank { stringResource(R.string.agent_secondary_signed_in) }
                     accountState.signingIn -> stringResource(R.string.agent_secondary_dsh_waiting)
                     accountState.phase == DshAccountManager.Phase.UNSUPPORTED -> stringResource(R.string.agent_secondary_dsh_unsupported)
-                    !connected && !runtimeStatus.installed -> stringResource(R.string.agent_secondary_dsh_first_login)
+                    !connected && remote -> stringResource(R.string.agclio_setup_remote_dsh)
+                    !connected && !installed -> stringResource(R.string.agclio_chat_connection_runtime_missing)
+                    !connected && runtimeStatus.missingExecutable -> stringResource(R.string.agent_secondary_dsh_first_login)
                     !connected -> stringResource(R.string.agent_secondary_dsh_auto_connect)
+                    accountState.phase == DshAccountManager.Phase.UNKNOWN -> stringResource(R.string.bridge_ui_checking)
                     else -> stringResource(R.string.agent_secondary_signed_out)
                 },
                 statusColor = if (accountState.signedIn) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
@@ -393,10 +406,26 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 }
 
                 else -> {
+                    val action = when {
+                        remote -> R.string.agclio_codex_settings_open_settings
+                        !installed -> R.string.agclio_chat_connection_runtime_install
+                        !connected && runtimeStatus.missingExecutable -> R.string.agclio_setup_open_install
+                        connected && accountState.phase == DshAccountManager.Phase.SIGNED_OUT -> R.string.agclio_dsh_native_official_sign_in
+                        !connected && runtimeStatus.installed -> R.string.servers_settings_screen_start
+                        else -> R.string.chat_screen_retry
+                    }
                     DsButton(
-                        text = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_official_sign_in) else stringResource(R.string.agclio_dsh_native_install_sign_in),
+                        text = stringResource(action),
                         kind = DsButtonKind.PRIMARY,
-                        onClick = { backend.startOfficialSignIn(autoInstallIfMissing = true) },
+                        onClick = {
+                            when (action) {
+                                R.string.agclio_codex_settings_open_settings, R.string.agclio_setup_open_install -> onOpenServer()
+                                R.string.agclio_chat_connection_runtime_install -> navigator.openRuntimeSetup()
+                                R.string.agclio_dsh_native_official_sign_in -> backend.startOfficialSignIn(autoInstallIfMissing = false)
+                                R.string.servers_settings_screen_start -> backend.start(autoInstallIfMissing = false)
+                                else -> backend.refreshAccountInfo()
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -630,7 +659,11 @@ private fun DshServerPage(backend: DshChatBackend) {
                     DshLocalRuntime.Phase.STARTING -> stringResource(R.string.agent_secondary_dsh_starting)
                     DshLocalRuntime.Phase.ERROR -> stringResource(R.string.agent_secondary_dsh_error)
                     DshLocalRuntime.Phase.STOPPED -> stringResource(
-                        if (runtimeStatus.installed) R.string.agent_secondary_dsh_stopped else R.string.agent_secondary_not_installed
+                        when {
+                            runtimeStatus.installed -> R.string.agent_secondary_dsh_stopped
+                            runtimeStatus.missingExecutable -> R.string.agent_secondary_not_installed
+                            else -> R.string.agclio_settings_not_connected
+                        }
                     )
                 },
                 statusColor = when (runtimeStatus.phase) {
@@ -684,11 +717,11 @@ private fun DshServerPage(backend: DshChatBackend) {
                         DsRoundedIcons.Refresh
                     else
                         DsRoundedIcons.Play,
-                    enabled = !busy,
+                    enabled = !busy && runtimeStatus.installed && remoteBaseUrl.isBlank(),
                     busy = starting,
                     onClick = {
                         if (runtimeStatus.isRunning && connected) backend.restartLocalEngine()
-                        else backend.start(autoInstallIfMissing = true)
+                        else backend.start(autoInstallIfMissing = false)
                     }
                 )
                 else -> AgentSettingAction(

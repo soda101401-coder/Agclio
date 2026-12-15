@@ -197,7 +197,8 @@ object DshLocalRuntime {
         val callbackOrigin: String? = null,
         val port: Int? = null,
         val error: String? = null,
-        val recentLogs: List<String> = emptyList()
+        val recentLogs: List<String> = emptyList(),
+        val missingExecutable: Boolean = false,
     ) {
         val isRunning: Boolean get() = phase == Phase.RUNNING && !baseUrl.isNullOrBlank()
     }
@@ -588,6 +589,7 @@ object DshLocalRuntime {
             RustManagedDaemon.Phase.ERROR -> Phase.ERROR
         },
         installed = installed,
+        missingExecutable = missingExecutable,
         binaryPath = binaryPath,
         runtimeId = runtimeId,
         baseUrl = baseUrl,
