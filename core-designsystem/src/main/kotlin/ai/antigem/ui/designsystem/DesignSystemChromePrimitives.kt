@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ai.antigem.theme.AgclioDesign
@@ -325,6 +327,7 @@ fun DsTopBar(
     modifier: Modifier = Modifier,
     containerColor: Color = dsGroupedCanvasColor(),
     applyEdgeMaterial: Boolean = true,
+    centerContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     DsTopBarLayout(
@@ -335,6 +338,7 @@ fun DsTopBar(
         modifier = modifier,
         scrolled = false,
         actions = actions,
+        centerContent = centerContent,
         containerColor = containerColor,
         applyEdgeMaterial = applyEdgeMaterial
     )
@@ -356,6 +360,7 @@ fun DsTopBar(
     titleHorizontalPadding: Dp = 56.dp,
     containerColor: Color = dsGroupedCanvasColor(),
     applyEdgeMaterial: Boolean = true,
+    centerContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     DsTopBarLayout(
@@ -368,6 +373,7 @@ fun DsTopBar(
         actions = actions,
         titleLeading = titleLeading,
         titleTrailing = titleTrailing,
+        centerContent = centerContent,
         onTitleClick = onTitleClick,
         titleClickDescription = titleClickDescription,
         titleHorizontalPadding = titleHorizontalPadding,
@@ -387,6 +393,7 @@ private fun DsTopBarLayout(
     actions: @Composable RowScope.() -> Unit,
     titleLeading: (@Composable () -> Unit)? = null,
     titleTrailing: (@Composable () -> Unit)? = null,
+    centerContent: (@Composable () -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null,
     titleClickDescription: String? = null,
     titleHorizontalPadding: Dp = 56.dp,
@@ -404,121 +411,157 @@ private fun DsTopBarLayout(
         Modifier
     }
     Column(modifier = modifier.then(scrimModifier).fillMaxWidth()) {
-        Box(
+        val minRowHeight = AgclioDesign.sizes.listRow
+        val slotGap = AgclioDesign.spacing.sm
+        Layout(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = AgclioDesign.sizes.listRow)
-                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
-        ) {
-            val titleBody: @Composable (Modifier) -> Unit = { rowMod ->
-                Row(
-                    modifier = rowMod,
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    titleLeading?.invoke()
-                    AnimatedContent(
-                        targetState = title,
-                        transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
-                        modifier = Modifier.weight(1f, fill = false),
-                        label = "top_bar_title"
-                    ) { currentTitle ->
-                        Text(
-                            text = currentTitle,
-                            style = AgclioDesign.typography.pageTitle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    titleTrailing?.invoke()
-                }
-            }
-            if (onTitleClick != null) {
-                val titleInteraction = remember { MutableInteractionSource() }
-                val glassTitleCapsule = dsMaterialHasBackdrop()
-                DsTopBarCapsuleSurface(
-                    color = buttonFill,
-                    border = buttonBorder,
-                    backdropBase = dsGroupedCardColor(),
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+            content = {
+                val navInteraction = remember { MutableInteractionSource() }
+                Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = titleHorizontalPadding)
-                        .then(
-                            if (glassTitleCapsule) Modifier
-                            else Modifier.animateContentSize(AppMotion.Springs.snappy(reduced))
-                        )
-                        .clip(CircleShape)
+                        .layoutId("nav")
+                        .size(AgclioDesign.sizes.touchTarget)
                         .clickable(
-                            interactionSource = titleInteraction,
-                            indication = LocalIndication.current,
+                            interactionSource = navInteraction,
+                            indication = null,
                             role = Role.Button,
-                            onClick = onTitleClick
-                        )
-                        .semantics {
-                            heading()
-                            titleClickDescription?.let { contentDescription = it }
-                        }
+                            onClick = onNavigateBack
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    titleBody(
-                        Modifier.padding(
-                            start = AgclioDesign.spacing.md,
-                            end = if (titleTrailing != null) AgclioDesign.spacing.sm else AgclioDesign.spacing.md,
-                            top = AgclioDesign.spacing.xs,
-                            bottom = AgclioDesign.spacing.xs
-                        )
-                    )
+                    DsTopBarCapsuleSurface(
+                        color = buttonFill,
+                        border = buttonBorder,
+                        backdropBase = dsGroupedCardColor(),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .indication(navInteraction, LocalIndication.current),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                navigationIcon,
+                                contentDescription = navigationDescription,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(AgclioDesign.iconSizes.md)
+                            )
+                        }
+                    }
                 }
-            } else {
-                titleBody(
-                    Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = titleHorizontalPadding)
-                        .semantics { heading() }
+
+                Box(
+                    modifier = Modifier.layoutId("center"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (centerContent != null) {
+                        centerContent()
+                    } else {
+                        val titleBody: @Composable (Modifier) -> Unit = { rowMod ->
+                            Row(
+                                modifier = rowMod,
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                            ) {
+                                titleLeading?.invoke()
+                                AnimatedContent(
+                                    targetState = title,
+                                    transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    label = "top_bar_title"
+                                ) { currentTitle ->
+                                    Text(
+                                        text = currentTitle,
+                                        style = AgclioDesign.typography.pageTitle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                titleTrailing?.invoke()
+                            }
+                        }
+                        if (onTitleClick != null) {
+                            val titleInteraction = remember { MutableInteractionSource() }
+                            val glassTitleCapsule = dsMaterialHasBackdrop()
+                            DsTopBarCapsuleSurface(
+                                color = buttonFill,
+                                border = buttonBorder,
+                                backdropBase = dsGroupedCardColor(),
+                                modifier = Modifier
+                                    .then(
+                                        if (glassTitleCapsule) Modifier
+                                        else Modifier.animateContentSize(AppMotion.Springs.snappy(reduced))
+                                    )
+                                    .clip(CircleShape)
+                                    .clickable(
+                                        interactionSource = titleInteraction,
+                                        indication = LocalIndication.current,
+                                        role = Role.Button,
+                                        onClick = onTitleClick
+                                    )
+                                    .semantics {
+                                        heading()
+                                        titleClickDescription?.let { contentDescription = it }
+                                    }
+                            ) {
+                                titleBody(
+                                    Modifier.padding(
+                                        start = AgclioDesign.spacing.md,
+                                        end = if (titleTrailing != null) AgclioDesign.spacing.sm else AgclioDesign.spacing.md,
+                                        top = AgclioDesign.spacing.xs,
+                                        bottom = AgclioDesign.spacing.xs
+                                    )
+                                )
+                            }
+                        } else {
+                            titleBody(Modifier.semantics { heading() })
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.layoutId("actions"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    content = actions
                 )
             }
-            val navInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(AgclioDesign.sizes.touchTarget)
-                    .clickable(
-                        interactionSource = navInteraction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onNavigateBack
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                DsTopBarCapsuleSurface(
-                    color = buttonFill,
-                    border = buttonBorder,
-                    backdropBase = dsGroupedCardColor(),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .indication(navInteraction, LocalIndication.current),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            navigationIcon,
-                            contentDescription = navigationDescription,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(AgclioDesign.iconSizes.md)
-                        )
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                content = actions
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val navPlaceable = measurables.first { it.layoutId == "nav" }.measure(loose)
+            val actionsPlaceable = measurables.first { it.layoutId == "actions" }.measure(loose)
+            val gapPx = slotGap.roundToPx()
+            val minPadPx = titleHorizontalPadding.roundToPx()
+            val totalWidth = constraints.maxWidth
+            val availStart = maxOf(navPlaceable.width + gapPx, minPadPx).coerceAtMost(totalWidth)
+            val availEnd = (totalWidth - maxOf(actionsPlaceable.width + gapPx, if (actionsPlaceable.width > 0) 0 else minPadPx))
+                .coerceAtLeast(availStart)
+            val centerMaxWidth = (availEnd - availStart).coerceAtLeast(0)
+            val centerPlaceable = measurables.first { it.layoutId == "center" }
+                .measure(loose.copy(maxWidth = centerMaxWidth))
+            val height = maxOf(
+                minRowHeight.roundToPx(),
+                navPlaceable.height,
+                centerPlaceable.height,
+                actionsPlaceable.height
             )
+            val idealCenterX = (totalWidth - centerPlaceable.width) / 2
+            val maxCenterX = (availEnd - centerPlaceable.width).coerceAtLeast(availStart)
+            val centerX = idealCenterX.coerceIn(availStart, maxCenterX)
+            layout(totalWidth, height) {
+                navPlaceable.placeRelative(0, (height - navPlaceable.height) / 2)
+                centerPlaceable.placeRelative(centerX, (height - centerPlaceable.height) / 2)
+                actionsPlaceable.placeRelative(
+                    (totalWidth - actionsPlaceable.width).coerceAtLeast(0),
+                    (height - actionsPlaceable.height) / 2
+                )
+            }
         }
     }
 }

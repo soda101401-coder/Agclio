@@ -7,10 +7,11 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -390,15 +391,21 @@ internal fun InteractiveUiFullscreenDialog(
                     onNavigateBack = onDismiss,
                     containerColor = scheme.background,
                     actions = {
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.Download,
-                            contentDescription = stringResource(R.string.interactive_ui_view_download),
-                            onClick = onDownloadHtml
-                        )
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.Refresh,
-                            contentDescription = stringResource(R.string.interactive_ui_view_restart_app),
-                            onClick = onRestartApp
+                        val downloadDesc = stringResource(R.string.interactive_ui_view_download)
+                        val restartDesc = stringResource(R.string.interactive_ui_view_restart_app)
+                        DsTopBarActionCapsule(
+                            actions = listOf(
+                                DsTopBarCapsuleAction(
+                                    icon = DsRoundedIcons.Download,
+                                    contentDescription = downloadDesc,
+                                    onClick = onDownloadHtml
+                                ),
+                                DsTopBarCapsuleAction(
+                                    icon = DsRoundedIcons.Refresh,
+                                    contentDescription = restartDesc,
+                                    onClick = onRestartApp
+                                )
+                            )
                         )
                     }
                 )

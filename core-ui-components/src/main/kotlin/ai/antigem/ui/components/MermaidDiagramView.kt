@@ -19,6 +19,8 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -404,37 +407,14 @@ fun MermaidFullscreenDialog(
                     navigationIcon = DsRoundedIcons.Close,
                     navigationDescription = stringResource(R.string.accounts_ui_close),
                     onNavigateBack = onDismiss,
-                    containerColor = MaterialTheme.colorScheme.background,
-                    actions = {
+                    centerContent = {
                         MermaidViewSelector(
                             selected = selectedTab,
                             onSelect = { selectedTab = it }
                         )
-                        if (selectedTab == 0) {
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.ZoomOut,
-                                contentDescription = stringResource(R.string.markdown_content_zoom_out),
-                                onClick = { webViewRef?.zoomOut() }
-                            )
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.ZoomIn,
-                                contentDescription = stringResource(R.string.markdown_content_zoom_in),
-                                onClick = { webViewRef?.zoomIn() }
-                            )
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.Refresh,
-                                contentDescription = stringResource(R.string.full_screen_image_dialog_reset_zoom),
-                                onClick = {
-                                    webViewRef?.loadDataWithBaseURL(
-                                        "https://cdn.jsdelivr.net",
-                                        htmlContent,
-                                        "text/html",
-                                        "UTF-8",
-                                        null
-                                    )
-                                }
-                            )
-                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.background,
+                    actions = {
                         DsCircleIconButton(
                             icon = if (isCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
                             contentDescription = stringResource(
@@ -514,6 +494,40 @@ fun MermaidFullscreenDialog(
                                 }
                             },
                             modifier = Modifier.fillMaxSize()
+                        )
+                        val zoomOutDesc = stringResource(R.string.markdown_content_zoom_out)
+                        val zoomInDesc = stringResource(R.string.markdown_content_zoom_in)
+                        val resetZoomDesc = stringResource(R.string.full_screen_image_dialog_reset_zoom)
+                        DsTopBarActionCapsule(
+                            actions = listOf(
+                                DsTopBarCapsuleAction(
+                                    icon = DsRoundedIcons.ZoomOut,
+                                    contentDescription = zoomOutDesc,
+                                    onClick = { webViewRef?.zoomOut() }
+                                ),
+                                DsTopBarCapsuleAction(
+                                    icon = DsRoundedIcons.ZoomIn,
+                                    contentDescription = zoomInDesc,
+                                    onClick = { webViewRef?.zoomIn() }
+                                ),
+                                DsTopBarCapsuleAction(
+                                    icon = DsRoundedIcons.Refresh,
+                                    contentDescription = resetZoomDesc,
+                                    onClick = {
+                                        webViewRef?.loadDataWithBaseURL(
+                                            "https://cdn.jsdelivr.net",
+                                            htmlContent,
+                                            "text/html",
+                                            "UTF-8",
+                                            null
+                                        )
+                                    }
+                                )
+                            ),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = AgclioDesign.spacing.md)
                         )
                     }
                 } else {

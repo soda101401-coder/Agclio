@@ -9,6 +9,8 @@ import ai.antigem.domain.model.ToolSemanticCategory
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -25,10 +27,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -328,6 +332,7 @@ fun TurnExecutionSummaryCard(
             if (noticeCount > 0) "通知 $noticeCount" else null
         ).joinToString(" · ")
     }
+    val dark = isAppInDarkTheme()
     val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
     val primaryTitle = when {
@@ -343,24 +348,33 @@ fun TurnExecutionSummaryCard(
     val statusSuffix = if (failureCount > 0) "$failureCount 项未通过" else null
     val statusColor = contentColors.error
     val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
+    val stripShape = RoundedCornerShape(11.dp)
+    val stripColor = when {
+        failureCount > 0 -> contentColors.error.copy(alpha = if (dark) 0.11f else 0.068f)
+        else -> scheme.onSurface.copy(alpha = if (dark) 0.055f else 0.038f)
+    }
 
-    // Historical execution record card stays static with a neutral border;
-    // live running phase is shown separately by AgentWorkingSpinner.
-    AgentExecutionSurface(
-        active = false,
-        modifier = modifier.fillMaxWidth(),
-        showSurface = true,
-        cornerRadius = AgclioDesign.radii.lg
+    // Full-width flush inset strip: borderless low-contrast tint aligned with prose column,
+    // unfolding vertically in place with zero width jump.
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .dsSubtleSpecularHighlight(stripShape, enabled = true),
+        shape = stripShape,
+        color = stripColor,
+        contentColor = scheme.onSurface,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggle)
-                    .heightIn(min = AgclioDesign.sizes.agentExecutionRow)
-                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+                    .heightIn(min = 32.dp)
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Icon(
                     imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
@@ -375,8 +389,9 @@ fun TurnExecutionSummaryCard(
                 ) {
                     Text(
                         text = primaryTitle,
-                        style = AgclioDesign.typography.sectionTitle,
-                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = if (failureCount > 0) statusColor else scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -402,9 +417,9 @@ fun TurnExecutionSummaryCard(
                 Icon(
                     imageVector = DsRoundedIcons.Right,
                     contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.78f),
                     modifier = Modifier
-                        .size(AgclioDesign.iconSizes.md)
+                        .size(AgclioDesign.iconSizes.sm)
                         .graphicsLayer { rotationZ = chevronRotation.value }
                 )
             }

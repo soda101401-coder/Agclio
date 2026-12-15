@@ -4,6 +4,8 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 
 import ai.antigem.core.resources.R
@@ -522,24 +524,17 @@ fun CodeBlock(
                         navigationIcon = DsRoundedIcons.Close,
                         navigationDescription = stringResource(R.string.accounts_ui_close),
                         onNavigateBack = { isFullscreen = false },
-                        containerColor = MaterialTheme.colorScheme.background,
-                        actions = {
-                            if (isPreviewable) {
+                        centerContent = if (isPreviewable) {
+                            {
                                 CodePreviewSelector(
                                     selected = selectedTab,
                                     onSelect = { selectedTab = it },
                                     onCodeSurface = false
                                 )
-
-                                if (selectedTab == 1) {
-                                    DsCircleIconButton(
-                                        icon = DsRoundedIcons.Refresh,
-                                        contentDescription = stringResource(R.string.browser_screen_reload),
-                                        onClick = { reloadKey++ }
-                                    )
-                                }
                             }
-
+                        } else null,
+                        containerColor = MaterialTheme.colorScheme.background,
+                        actions = {
                             var modalCopied by remember { mutableStateOf(false) }
                             LaunchedEffect(modalCopied) {
                                 if (modalCopied) {
@@ -547,19 +542,42 @@ fun CodeBlock(
                                     modalCopied = false
                                 }
                             }
+                            val copyCode: () -> Unit = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val clip = ClipData.newPlainText("Copied Code", code)
+                                clipboard.setPrimaryClip(clip)
+                                modalCopied = true
+                                AppToastHelper.showToast("代码已复制到剪贴板", ChatToastType.SUCCESS)
+                            }
+                            val copyDesc = stringResource(R.string.code_block_copy_code)
+                            val copyTint = if (modalCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
+                            val copyIcon = if (modalCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector
 
-                            DsCircleIconButton(
-                                icon = if (modalCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
-                                contentDescription = stringResource(R.string.code_block_copy_code),
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clip = ClipData.newPlainText("Copied Code", code)
-                                    clipboard.setPrimaryClip(clip)
-                                    modalCopied = true
-                                    AppToastHelper.showToast("代码已复制到剪贴板", ChatToastType.SUCCESS)
-                                },
-                                contentColor = if (modalCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
-                            )
+                            if (isPreviewable && selectedTab == 1) {
+                                val reloadDesc = stringResource(R.string.browser_screen_reload)
+                                DsTopBarActionCapsule(
+                                    actions = listOf(
+                                        DsTopBarCapsuleAction(
+                                            icon = DsRoundedIcons.Refresh,
+                                            contentDescription = reloadDesc,
+                                            onClick = { reloadKey++ }
+                                        ),
+                                        DsTopBarCapsuleAction(
+                                            icon = copyIcon,
+                                            contentDescription = copyDesc,
+                                            onClick = copyCode,
+                                            tint = copyTint
+                                        )
+                                    )
+                                )
+                            } else {
+                                DsCircleIconButton(
+                                    icon = copyIcon,
+                                    contentDescription = copyDesc,
+                                    onClick = copyCode,
+                                    contentColor = copyTint
+                                )
+                            }
                         }
                     )
                 }

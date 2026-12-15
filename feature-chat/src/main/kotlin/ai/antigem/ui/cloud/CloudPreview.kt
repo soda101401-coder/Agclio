@@ -8,13 +8,14 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsFullScreenDialog
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -186,18 +187,24 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                     applyEdgeMaterial = false
                 ) {
                     // the same page in the system browser (served on this phone through the hub)
-                    DsIconButton(
-                        icon = DsRoundedIcons.External,
-                        label = stringResource(R.string.cloud_preview_open_in_browser),
-                        onClick = {
-                            val p = path.trim().ifBlank { "/" }.removePrefix("/")
-                            uriHandler.openUri(ai.antigem.data.agent.agy.CloudPreviewServer.urlFor(conversationId, port) + p)
-                        }
-                    )
-                    DsIconButton(
-                        icon = DsRoundedIcons.Refresh,
-                        label = stringResource(R.string.browser_screen_reload),
-                        onClick = { reloadKey++; open() }
+                    val openBrowserDesc = stringResource(R.string.cloud_preview_open_in_browser)
+                    val reloadDesc = stringResource(R.string.browser_screen_reload)
+                    DsTopBarActionCapsule(
+                        actions = listOf(
+                            DsTopBarCapsuleAction(
+                                icon = DsRoundedIcons.External,
+                                contentDescription = openBrowserDesc,
+                                onClick = {
+                                    val p = path.trim().ifBlank { "/" }.removePrefix("/")
+                                    uriHandler.openUri(ai.antigem.data.agent.agy.CloudPreviewServer.urlFor(conversationId, port) + p)
+                                }
+                            ),
+                            DsTopBarCapsuleAction(
+                                icon = DsRoundedIcons.Refresh,
+                                contentDescription = reloadDesc,
+                                onClick = { reloadKey++; open() }
+                            )
+                        )
                     )
                 }
             }
