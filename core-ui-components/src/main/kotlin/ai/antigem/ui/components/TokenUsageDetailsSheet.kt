@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +42,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMetricBar
@@ -442,13 +441,12 @@ fun TokenUsageDetailsSheet(
     } ?: MetricSource.EXACT
 
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true, imePadding = false) {
-        val scrollState = rememberScrollState()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0)
-                .padding(horizontal = AgclioDesign.spacing.lg)
-                .padding(bottom = AgclioDesign.spacing.lg),
+        DsSheetScrollColumn(
+            contentPadding = PaddingValues(
+                start = AgclioDesign.spacing.lg,
+                end = AgclioDesign.spacing.lg,
+                bottom = AgclioDesign.spacing.lg,
+            ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             Row(

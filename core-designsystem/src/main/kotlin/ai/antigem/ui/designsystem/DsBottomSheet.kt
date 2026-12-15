@@ -5,17 +5,25 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +38,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -37,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -157,6 +167,58 @@ fun DsBottomSheet(
             }
         }
     )
+}
+
+/**
+ * The sole vertical scroller for a plain sheet body. The handle, fixed header/footer and
+ * insets stay outside its viewport. Never sample across windows or record the edge into itself.
+ */
+@Composable
+fun DsSheetScrollColumn(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val overflow by remember(scroll) {
+        derivedStateOf { scroll.viewportSize > 0 && scroll.maxValue > 0 }
+    }
+    val base = dsGroupedCanvasColor()
+    DsMaterialHost(enabled = overflow) {
+        Box(modifier.fillMaxWidth()) {
+            val source = if (dsMaterialHasBackdrop()) Modifier.dsMaterialSource().background(base) else Modifier
+            DsClearMaterialBackdrop {
+                Column(
+                    modifier = source.fillMaxWidth()
+                        .verticalScroll(scroll, enabled = overflow)
+                        .padding(contentPadding),
+                    verticalArrangement = verticalArrangement,
+                    content = content,
+                )
+            }
+            // Match, never measure, the body. Only paint where content continues offscreen.
+            if (overflow) {
+                Box(Modifier.matchParentSize()) {
+                    for (edge in DsEdge.entries) {
+                        val top = edge == DsEdge.Top
+                        Box(
+                            Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .fillMaxHeight(0.25f)
+                                .wrapContentHeight(if (top) Alignment.Top else Alignment.Bottom)
+                                .height(AgclioDesign.spacing.lg)
+                                .graphicsLayer {
+                                    val remaining = if (top) scroll.value else scroll.maxValue - scroll.value
+                                    alpha = (remaining / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                }
+                                .dsEdgeMaterial(base = base, edge = edge)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Unified header for [DsBottomSheet]: optional leading mark, title, single-line subtitle, and trailing actions. */

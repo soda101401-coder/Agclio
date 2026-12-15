@@ -290,41 +290,48 @@ fun ChatTelemetryContent(
                     ContextWindowDetails(contextState, numberFormat)
                     headerActions?.invoke()
                 }
-                if (activeTab == TelemetryScopeTab.TURN) {
-                    TurnUsageDetailsBody(
-                        usage = turnUsageForBody,
-                        onViewPayload = turnViewPayload,
-                        onDismiss = onDismiss,
-                        stepCount = turnUsageForBody?.stepCount ?: 0,
-                        nativeCounters = turnNativeCounters,
-                        responseDurationMs = turnDurationMs
-                    )
-                } else {
-                    SessionCumulativeBody(
-                        conversation = conversation,
-                        reportedUsage = reportedUsage,
-                        useSummary = useSummary,
-                        hasTurns = turnsWithUsage.isNotEmpty(),
-                        totalReasoningTokens = totalReasoningTokens,
-                        totalCachedTokens = totalCachedTokens,
-                        totalCreationTokens = totalCreationTokens,
-                        totalCombinedTokens = totalCombinedTokens,
-                        totalRequests = totalRequests,
-                        totalDurationMs = totalDurationMs,
-                        totalCostUsd = totalCostUsd,
-                        totalCostCurrency = totalCostCurrency,
-                        sessionQuotaDelta = sessionQuotaDelta,
-                        cacheEfficiencyFraction = cacheEfficiencyFraction,
-                        cacheEfficiencyPct = cacheEfficiencyPct,
-                        modelRecords = sessionUsage.modelRecords,
-                        compactionRecords = sessionUsage.compactionRecords,
-                        userMessagesCount = userMessagesCount,
-                        assistantMessagesCount = assistantMessagesCount,
-                        toolsExecutedCount = toolsExecutedCount,
-                        numberFormat = numberFormat,
-                        onOpenSystemPrompt = onOpenSystemPrompt,
-                        onDismiss = onDismiss
-                    )
+                DsSegmentedContent(
+                    selected = activeTab,
+                    indexOf = { it.ordinal },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "chat_telemetry_scope_details"
+                ) { tab ->
+                    if (tab == TelemetryScopeTab.TURN) {
+                        TurnUsageDetailsBody(
+                            usage = turnUsageForBody,
+                            onViewPayload = turnViewPayload,
+                            onDismiss = onDismiss,
+                            stepCount = turnUsageForBody?.stepCount ?: 0,
+                            nativeCounters = turnNativeCounters,
+                            responseDurationMs = turnDurationMs
+                        )
+                    } else {
+                        SessionCumulativeBody(
+                            conversation = conversation,
+                            reportedUsage = reportedUsage,
+                            useSummary = useSummary,
+                            hasTurns = turnsWithUsage.isNotEmpty(),
+                            totalReasoningTokens = totalReasoningTokens,
+                            totalCachedTokens = totalCachedTokens,
+                            totalCreationTokens = totalCreationTokens,
+                            totalCombinedTokens = totalCombinedTokens,
+                            totalRequests = totalRequests,
+                            totalDurationMs = totalDurationMs,
+                            totalCostUsd = totalCostUsd,
+                            totalCostCurrency = totalCostCurrency,
+                            sessionQuotaDelta = sessionQuotaDelta,
+                            cacheEfficiencyFraction = cacheEfficiencyFraction,
+                            cacheEfficiencyPct = cacheEfficiencyPct,
+                            modelRecords = sessionUsage.modelRecords,
+                            compactionRecords = sessionUsage.compactionRecords,
+                            userMessagesCount = userMessagesCount,
+                            assistantMessagesCount = assistantMessagesCount,
+                            toolsExecutedCount = toolsExecutedCount,
+                            numberFormat = numberFormat,
+                            onOpenSystemPrompt = onOpenSystemPrompt,
+                            onDismiss = onDismiss
+                        )
+                    }
                 }
             }
         }

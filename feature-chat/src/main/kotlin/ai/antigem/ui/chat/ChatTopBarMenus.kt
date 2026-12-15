@@ -20,6 +20,7 @@ import ai.antigem.ui.designsystem.DsNestedPopupContent
 import ai.antigem.ui.designsystem.DsPopupBackHeader
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -36,9 +37,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -114,12 +113,7 @@ internal fun ChatTopBarSessionStatsSheet(
         imePadding = false,
         animateContentSize = true
     ) {
-        val scrollState = rememberScrollState()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0)
-        ) {
+        DsSheetScrollColumn {
             ChatTelemetryContent(
                 conversation = currentConv,
                 messages = messages,
