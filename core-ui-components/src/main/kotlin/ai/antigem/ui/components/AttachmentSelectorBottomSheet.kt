@@ -118,13 +118,13 @@ fun AttachmentSelectorBottomSheet(
                         )
                     }
                     if (onOpenCodexGoal != null) {
-                        AttachmentAction("持续目标", DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }
+                        AttachmentAction(stringResource(R.string.slash_goal_label), DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }
                     }
                     if (onOpenCodexBackgroundTerminals != null) {
-                        AttachmentAction("后台终端", DsRoundedIcons.Terminal, afterClose == null) { close { onOpenCodexBackgroundTerminals() } }
+                        AttachmentAction(stringResource(R.string.slash_ps_label), DsRoundedIcons.Terminal, afterClose == null) { close { onOpenCodexBackgroundTerminals() } }
                     }
                     if (onOpenNativeChildren != null) {
-                        AttachmentAction("子 Agent", DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
+                        AttachmentAction(stringResource(R.string.slash_subagents_label), DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
                     }
                     if (paseoFoldLabel != null && onTogglePaseoFold != null) {
                         AttachmentAction(paseoFoldLabel, DsRoundedIcons.Code, afterClose == null) { close { onTogglePaseoFold() } }
