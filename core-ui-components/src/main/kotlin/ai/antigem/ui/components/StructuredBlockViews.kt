@@ -349,10 +349,7 @@ fun TurnExecutionSummaryCard(
     val statusColor = contentColors.error
     val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
     val stripShape = RoundedCornerShape(11.dp)
-    val stripColor = when {
-        failureCount > 0 -> contentColors.error.copy(alpha = if (dark) 0.11f else 0.068f)
-        else -> scheme.onSurface.copy(alpha = if (dark) 0.055f else 0.038f)
-    }
+    val stripColor = scheme.onSurface.copy(alpha = if (dark) 0.055f else 0.038f)
 
     // Full-width flush inset strip: borderless low-contrast tint aligned with prose column,
     // unfolding vertically in place with zero width jump.
@@ -391,7 +388,7 @@ fun TurnExecutionSummaryCard(
                         text = primaryTitle,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Medium,
-                        color = if (failureCount > 0) statusColor else scheme.onSurface,
+                        color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

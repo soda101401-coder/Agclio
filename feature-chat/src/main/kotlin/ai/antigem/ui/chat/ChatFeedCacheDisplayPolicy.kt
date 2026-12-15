@@ -81,7 +81,7 @@ internal fun applyDisplayPolicyAndFolding(
                             }
                         }
                         is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> {
-                            if (!item.isFoldableStep() || policy.showToolCalls) add(item)
+                            if (!item.isFoldableStep() || sb.status.isActive || policy.showToolCalls) add(item)
                         }
                         else -> add(item)
                     }
@@ -223,13 +223,21 @@ private fun summarizeCategories(items: List<ChatFeedItem>): List<OperationSummar
     return counts.entries.map { OperationSummaryCount(it.key, it.value) }
 }
 
+private fun ToolCall.hasInlineMediaOrPrompt(): Boolean {
+    val result = output.trimStart()
+    return questionnaire != null ||
+        toolType == ToolType.ASK_CHOICE ||
+        toolType == ToolType.GENERATE_IMAGE ||
+        result.startsWith("data:image/", ignoreCase = true) ||
+        result.startsWith("file://", ignoreCase = true)
+}
+
 private fun ToolCall.isRoutineProcess(): Boolean {
     val state = ExecutionState.fromLegacyStatus(status)
-    return (state == ExecutionState.SUCCESS || state == ExecutionState.RUNNING || state == ExecutionState.QUEUED) &&
-        (exitCode == null || exitCode == 0) && questionnaire == null &&
-        toolType != ToolType.ASK_CHOICE && toolType != ToolType.GENERATE_IMAGE &&
-        !output.startsWith("data:image/", ignoreCase = true) &&
-        !output.startsWith("file://", ignoreCase = true)
+    return (state == ExecutionState.SUCCESS || state == ExecutionState.RUNNING || state == ExecutionState.QUEUED ||
+        state == ExecutionState.UNKNOWN) &&
+        (exitCode == null || exitCode == 0) &&
+        !hasInlineMediaOrPrompt()
 }
 
 /** Failed tool operations remain visible through the group even when routine tools are hidden. */
@@ -239,10 +247,24 @@ private fun ToolCall.isFailedOperation(): Boolean {
         ((state == ExecutionState.SUCCESS || state == ExecutionState.UNKNOWN) && exitCode != null && exitCode != 0)
 }
 
-private fun ToolCall.isGroupableProcess(): Boolean = isRoutineProcess() ||
-    (isFailedOperation() && toolType != ToolType.SYSTEM_NOTIFICATION && name != "system_notice" &&
-        questionnaire == null && toolType != ToolType.ASK_CHOICE && toolType != ToolType.GENERATE_IMAGE &&
-        !output.startsWith("data:image/", ignoreCase = true) && !output.startsWith("file://", ignoreCase = true))
+/**
+ * Every non-interactive, non-media tool call folds into the turn's execution capsule —
+ * including canceled, terminated, rejected, failed, and unmapped/unknown legacy statuses —
+ * so interrupted or non-standard runs never fall back to flat unfolded cards.
+ */
+private fun ToolCall.isGroupableProcess(): Boolean {
+    if (hasInlineMediaOrPrompt()) return false
+    val state = ExecutionState.fromLegacyStatus(status)
+    if (state == ExecutionState.WAITING_APPROVAL || state == ExecutionState.WAITING_INPUT) return false
+    if (toolType == ToolType.SYSTEM_NOTIFICATION || name == "system_notice") {
+        return state != ExecutionState.UNKNOWN && isRoutineProcess()
+    }
+    if (isRoutineProcess()) return true
+    return isFailedOperation() ||
+        state == ExecutionState.CANCELED ||
+        state == ExecutionState.TERMINATED ||
+        state == ExecutionState.REJECTED
+}
 
 private fun ChatFeedItem.isThinkingStep(): Boolean =
     this is ChatFeedItem.AssistantThinking || (this is ChatFeedItem.AssistantBlock && block is MarkdownBlock.AgentThought)
@@ -270,7 +292,9 @@ internal fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
 }
 
 private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
-    is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> block.status == ExecutionState.SUCCESS
+    is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent ->
+        block.status != ExecutionState.WAITING_APPROVAL && block.status != ExecutionState.WAITING_INPUT &&
+            block.status != ExecutionState.FAILED
     else -> false
 }
 

@@ -177,6 +177,32 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun interruptedAndUnmappedRoutineStepsFoldInNativeOrder() {
+        val stopped = listOf("CANCELED", "TERMINATED", "REJECTED", "unknown-legacy-status")
+            .mapIndexed { index, status -> tool(index, status = status) }
+        val rendered = display(stopped, ChatDisplayMode.STANDARD)
+        assertEquals(stopped, (rendered.single() as ChatFeedItem.CompletedTools).records)
+    }
+
+    @Test
+    fun toolAttachmentsAndPendingRequestsStayInlineWithRoutineToolsHidden() {
+        fun output(index: Int, value: String): ChatFeedItem.AssistantBlock {
+            val item = tool(index)
+            val call = (item.block as MarkdownBlock.AgentTool).toolCall
+            return item.copy(block = MarkdownBlock.AgentTool(call.copy(output = value)))
+        }
+        val items = listOf(
+            output(0, "file:///project/report.pdf"),
+            output(1, "  file:///project/screenshot.png"),
+            tool(2, status = "PENDING_APPROVAL"),
+            tool(3, type = ToolType.ASK_CHOICE),
+        )
+        val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD).copy(
+            showToolCalls = false, showToolResults = false)
+        assertEquals(items, display(items, ChatDisplayMode.STANDARD, policy = policy))
+    }
+
+    @Test
     fun inspectorProjectsOnlyCurrentTurnAndRetainsCollapsedRecords() {
         val previous = ChatFeedItem.User(ChatMessage(id = "old", conversationId = "c", role = MessageRole.USER, content = "Old"))
         val current = ChatFeedItem.User(ChatMessage(id = "new", conversationId = "c", role = MessageRole.USER, content = "New"))
