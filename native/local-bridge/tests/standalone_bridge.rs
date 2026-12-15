@@ -343,15 +343,26 @@ async fn standalone_bridge_end_to_end_lifecycle_and_public_services() {
         assert_eq!(value["success"], false, "{route}");
         assert_eq!(value["error"], missing, "{route}");
     }
-    // Sync still has an explicit migration placeholder. Do not silently
-    // represent that route as working; its ownership is with persistence.
-    let sync = client.post(format!("{base}/api/memory/sync"))
-        .header(&auth_header, "1").json(&serde_json::json!({}))
-        .send().await.unwrap();
-    assert_eq!(sync.status(), reqwest::StatusCode::NOT_IMPLEMENTED);
-    let sync: serde_json::Value = sync.json().await.unwrap();
-    assert_eq!(sync["success"], false);
-    assert_eq!(sync["code"], "migration_incomplete");
+    // The native sync route accepts empty input and applies a given block only once.
+    let write = serde_json::json!({
+        "write_only": true, "agent": "codex",
+        "turns": [{"role": "assistant", "text": "```agclio-memory\nfile: sync-test.md\nscope: global\n---\nsynced once\n```"}]
+    });
+    for (body, expected) in [(serde_json::json!({}), 0), (write.clone(), 1), (write, 0)] {
+        let response = client.post(format!("{base}/api/memory/sync"))
+            .header(&auth_header, "1").json(&body).send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let value: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(value["success"], true);
+        assert_eq!(value["count"], expected);
+        if expected == 1 {
+            assert_eq!(value["applied"][0]["action"], "saved");
+            assert_eq!(value["applied"][0]["id"], "global/sync-test.md");
+        } else {
+            assert_eq!(value["applied"], serde_json::json!([]));
+        }
+    }
+    assert!(fs::read_to_string(memory_dir.join("sync-test.md")).unwrap().contains("synced once"));
 
     let cp: serde_json::Value = client
         .get(format!("{base}/api/checkpoints/settings"))
