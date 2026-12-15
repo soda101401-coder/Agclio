@@ -17,11 +17,13 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsEdgeMaterial
-import ai.antigem.ui.designsystem.dsFloatingChromeEdgeScrim
+import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
+import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
@@ -50,15 +52,19 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -434,7 +440,8 @@ fun ChatHistoryDrawer(
         drawerContainerColor = canvas,
         drawerContentColor = colors.onBackground,
         drawerTonalElevation = 0.dp,
-        windowInsets = DrawerDefaults.windowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        // The sheet paints behind the system gesture handle; only its controls avoid that area.
+        windowInsets = DrawerDefaults.windowInsets.only(WindowInsetsSides.Horizontal)
     ) {
         MaterialTheme(colorScheme = colors) {
             DsMaterialHost(enabled = isOpen) {
@@ -470,6 +477,11 @@ fun ChatHistoryDrawer(
                         label = "drawer_top_edge_height"
                     )
                     val bottomFadeHeight = 84.dp
+                    val navigationBottom = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+                    val visibleNavigationHeight = navigationBottom.exclude(WindowInsets.ime)
+                        .asPaddingValues().calculateBottomPadding()
+                    val bottomEdgeHeight = bottomFadeHeight + visibleNavigationHeight
+                    val bottomControlInsets = Modifier.windowInsetsPadding(navigationBottom)
                     val isEngineConnecting = agyEnabled && (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.STARTING ||
                             systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF ||
                             (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.OFFLINE && isInitialGracePeriod)) && conversations.isEmpty()
@@ -493,7 +505,7 @@ fun ChatHistoryDrawer(
                     ) {
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(top = statusBarTop, bottom = bottomFadeHeight),
+                            contentPadding = PaddingValues(top = statusBarTop, bottom = bottomEdgeHeight),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
@@ -722,7 +734,7 @@ fun ChatHistoryDrawer(
                             ) {
                                 LazyColumn(
                                     state = detailListState,
-                                    contentPadding = PaddingValues(top = statusBarTop, bottom = bottomFadeHeight),
+                                    contentPadding = PaddingValues(top = statusBarTop, bottom = bottomEdgeHeight),
                                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
                                 ) {
                                     stickyHeader(key = "detail-filters") {
@@ -849,11 +861,8 @@ fun ChatHistoryDrawer(
                     Box(
                         Modifier.align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(bottomFadeHeight)
-                            .dsFloatingChromeEdgeScrim(
-                                base = canvas,
-                                edge = DsEdge.Bottom
-                            )
+                            .height(bottomEdgeHeight)
+                            .dsEdgeMaterial(base = canvas, edge = DsEdge.Bottom, backdrop = false)
                     )
                     DsCircleIconButton(
                         icon = DsRoundedIcons.Settings,
@@ -865,9 +874,16 @@ fun ChatHistoryDrawer(
                             dismissKeyboard()
                             onOpenSettings()
                         },
-                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 10.dp)
+                        modifier = Modifier.align(Alignment.BottomStart).then(bottomControlInsets)
+                            .padding(start = 16.dp, bottom = 10.dp)
                     )
                     val newChatInteraction = remember { MutableInteractionSource() }
+                    val newChatGlass = dsMaterialHasBackdrop()
+                    val newChatMaterial = if (newChatGlass) {
+                        Modifier.dsMaterialBackdrop(CircleShape, card)
+                    } else {
+                        Modifier.pressScaleFeedback(newChatInteraction)
+                    }
                     Surface(
                         onClick = {
                             dismissKeyboard()
@@ -875,12 +891,13 @@ fun ChatHistoryDrawer(
                         },
                         interactionSource = newChatInteraction,
                         shape = CircleShape,
-                        color = dsHighContrastFill(),
-                        contentColor = dsOnHighContrastFill(),
-                        modifier = Modifier.align(Alignment.BottomEnd)
+                        color = if (newChatGlass) Color.Transparent else dsHighContrastFill(),
+                        contentColor = if (newChatGlass) colors.onSurface else dsOnHighContrastFill(),
+                        border = if (newChatGlass) dsFloatingControlBorder() else null,
+                        modifier = Modifier.align(Alignment.BottomEnd).then(bottomControlInsets)
                             .padding(end = 16.dp, bottom = 10.dp)
-                            .pressScaleFeedback(newChatInteraction)
                             .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
+                            .then(newChatMaterial)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 18.dp),
