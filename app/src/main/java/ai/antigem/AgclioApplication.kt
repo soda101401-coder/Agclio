@@ -33,7 +33,16 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             .build()
         return coil.ImageLoader.Builder(this)
             .okHttpClient(client)
+            .diskCache {
+                coil.disk.DiskCache.Builder()
+                    .directory(cacheDir.resolve("coil_media_cache"))
+                    .maxSizeBytes(256L * 1024L * 1024L)
+                    .build()
+            }
             .components {
+                add(ai.antigem.ui.components.DataUriFetcher.Factory())
+                add(ai.antigem.ui.components.AgclioMediaFetcher.Factory())
+                add(ai.antigem.ui.components.NativeAnimatedImageDecoder.Factory())
                 add(coil.decode.SvgDecoder.Factory())
             }
             .build()

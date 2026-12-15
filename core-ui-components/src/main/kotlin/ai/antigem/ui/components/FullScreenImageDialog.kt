@@ -37,8 +37,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import coil.decode.SvgDecoder
-import coil.request.ImageRequest
 
 /**
  * Fullscreen modal image viewer with smooth pinch-to-zoom, panning, double-tap zoom reset,
@@ -57,36 +55,8 @@ fun FullScreenImageDialog(
     val dialogSnackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    val memKey = remember(imageUrl) { ai.antigem.data.remote.HubMediaResolver.normalizeKey(imageUrl) }
-    var resolvedUri by remember(imageUrl) {
-        mutableStateOf(if (imageUrl.isNotBlank()) ai.antigem.data.remote.HubMediaResolver.getResolvedUriSync(context, imageUrl) else "")
-    }
-
-    LaunchedEffect(imageUrl) {
-        if (imageUrl.isNotBlank() && !ai.antigem.data.remote.HubMediaResolver.isLocalOrCached(context, imageUrl)) {
-            val res = ai.antigem.data.remote.HubMediaResolver.resolveMediaUri(context, imageUrl)
-            if (res.isNotBlank()) {
-                resolvedUri = res
-            }
-        }
-    }
-
-    val finalUri = resolvedUri.ifBlank { imageUrl }
-    val coilData: Any? = remember(finalUri, memKey) {
-        val cachedBytes = ai.antigem.data.remote.HubMediaResolver.getImageBytes(memKey)
-        when {
-            cachedBytes != null -> cachedBytes
-            finalUri.startsWith("data:image/") -> {
-                try {
-                    val b64 = finalUri.substringAfter("base64,")
-                    android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                } catch (_: Exception) {
-                    finalUri
-                }
-            }
-            finalUri.isNotBlank() -> finalUri
-            else -> null
-        }
+    val imageRequest = remember(context, imageUrl) {
+        buildAgclioImageRequest(context, imageUrl, crossfade = false)
     }
 
     DsFullScreenDialog(
@@ -129,15 +99,9 @@ fun FullScreenImageDialog(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                if (coilData != null) {
+                if (imageRequest != null) {
                     AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(coilData)
-                            .memoryCacheKey(memKey.ifBlank { null })
-                            .setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Agclio/1.0")
-                            .decoderFactory(SvgDecoder.Factory())
-                            .crossfade(false)
-                            .build(),
+                        model = imageRequest,
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -220,7 +184,7 @@ fun FullScreenImageDialog(
                                 onClick = {
                                     ImageDownloadHelper.downloadImage(
                                         context = context,
-                                        imageSource = finalUri,
+                                        imageSource = imageUrl,
                                         title = title,
                                         coroutineScope = coroutineScope,
                                         snackbarHostState = dialogSnackbarHostState

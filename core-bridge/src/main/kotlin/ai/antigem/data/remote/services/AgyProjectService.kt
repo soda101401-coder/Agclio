@@ -48,6 +48,27 @@ class AgyProjectService {
         val instance by lazy { AgyProjectService() }
     }
 
+    private fun formatReadFileUri(uri: String): String =
+        if (uri.startsWith("file://") || uri.startsWith("http://") || uri.startsWith("https://")) {
+            uri
+        } else {
+            "file://$uri"
+        }
+
+    /**
+     * Reads a file via LanguageServerService/ReadFile RPC.
+     * Returns raw binary bytes directly without Base64 encoding.
+     */
+    suspend fun readFileBytes(
+        uri: String,
+        hubUrl: String = AuthPreferences.currentHubUrl
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        val req = ReadFileRequest(uri = formatReadFileUri(uri))
+        withAgyHubAccount(hubUrl) { it.ReadFile().execute(req) }.map { res ->
+            res.content.toByteArray()
+        }
+    }
+
     /**
      * Reads a file via LanguageServerService/ReadFile RPC.
      * Returns base64 encoded content string.
@@ -56,12 +77,7 @@ class AgyProjectService {
         uri: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<String> = withContext(Dispatchers.IO) {
-        val formattedUri = if (uri.startsWith("file://") || uri.startsWith("http://") || uri.startsWith("https://")) {
-            uri
-        } else {
-            "file://$uri"
-        }
-        val req = ReadFileRequest(uri = formattedUri)
+        val req = ReadFileRequest(uri = formatReadFileUri(uri))
         withAgyHubAccount(hubUrl) { it.ReadFile().execute(req) }.map { res ->
             res.content.base64()
         }

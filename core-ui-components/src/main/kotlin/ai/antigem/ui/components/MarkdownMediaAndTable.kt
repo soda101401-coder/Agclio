@@ -45,9 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import coil.decode.SvgDecoder
 import coil.request.ImageRequest
-import ai.antigem.data.remote.HubMediaResolver
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import ai.antigem.ui.designsystem.DsCard
@@ -84,18 +82,11 @@ fun MarkdownImageView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val snackbarHostState = LocalSnackbarHostState.current
+    val coroutineScope = rememberCoroutineScope()
     var showFullDialog by remember { mutableStateOf(false) }
     val sourceResult by rememberMarkdownMediaSource(image.url)
-    val source = sourceResult?.getOrNull()
-    var resolvedUrl by remember(source) {
-        mutableStateOf(source?.let { HubMediaResolver.getResolvedUriSync(context, it) }.orEmpty())
-    }
-
-    LaunchedEffect(source) {
-        if (source != null && !HubMediaResolver.isLocalOrCached(context, source)) {
-            resolvedUrl = HubMediaResolver.resolveMediaUri(context, source)
-        }
-    }
+    val source = sourceResult?.getOrNull()?.takeIf { it.isNotBlank() }
 
     Column(
         modifier = modifier
@@ -103,26 +94,22 @@ fun MarkdownImageView(
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        var isImageLoading by remember(resolvedUrl) { mutableStateOf(resolvedUrl.isNotBlank()) }
-        var isImageError by remember(resolvedUrl) { mutableStateOf(false) }
-
-        val imageRequest = remember(context, resolvedUrl) {
-            if (resolvedUrl.isBlank()) null
-            else ImageRequest.Builder(context)
-                .data(resolvedUrl)
-                .crossfade(false)
-                .setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Agclio/1.0")
-                .decoderFactory(SvgDecoder.Factory())
-                .listener(
-                    onStart = { isImageLoading = true; isImageError = false },
-                    onSuccess = { _, _ -> isImageLoading = false; isImageError = false },
-                    onError = { _, res ->
-                        isImageLoading = false
-                        isImageError = true
-                        android.util.Log.e("MarkdownImageView", "Failed to load image $resolvedUrl: ${res.throwable.message}")
-                    }
+        var retryNonce by remember(source) { mutableIntStateOf(0) }
+        val imageRequest = remember(context, source, retryNonce) {
+            source?.let {
+                buildAgclioImageRequest(
+                    context = context,
+                    source = it,
+                    crossfade = false,
+                    retryNonce = retryNonce
                 )
-                .build()
+            }
+        }
+        var isImageLoading by remember(source, retryNonce, imageRequest) {
+            mutableStateOf(imageRequest != null)
+        }
+        var isImageError by remember(source, retryNonce, imageRequest) {
+            mutableStateOf(false)
         }
 
         Surface(
@@ -132,8 +119,12 @@ fun MarkdownImageView(
                     BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
                     RoundedCornerShape(AgclioDesign.radii.md)
                 )
-                .clickable(enabled = resolvedUrl.isNotBlank()) {
-                    showFullDialog = true
+                .clickable(enabled = source != null) {
+                    if (isImageError) {
+                        retryNonce++
+                    } else {
+                        showFullDialog = true
+                    }
                 },
             shape = RoundedCornerShape(AgclioDesign.radii.md),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
@@ -149,6 +140,19 @@ fun MarkdownImageView(
                         model = imageRequest,
                         contentDescription = image.alt,
                         contentScale = ContentScale.Fit,
+                        onLoading = {
+                            isImageLoading = true
+                            isImageError = false
+                        },
+                        onSuccess = {
+                            isImageLoading = false
+                            isImageError = false
+                        },
+                        onError = { state ->
+                            isImageLoading = false
+                            isImageError = true
+                            Log.e("MarkdownImageView", "Image load failed: " + state.result.throwable.javaClass.simpleName)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -164,7 +168,8 @@ fun MarkdownImageView(
                 if (sourceResult != null && (imageRequest == null || isImageError)) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier
+                            .padding(16.dp)
                     ) {
                         Icon(
                             imageVector = DsRoundedIcons.ImageOff,
@@ -174,11 +179,44 @@ fun MarkdownImageView(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = image.alt.ifBlank { "图片无法加载" },
+                            text = image.alt.ifBlank { stringResource(R.string.markdown_content_failed_to_load_image) },
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
+                        if (source != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.chat_screen_retry),
+                                fontSize = 11.sp,
+                                color = chatContentColors().link
+                            )
+                        }
                     }
+                }
+
+                if (source != null) {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Download,
+                        label = stringResource(R.string.agent_tool_call_card_download_image),
+                        onClick = {
+                            ImageDownloadHelper.downloadImage(
+                                context = context,
+                                imageSource = source,
+                                title = image.alt,
+                                coroutineScope = coroutineScope,
+                                snackbarHostState = snackbarHostState
+                            )
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f)),
+                        tint = MaterialTheme.colorScheme.inverseOnSurface,
+                        iconSize = 16.dp
+                    )
                 }
             }
         }
@@ -195,9 +233,9 @@ fun MarkdownImageView(
         }
     }
 
-    if (showFullDialog) {
+    if (showFullDialog && source != null) {
         FullScreenImageDialog(
-            imageUrl = resolvedUrl,
+            imageUrl = source,
             title = image.alt,
             onDismiss = { showFullDialog = false }
         )

@@ -2,20 +2,21 @@ package ai.antigem.ui.components
 
 import android.content.Context
 import android.net.Uri
-import android.util.Base64
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.staticCompositionLocalOf
 import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.remote.HubMediaResolver
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -23,6 +24,7 @@ import java.util.Locale
 val LocalSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
 
 object ImageDownloadHelper {
+    private const val STREAM_BUFFER_SIZE = 64 * 1024
     private val externalClient by lazy { SharedHttpClient.root.newBuilder().build() }
 
     fun downloadImage(
@@ -37,9 +39,10 @@ object ImageDownloadHelper {
             return
         }
 
+        val sourceKey = HubMediaResolver.stableDiskCacheKey(imageSource)
         coroutineScope.launch {
             val (savedUri, mimeType) = withContext(Dispatchers.IO) {
-                saveImageToDownloads(context, imageSource, title)
+                saveImageToDownloads(context, imageSource, title, sourceKey)
             }
 
             if (savedUri != null) {
@@ -122,106 +125,77 @@ object ImageDownloadHelper {
         }
     }
 
+    @OptIn(ExperimentalCoilApi::class)
     private suspend fun saveImageToDownloads(
         context: Context,
         imageSource: String,
-        title: String
+        title: String,
+        diskKey: String,
     ): Pair<Uri?, String> = withContext(Dispatchers.IO) {
         try {
-            val bytes = resolveImageBytes(context, imageSource) ?: return@withContext Pair(null, "image/png")
-            val mimeType = detectMimeType(imageSource, bytes)
-            val extension = if (mimeType.contains("jpeg") || mimeType.contains("jpg")) ".jpg" else if (mimeType.contains("webp")) ".webp" else ".png"
+            if (diskKey != HubMediaResolver.stableDiskCacheKey(imageSource)) return@withContext Pair(null, "image/png")
+            if (diskKey.isNotBlank()) {
+                val snapshot = context.imageLoader.diskCache?.openSnapshot(diskKey)
+                if (snapshot != null) {
+                    snapshot.use { snap ->
+                        val cachedFile = snap.data.toFile()
+                        if (cachedFile.isFile && cachedFile.length() > 0L && diskKey == HubMediaResolver.stableDiskCacheKey(imageSource)) {
+                            return@withContext publishImageFile(context, cachedFile, imageSource, title)
+                        }
+                    }
+                }
+            }
 
-            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val safeTitle = title.trim()
-                .replace("[^a-zA-Z0-9_-]".toRegex(), "_")
-                .take(30)
-                .trimEnd('_')
-            val fileName = if (safeTitle.isNotBlank()) "IMG_${safeTitle}_$timestamp$extension" else "IMG_$timestamp$extension"
-
-            val itemUri = writePublicDownload(context, fileName, mimeType) { out ->
-                out.write(bytes)
-                out.flush()
-            } ?: return@withContext Pair(null, mimeType)
-
-            Pair(itemUri, mimeType)
-        } catch (e: Exception) {
+            val tempFile = File.createTempFile("agclio-img-dl-", ".tmp", context.cacheDir)
+            try {
+                val copied = HubMediaResolver.copySourceTo(context, imageSource, tempFile)
+                if (diskKey != HubMediaResolver.stableDiskCacheKey(imageSource) || !copied || !tempFile.isFile || tempFile.length() <= 0L) {
+                    return@withContext Pair(null, "image/png")
+                }
+                publishImageFile(context, tempFile, imageSource, title)
+            } finally {
+                tempFile.delete()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
             Pair(null, "image/png")
         }
     }
 
-    private suspend fun resolveImageBytes(context: Context, source: String): ByteArray? {
-        val memKey = HubMediaResolver.normalizeKey(source)
-        HubMediaResolver.getImageBytes(memKey)?.let { return it }
-
-        if (source.startsWith("data:image/")) {
-            val b64 = source.substringAfter("base64,")
-            return try {
-                Base64.decode(b64, Base64.DEFAULT)
-            } catch (_: Exception) {
-                null
-            }
+    private fun publishImageFile(
+        context: Context,
+        file: File,
+        imageSource: String,
+        title: String
+    ): Pair<Uri?, String> {
+        val mimeType = detectImageMimeType(file, imageSource)
+        val extension = extensionForImageMimeType(mimeType)
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val safeTitle = title.trim()
+            .replace("[^a-zA-Z0-9_-]".toRegex(), "_")
+            .take(30)
+            .trimEnd('_')
+        val fileName = if (safeTitle.isNotBlank()) {
+            "IMG_${safeTitle}_$timestamp$extension"
+        } else {
+            "IMG_$timestamp$extension"
         }
-
-        val clean = source.removePrefix("file://")
-        val localFile = File(clean)
-        if (localFile.exists() && localFile.canRead() && localFile.length() > 0) {
-            return try {
-                localFile.readBytes()
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        if (source.startsWith("http://") || source.startsWith("https://")) {
-            return try {
-                val fixedSource = ai.antigem.data.preferences.AuthPreferences.rebaseBridgeUrl(source)
-                val client = if (ai.antigem.data.preferences.AuthPreferences.isBridgeUrl(fixedSource))
-                    ai.antigem.data.remote.AgyBridgeService.instance.client else externalClient
-                val req = Request.Builder()
-                    .url(fixedSource)
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Agclio/1.0")
-                    .get()
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) resp.body?.bytes() else null
-                }
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        val resolved = HubMediaResolver.resolveMediaUri(context, source)
-        HubMediaResolver.getImageBytes(memKey)?.let { return it }
-        if (resolved.startsWith("file://")) {
-            return runCatching { File(Uri.parse(resolved).path ?: return null).readBytes() }.getOrNull()
-        }
-        if (resolved.startsWith("data:image/")) {
-            val b64 = resolved.substringAfter("base64,")
-            return try {
-                Base64.decode(b64, Base64.DEFAULT)
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        return null
+        val itemUri = writePublicDownload(context, fileName, mimeType) { out ->
+            streamFileTo(file, out)
+        } ?: return Pair(null, mimeType)
+        return Pair(itemUri, mimeType)
     }
 
-    private fun detectMimeType(source: String, bytes: ByteArray): String {
-        if (source.startsWith("data:image/jpeg") || source.endsWith(".jpg", ignoreCase = true) || source.endsWith(".jpeg", ignoreCase = true)) {
-            return "image/jpeg"
+    private fun streamFileTo(source: File, output: OutputStream) {
+        source.inputStream().use { input ->
+            val buffer = ByteArray(STREAM_BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                output.write(buffer, 0, read)
+            }
+            output.flush()
         }
-        if (source.startsWith("data:image/webp") || source.endsWith(".webp", ignoreCase = true)) {
-            return "image/webp"
-        }
-        if (bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) {
-            return "image/jpeg"
-        }
-        if (bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()) {
-            return "image/png"
-        }
-        return "image/png"
     }
 }
-

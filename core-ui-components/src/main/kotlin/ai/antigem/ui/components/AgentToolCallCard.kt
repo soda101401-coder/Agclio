@@ -41,8 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ExecutionState
@@ -119,27 +117,7 @@ fun AgentToolCallCard(
         (toolCall.output.startsWith("file://") && toolCall.output.matches(IMAGE_FILE_REGEX))
     }
 
-    var resolvedImageUri by remember(toolCall.output) {
-        mutableStateOf(if (isImageOutput && toolCall.output.isNotBlank()) HubMediaResolver.getResolvedUriSync(context, toolCall.output) else "")
-    }
-    var isResolvingImage by remember(toolCall.output) {
-        mutableStateOf(isImageOutput && toolCall.output.isNotBlank() && !HubMediaResolver.isLocalOrCached(context, toolCall.output))
-    }
     var showFullScreenViewer by remember { mutableStateOf(false) }
-
-    LaunchedEffect(toolCall.output, isImageOutput) {
-        if (isImageOutput && toolCall.output.isNotBlank()) {
-            if (!HubMediaResolver.isLocalOrCached(context, toolCall.output)) {
-                isResolvingImage = true
-                val res = HubMediaResolver.resolveMediaUri(context, toolCall.output)
-                if (res.isNotBlank()) resolvedImageUri = res
-                isResolvingImage = false
-            } else {
-                resolvedImageUri = HubMediaResolver.getResolvedUriSync(context, toolCall.output)
-                isResolvingImage = false
-            }
-        }
-    }
 
     val state = ExecutionState.fromLegacyStatus(toolCall.status)
     val isPendingApproval = state == ExecutionState.WAITING_APPROVAL
@@ -331,127 +309,153 @@ fun AgentToolCallCard(
 
         // Always-visible Image Preview for Generate Image tool (once generated)
         if (mode.showOutput && isImageOutput && !isRunning && (toolCall.output.isNotBlank() || isSuccess)) {
-            val displayUri = resolvedImageUri.ifBlank { toolCall.output }
-            val coilData: Any? = remember(displayUri, resolvedImageUri) {
-                    val memKey = HubMediaResolver.normalizeKey(toolCall.output)
-                    val cachedBytes = HubMediaResolver.getImageBytes(memKey)
-                    when {
-                        cachedBytes != null -> cachedBytes
-                        displayUri.startsWith("data:image/") -> {
-                            try {
-                                val b64 = displayUri.substringAfter("base64,")
-                                if (b64.isNotBlank()) {
-                                    android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                                } else null
-                            } catch (_: Exception) { displayUri }
-                        }
-                        displayUri.startsWith("file://") -> {
-                            val f = java.io.File(displayUri.removePrefix("file://"))
-                            if (f.exists() && f.canRead()) f else displayUri
-                        }
-                        displayUri.isNotBlank() -> {
-                            val f = java.io.File(displayUri)
-                            if (f.exists() && f.canRead()) f else displayUri
-                        }
-                        else -> null
-                    }
-                }
-                Box(
+            var retryNonce by remember(toolCall.output) { mutableIntStateOf(0) }
+            val imageRequest = remember(context, toolCall.output, retryNonce) {
+                buildAgclioImageRequest(
+                    context = context,
+                    source = toolCall.output,
+                    crossfade = false,
+                    retryNonce = retryNonce
+                )
+            }
+            var isImageLoading by remember(toolCall.output, retryNonce, imageRequest) {
+                mutableStateOf(imageRequest != null)
+            }
+            var isImageError by remember(toolCall.output, retryNonce, imageRequest) {
+                mutableStateOf(false)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = AgclioDesign.spacing.md, top = AgclioDesign.spacing.xs, bottom = AgclioDesign.spacing.xs)
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                    .background(dsGroupedCanvasColor())
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = AgclioDesign.spacing.md, top = AgclioDesign.spacing.xs, bottom = AgclioDesign.spacing.xs)
-                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                        .background(dsGroupedCanvasColor())
+                        .padding(AgclioDesign.spacing.md),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(AgclioDesign.spacing.md),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                                .background(dsGroupedCardColor())
-                                .clickable {
-                                    if (displayUri.isNotBlank()) showFullScreenViewer = true
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isResolvingImage) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(180.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.agent_tool_call_card_loading_image),
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                            .background(dsGroupedCardColor())
+                            .clickable(enabled = toolCall.output.isNotBlank()) {
+                                if (isImageError) {
+                                    retryNonce++
+                                } else {
+                                    showFullScreenViewer = true
                                 }
-                            } else {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(coilData)
-                                        .crossfade(true)
-                                        .build(),
-                                    contentDescription = toolCall.command,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 140.dp, max = 340.dp)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (imageRequest != null) {
+                            AsyncImage(
+                                model = imageRequest,
+                                contentDescription = toolCall.command,
+                                contentScale = ContentScale.Fit,
+                                onLoading = {
+                                    isImageLoading = true
+                                    isImageError = false
+                                },
+                                onSuccess = {
+                                    isImageLoading = false
+                                    isImageError = false
+                                },
+                                onError = {
+                                    isImageLoading = false
+                                    isImageError = true
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 140.dp, max = 340.dp)
+                            )
+                        }
+
+                        if (isImageLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.agent_tool_call_card_loading_image),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = stringResource(R.string.agent_tool_call_card_tap_image_to_enlarge_double_tap_zoom),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            DsIconButton(
-                                icon = DsRoundedIcons.Fullscreen,
-                                label = stringResource(R.string.agent_tool_call_card_full_view),
-                                onClick = { showFullScreenViewer = true },
-                                modifier = Modifier.size(32.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                iconSize = DsRoundedIcons.messageSize
-                            )
-
-                            val snackbarHostState = LocalSnackbarHostState.current
-                            val coroutineScope = rememberCoroutineScope()
-                            DsIconButton(
-                                icon = DsRoundedIcons.Download,
-                                label = stringResource(R.string.agent_tool_call_card_download_image),
-                                onClick = {
-                                    ImageDownloadHelper.downloadImage(
-                                        context = context,
-                                        imageSource = displayUri,
-                                        title = toolCall.command,
-                                        coroutineScope = coroutineScope,
-                                        snackbarHostState = snackbarHostState
-                                    )
-                                },
-                                modifier = Modifier.size(32.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                iconSize = DsRoundedIcons.messageSize
-                            )
+                        if (isImageError) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .padding(16.dp)
+                            ) {
+                                Icon(
+                                    imageVector = DsRoundedIcons.ImageOff,
+                                    contentDescription = stringResource(R.string.markdown_content_failed_to_load_image),
+                                    tint = contentColors.error,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(R.string.chat_screen_retry),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = contentColors.link
+                                )
+                            }
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.agent_tool_call_card_tap_image_to_enlarge_double_tap_zoom),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        DsIconButton(
+                            icon = DsRoundedIcons.Fullscreen,
+                            label = stringResource(R.string.agent_tool_call_card_full_view),
+                            onClick = { showFullScreenViewer = true },
+                            modifier = Modifier.size(32.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            iconSize = DsRoundedIcons.messageSize
+                        )
+
+                        val snackbarHostState = LocalSnackbarHostState.current
+                        val coroutineScope = rememberCoroutineScope()
+                        DsIconButton(
+                            icon = DsRoundedIcons.Download,
+                            label = stringResource(R.string.agent_tool_call_card_download_image),
+                            onClick = {
+                                ImageDownloadHelper.downloadImage(
+                                    context = context,
+                                    imageSource = toolCall.output,
+                                    title = toolCall.command,
+                                    coroutineScope = coroutineScope,
+                                    snackbarHostState = snackbarHostState
+                                )
+                            },
+                            modifier = Modifier.size(32.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            iconSize = DsRoundedIcons.messageSize
+                        )
                     }
                 }
             }
+        }
 
         // Expanded Terminal / Tool Output
         ai.antigem.ui.designsystem.DsExpandableContent(isExpanded) {
@@ -596,10 +600,9 @@ fun AgentToolCallCard(
         }
     }
 
-    if (showFullScreenViewer) {
-        val displayUri = resolvedImageUri.ifBlank { toolCall.output }
+    if (showFullScreenViewer && toolCall.output.isNotBlank()) {
         FullScreenImageDialog(
-            imageUrl = displayUri,
+            imageUrl = toolCall.output,
             title = toolCall.command,
             onDismiss = { showFullScreenViewer = false }
         )

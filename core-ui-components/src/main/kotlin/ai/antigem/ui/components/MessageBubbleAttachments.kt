@@ -25,9 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 private fun UserMessageImageItem(
@@ -49,55 +47,17 @@ private fun UserMessageImageItem(
             else -> ""
         }
     }
-    val memKey = remember(rawUri) { HubMediaResolver.normalizeKey(rawUri) }
-    var resolvedUri by remember(rawUri) {
-        mutableStateOf(if (rawUri.isNotBlank()) HubMediaResolver.getResolvedUriSync(context, rawUri) else "")
+    // Reopened chats can carry both a stale path and an embedded preview.
+    var useEmbedded by remember(attachment, rawUri) { mutableStateOf(rawUri.isBlank()) }
+    val canonicalSource = remember(rawUri, attachment, useEmbedded) {
+        val payload = attachment.base64
+        if (useEmbedded && !payload.isNullOrBlank()) {
+            val mime = attachment.mimeType?.takeIf { it.startsWith("image/", true) } ?: "image/jpeg"
+            "data:$mime;base64,$payload"
+        } else rawUri
     }
-
-    LaunchedEffect(rawUri) {
-        if (rawUri.isNotBlank() && !HubMediaResolver.isLocalOrCached(context, rawUri)) {
-            val res = HubMediaResolver.resolveMediaUri(context, rawUri)
-            if (res.isNotBlank()) {
-                resolvedUri = res
-            }
-        }
-    }
-
-    // a bridge file needs the authenticated fetch above; Coil alone would be refused
-    val finalUri = resolvedUri.ifBlank { if (HubMediaResolver.isBridgeFileUrl(rawUri)) "" else rawUri }
-    val cachedBytes = remember(memKey) { HubMediaResolver.getImageBytes(memKey) }
-    val base64Payload = remember(cachedBytes, finalUri, attachment.base64) {
-        when {
-            cachedBytes != null -> null
-            finalUri.startsWith("data:image/") -> finalUri.substringAfter("base64,")
-            !attachment.base64.isNullOrBlank() -> attachment.base64
-            else -> null
-        }
-    }
-    var decodeFailed by remember(base64Payload) { mutableStateOf(false) }
-    val decodedEntry by produceState<Pair<String, ByteArray>?>(null, base64Payload) {
-        value = null
-        decodeFailed = false
-        if (base64Payload.isNullOrBlank()) return@produceState
-        val bytes = withContext(Dispatchers.Default) {
-            try {
-                android.util.Base64.decode(base64Payload, android.util.Base64.DEFAULT)
-            } catch (_: Exception) {
-                null
-            }
-        }
-        if (bytes != null) {
-            value = base64Payload to bytes
-        } else {
-            decodeFailed = true
-        }
-    }
-    val decodedBytes = decodedEntry?.takeIf { it.first === base64Payload }?.second
-    val coilData: Any? = when {
-        cachedBytes != null -> cachedBytes
-        base64Payload != null -> decodedBytes ?: if (decodeFailed && finalUri.isNotBlank()) finalUri else null
-        finalUri.isNotBlank() -> finalUri
-        else -> null
+    val imageRequest = remember(context, canonicalSource) {
+        buildAgclioImageRequest(context, canonicalSource, crossfade = false)
     }
 
     val thumbShape = RoundedCornerShape(16.dp)
@@ -106,28 +66,21 @@ private fun UserMessageImageItem(
             .clip(thumbShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thumbShape)
-            .clickable {
-                when {
-                    finalUri.isNotBlank() -> onImageClick(finalUri)
-                    // image kept only as data (e.g. a reopened Claude chat)
-                    !attachment.base64.isNullOrBlank() -> onImageClick("data:${attachment.mimeType ?: "image/jpeg"};base64,${attachment.base64}")
-                }
+            .clickable(enabled = canonicalSource.isNotBlank()) {
+                onImageClick(canonicalSource)
             },
         contentAlignment = Alignment.Center
     ) {
-        if (coilData != null) {
+        if (imageRequest != null) {
             AsyncImage(
-                model = coil.request.ImageRequest.Builder(context)
-                    .data(coilData)
-                    .memoryCacheKey(memKey.ifBlank { null })
-                    .crossfade(false)
-                    .listener(
-                        onSuccess = { _, _ -> android.util.Log.d("ANTI_MEDIA", "AsyncImage: Loaded successfully for ${attachment.name}") },
-                        onError = { _, res -> android.util.Log.e("ANTI_MEDIA", "AsyncImage: Failed for ${attachment.name}: ${res.throwable.message}") }
-                    )
-                    .build(),
+                model = imageRequest,
                 contentDescription = attachment.name,
                 contentScale = ContentScale.Crop,
+                onError = {
+                    if (!attachment.base64.isNullOrBlank() && !rawUri.startsWith("data:", true)) {
+                        useEmbedded = true
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
         } else {
