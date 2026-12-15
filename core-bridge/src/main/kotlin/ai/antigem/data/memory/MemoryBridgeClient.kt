@@ -145,7 +145,7 @@ object MemoryBridgeClient {
 
     // ------------------------------------------------------------------ chats
 
-    /** Builds the hidden memory block (always-on full text + top passive index + saving instructions). */
+    /** Builds the hidden memory block (byte-bounded pinned text + top passive index + saving instructions). */
     suspend fun context(
         project: String?,
         agent: String,

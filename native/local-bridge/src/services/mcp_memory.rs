@@ -5,6 +5,8 @@ use axum::{
     Json,
 };
 use serde::Serialize;
+#[path = "memory_excerpt.rs"]
+mod memory_excerpt;
 #[path = "persistence_scope.rs"]
 pub(super) mod persistence_scope;
 use std::collections::HashMap;
@@ -548,11 +550,13 @@ fn mcp_memory_tools_schema(read_only: bool) -> Value {
             },
             {
                 "name": "memory_read",
-                "description": "Read a full Markdown memory by id.",
+                "description": "Read a Markdown memory by id. Omit both line numbers for full text, or supply both (1-based, inclusive body lines; max 64 lines and 4096 characters).",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "id": { "type": "string", "description": "Exact memory id returned by memory_search" }
+                        "id": { "type": "string", "description": "Exact memory id returned by memory_search" },
+                        "start_line": { "type": "integer", "minimum": 1 },
+                        "end_line": { "type": "integer", "minimum": 1 }
                     },
                     "required": ["id"]
                 }
@@ -659,14 +663,16 @@ pub async fn memory_mcp(
                             }).collect();
                             scored.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| b.updated.cmp(&a.updated)));
                             let hits: Vec<Value> = scored.into_iter().take(limit).map(|(_, m)| {
-                                let snippet: String = m.text.chars().take(180).collect();
+                                let snippet = memory_excerpt::excerpt(&m.text, &terms, 180);
                                 json!({
                                     "id": m.id,
                                     "scope": m.scope,
                                     "project": m.project,
                                     "description": m.description,
                                     "updated": m.updated,
-                                    "snippet": snippet
+                                    "snippet": snippet.text,
+                                    "start_line": snippet.first,
+                                    "end_line": snippet.last
                                 })
                             }).collect();
                             Ok(serde_json::to_string_pretty(&json!({ "count": hits.len(), "memories": hits })).unwrap_or_default())
@@ -679,14 +685,8 @@ pub async fn memory_mcp(
                             let items = collect_memories(&state.memory_root())?;
                             let found = items.into_iter().find(|m| m.id == target_id)
                                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("memory not found: {target_id}")))?;
-                            Ok(serde_json::to_string_pretty(&json!({
-                                "id": found.id,
-                                "scope": found.scope,
-                                "project": found.project,
-                                "description": found.description,
-                                "updated": found.updated,
-                                "text": found.text
-                            })).unwrap_or_default())
+                            let result = memory_excerpt::read(&found, &args)?;
+                            Ok(serde_json::to_string_pretty(&result).unwrap_or_default())
                         }
                         "memory_save" => {
                             let res = legacy_persistence::memory_write(state, "save", &args)?;

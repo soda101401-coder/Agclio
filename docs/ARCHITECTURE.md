@@ -19,6 +19,8 @@ Agclio 是 Android 上的本地 AI 编程工作区，集成 Agent、运行环境
 
 App 首条消息按实际运行环境和启用的渲染能力提供简短用法，内容变更后更新。用户自定义条目按设置的频率发送。自动召回按会话和存储来源记录最近一次确认送达的内容，重复命中时省略。Codex 和 Claude 报告压缩完成、用户编辑首条消息时清除相应记录，下一轮重新提供当前上下文和相关记忆。
 
+共享记忆以 Markdown 正文为准。本地自动召回和 MCP 搜索按命中段摘录，置顶规则优先。memory_read(id) 仍返回全文，可同时指定 start_line、end_line 读取正文行（从 1 起，包含两端，最多 64 行、4096 字符，不计文件头）。
+
 ### Kotlin 应用层
 
 当前 18 个 Gradle 模块，以 [settings.gradle.kts](../settings.gradle.kts) 为准。
