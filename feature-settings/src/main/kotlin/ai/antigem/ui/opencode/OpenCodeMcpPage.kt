@@ -222,13 +222,14 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
     )
 
-    AgentMcpHeader(servers.size) {
+    val targetLabel = if (remote) endpoint else location?.runtimeId ?: conversation?.id?.let(backend::nativeRuntimeId) ?: selectedRuntimeId
+    AgentMcpHeader(
+        count = servers.size,
+        subtitle = listOf(targetLabel, directory ?: "服务默认工作区").joinToString(" · "),
+    ) {
         if (location != null && !loading) draft = McpDraft()
         else AppToastHelper.showToast("请先读取目标环境的 MCP 配置。", ChatToastType.INFO)
     }
-    val targetLabel = if (remote) endpoint else location?.runtimeId ?: conversation?.id?.let(backend::nativeRuntimeId) ?: selectedRuntimeId
-    Text(listOf(targetLabel, directory ?: "服务默认工作区").joinToString(" · "), style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
     DsGroupedCard {
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
         when {

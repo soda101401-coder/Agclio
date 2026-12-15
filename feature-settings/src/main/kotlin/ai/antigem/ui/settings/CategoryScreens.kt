@@ -409,7 +409,6 @@ internal fun ExtensionsMenuScreen(
                         )
                     } else {
                         SettingsSectionFooter(stringResource(R.string.agclio_extensions_scope))
-                        SettingsSectionFooter(stringResource(R.string.ext_plaza_assignment_hint))
                         SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh)
                         ai.antigem.ui.designsystem.DsSectionHeader(
                             title = stringResource(R.string.settings_shared_skills_title)

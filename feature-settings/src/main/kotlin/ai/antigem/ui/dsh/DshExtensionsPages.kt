@@ -50,7 +50,6 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
     SettingsPageBody {
         if (connected) {
             SettingsSection(
-                title = stringResource(R.string.agent_dsh_native_skills_title),
                 footer = stringResource(R.string.agent_dsh_native_skills_footer)
             ) {
                 SettingsContentCard {

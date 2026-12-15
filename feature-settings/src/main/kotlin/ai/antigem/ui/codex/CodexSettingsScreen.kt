@@ -501,7 +501,6 @@ fun CodexSettingsScreen(
                         } else if (index == 0) {
                             ai.antigem.ui.designsystem.DsSettingsRow(
                                 title = stringResource(R.string.agclio_codex_settings_check_updates),
-                                subtitle = (managedVersion?.takeUnless { it == "已安装" } ?: status?.version)?.let { stringResource(R.string.agclio_codex_settings_current_version, it) },
                                 icon = DsRoundedIcons.Download,
                                 showChevron = true,
                                 enabled = !jobRunning && !restarting,

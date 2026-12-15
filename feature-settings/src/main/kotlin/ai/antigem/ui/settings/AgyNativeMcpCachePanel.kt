@@ -34,13 +34,13 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
             catch (failure: Exception) { error = failure.message ?: "无法读取工具缓存。" }
         }
     }
-    DsSectionHeader("原生工具缓存")
+    val cachedCount = cache?.tools?.size?.takeIf { it > 0 }
+    DsSectionHeader(if (cachedCount != null) "原生工具缓存（$cachedCount）" else "原生工具缓存")
     if (busy) DsLoadingRow(label = "读取原生工具缓存…")
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     cache?.let { result ->
         if (result.tools.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Mcp,
             title = "未发现可读取的定义", kind = DsEmptyStateKind.INLINE)
-        else DsSectionHeader("已发现缓存 ${result.tools.size} 项")
         if (result.invalidCount > 0) DsHintBanner(text = "无法解析 ${result.invalidCount} 项", tone = DsStatusTone.WARNING)
         val hasInstructions = result.instructions != null
         val count = result.tools.size + if (hasInstructions) 1 else 0

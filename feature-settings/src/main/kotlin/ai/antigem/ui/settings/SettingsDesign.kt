@@ -728,10 +728,15 @@ internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
 }
 
 @Composable
-internal fun AgentMcpHeader(count: Int, onAdd: () -> Unit) {
+internal fun AgentMcpHeader(count: Int, subtitle: String? = null, onAdd: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.codex_mcp_page_servers, count.toString()),
-            style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.codex_mcp_page_servers, count.toString()),
+                style = AgclioDesign.typography.rowTitle)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         DsButton(
             text = stringResource(R.string.browser_screen_add),
             onClick = onAdd,

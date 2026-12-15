@@ -97,7 +97,6 @@ private fun AgyNativeCustomizationsScreen() {
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (workspace != null) SettingsSectionFooter(workspace)
-                else if (projectPath == null) SettingsSectionFooter(stringResource(R.string.agclio_agy_extension_no_workspace))
                 if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_extension_loading_directory))
                 for (kind in namedKinds) {
                     DsSectionHeader(kind.extensionTitle())

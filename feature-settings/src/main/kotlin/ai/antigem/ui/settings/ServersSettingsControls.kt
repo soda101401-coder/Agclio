@@ -366,7 +366,6 @@ internal fun RustHostControls() {
                 .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            Text(stringResource(R.string.rust_host_title), style = AgclioDesign.typography.rowTitle)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),

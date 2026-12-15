@@ -97,7 +97,7 @@ internal fun IndependentLinuxSettings(
         DsSettingsGroup(installed.size, containerColor = cardBg) { index ->
             val distro = installed[index]
             val execLabel = linuxExecutorShortLabel(LinuxEnvironmentManager.executorPreference(context, distro))
-            val baseLabel = if (distro == currentDistro) "$currentLabel · $execLabel" else "$installedLabel · $execLabel"
+            val baseLabel = if (distro == currentDistro) "$currentLabel · $execLabel" else execLabel
             DsSettingsRow(
                 title = distro.title,
                 subtitle = linuxInstallLabel(states[distro], baseLabel),

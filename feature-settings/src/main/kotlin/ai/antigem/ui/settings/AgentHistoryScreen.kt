@@ -208,13 +208,10 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
             modifier = Modifier.fillMaxWidth()
         )
 
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val count = when {
-                chats.isEmpty() -> ""
-                q.isEmpty() -> "${chats.size} 条已保存对话"
-                else -> "${shown.size} / ${chats.size} 条已保存对话"
+        if (chats.isNotEmpty() && q.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${shown.size} / ${chats.size} 条已保存对话", style = AgclioDesign.typography.rowSubtitle, color = muted, modifier = Modifier.weight(1f))
             }
-            Text(count, style = AgclioDesign.typography.rowSubtitle, color = muted, modifier = Modifier.weight(1f))
         }
         if (loading) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
 

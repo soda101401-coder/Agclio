@@ -341,12 +341,6 @@ internal fun ProjectsBackupRestorePage(
                     .padding(top = LocalPageHeaderHeight.current)
                     .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md)
             ) {
-                Text(
-                    text = stringResource(R.string.agclio_ui_backup_projects_summary),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = AgclioDesign.spacing.md)
-                )
                 val backupTabs = listOf(
                     DsSegmentOption(0, stringResource(R.string.settings_backup_section)),
                     DsSegmentOption(1, stringResource(R.string.settings_restore_section))

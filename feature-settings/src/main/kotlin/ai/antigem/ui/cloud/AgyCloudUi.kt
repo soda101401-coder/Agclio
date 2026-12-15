@@ -289,12 +289,6 @@ fun CloudProjectsDialog(
                     .padding(top = LocalPageHeaderHeight.current)
                     .padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)
             ) {
-                Text(
-                    stringResource(R.string.agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = subtle(),
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
                 SettingsSegments(listOf(0 to stringResource(R.string.agy_cloud_ui_projects),
                     1 to stringResource(R.string.agy_cloud_ui_connections)), tab, { tab = it })
                 actionError?.let {

@@ -162,15 +162,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
         inventoryResult?.exceptionOrNull()?.let { error ->
             DsHintBanner(text = error.message.orEmpty(), tone = DsStatusTone.DANGER)
         }
-        inventory?.let { data ->
-            Text(stringResource(R.string.shared_tools_storage,
-                Formatter.formatFileSize(context, data.values.sumOf { it.bytes })),
-                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val cacheBytes = data.values.sumOf { it.cacheBytes }
-            if (cacheBytes > 0L) Text(stringResource(R.string.shared_tools_cached_downloads,
-                Formatter.formatFileSize(context, cacheBytes)),
-                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         CliRepositoryImportSection(cardBg = cardBg, runtime = runtime, refreshRevision = inventoryRetry)
         val pendingImportTools = remember(inventory, currentEnvDevTools, runtime.id) {
             SharedTool.entries.filter { tool ->

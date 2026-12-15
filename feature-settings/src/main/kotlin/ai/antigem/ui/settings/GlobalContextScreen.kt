@@ -559,8 +559,7 @@ private fun NativeGlobalContextRuntimePage(
             onSecondary = { inspect(true) }, onPrimary = { inspect(false) },
             primaryEnabled = !busy, secondaryEnabled = !busy)
         preview?.let { p ->
-            DsSectionHeader(stringResource(R.string.agclio_context_ui_sync_preview), subtitle = p.snapshot.path)
-            DsSectionHeader(stringResource(R.string.agclio_context_ui_current_block))
+            DsSectionHeader(stringResource(R.string.agclio_context_ui_current_block), subtitle = p.snapshot.path)
             ContextMarkdownPreview(p.before.orEmpty())
             DsSectionHeader(stringResource(R.string.agclio_context_ui_updated_block))
             ContextMarkdownPreview(p.after.orEmpty())

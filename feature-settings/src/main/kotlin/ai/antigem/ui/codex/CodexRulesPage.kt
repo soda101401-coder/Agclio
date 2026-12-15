@@ -49,7 +49,6 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
             snapshot?.diagnostics?.isNotEmpty() == true ||
             (!busy && snapshot?.files?.isEmpty() == true)
         SettingsSection(
-            title = "执行规则",
             footer = "查看本地 Codex 规则文件（只读）。"
         ) {
             if (hasStatusCard) {

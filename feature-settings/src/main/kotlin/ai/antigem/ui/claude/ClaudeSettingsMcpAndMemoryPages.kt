@@ -114,8 +114,10 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     }
     LaunchedEffect(target) { deps.config.loadMcp(cwd, targetRuntimeId) }
 
-    Hint(listOfNotNull(targetRuntimeId ?: "远程 CLI", cwd ?: "默认工作区").joinToString(" · "))
-    AgentMcpHeader(servers.size) { addDraft = ClaudeMcpAddRequest(name = "") }
+    AgentMcpHeader(
+        count = servers.size,
+        subtitle = listOfNotNull(targetRuntimeId ?: "远程 CLI", cwd ?: "默认工作区").joinToString(" · "),
+    ) { addDraft = ClaudeMcpAddRequest(name = "") }
     // quick presets, like the Antigravity MCP screen
     val deviceId = remember(context) {
         runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()

@@ -174,7 +174,7 @@ internal fun AcpProviderDetailPage(
                                 )
                             }
                             Text(
-                                text = provider.name,
+                                text = stringResource(R.string.agclio_acp_detail_enable),
                                 style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )

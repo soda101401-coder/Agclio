@@ -172,21 +172,25 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                         LocalServerDialogMode.LOCAL -> {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                                DsSectionHeader("Rust Bridge", subtitle = connection.generation?.let { "宿主代次：$it" } ?: "宿主身份未确认")
-                                if (status is LocalServerStatus.Error) DsHintBanner(text = statusText, tone = DsStatusTone.DANGER)
-                                if (hub.selected) {
-                                    DsSettingsGroup(1) {
-                                        DsSettingsRow(title = "AGY Hub", subtitle = when (hub.phase.name) {
-                                            "READY" -> if (hub.loggedIn == true) "已认证" else "已启动 · 待登录"
-                                            "STARTING" -> "启动中"
-                                            "FAILED", "UNREACHABLE" -> hub.error?.takeIf { it.isNotBlank() } ?: "连接未确认"
-                                            "EXITED" -> "已退出"
-                                            "STOPPED" -> "已停止"
-                                            else -> "未确认"
-                                        })
+                                val hostSubtitle = connection.generation?.let { "宿主代次：$it" } ?: "宿主身份未确认"
+                                val showBridgeSection = status is LocalServerStatus.Error || hub.selected
+                                if (showBridgeSection) {
+                                    DsSectionHeader("Rust Bridge", subtitle = hostSubtitle)
+                                    if (status is LocalServerStatus.Error) DsHintBanner(text = statusText, tone = DsStatusTone.DANGER)
+                                    if (hub.selected) {
+                                        DsSettingsGroup(1) {
+                                            DsSettingsRow(title = "AGY Hub", subtitle = when (hub.phase.name) {
+                                                "READY" -> if (hub.loggedIn == true) "已认证" else "已启动 · 待登录"
+                                                "STARTING" -> "启动中"
+                                                "FAILED", "UNREACHABLE" -> hub.error?.takeIf { it.isNotBlank() } ?: "连接未确认"
+                                                "EXITED" -> "已退出"
+                                                "STOPPED" -> "已停止"
+                                                else -> "未确认"
+                                            })
+                                        }
                                     }
                                 }
-                                DsSectionHeader("原生服务状态")
+                                DsSectionHeader("原生服务状态", subtitle = if (showBridgeSection) null else hostSubtitle)
                                 val serviceListState = when {
                                     observed == null && status is LocalServerStatus.Running && inventory == null -> NativeServiceListState.LOADING
                                     observed == null -> NativeServiceListState.WARNING

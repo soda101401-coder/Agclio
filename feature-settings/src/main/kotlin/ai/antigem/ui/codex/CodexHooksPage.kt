@@ -49,7 +49,6 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
             inventory?.diagnostics?.isNotEmpty() == true ||
             (!busy && inventory?.hooks?.isEmpty() == true)
         SettingsSection(
-            title = "Hooks",
             footer = "修改后的 Hook 需重新信任后才会生效。"
         ) {
             if (hasStatusCard) {

@@ -83,7 +83,6 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
             footer = "允许通过 OpenAI 官方服务访问当前连接的 Codex 主机。与 Paseo 和云端任务相互独立。"
         ) {
             SettingsContentCard {
-                Text("官方远程控制", style = AgclioDesign.typography.rowTitle)
                 status?.let {
                     Text(when (it.status) {
                         "disabled" -> "已关闭"
