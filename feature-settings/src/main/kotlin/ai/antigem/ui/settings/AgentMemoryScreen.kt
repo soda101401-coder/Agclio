@@ -398,11 +398,37 @@ private fun ErrorText(text: String) {
     DsHintBanner(text = text, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
 }
 
+// Presentation only. The editor and project index must keep the exact file stem.
+private val generatedSuffix = Regex("""(?:[-_]|^)[0-9a-fA-F]{16,}$""")
+
+internal fun MemoryBridgeClient.Memory.rowTitle(): String {
+    val summary = description.trim().lineSequence().first().trim()
+    val label = summary.ifBlank {
+        val readable = name.replace(generatedSuffix, "").trim()
+        readable.ifBlank { nativeOrigin?.label.orEmpty() }
+    }
+    if (label.codePointCount(0, label.length) <= 32) return label
+    val prefix = label.substring(0, label.offsetByCodePoints(0, 31))
+    val split = prefix.indexOfAny(charArrayOf('。', '！', '？', ';', '；', '\n'))
+    return if (split > 0) prefix.substring(0, split) else prefix.trimEnd() + "…"
+}
+
+internal fun MemoryBridgeClient.Memory.rowSubtitle(): String? {
+    val filename = when {
+        generatedSuffix.containsMatchIn(name) -> "…" + name.takeLast(6)
+        description.isBlank() || name == description.trim() -> ""
+        name.length <= 32 -> name
+        else -> "…" + name.substring(name.offsetByCodePoints(name.length, -8))
+    }
+    return listOfNotNull(projectName.takeIf { isProject && it.isNotBlank() }, filename.takeIf { it.isNotBlank() })
+        .joinToString(" · ").ifBlank { null }
+}
+
 @Composable
 private fun MemoryCard(m: MemoryBridgeClient.Memory, onClick: () -> Unit) {
     DsSettingsRow(
-        title = m.name.ifBlank { stringResource(R.string.agclio_chat_untitled) },
-        subtitle = listOfNotNull(m.description.trim().takeIf { it.isNotBlank() },
+        title = m.rowTitle().ifBlank { stringResource(R.string.agclio_chat_untitled) },
+        subtitle = listOfNotNull(m.rowSubtitle(),
             m.nativeOrigin?.let { origin -> stringResource(R.string.agclio_memory_ui_native_origin, origin.label) + if (origin.isEdited(m.text)) stringResource(R.string.agclio_memory_ui_edited) else "" })
             .joinToString(" · ").takeIf { it.isNotBlank() },
         trailingText = if (m.isAlways) stringResource(R.string.agclio_chat_memory_always) else null,

@@ -365,8 +365,8 @@ internal fun ProjectMemoryIndexPanel(
             DsSettingsGroup(entries.size) { index ->
                 val memory = entries[index]
                 DsSettingsRow(
-                    title = memory.name,
-                    subtitle = memory.description.take(120),
+                    title = memory.rowTitle().ifBlank { stringResource(R.string.agclio_memory_ui_untitled) },
+                    subtitle = memory.rowSubtitle(),
                     enabled = !busy && loaded,
                     trailing = {
                         DsSwitch(checked = memory.id in selected, enabled = !busy && loaded, onCheckedChange = { enabled ->
