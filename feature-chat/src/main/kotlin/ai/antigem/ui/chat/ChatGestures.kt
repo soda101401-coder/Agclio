@@ -21,7 +21,15 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -42,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -350,11 +359,17 @@ internal fun MessageAnchorScrubber(
     val color = MaterialTheme.colorScheme.onSurface
     val reduced = AgclioDesign.reducedMotion
     val railActive = visible || dragging || panelOpen
-    val tickAlpha by animateFloatAsState(
+    val expansion by animateFloatAsState(
         if (railActive) 1f else 0f,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
-        label = "message_anchor_ticks"
+        animationSpec = AppMotion.popoverReveal(railActive, reduced),
+        label = "message_anchor_expansion"
     )
+    val preview = remember(listState) { MutableTransitionState(false) }
+    preview.targetState = dragging && !panelOpen
+    // Release jumps immediately. Retain the exact prompt only until the visual exit is done.
+    if (!dragging && preview.isIdle && !preview.currentState && dragAnchors.isNotEmpty()) {
+        SideEffect { if (!dragging) dragAnchors = emptyList() }
+    }
     val openPanel: (Int) -> Unit = { index ->
         panelIndex = index.coerceIn(latestAnchors.indices)
         panelOpen = true
@@ -412,7 +427,10 @@ internal fun MessageAnchorScrubber(
                     drawRoundRect(color.copy(alpha = alpha), Offset(left, yAt(index) - h / 2),
                         Size(w, h), CornerRadius(h / 2))
                 }
-                if (tickAlpha > 0f) {
+                // Keep the hit rail fixed. Each mark grows in from its own logical end edge;
+                // only the drawing contracts toward the current position, never the index mapping.
+                val t = expansion.coerceIn(0f, 1f)
+                if (t > 0f) {
                     // Uniformly sample dense histories; shape neighboring marks from continuous distance.
                     val intervals = (span / 14.dp.toPx()).toInt().coerceIn(1, last)
                     val spacing = last.toFloat() / intervals
@@ -420,12 +438,13 @@ internal fun MessageAnchorScrubber(
                         val index = (slot * spacing).roundToInt().toFloat()
                         val distance = (index - position) / spacing
                         val influence = exp(-distance * distance / (2f * 1.05f * 1.05f))
-                        tick(index, 7f + 15f * influence, 2.5f + 2f * influence,
-                            (.22f + .72f * influence) * tickAlpha)
+                        val drawnIndex = index + (position - index) * (1f - t) * 0.18f
+                        tick(drawnIndex, 3.5f + (3.5f + 15f * influence) * t, 2.5f + 2f * influence * t,
+                            (.22f + .72f * influence) * t)
                     }
                 }
-                if (tickAlpha < 1f) {
-                    tick(position, 3.5f, 28f, .52f * (1f - tickAlpha))
+                if (t < 1f) {
+                    tick(position, 3.5f, 28f - 24.5f * t, .52f * (1f - t))
                 }
             }
             // Cover the full scrubber rail so vertical drag or long-press works anywhere on the track,
@@ -467,10 +486,9 @@ internal fun MessageAnchorScrubber(
                         onDragEnd = {
                             if (dragging) dragAnchors.getOrNull(dragPosition.roundToInt())?.let { latestJump(it.key) }
                             dragging = false
-                            dragAnchors = emptyList()
                             interaction++
                         },
-                        onDragCancel = { dragging = false; dragAnchors = emptyList() }
+                        onDragCancel = { dragging = false }
                     )
                 })
             // Anchor the shared popover beside the selected tick, inside the timeline bounds.
@@ -522,35 +540,49 @@ internal fun MessageAnchorScrubber(
                 }
             }
         }
-        if (dragging && !panelOpen) {
-            // Follow the selected tick with a fixed top anchor; only clamp near viewport edges.
-            val position = dragPosition.coerceIn(0f, displayedAnchors.lastIndex.toFloat())
-            val selected = position.roundToInt().coerceIn(displayedAnchors.indices)
-            val thumbY = 20.dp + travel * (position / displayedAnchors.lastIndex.coerceAtLeast(1))
-            val preferredTop = (maxHeight - railHeight) / 2 + thumbY - 38.dp
+        val previewAnchors = dragAnchors
+        if (previewAnchors.isNotEmpty()) {
+            val last = previewAnchors.lastIndex.coerceAtLeast(1)
+            val selected by remember(listState, previewAnchors.size) {
+                derivedStateOf { dragPosition.roundToInt().coerceIn(previewAnchors.indices) }
+            }
             val viewportHeight = maxHeight
-            DsFloatingPopover(
+            val pivot = TransformOrigin(if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else 0f, 0f)
+            val enterSpec = AppMotion.popoverReveal(open = true)
+            val exitSpec = AppMotion.popoverReveal(open = false)
+            AnimatedVisibility(
+                visibleState = preview,
                 modifier = Modifier.align(Alignment.TopEnd)
                     .offset {
+                        // Read the finger position during placement. Never tween or chase its Y.
+                        val fraction = (dragPosition / last).coerceIn(0f, 1f)
+                        val thumbY = 20.dp + travel * fraction
+                        val preferredTop = (viewportHeight - railHeight) / 2 + thumbY - 38.dp
                         val edge = 4.dp.toPx()
                         val cardHeight = previewHeightPx.takeIf { it > 0 }?.toFloat() ?: 76.dp.toPx()
                         val maxTop = (viewportHeight.toPx() - cardHeight - edge).coerceAtLeast(edge)
                         IntOffset(0, preferredTop.toPx().coerceIn(edge, maxTop).roundToInt())
                     }
-                    .padding(end = railWidth + 4.dp)
-                    .width(previewWidth)
-                    .onSizeChanged { previewHeightPx = it.height },
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
-                cornerRadius = 22.dp,
-                backdrop = true,
-                animateSizeChanges = true
+                    .padding(end = railWidth + 4.dp),
+                enter = if (reduced) EnterTransition.None else fadeIn(enterSpec) +
+                    scaleIn(enterSpec, initialScale = AppMotion.Transitions.PopoverClosedScale, transformOrigin = pivot),
+                exit = if (reduced) ExitTransition.None else fadeOut(exitSpec) +
+                    scaleOut(exitSpec, targetScale = AppMotion.Transitions.PopoverClosedScale, transformOrigin = pivot),
             ) {
-                Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, displayedAnchors.size),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
-                Text(displayedAnchors[selected].previewText().ifBlank { description },
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium)
+                DsFloatingPopover(
+                    modifier = Modifier.width(previewWidth).onSizeChanged { previewHeightPx = it.height },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
+                    cornerRadius = 22.dp,
+                    backdrop = true,
+                    animateSizeChanges = true
+                ) {
+                    Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, previewAnchors.size),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(4.dp))
+                    Text(previewAnchors[selected].previewText().ifBlank { description },
+                        maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }

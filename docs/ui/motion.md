@@ -55,7 +55,7 @@
 | S04 | 滚动边缘回弹 | BouncyOverscroll；由真实滚动和物理参数驱动 |
 | S05 | 聊天顶栏滑动胶囊 | `ChatTopBarGestureSwipeCapsule`；横滑切换 Agent，下拉打开运行面板。减少动效时不播首次轻推引导。 |
 | S06 | 消息右滑引用 | ChatGestures；真实拖动、阈值触感、弹性归位 |
-| S07 | 消息侧边定位器 | 聊天手势导航；滚动显隐、拖动预览（固定宽度、顶部锚定、FAST 高度过渡、文字即时更新）、稳定节点跳转 |
+| S07 | 消息侧边定位器 | 聊天手势导航；滚动时刻度与短条双向伸缩，拖动预览沿靠近刻度的顶角展开/收回（FAST 进入、MICRO 退出；固定宽度、FAST 高度过渡、文字即时更新）；松手按稳定节点立即跳转，不等动画 |
 
 普通开关、滑杆、单选、输入焦点、键盘、ModalBottomSheet、AlertDialog、SnackbarHost、下拉刷新、媒体/编辑器/终端保留原生交互和无障碍机制。崩溃页吉祥物保留专用绘制，使用 AppMotion.Durations.CRASH_*。
 
