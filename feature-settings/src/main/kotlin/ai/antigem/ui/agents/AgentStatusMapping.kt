@@ -154,6 +154,7 @@ fun claudeStatusEntry(
             ClaudeStatus.ERROR -> R.string.markdown_content_error
         })
     val color = agentStatusColor(state)
+    val settingsLabel = stringResource(R.string.agclio_codex_settings_open_settings)
     fun entry(detail: String? = null, action: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.CLAUDE, label, color, detail, action,
         pending = state == ClaudeStatus.CHECKING || state == ClaudeStatus.SIGNING_IN,
@@ -161,7 +162,7 @@ fun claudeStatusEntry(
         needsInstall = state == ClaudeStatus.NOT_INSTALLED,
         isSignedOut = state == ClaudeStatus.SIGNED_OUT,
         secondaryAction = when (state) {
-            ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.ERROR -> AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), onSetup)
+            ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.ERROR -> AgentStatusAction(settingsLabel, onSetup)
             else -> null
         }
     )
