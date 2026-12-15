@@ -38,7 +38,7 @@
 )
 ```
 
-终端和上述日志记录实际任务与退出状态；此流程不生成 APK。Backdrop 2.0.2 的 Android AAR 要求 compile SDK 37.2，不能用 37.1 或关闭依赖检查代替。缺配置、SDK 或离线依赖时先报出确切缺项，不另开工作区或清缓存；需要转到 CI 则只选 `CI Verification → release-compile`，核对该次运行 SHA。
+终端和上述日志记录实际任务与退出状态；此流程不生成 APK。Backdrop 2.0.2 改由 `:kyant-backdrop` 从[上游源码](../third_party/backdrop/README.md)构建，继承工程统一 SDK；工程仍固定 37.2，不跳过依赖检查。缺配置、SDK 或离线依赖时先报出确切缺项，不另开工作区或清缓存；需要转到 CI 则只选 `CI Verification → release-compile`，核对该次运行 SHA。
 
 云机只保留一个正式编译工作区。临时 clone/worktree 任务结束后即移除：先确认补丁已交付或另行安全保存，没有独有提交、未提交文件、唯一产物、关联 worktree 或活跃进程。每日兜底清理只处理白名单内可重建的旧中间产物和确认可恢复的闲置副本；正式工具链、依赖缓存、签名、源码和交付产物不动。
 

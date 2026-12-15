@@ -28,7 +28,7 @@ dependencies {
     api(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    implementation(libs.kyant.backdrop)
+    implementation(project(":kyant-backdrop"))
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.core)
