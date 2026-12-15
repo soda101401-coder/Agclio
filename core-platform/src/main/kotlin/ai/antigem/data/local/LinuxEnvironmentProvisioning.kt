@@ -84,26 +84,22 @@ private suspend fun LinuxEnvironmentManager.fetchToken(source: RegistrySource, t
 
 internal suspend fun LinuxEnvironmentManager.provision(context: Context, distro: LinuxTerminalRuntime, stage: Path): String {
     require(Files.isDirectory(stage, NOFOLLOW_LINKS))
-    val domestic = LinuxImageSources.preferDomestic()
     val repo = "library/" + distro.image.substringBefore(':')
     val (localRegistries, globalRegistries) = registrySources(repo).partition {
         it.label in setOf("DaoCloud Mirror", "1ms Mirror")
     }
-    val domesticMinimal = LinuxImageSources.domestic(distro)
-    val domesticFallback = LinuxImageSources.domesticLxcFallback(distro)
+    val (major, other) = LinuxImageSources.domestic(distro).partition {
+        it.label in setOf("Aliyun", "Huawei Cloud")
+    }
+    // Image downloads prefer domestic mirrors on every device. Fall through to the
+    // existing overseas sources on failure without consulting locale or time zone.
     val routes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = buildList {
-        val domesticRoutes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = buildList {
-            val (major, other) = domesticMinimal.partition { it.label in setOf("Aliyun", "Huawei Cloud") }
-            if (major.isNotEmpty()) add { provisionArchives(context, distro, stage, major, it) }
-            add { provisionRegistry(context, distro, stage, localRegistries, it) to null }
-            if (other.isNotEmpty()) add { provisionArchives(context, distro, stage, other, it) }
-            add { provisionArchives(context, distro, stage, domesticFallback, it) }
-        }
-        val internationalRoutes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = listOf(
-            { provisionRegistry(context, distro, stage, globalRegistries, it) to null },
-            { provisionArchives(context, distro, stage, LinuxImageSources.international(distro), it) },
-        )
-        addAll(if (domestic) domesticRoutes + internationalRoutes else internationalRoutes + domesticRoutes)
+        if (major.isNotEmpty()) add { provisionArchives(context, distro, stage, major, it) }
+        add { provisionRegistry(context, distro, stage, localRegistries, it) to null }
+        if (other.isNotEmpty()) add { provisionArchives(context, distro, stage, other, it) }
+        add { provisionArchives(context, distro, stage, LinuxImageSources.domesticLxcFallback(distro), it) }
+        add { provisionRegistry(context, distro, stage, globalRegistries, it) to null }
+        add { provisionArchives(context, distro, stage, LinuxImageSources.international(distro), it) }
     }
     var last: Exception? = null
     suspend fun attempt(
