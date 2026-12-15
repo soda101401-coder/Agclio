@@ -14,12 +14,9 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -219,26 +216,12 @@ fun ChatInputBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.CenterStart) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = workspaceCapsuleVisible,
-                            enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                                scaleIn(
-                                    initialScale = 0.84f,
-                                    transformOrigin = TransformOrigin(0f, 1f),
-                                    animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                                ) +
-                                slideInVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { it / 3 },
-                            exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                                scaleOut(
-                                    targetScale = 0.84f,
-                                    transformOrigin = TransformOrigin(0f, 1f),
-                                    animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                                ) +
-                                slideOutVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { it / 3 }
-                        ) {
-                            workspaceAction()
-                        }
+                    Box(
+                        Modifier.weight(1f, fill = false)
+                            .workspaceCapsuleMotion(workspaceCapsuleVisible, reducedMotion),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        workspaceAction()
                     }
                     workspaceStatus?.let { status ->
                         Spacer(Modifier.width(8.dp))
@@ -820,6 +803,37 @@ fun ChatInputBar(
         }
     }
 }
+}
+
+// The dock height anchors both the jump button and the timeline. Keep measuring
+// the actual slot (including large fonts) but never place an invisible control.
+@Composable
+private fun Modifier.workspaceCapsuleMotion(visible: Boolean, reducedMotion: Boolean): Modifier {
+    val target = if (visible) 1f else 0f
+    val fade = animateFloatAsState(
+        target, AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+        label = "workspace_capsule_fade"
+    )
+    val progress = animateFloatAsState(
+        target, AppMotion.Springs.snappy(reducedMotion), label = "workspace_capsule_motion"
+    )
+    val painted = remember(fade) { derivedStateOf { fade.value > 0f } }
+    val slot = if (visible) this else clearAndSetSemantics {}.focusProperties { canFocus = false }
+    return slot.layout { measurable, constraints ->
+        val capsule = measurable.measure(constraints)
+        layout(capsule.width, capsule.height) {
+            if (painted.value) {
+                capsule.placeRelativeWithLayer(0, 0) {
+                    alpha = fade.value
+                    transformOrigin = TransformOrigin(0f, 1f)
+                    val hidden = 1f - progress.value
+                    scaleX = 1f - 0.16f * hidden
+                    scaleY = scaleX
+                    translationY = (capsule.height / 3) * hidden
+                }
+            }
+        }
+    }
 }
 
 @Composable
