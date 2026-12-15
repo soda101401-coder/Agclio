@@ -60,7 +60,7 @@ internal class QuickModelDragState {
 
     fun registerViewport(screenBounds: () -> Rect?) {
         viewport = screenBounds
-        refreshHover()
+        if (sliding) refreshHover()
     }
 
     fun viewportBounds(): Rect? = viewport?.invoke()
@@ -69,7 +69,7 @@ internal class QuickModelDragState {
 
     fun register(entry: QuickModelEntry, screenBounds: () -> Rect?) {
         rows[entry.id] = entry to screenBounds
-        hovered = pick()
+        if (sliding) hovered = pick()
     }
 
     fun begin() {
@@ -130,7 +130,10 @@ internal fun ComposerQuickModelPopover(
     val rowHeight = AgclioDesign.sizes.touchTarget * maxOf(1f, density.fontScale / 1.4f)
     val scroll = rememberScrollState()
     val resolvedHover = drag.hovered.takeIf { drag.sliding }
-    val highlightIndex = entries.indexOfFirst { it.id == if (drag.sliding) resolvedHover?.id else currentModelId }
+    val targetHighlightId = if (drag.sliding) resolvedHover?.id else currentModelId
+    val highlightIndex = remember(entries, targetHighlightId) {
+        entries.indexOfFirst { it.id == targetHighlightId }
+    }
     LaunchedEffect(resolvedHover?.id) {
         if (resolvedHover != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }

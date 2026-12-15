@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -107,11 +108,13 @@ internal fun ChatTopBarSessionStatsSheet(
         }
     } else null
 
+    // ChatTelemetryContent already owns its own DsSegmentedContent / DsMorphingContent /
+    // DsExpandableContent size transitions; avoid stacking an outer animateContentSize spring.
     ai.antigem.ui.designsystem.DsBottomSheet(
         onDismiss = onDismissSessionStats,
         skipPartiallyExpanded = true,
         imePadding = false,
-        animateContentSize = true
+        animateContentSize = false
     ) {
         DsSheetScrollColumn {
             ChatTelemetryContent(
@@ -190,6 +193,9 @@ internal fun TopBarAgentDropdownPopover(
 ) {
     var acpSubmenuOpen by remember(expanded) { mutableStateOf(false) }
     val useNestedAcpPage = customAcpProviders.size > 4
+    val activeProvider = remember(customAcpProviders, selectedCustomAcpId) {
+        customAcpProviders.firstOrNull { it.id == selectedCustomAcpId }
+    }
     TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
         DsNestedPopupContent(
             targetState = useNestedAcpPage && acpSubmenuOpen,
@@ -201,23 +207,25 @@ internal fun TopBarAgentDropdownPopover(
                     onBack = { acpSubmenuOpen = false },
                 )
                 customAcpProviders.forEach { provider ->
-                    val isSelected = provider.id == selectedCustomAcpId
-                    DsActionItem(
-                        text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        onClick = { closeWithAction { onSelectCustomAcp(provider) } },
-                        enabled = interactive,
-                        selected = isSelected,
-                        leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                        leadingIcon = {
-                            ai.antigem.ui.components.AcpAgentIcon(
-                                registryId = provider.registryId,
-                                name = provider.name,
-                                iconUrl = provider.iconUrl,
-                                containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                iconSize = 13.dp,
-                            )
-                        }
-                    )
+                    key(provider.id) {
+                        val isSelected = provider.id == selectedCustomAcpId
+                        DsActionItem(
+                            text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            onClick = { closeWithAction { onSelectCustomAcp(provider) } },
+                            enabled = interactive,
+                            selected = isSelected,
+                            leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                            leadingIcon = {
+                                ai.antigem.ui.components.AcpAgentIcon(
+                                    registryId = provider.registryId,
+                                    name = provider.name,
+                                    iconUrl = provider.iconUrl,
+                                    containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                    iconSize = 13.dp,
+                                )
+                            }
+                        )
+                    }
                 }
                 if (onOpenAcpSettings != null) {
                     ai.antigem.ui.designsystem.DsHairlineDivider(
@@ -234,19 +242,21 @@ internal fun TopBarAgentDropdownPopover(
                 }
             } else {
                 agents.forEach { agent ->
-                    val isSelected = selectedCustomAcpId == null && agent == selectedAgent
-                    val label = ai.antigem.domain.model.AgentNames.chat(agent)
-                    DsActionItem(
-                        text = { Text(label) },
-                        onClick = { closeWithAction { onSelect(agent) } },
-                        enabled = interactive, selected = isSelected,
-                        leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                        leadingIcon = {
-                            ai.antigem.ui.components.AgentBrandLogo(agent = agent,
-                                size = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor)
-                        }
-                    )
+                    key(agent) {
+                        val isSelected = selectedCustomAcpId == null && agent == selectedAgent
+                        val label = ai.antigem.domain.model.AgentNames.chat(agent)
+                        DsActionItem(
+                            text = { Text(label) },
+                            onClick = { closeWithAction { onSelect(agent) } },
+                            enabled = interactive, selected = isSelected,
+                            leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                            leadingIcon = {
+                                ai.antigem.ui.components.AgentBrandLogo(agent = agent,
+                                    size = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                    tone = ai.antigem.ui.components.BrandLogoTone.BrandColor)
+                            }
+                        )
+                    }
                 }
                 if (customAcpProviders.isNotEmpty()) {
                     ai.antigem.ui.designsystem.DsHairlineDivider(
@@ -274,7 +284,6 @@ internal fun TopBarAgentDropdownPopover(
                                 )
                             },
                         )
-                        val activeProvider = customAcpProviders.firstOrNull { it.id == selectedCustomAcpId }
                         if (activeProvider != null) {
                             DsActionItem(
                                 text = { Text(activeProvider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -295,23 +304,25 @@ internal fun TopBarAgentDropdownPopover(
                         }
                     } else {
                         customAcpProviders.forEach { provider ->
-                            val isSelected = provider.id == selectedCustomAcpId
-                            DsActionItem(
-                                text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                onClick = { closeWithAction { onSelectCustomAcp(provider) } },
-                                enabled = interactive,
-                                selected = isSelected,
-                                leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                leadingIcon = {
-                                    ai.antigem.ui.components.AcpAgentIcon(
-                                        registryId = provider.registryId,
-                                        name = provider.name,
-                                        iconUrl = provider.iconUrl,
-                                        containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                        iconSize = 13.dp,
-                                    )
-                                }
-                            )
+                            key(provider.id) {
+                                val isSelected = provider.id == selectedCustomAcpId
+                                DsActionItem(
+                                    text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = { closeWithAction { onSelectCustomAcp(provider) } },
+                                    enabled = interactive,
+                                    selected = isSelected,
+                                    leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                    leadingIcon = {
+                                        ai.antigem.ui.components.AcpAgentIcon(
+                                            registryId = provider.registryId,
+                                            name = provider.name,
+                                            iconUrl = provider.iconUrl,
+                                            containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                            iconSize = 13.dp,
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                     if (onOpenAcpSettings != null) {

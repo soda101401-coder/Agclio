@@ -79,7 +79,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -820,7 +819,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     )
     val showArchiveBackdrop by remember(showArchived, groupName) { computedStateOf { animatedOffsetPxState.value < -2f || committed } }
     val showOpenAllBackdrop by remember(showArchived, groupName) { computedStateOf { animatedOffsetPxState.value > 2f && !committed } }
-    val commitAlpha by animateFloatAsState(
+    val commitAlphaState = animateFloatAsState(
         targetValue = if (committed) 0f else 1f,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
         label = "ws_archive_commit_alpha"
@@ -848,12 +847,12 @@ private fun LazyItemScope.WorkspaceGroupHeader(
 
     val archiveArmed = (armed && dragDirection == -1) || committed
     val openAllArmed = armed && dragDirection == 1 && !committed
-    val archiveBloomProgress by animateFloatAsState(
+    val archiveBloomProgressState = animateFloatAsState(
         targetValue = if (archiveArmed) 1f else 0f,
         animationSpec = AppMotion.Springs.gentle(reducedMotion),
         label = "ws_archive_bloom"
     )
-    val openAllBloomProgress by animateFloatAsState(
+    val openAllBloomProgressState = animateFloatAsState(
         targetValue = if (openAllArmed) 1f else 0f,
         animationSpec = AppMotion.Springs.gentle(reducedMotion),
         label = "ws_open_all_bloom"
@@ -868,22 +867,22 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
         label = "ws_open_all_fg"
     )
-    val archiveIconScale by animateFloatAsState(
+    val archiveIconScaleState = animateFloatAsState(
         targetValue = if (archiveArmed) 1.15f else 1f,
         animationSpec = AppMotion.Springs.chatPullBadge(reducedMotion),
         label = "ws_archive_icon_scale"
     )
-    val archiveIconTilt by animateFloatAsState(
+    val archiveIconTiltState = animateFloatAsState(
         targetValue = if (archiveArmed) -8f else 0f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "ws_archive_icon_tilt"
     )
-    val openAllIconScale by animateFloatAsState(
+    val openAllIconScaleState = animateFloatAsState(
         targetValue = if (openAllArmed) 1.15f else 1f,
         animationSpec = AppMotion.Springs.chatPullBadge(reducedMotion),
         label = "ws_open_all_icon_scale"
     )
-    val openAllIconShiftPx by animateFloatAsState(
+    val openAllIconShiftPxState = animateFloatAsState(
         targetValue = if (openAllArmed) with(density) { 3.dp.toPx() } else 0f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "ws_open_all_icon_shift"
@@ -898,7 +897,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         modifier = dsObjectItemMotion()
             .fillMaxWidth()
             .padding(top = 6.dp)
-            .graphicsLayer { alpha = commitAlpha },
+            .graphicsLayer { alpha = commitAlphaState.value },
     ) {
     Box(
         modifier = Modifier
@@ -935,19 +934,19 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     ) {
         if (canSwipeArchive && showArchiveBackdrop) {
             val baseTrackColor = colors.surfaceVariant
-            val pullFraction = ((-animatedOffsetPxState.value) / commitThresholdPx).coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .drawBehind {
                         drawRect(baseTrackColor)
-                        if (archiveBloomProgress > 0.005f) {
+                        val bloom = archiveBloomProgressState.value
+                        if (bloom > 0.005f) {
                             val anchorX = (size.width - 42.dp.toPx()).coerceAtLeast(size.width * 0.5f)
                             val anchor = Offset(anchorX, size.height * 0.5f)
                             val maxRadius = hypot(size.width, size.height)
                             drawCircle(
                                 color = archiveBloomColor,
-                                radius = maxRadius * archiveBloomProgress,
+                                radius = maxRadius * bloom,
                                 center = anchor
                             )
                         }
@@ -959,8 +958,9 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                     modifier = Modifier.graphicsLayer {
+                        val pullFraction = ((-animatedOffsetPxState.value) / commitThresholdPx).coerceIn(0f, 1f)
                         val baseScale = if (reducedMotion) 1f else 0.78f + 0.22f * pullFraction
-                        val scale = baseScale * archiveIconScale
+                        val scale = baseScale * archiveIconScaleState.value
                         scaleX = scale
                         scaleY = scale
                         alpha = if (reducedMotion) 1f else (0.35f + 0.65f * pullFraction).coerceIn(0f, 1f)
@@ -973,7 +973,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                         modifier = Modifier
                             .size(AgclioDesign.iconSizes.lg)
                             .graphicsLayer {
-                                rotationZ = if (reducedMotion) 0f else archiveIconTilt
+                                rotationZ = if (reducedMotion) 0f else archiveIconTiltState.value
                             }
                     )
                     Text(
@@ -988,19 +988,19 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         }
         if (canSwipeOpenHistory && showOpenAllBackdrop) {
             val baseTrackColor = colors.surfaceVariant
-            val pullFraction = (animatedOffsetPxState.value / commitThresholdPx).coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .drawBehind {
                         drawRect(baseTrackColor)
-                        if (openAllBloomProgress > 0.005f) {
+                        val bloom = openAllBloomProgressState.value
+                        if (bloom > 0.005f) {
                             val anchorX = 42.dp.toPx().coerceAtMost(size.width * 0.5f)
                             val anchor = Offset(anchorX, size.height * 0.5f)
                             val maxRadius = hypot(size.width, size.height)
                             drawCircle(
                                 color = openAllBloomColor,
-                                radius = maxRadius * openAllBloomProgress,
+                                radius = maxRadius * bloom,
                                 center = anchor
                             )
                         }
@@ -1012,8 +1012,9 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                     modifier = Modifier.graphicsLayer {
+                        val pullFraction = (animatedOffsetPxState.value / commitThresholdPx).coerceIn(0f, 1f)
                         val baseScale = if (reducedMotion) 1f else 0.78f + 0.22f * pullFraction
-                        val scale = baseScale * openAllIconScale
+                        val scale = baseScale * openAllIconScaleState.value
                         scaleX = scale
                         scaleY = scale
                         alpha = if (reducedMotion) 1f else (0.35f + 0.65f * pullFraction).coerceIn(0f, 1f)
@@ -1026,7 +1027,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                         modifier = Modifier
                             .size(AgclioDesign.iconSizes.lg)
                             .graphicsLayer {
-                                translationX = if (reducedMotion) 0f else openAllIconShiftPx
+                                translationX = if (reducedMotion) 0f else openAllIconShiftPxState.value
                             }
                     )
                     Text(
@@ -1182,13 +1183,16 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     )
                 }
             }
-            val rotation by AppMotion.disclosureRotation(isOpenGroup)
+            val rotationState = AppMotion.disclosureRotation(isOpenGroup)
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             Icon(
                 DsRoundedIcons.Right,
                 stringResource(if (isOpenGroup) R.string.chat_history_drawer_collapse_group else R.string.chat_history_drawer_expand_group),
                 tint = colors.onSurfaceVariant,
                 modifier = Modifier.size(AgclioDesign.iconSizes.sm)
-                    .rotate(if (LocalLayoutDirection.current == LayoutDirection.Rtl) -rotation else rotation)
+                    .graphicsLayer {
+                        rotationZ = if (isRtl) -rotationState.value else rotationState.value
+                    }
             )
         }
     }

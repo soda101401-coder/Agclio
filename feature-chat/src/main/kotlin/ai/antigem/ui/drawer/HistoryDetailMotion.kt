@@ -51,12 +51,15 @@ internal class HistoryDetailMotion {
     }
 
     suspend fun show(reduced: Boolean) {
+        settling?.cancel()
+        settling = null
         if (reduced) value = 1f
         else move(1f, tween(AppMotion.Durations.EMPHASIZED, easing = AppMotion.Easings.PagePush))
     }
 
     suspend fun hide(reduced: Boolean) {
         settling?.cancel()
+        settling = null
         if (reduced) value = 0f else move(0f, PageBackMotion.release(1f - value, 0f))
     }
 
@@ -124,6 +127,10 @@ internal fun Modifier.historyDetailSlide(
                     distance = 0f
                 },
                 onHorizontalDrag = { change, dx ->
+                    if (tracking && back.isPreviewActive) {
+                        finish(true)
+                        return@detectHorizontalDragGestures
+                    }
                     if (tracking && (dx > 0f || distance > 0f)) {
                         change.consume()
                         distance = (distance + dx).coerceIn(0f, size.width.toFloat())

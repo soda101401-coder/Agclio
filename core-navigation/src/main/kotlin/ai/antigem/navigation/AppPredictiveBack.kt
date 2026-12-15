@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -145,17 +146,37 @@ fun rememberAppPredictiveBackProgress(
     val latestEnabled by rememberUpdatedState(enabled)
     val latestHold by rememberUpdatedState(holdOffscreenAfterCommit)
     val cancellation = remember { arrayOfNulls<Job>(1) }
+    val activeGestureId = remember { longArrayOf(-1L) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeGestureId[0] = -1L
+            cancellation[0]?.cancel()
+            cancellation[0] = null
+            state.invalidateGesture(preserveCommitted = false)
+        }
+    }
     LaunchedEffect(enabled, reducedMotion) {
         if (enabled && !reducedMotion) {
-            if (state.isCommitted) state.reset()
+            if (state.isCommitted) {
+                state.reset()
+            } else if (
+                activeGestureId[0] == -1L &&
+                cancellation[0]?.isActive != true &&
+                (state.isPreviewActive || state.value > 0f || state.completion.floatValue > 0f)
+            ) {
+                state.invalidateGesture(preserveCommitted = false)
+            }
         } else {
-            if (!enabled) state.invalidateGesture(preserveCommitted = latestHold) else state.reset()
+            state.invalidateGesture(preserveCommitted = !enabled && latestHold)
             cancellation[0]?.cancelAndJoin()
+            cancellation[0] = null
         }
     }
     LaunchedEffect(routeKey) {
         state.invalidateGesture(preserveCommitted = false)
         cancellation[0]?.cancelAndJoin()
+        cancellation[0] = null
     }
     LaunchedEffect(state.isCommitted, latestHold) {
         if (!state.isCommitted || !latestHold) return@LaunchedEffect
@@ -163,13 +184,20 @@ fun rememberAppPredictiveBackProgress(
         if (state.isCommitted) state.reset()
     }
     PredictiveBackHandler(enabled = enabled) { events ->
-        cancellation[0]?.cancelAndJoin()
         // AndroidX may dispatch a gesture with the previous frame's enabled value.
         if (!latestEnabled) {
+            cancellation[0]?.cancel()
+            cancellation[0] = null
+            state.invalidateGesture(preserveCommitted = latestHold)
             events.collect { }
             return@PredictiveBackHandler
         }
+        // Increment gestureId synchronously BEFORE cancelling any prior cancel-spring job,
+        // with zero suspension points before entering try/catch so a fast cancel can never
+        // strand visualProgress halfway.
         val gesture = state.beginGesture()
+        cancellation[0]?.cancel()
+        cancellation[0] = null
         fun ownsGesture(): Boolean = latestEnabled && state.ownsGesture(gesture)
         var sampleTime = 0L
         val carried = state.value
@@ -178,6 +206,7 @@ fun rememberAppPredictiveBackProgress(
         var velocity = 0f
         var eventsCompleted = false
         fun recentVelocity(): Float = if (System.nanoTime() - sampleTime <= 80_000_000L) velocity else 0f
+        activeGestureId[0] = gesture
         try {
             events.collect { event ->
                 if (ownsGesture() && !reducedMotion) {
@@ -199,7 +228,12 @@ fun rememberAppPredictiveBackProgress(
                     state.seekVisual(nextVisual)
                 }
             }
-            if (!ownsGesture()) return@PredictiveBackHandler
+            if (!ownsGesture()) {
+                if (state.ownsGesture(gesture) && !latestEnabled) {
+                    state.invalidateGesture(preserveCommitted = latestHold)
+                }
+                return@PredictiveBackHandler
+            }
             eventsCompleted = true
             if (!reducedMotion) {
                 state.startExit()
@@ -220,9 +254,17 @@ fun rememberAppPredictiveBackProgress(
             if (ownsGesture()) {
                 if (latestHold && !reducedMotion) state.markCommitted() else state.reset()
                 latestBack(!reducedMotion)
+            } else if (state.ownsGesture(gesture) && !latestEnabled) {
+                state.invalidateGesture(preserveCommitted = latestHold)
             }
         } catch (cancelled: CancellationException) {
-            if (!ownsGesture()) throw cancelled
+            if (!state.ownsGesture(gesture)) throw cancelled
+            if (!latestEnabled) {
+                // Host disabled mid-gesture (including same-frame true->false->true flicker):
+                // reset synchronously so state can never remain stranded halfway.
+                state.invalidateGesture(preserveCommitted = latestHold)
+                throw cancelled
+            }
             if (eventsCompleted) {
                 // Gesture already committed; a rapid second swipe interrupted only the exit tween.
                 if (latestHold && !reducedMotion) state.markCommitted() else state.reset()
@@ -230,28 +272,34 @@ fun rememberAppPredictiveBackProgress(
                 throw cancelled
             }
             cancellation[0] = scope.launch {
-                if (!ownsGesture()) return@launch
-                if (reducedMotion) {
-                    state.reset()
-                } else {
-                    // Spring directly in visual-progress space: silky return with zero curve-slope slam.
-                    val startVisual = state.value
-                    val startCompletion = state.completion.floatValue
-                    animate(
-                        initialValue = startVisual,
-                        targetValue = 0f,
-                        initialVelocity = recentVelocity().coerceIn(-AppMotion.PredictiveBackMaxVelocity, 0f),
-                        animationSpec = AppMotion.Springs.predictiveBackCancel()
-                    ) { value, _ ->
-                        if (!ownsGesture() || reducedMotion) throw CancellationException("Back preview ended")
-                        state.seekVisual(value)
-                        state.completion.floatValue =
-                            if (startVisual > 0f) startCompletion * (value / startVisual).coerceIn(0f, 1f) else 0f
+                try {
+                    if (!ownsGesture()) return@launch
+                    if (reducedMotion || (state.value <= 0.0001f && state.completion.floatValue <= 0.0001f)) {
+                        state.reset()
+                    } else {
+                        // Spring directly in visual-progress space: silky return with zero curve-slope slam.
+                        val startVisual = state.value
+                        val startCompletion = state.completion.floatValue
+                        animate(
+                            initialValue = startVisual,
+                            targetValue = 0f,
+                            initialVelocity = recentVelocity().coerceIn(-AppMotion.PredictiveBackMaxVelocity, 0f),
+                            animationSpec = AppMotion.Springs.predictiveBackCancel()
+                        ) { value, _ ->
+                            if (!ownsGesture() || reducedMotion) throw CancellationException("Back preview ended")
+                            state.seekVisual(value)
+                            state.completion.floatValue =
+                                if (startVisual > 0f) startCompletion * (value / startVisual).coerceIn(0f, 1f) else 0f
+                        }
                     }
-                    if (ownsGesture()) state.reset()
+                } finally {
+                    // Always converge to a clean resting state if no newer gesture took ownership.
+                    if (state.ownsGesture(gesture)) state.reset()
                 }
             }
             throw cancelled
+        } finally {
+            if (activeGestureId[0] == gesture) activeGestureId[0] = -1L
         }
     }
     return state

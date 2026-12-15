@@ -272,7 +272,8 @@ fun SettingsDialog(
     }
     val rootBackProgress = rememberAppPredictiveBackProgress(
         enabled = isActive && sectionStack.size == 1,
-        holdOffscreenAfterCommit = true
+        holdOffscreenAfterCommit = true,
+        routeKey = currentSection
     ) { previewed ->
         if (previewed && onPredictiveDismiss != null) onPredictiveDismiss()
         else onDismiss()

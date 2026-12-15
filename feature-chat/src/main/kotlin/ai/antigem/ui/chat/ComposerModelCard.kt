@@ -189,8 +189,10 @@ internal fun ComposerModelCardPopover(
                         .verticalScroll(scroll, enabled = scroll.maxValue > 0)
                         .padding(horizontal = 10.dp, vertical = 10.dp)
                 ) {
-                    val sections = quotaSections.ifEmpty {
-                        if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
+                    val sections = remember(quotaSections, quotaWindows) {
+                        quotaSections.ifEmpty {
+                            if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
+                        }
                     }
                     if (sections.isNotEmpty() || accountBalance != null || quotaLoading || !quotaError.isNullOrBlank()) {
                         Column(
@@ -370,6 +372,9 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
         val canPair = maxWidth >= 276.dp && density.fontScale <= 1.3f
         val categoryCounts = remember(groups) { groups.groupingBy { it.category }.eachCount() }
         val titles = groups.map { unifiedCardTitle(it, keepDistinctTitle = (categoryCounts[it.category] ?: 0) > 1) }
+        val titleById = remember(groups, titles) {
+            groups.indices.associate { index -> groups[index].id to titles[index] }
+        }
         val measurer = rememberTextMeasurer()
         val titleStyle = MaterialTheme.typography.labelMedium
         val labelStyle = controlLabelStyle()
@@ -425,7 +430,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                     ) {
                         key(left.id) {
                             ControlBlock(
-                                title = unifiedCardTitle(left, keepDistinctTitle = (categoryCounts[left.category] ?: 0) > 1),
+                                title = titleById[left.id] ?: left.title.trim(),
                                 options = left.options,
                                 compactPermissionLabels = left.category == AgentControlCategory.PERMISSION,
                                 type = left.type,
@@ -434,7 +439,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                         }
                         key(right.id) {
                             ControlBlock(
-                                title = unifiedCardTitle(right, keepDistinctTitle = (categoryCounts[right.category] ?: 0) > 1),
+                                title = titleById[right.id] ?: right.title.trim(),
                                 options = right.options,
                                 compactPermissionLabels = right.category == AgentControlCategory.PERMISSION,
                                 type = right.type,
@@ -446,7 +451,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                     val single = rowGroups[0]
                     key(single.id) {
                         ControlBlock(
-                            title = unifiedCardTitle(single, keepDistinctTitle = (categoryCounts[single.category] ?: 0) > 1),
+                            title = titleById[single.id] ?: single.title.trim(),
                             options = single.options,
                             compactPermissionLabels = single.category == AgentControlCategory.PERMISSION,
                             type = single.type,
@@ -707,17 +712,20 @@ private fun ComposerBalanceRow(
     // Keep the shared semantic hue while meeting contrast on both the panel and tinted wallet.
     val walletFill = if (balance.totalText == null) colors.surfaceContainerHighest
         else rawTone.copy(alpha = 0.12f).compositeOver(surface)
-    val balanceTone = (0..10).asSequence().map { lerp(rawTone, colors.onSurface, it / 10f) }
-        .firstOrNull { ThemeTokens.contrast(it, surface) >= 4.5f && ThemeTokens.contrast(it, walletFill) >= 4.5f }
-        ?: colors.onSurface
+    val balanceTone = remember(rawTone, colors.onSurface, surface, walletFill) {
+        (0..10).asSequence().map { lerp(rawTone, colors.onSurface, it / 10f) }
+            .firstOrNull { ThemeTokens.contrast(it, surface) >= 4.5f && ThemeTokens.contrast(it, walletFill) >= 4.5f }
+            ?: colors.onSurface
+    }
     val gap = AgclioDesign.spacing.sm
     val iconSize = 44.dp
-    fun textWidth(text: String, style: androidx.compose.ui.text.TextStyle): Dp = with(density) {
-        measurer.measure(AnnotatedString(text), style = style, maxLines = 1, softWrap = false).size.width.toDp()
+    val displayTotal = balance.totalText ?: "—"
+    val summaryWidth = remember(label, displayTotal, labelStyle, valueStyle, density, measurer, iconSize, gap) {
+        fun textWidth(text: String, style: androidx.compose.ui.text.TextStyle): Dp = with(density) {
+            measurer.measure(AnnotatedString(text), style = style, maxLines = 1, softWrap = false).size.width.toDp()
+        }
+        iconSize + gap + maxOf(textWidth(label, labelStyle), textWidth(displayTotal, valueStyle))
     }
-    val summaryWidth = iconSize + gap + maxOf(
-        textWidth(label, labelStyle), textWidth(balance.totalText ?: "—", valueStyle)
-    )
     val actionWidth = dsJoinedActionPairMinWidth(topUp, details)
     val summary: @Composable (Modifier) -> Unit = { modifier ->
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
@@ -764,6 +772,16 @@ private data class ComposerQuotaRow(
     val reset: String
 )
 
+private data class QuotaRowMetrics(
+    val labelWidth: Dp,
+    val percentWidth: Dp,
+    val resetWidth: Dp,
+    val hasReset: Boolean,
+    val labelWidths: Map<String, Dp>,
+    val headlineWidths: Map<String, Dp>,
+    val resetWidths: Map<String, Dp>,
+)
+
 @Composable
 private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>) {
     val colors = MaterialTheme.colorScheme
@@ -781,22 +799,34 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
                 formatCleanCountdown(window.resetIso, window.countdown))
         }
     }
-    val allRows = rows.flatMap { it.second }
+    val allRows = remember(rows) { rows.flatMap { it.second } }
     if (allRows.isEmpty()) return
-    fun measuredWidth(values: List<String>, style: androidx.compose.ui.text.TextStyle): Dp =
-        with(density) {
-            (values.maxOfOrNull { value ->
-                measurer.measure(AnnotatedString(value), style = style, maxLines = 1, softWrap = false).size.width
-            } ?: 0).toDp()
+    val quotaMetrics = remember(allRows, labelStyle, valueStyle, resetStyle, headlineStyle, density, measurer) {
+        fun measureDp(value: String, style: androidx.compose.ui.text.TextStyle): Dp = with(density) {
+            measurer.measure(AnnotatedString(value), style = style, maxLines = 1, softWrap = false).size.width.toDp()
         }
-    val labelWidth = measuredWidth(allRows.map { it.window.label }, labelStyle)
-    val percentWidth = measuredWidth(allRows.map { it.percent }, valueStyle)
-    val resetWidth = measuredWidth(allRows.map { it.reset }, resetStyle)
+        val labelWidths = allRows.associate { it.window.label to measureDp(it.window.label, labelStyle) }
+        val percentWidths = allRows.associate { it.percent to measureDp(it.percent, valueStyle) }
+        val headlineWidths = allRows.associate { it.percent to measureDp(it.percent, headlineStyle) }
+        val resetWidths = allRows.associate { it.reset to measureDp(it.reset, resetStyle) }
+        QuotaRowMetrics(
+            labelWidth = labelWidths.values.maxOrNull() ?: 0.dp,
+            percentWidth = percentWidths.values.maxOrNull() ?: 0.dp,
+            resetWidth = resetWidths.values.maxOrNull() ?: 0.dp,
+            hasReset = allRows.any { it.reset.isNotBlank() },
+            labelWidths = labelWidths,
+            headlineWidths = headlineWidths,
+            resetWidths = resetWidths,
+        )
+    }
+    val labelWidth = quotaMetrics.labelWidth
+    val percentWidth = quotaMetrics.percentWidth
+    val resetWidth = quotaMetrics.resetWidth
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = 8.dp
         val columnGap = AgclioDesign.spacing.lg
         val half = (maxWidth - columnGap) / 2
-        val hasReset = allRows.any { it.reset.isNotBlank() }
+        val hasReset = quotaMetrics.hasReset
         val horizontal = maxWidth >= labelWidth + percentWidth + resetWidth +
             gap * (if (hasReset) 3 else 2) + 48.dp
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -806,9 +836,9 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
                     Text(title, style = resetStyle, color = secondaryColor)
                 }
                 val twoColumns = entries.size == 2 && entries.all { entry ->
-                    measuredWidth(listOf(entry.window.label), labelStyle) + gap +
-                        measuredWidth(listOf(entry.percent), headlineStyle) <= half &&
-                        measuredWidth(listOf(entry.reset), resetStyle) <= half
+                    (quotaMetrics.labelWidths[entry.window.label] ?: 0.dp) + gap +
+                        (quotaMetrics.headlineWidths[entry.percent] ?: 0.dp) <= half &&
+                        (quotaMetrics.resetWidths[entry.reset] ?: 0.dp) <= half
                 }
                 if (twoColumns) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(columnGap)) {
