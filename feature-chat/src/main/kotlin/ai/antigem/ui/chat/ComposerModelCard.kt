@@ -157,6 +157,7 @@ internal fun ComposerModelCardPopover(
         motionAnchor = anchor,
         maxShadowInset = with(density) { minOf(left, windowWidth - right).toDp() },
         focusable = false,
+        waitForFirstPlacement = true,
         onDismissRequest = {
             if (exit == null) {
                 exit = PopoverExit.DISMISS

@@ -154,6 +154,7 @@ fun AttachmentSelectorBottomSheet(
         BackHandler(enabled = afterClose == null) { close() }
         DsButtonAnchoredPopup(
             anchor = anchor,
+            waitForFirstPlacement = true,
             onDismissRequest = { close() },
             horizontalAlignment = Alignment.Start,
             focusable = true

@@ -269,6 +269,7 @@ internal fun ChatComposerWorkspaceControl(
         if (anchor != null && (workspaceExpanded || workspaceTransition.currentState || !workspaceTransition.isIdle)) {
             DsButtonAnchoredPopup(
                 anchor = anchor,
+                waitForFirstPlacement = true,
                 onDismissRequest = { onExpandedChange(false) },
                 horizontalAlignment = Alignment.Start,
                 motionAnchor = (if (showLocalRuntime && openedFromDot) dotBounds else nameBounds) ?: anchor

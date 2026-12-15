@@ -61,6 +61,7 @@ private val LocalActionSurfaceInteractive = compositionLocalOf { true }
 internal val LocalActionSurfaceDismiss = compositionLocalOf<(() -> Unit)?> { null }
 /** Shadow headroom reserved inside popup motion layers so offscreen alpha/scale layers never clip 2D shadows. */
 private val LocalPopoverShadowInset = compositionLocalOf { 0.dp }
+private val LocalButtonRevealReady = compositionLocalOf { true }
 private val LocalButtonPopupOrigin = staticCompositionLocalOf<State<TransformOrigin?>> {
     error("DsAnchoredPopupMotion requires a DsButtonAnchoredPopup host")
 }
@@ -216,6 +217,7 @@ fun DsButtonAnchoredPopup(
     motionAnchor: IntRect = anchor,
     // For surfaces aligned to a measured host, never spend content width on shadow padding.
     maxShadowInset: Dp = 18.dp,
+    waitForFirstPlacement: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
@@ -224,7 +226,11 @@ fun DsButtonAnchoredPopup(
     val topSafe = WindowInsets.statusBars.getTop(density)
     val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
-    val provider = remember(anchor, motionAnchor, edge, horizontalAlignment) {
+    // One latch per popup, not per moving IME anchor. Measure even while transparent.
+    val placed = remember(waitForFirstPlacement) {
+        if (waitForFirstPlacement) mutableStateOf(false) else null
+    }
+    val provider = remember(anchor, motionAnchor, edge, horizontalAlignment, placed) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -241,6 +247,7 @@ fun DsButtonAnchoredPopup(
                     (anchor.top - height + edge).coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
                 )
                 origin.value = popupAnchorOrigin(motionAnchor, offset, popupContentSize)
+                if (width > 0 && height > 0) placed?.value = true
                 return offset
             }
         }
@@ -254,7 +261,8 @@ fun DsButtonAnchoredPopup(
             Box(Modifier.heightIn(max = available)) {
                 CompositionLocalProvider(
                     LocalPopoverShadowInset provides inset,
-                    LocalButtonPopupOrigin provides origin
+                    LocalButtonPopupOrigin provides origin,
+                    LocalButtonRevealReady provides (placed?.value ?: true)
                 ) {
                     content()
                 }
@@ -276,9 +284,11 @@ fun DsCompactPopoverMotion(
     val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val latestOnClosed by rememberUpdatedState(onClosed)
     var closeDelivered by remember { mutableStateOf(false) }
-    LaunchedEffect(closing, reducedMotion) {
+    val revealReady = LocalButtonRevealReady.current || reducedMotion || closing
+    LaunchedEffect(closing, reducedMotion, revealReady) {
         if (!closing) {
             closeDelivered = false
+            if (!revealReady) return@LaunchedEffect
             if (reducedMotion) visibility.snapTo(1f)
             else visibility.animateTo(1f, AppMotion.popoverReveal(open = true))
         } else if (!closeDelivered) {
@@ -312,9 +322,17 @@ fun DsAnchoredPopupMotion(
     visibleState: MutableTransitionState<Boolean>,
     content: @Composable () -> Unit
 ) {
-    val origin = LocalButtonPopupOrigin.current
     val shadowInset = LocalPopoverShadowInset.current
+    Box(Modifier.buttonPopupReveal(visibleState).padding(shadowInset)) {
+        CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) { content() }
+    }
+}
+
+@Composable
+private fun Modifier.buttonPopupReveal(visibleState: MutableTransitionState<Boolean>): Modifier {
+    val origin = LocalButtonPopupOrigin.current
     val reduced = AgclioDesign.reducedMotion
+    if (!LocalButtonRevealReady.current && !reduced) return graphicsLayer { alpha = 0f }
     val transition = rememberTransition(visibleState, label = "anchored_popup")
     val scale = transition.animateFloat(
         transitionSpec = { AppMotion.Transitions.popoverScale(targetState, reduced) },
@@ -325,14 +343,12 @@ fun DsAnchoredPopupMotion(
         label = "popover_opacity"
     ) { if (it) 1f else 0f }
     // Read placement at draw time: never animate the pivot itself from an initial guess.
-    Box(Modifier.graphicsLayer {
+    return graphicsLayer {
         val pivot = origin.value
         if (pivot != null) transformOrigin = pivot
         alpha = if (pivot == null) 0f else opacity.value
         scaleX = scale.value
         scaleY = scale.value
-    }.padding(shadowInset)) {
-        CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) { content() }
     }
 }
 
