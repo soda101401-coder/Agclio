@@ -26,6 +26,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -101,13 +102,14 @@ internal fun UnifiedMcpPresetRow(
     onConfirmKeyInstall: (String) -> Unit,
     onCloseDrawer: () -> Unit,
     onConfigure: () -> Unit,
-    onDocs: (() -> Unit)?
+    onInspect: () -> Unit
 ) {
     var apiKey by remember(preset.id, prefilledKey) { mutableStateOf(prefilledKey) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onInspect)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
@@ -147,9 +149,6 @@ internal fun UnifiedMcpPresetRow(
                 McpPlazaAuthType.NONE -> DsStatusPill(stringResource(R.string.ext_plaza_badge_no_key), DsStatusTone.SUCCESS, lifecycleDot = true)
                 McpPlazaAuthType.API_KEY_HEADER, McpPlazaAuthType.API_KEY_QUERY -> DsStatusPill(stringResource(R.string.ext_plaza_badge_api_key), DsStatusTone.WARNING, lifecycleDot = true)
                 McpPlazaAuthType.OAUTH -> DsStatusPill(stringResource(R.string.ext_plaza_badge_oauth), DsStatusTone.NEUTRAL, lifecycleDot = true)
-            }
-            if (onDocs != null) {
-                DsButton(stringResource(R.string.ext_plaza_action_open_docs), onDocs, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT)
             }
         }
 
@@ -193,7 +192,7 @@ internal fun OnlineRegistryRow(
     onInstallDirect: () -> Unit,
     onInstallWithInputs: (customUrl: String?, headers: Map<String, String>) -> Unit,
     onConfigure: () -> Unit,
-    onDocs: (() -> Unit)?
+    onInspect: () -> Unit
 ) {
     val firstRemote = entry.remotes.firstOrNull { it.type.lowercase() in setOf("streamable-http", "http") } ?: entry.remotes.firstOrNull()
     val requiredHeaders = firstRemote?.requiredHeaders.orEmpty()
@@ -204,6 +203,7 @@ internal fun OnlineRegistryRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onInspect)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
@@ -242,9 +242,6 @@ internal fun OnlineRegistryRow(
                 DsStatusPill(stringResource(R.string.ext_plaza_badge_hosted_personal), DsStatusTone.WARNING, lifecycleDot = true)
             } else if (firstRemote != null) {
                 DsStatusPill(firstRemote.type, DsStatusTone.NEUTRAL)
-            }
-            if (onDocs != null) {
-                DsButton(stringResource(R.string.ext_plaza_action_open_docs), onDocs, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT)
             }
         }
 
@@ -356,11 +353,12 @@ internal fun UnifiedPluginSourceRow(
     availableTargets: List<AgentKind>,
     isBusy: (AgentKind) -> Boolean,
     onAddSource: (AgentKind) -> Unit,
-    onOpenRepo: () -> Unit
+    onInspect: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onInspect)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
@@ -369,14 +367,13 @@ internal fun UnifiedPluginSourceRow(
                 Text(preset.name, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(preset.repo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (availableTargets.size <= 1) {
-                val target = availableTargets.singleOrNull()
+            availableTargets.singleOrNull()?.let { target ->
                 DsButton(
-                    text = stringResource(if (target == null) R.string.ext_plaza_action_open_docs else R.string.ext_plaza_skills_install_action),
-                    onClick = { if (target == null) onOpenRepo() else onAddSource(target) },
-                    kind = if (target == null) DsButtonKind.TEXT else DsButtonKind.SECONDARY,
+                    text = stringResource(R.string.ext_plaza_skills_install_action),
+                    onClick = { onAddSource(target) },
+                    kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
-                    loading = target != null && isBusy(target)
+                    loading = isBusy(target)
                 )
             }
         }
@@ -384,17 +381,22 @@ internal fun UnifiedPluginSourceRow(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
             DsStatusPill(stringResource(R.string.ext_plaza_type_plugin), DsStatusTone.NEUTRAL)
             preset.targetAgents.forEach { DsStatusPill(plazaAgentLabel(it), DsStatusTone.NEUTRAL) }
-            if (availableTargets.size > 1) {
-                availableTargets.forEach { target ->
-                    DsButton(
-                        text = "${stringResource(R.string.ext_plaza_plugins_add_source)} (${plazaAgentLabel(target)})",
+        }
+        if (availableTargets.size > 1) {
+            DsActionGroup(
+                actions = availableTargets.map { target ->
+                    DsAction(
+                        label = "${stringResource(R.string.ext_plaza_plugins_add_source)} (${plazaAgentLabel(target)})",
                         onClick = { onAddSource(target) },
                         kind = DsButtonKind.SECONDARY,
-                        size = DsButtonSize.COMPACT,
                         loading = isBusy(target)
                     )
-                }
-            }
+                },
+                size = DsButtonSize.COMPACT,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = AgclioDesign.spacing.xs)
+            )
         }
     }
 }
@@ -442,25 +444,41 @@ internal fun OpenCodeNpmRow(
     item: OpenCodeNpmPluginItem,
     onInstall: (() -> Unit)?,
     onCopy: () -> Unit,
-    onOpenNpm: (() -> Unit)?
+    onInspect: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onInspect)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(item.packageName, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            DsButton("npm", onCopy, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT, leadingIcon = DsRoundedIcons.Copy)
+            if (onInstall != null) {
+                DsButton(
+                    text = stringResource(R.string.agclio_opencode_native_plugin_install),
+                    onClick = onInstall,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT
+                )
+            } else {
+                DsButton(
+                    text = "npm",
+                    onClick = onCopy,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    leadingIcon = DsRoundedIcons.Copy
+                )
+            }
         }
         if (item.description.isNotBlank()) {
             Text(item.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-            if (item.version.isNotBlank()) DsStatusPill("v${item.version}", DsStatusTone.NEUTRAL)
-            if (onInstall != null) DsButton(stringResource(R.string.agclio_opencode_native_plugin_install), onInstall, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
-            if (onOpenNpm != null) DsButton(stringResource(R.string.ext_plaza_action_open_docs), onOpenNpm, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+            DsStatusPill(stringResource(R.string.ext_plaza_type_plugin), DsStatusTone.NEUTRAL)
+            DsStatusPill("npm", DsStatusTone.NEUTRAL)
+            if (item.version.isNotBlank()) DsStatusPill("v${item.version}", DsStatusTone.NEUTRAL, numeric = true)
         }
     }
 }

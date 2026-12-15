@@ -38,6 +38,7 @@ import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -129,6 +130,7 @@ internal fun UnifiedExtensionsPlaza(
     var pluginsLoading by remember { mutableStateOf(false) }
     var npmItems by remember { mutableStateOf<List<OpenCodeNpmPluginItem>>(emptyList()) }
     var pendingNpm by remember { mutableStateOf<String?>(null) }
+    var detailItem by remember { mutableStateOf<PlazaItemDetailRequest?>(null) }
     val unavailable = remember { mutableStateMapOf<AgentKind, Boolean>() }
     var npmLoading by remember { mutableStateOf(false) }
 
@@ -424,6 +426,144 @@ internal fun UnifiedExtensionsPlaza(
         }
     }
 
+    detailItem?.let { req ->
+        PlazaItemDetailBottomSheet(
+            request = req,
+            onDismiss = { detailItem = null }
+        )
+    }
+
+    fun inspectMcpPreset(preset: McpPlazaPreset, installed: Boolean) {
+        val regionLabel = context.getString(
+            if (preset.region == McpPlazaRegion.CN) R.string.ext_plaza_region_cn else R.string.ext_plaza_region_global
+        )
+        val authBadge = when (preset.authType) {
+            McpPlazaAuthType.NONE -> PlazaDetailBadge(context.getString(R.string.ext_plaza_badge_no_key), DsStatusTone.SUCCESS, lifecycleDot = true)
+            McpPlazaAuthType.API_KEY_HEADER, McpPlazaAuthType.API_KEY_QUERY -> PlazaDetailBadge(context.getString(R.string.ext_plaza_badge_api_key), DsStatusTone.WARNING, lifecycleDot = true)
+            McpPlazaAuthType.OAUTH -> PlazaDetailBadge(context.getString(R.string.ext_plaza_badge_oauth), DsStatusTone.NEUTRAL, lifecycleDot = true)
+        }
+        val needsKey = preset.authType == McpPlazaAuthType.API_KEY_HEADER ||
+            preset.authType == McpPlazaAuthType.API_KEY_QUERY
+        detailItem = PlazaItemDetailRequest(
+            title = preset.name,
+            description = preset.description,
+            badges = listOf(
+                PlazaDetailBadge(context.getString(R.string.ext_plaza_type_mcp)),
+                PlazaDetailBadge(regionLabel),
+                authBadge
+            ),
+            metadata = buildList {
+                add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_region), regionLabel))
+                add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_auth), authBadge.label))
+                if (preset.transport.isNotBlank()) {
+                    add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_transport), preset.transport, monospace = true))
+                }
+                if (preset.url.isNotBlank()) {
+                    add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_endpoint), preset.url, monospace = true))
+                }
+            },
+            docsUrl = preset.docsUrl.takeIf { it.isNotBlank() },
+            primaryActionLabel = context.getString(
+                if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action
+            ),
+            primaryActionKind = if (installed) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
+            onPrimaryAction = {
+                if (installed) onNavigateToInstalled()
+                else if (needsKey) openKeyCardId = preset.id
+                else installMcpPreset(preset, null)
+            }
+        )
+    }
+
+    fun inspectRegistryEntry(entry: McpRegistryEntry, installed: Boolean, isModelScope: Boolean) {
+        val firstRemote = entry.remotes.firstOrNull { it.type.lowercase() in setOf("streamable-http", "http") } ?: entry.remotes.firstOrNull()
+        val requiredHeaders = firstRemote?.requiredHeaders.orEmpty()
+        val needsDrawer = isModelScope || entry.isHostedPersonal || firstRemote == null || requiredHeaders.any { it.isRequired }
+        val supported = installed || firstRemote == null || firstRemote.type.lowercase() in setOf("http", "streamable-http")
+        detailItem = PlazaItemDetailRequest(
+            title = entry.title.ifBlank { entry.name },
+            subtitle = entry.name.takeIf { entry.title.isNotBlank() && it != entry.title }.orEmpty(),
+            description = entry.description,
+            badges = buildList {
+                add(PlazaDetailBadge(context.getString(R.string.ext_plaza_type_mcp)))
+                if (entry.isHostedPersonal) {
+                    add(PlazaDetailBadge(context.getString(R.string.ext_plaza_badge_hosted_personal), DsStatusTone.WARNING, lifecycleDot = true))
+                } else if (firstRemote != null) {
+                    add(PlazaDetailBadge(firstRemote.type))
+                }
+            },
+            metadata = buildList {
+                if (entry.source.isNotBlank()) {
+                    add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_source), entry.source))
+                }
+                if (entry.version.isNotBlank()) {
+                    add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_version), entry.version, monospace = true))
+                }
+                if (firstRemote != null) {
+                    add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_transport), firstRemote.type, monospace = true))
+                    if (firstRemote.url.isNotBlank()) {
+                        add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_endpoint), firstRemote.url, monospace = true))
+                    }
+                }
+            },
+            docsUrl = entry.docsUrl.takeIf { it.isNotBlank() },
+            primaryActionLabel = if (supported) {
+                context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action)
+            } else null,
+            primaryActionKind = if (installed) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
+            onPrimaryAction = if (supported) {
+                {
+                    if (installed) onNavigateToInstalled()
+                    else if (needsDrawer) openKeyCardId = entry.id
+                    else installRegistryRemote(entry, null, emptyMap())
+                }
+            } else null
+        )
+    }
+
+    fun inspectPluginSource(src: PluginMarketplaceSourcePreset, targets: List<AgentKind>) {
+        val singleTarget = targets.singleOrNull()
+        detailItem = PlazaItemDetailRequest(
+            title = src.name,
+            subtitle = src.repo,
+            description = src.description,
+            badges = buildList {
+                add(PlazaDetailBadge(context.getString(R.string.ext_plaza_type_plugin)))
+                src.targetAgents.forEach { add(PlazaDetailBadge(plazaAgentLabel(it))) }
+            },
+            metadata = listOf(
+                DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), src.repo, monospace = true)
+            ),
+            docsUrl = "https://github.com/${src.repo}",
+            primaryActionLabel = singleTarget?.let { context.getString(R.string.ext_plaza_skills_install_action) },
+            onPrimaryAction = singleTarget?.let { t -> { addPluginSource(src, t) } }
+        )
+    }
+
+    fun inspectOpenCodeNpm(pkg: OpenCodeNpmPluginItem, onCopyPkg: () -> Unit, canInstall: Boolean) {
+        detailItem = PlazaItemDetailRequest(
+            title = pkg.packageName,
+            description = pkg.description,
+            badges = buildList {
+                add(PlazaDetailBadge(context.getString(R.string.ext_plaza_type_plugin)))
+                add(PlazaDetailBadge("npm"))
+                if (pkg.version.isNotBlank()) add(PlazaDetailBadge("v${pkg.version}"))
+            },
+            metadata = buildList {
+                add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_package), pkg.packageName, monospace = true))
+                if (pkg.version.isNotBlank()) {
+                    add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_version), pkg.version, monospace = true))
+                }
+            },
+            docsUrl = pkg.npmUrl.takeIf { it.isNotBlank() },
+            secondaryActionLabel = context.getString(R.string.ext_plaza_detail_copy_package),
+            secondaryActionIcon = DsRoundedIcons.Copy,
+            onSecondaryAction = onCopyPkg,
+            primaryActionLabel = if (canInstall) context.getString(R.string.agclio_opencode_native_plugin_install) else null,
+            onPrimaryAction = if (canInstall) ({ pendingNpm = pkg.packageName }) else null
+        )
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
@@ -494,7 +634,7 @@ internal fun UnifiedExtensionsPlaza(
                                 onInstallDirect = { installRegistryRemote(entry, null, emptyMap()) },
                                 onInstallWithInputs = { customUrl, headers -> installRegistryRemote(entry, customUrl, headers) },
                                 onConfigure = onNavigateToInstalled,
-                                onDocs = if (entry.docsUrl.isNotBlank()) ({ openExternalUrl(context, entry.docsUrl) }) else null
+                                onInspect = { inspectRegistryEntry(entry, installed, isModelScope = false) }
                             )
                         }
                     }
@@ -534,7 +674,7 @@ internal fun UnifiedExtensionsPlaza(
                                 onInstallDirect = { openKeyCardId = entry.id },
                                 onInstallWithInputs = { customUrl, headers -> installRegistryRemote(entry, customUrl, headers) },
                                 onConfigure = onNavigateToInstalled,
-                                onDocs = if (entry.docsUrl.isNotBlank()) ({ openExternalUrl(context, entry.docsUrl) }) else null
+                                onInspect = { inspectRegistryEntry(entry, installed, isModelScope = true) }
                             )
                         }
                     }
@@ -666,7 +806,7 @@ internal fun UnifiedExtensionsPlaza(
                                 onConfirmKeyInstall = { key -> installMcpPreset(preset, key) },
                                 onCloseDrawer = { openKeyCardId = null },
                                 onConfigure = onNavigateToInstalled,
-                                onDocs = if (preset.docsUrl.isNotBlank()) ({ openExternalUrl(context, preset.docsUrl) }) else null
+                                onInspect = { inspectMcpPreset(preset, installed) }
                             )
                         }
 
@@ -691,7 +831,7 @@ internal fun UnifiedExtensionsPlaza(
                                 availableTargets = targets,
                                 isBusy = { t -> busyKeys["src:${src.id}:${t.name}"] == true },
                                 onAddSource = { t -> addPluginSource(src, t) },
-                                onOpenRepo = { openExternalUrl(context, "https://github.com/${src.repo}") }
+                                onInspect = { inspectPluginSource(src, targets) }
                             )
                         }
                     }
@@ -722,15 +862,17 @@ internal fun UnifiedExtensionsPlaza(
                                 DsGroupedCard(Modifier.fillMaxWidth()) {
                                     npmItems.forEachIndexed { i, pkg ->
                                         if (i > 0) DsHairlineDivider()
+                                        val copyPkg = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("opencode-plugin", pkg.packageName))
+                                            plazaToast(context.getString(R.string.ext_plaza_plugins_opencode_copy_toast, pkg.packageName), ok = true)
+                                        }
+                                        val canInstallNpm = skillsTarget.remoteUrl == null
                                         OpenCodeNpmRow(
                                             item = pkg,
-                                            onInstall = if (skillsTarget.remoteUrl == null) ({ pendingNpm = pkg.packageName }) else null,
-                                            onCopy = {
-                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                cm?.setPrimaryClip(ClipData.newPlainText("opencode-plugin", pkg.packageName))
-                                                plazaToast(context.getString(R.string.ext_plaza_plugins_opencode_copy_toast, pkg.packageName), ok = true)
-                                            },
-                                            onOpenNpm = if (pkg.npmUrl.isNotBlank()) ({ openExternalUrl(context, pkg.npmUrl) }) else null
+                                            onInstall = if (canInstallNpm) ({ pendingNpm = pkg.packageName }) else null,
+                                            onCopy = copyPkg,
+                                            onInspect = { inspectOpenCodeNpm(pkg, copyPkg, canInstallNpm) }
                                         )
                                     }
                                 }

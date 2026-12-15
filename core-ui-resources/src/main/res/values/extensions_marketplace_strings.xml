@@ -78,4 +78,16 @@
     <string name="ext_plaza_disabled">Disabled</string>
     <string name="ext_plaza_restart">Change applied. Restart DSH to verify loading.</string>
     <string name="ext_plaza_transport">Unsupported transport</string>
+    <string name="ext_plaza_detail_view_docs">View Docs</string>
+    <string name="ext_plaza_detail_endpoint">Endpoint</string>
+    <string name="ext_plaza_detail_transport">Transport</string>
+    <string name="ext_plaza_detail_auth">Auth</string>
+    <string name="ext_plaza_detail_region">Region</string>
+    <string name="ext_plaza_detail_repo">Repository</string>
+    <string name="ext_plaza_detail_version">Version</string>
+    <string name="ext_plaza_detail_source">Source</string>
+    <string name="ext_plaza_detail_package">Package</string>
+    <string name="ext_plaza_detail_copy_package">Copy Package</string>
+    <string name="ext_plaza_region_cn">China</string>
+    <string name="ext_plaza_region_global">Global</string>
 </resources>

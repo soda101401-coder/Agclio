@@ -78,4 +78,16 @@
     <string name="ext_plaza_disabled">已停用</string>
     <string name="ext_plaza_restart">更改已应用，请重启 DSH 后确认是否加载。</string>
     <string name="ext_plaza_transport">暂不支持该传输</string>
+    <string name="ext_plaza_detail_view_docs">查看文档</string>
+    <string name="ext_plaza_detail_endpoint">服务地址</string>
+    <string name="ext_plaza_detail_transport">传输协议</string>
+    <string name="ext_plaza_detail_auth">鉴权方式</string>
+    <string name="ext_plaza_detail_region">服务区域</string>
+    <string name="ext_plaza_detail_repo">源码仓库</string>
+    <string name="ext_plaza_detail_version">版本</string>
+    <string name="ext_plaza_detail_source">来源</string>
+    <string name="ext_plaza_detail_package">包名</string>
+    <string name="ext_plaza_detail_copy_package">复制包名</string>
+    <string name="ext_plaza_region_cn">国内</string>
+    <string name="ext_plaza_region_global">海外</string>
 </resources>
