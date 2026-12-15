@@ -155,6 +155,8 @@ internal fun ChatComposerArea(
     onTurnStatusChanged: (AgentRunSnapshot?) -> Unit,
     onDockedQuestionChanged: (String?) -> Unit,
     workspaceCapsuleVisible: Boolean = true,
+    petEnabled: Boolean = false,
+    petVisible: Boolean = false,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -330,6 +332,9 @@ internal fun ChatComposerArea(
         state = state,
     )
 
+    val latestPlan = remember(currentConv?.id, messages) {
+        if (currentConv != null && !isReadOnlyChat) activeSessionPlan(messages) else null
+    }
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
         onComposerWidthChanged = onComposerWidthChanged,
@@ -364,17 +369,19 @@ internal fun ChatComposerArea(
         quota = if (state.showModelQuota) state.currentQuota else null,
         showModelSelector = true,
         workspaceCapsuleVisible = workspaceCapsuleVisible || workspaceExpanded || WindowInsets.isImeVisible || !availability.isOnline || !availability.isAuth,
-        workspaceStatus = if (state.currentConv != null) {
-            val convId = state.currentConv.id
-            val latestPlan = remember(state.messages) { activeSessionPlan(state.messages) }
-            if (latestPlan != null) {
-                {
-                    ChatComposerExecutionPlanSlot(
-                        convId = convId,
-                        latestPlan = latestPlan,
-                    )
+        workspaceStatusOverhang = petEnabled,
+        workspaceStatus = if (petEnabled || latestPlan != null) {
+            {
+                if (petEnabled) {
+                    CompanionAndPlan(showBottomWorkspace, currentConv?.id, latestPlan) {
+                        key(activeConversationKey) {
+                            CrimsonIris(visibleRunSnapshot?.phase ?: AgentRunPhase.IDLE, petVisible)
+                        }
+                    }
+                } else if (currentConv != null && latestPlan != null) {
+                    ChatComposerExecutionPlanSlot(currentConv.id, latestPlan)
                 }
-            } else null
+            }
         } else null,
         workspaceAction = if (showBottomWorkspace) {
             {

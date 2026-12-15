@@ -168,7 +168,10 @@ private fun AppearanceSubScreen(
     onSetChatFontScale: (Float) -> Unit
 ) {
     val navCtx = LocalContext.current
-    LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
+    LaunchedEffect(navCtx) {
+        ChatDisplayPrefs.init(navCtx)
+        ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx)
+    }
     val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsStateWithLifecycle()
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     fun toggle(id: String) { opened = if (opened == id) null else id }
@@ -426,7 +429,7 @@ private fun AppearanceSubScreen(
         }
 
         DsSectionHeader(stringResource(R.string.agclio_ui_chat))
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
+        DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_running_glow)) {
                     ComposerGlowSettingsSection(glow)
@@ -445,6 +448,13 @@ private fun AppearanceSubScreen(
                     CompositionLocalProvider(LocalChatVisualStyle provides style) {
                         MarkdownContent(stringResource(R.string.agclio_chat_style_preview))
                     }
+                }
+                3 -> {
+                    val enabled by ChatDisplayPrefs.chatPet.collectAsStateWithLifecycle()
+                    DsSettingsRow(
+                        stringResource(R.string.chat_companion_iris),
+                        trailing = { DsSwitch(enabled, ChatDisplayPrefs::setChatPet) }
+                    )
                 }
             }
         }

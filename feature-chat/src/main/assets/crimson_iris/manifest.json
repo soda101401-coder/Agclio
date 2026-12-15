@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "states": [
+    {
+      "id": "idle",
+      "sheet": "sprites/idle_sheet.png",
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 6,
+      "fps": 8,
+      "loop": true,
+      "anchor": [
+        0.5,
+        0.92
+      ],
+      "seatAnchor": [
+        0.5,
+        0.80078125
+      ],
+      "ticks": [
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        2,
+        3,
+        3,
+        5,
+        5,
+        5,
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        2,
+        3,
+        3,
+        4,
+        5,
+        5
+      ]
+    },
+    {
+      "id": "thinking",
+      "sheet": "sprites/thinking_sheet.png",
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 6,
+      "fps": 8,
+      "loop": true,
+      "anchor": [
+        0.5,
+        0.92
+      ],
+      "seatAnchor": [
+        0.5,
+        0.80078125
+      ],
+      "ticks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "id": "working",
+      "sheet": "sprites/working_sheet.png",
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 6,
+      "fps": 10,
+      "loop": true,
+      "anchor": [
+        0.5,
+        0.92
+      ],
+      "seatAnchor": [
+        0.5,
+        0.80078125
+      ],
+      "ticks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "id": "error",
+      "sheet": "sprites/error_sheet.png",
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 6,
+      "fps": 10,
+      "loop": true,
+      "anchor": [
+        0.5,
+        0.92
+      ],
+      "seatAnchor": [
+        0.5,
+        0.80078125
+      ],
+      "ticks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "id": "done",
+      "sheet": "sprites/done_sheet.png",
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 6,
+      "fps": 8,
+      "loop": true,
+      "anchor": [
+        0.5,
+        0.92
+      ],
+      "seatAnchor": [
+        0.5,
+        0.80078125
+      ],
+      "ticks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "id": "surprised",
+      "sheet": "sprites/surprised_sheet.png",
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 6,
+      "fps": 10,
+      "loop": true,
+      "anchor": [
+        0.5,
+        0.92
+      ],
+      "seatAnchor": [
+        0.5,
+        0.80078125
+      ],
+      "ticks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  ]
+}

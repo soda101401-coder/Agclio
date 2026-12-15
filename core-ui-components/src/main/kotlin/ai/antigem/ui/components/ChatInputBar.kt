@@ -75,6 +75,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -154,6 +155,7 @@ fun ChatInputBar(
     composerActions: (@Composable () -> Unit)? = null,
     contextAtTop: Boolean = false,
     workspaceAction: (@Composable () -> Unit)? = null,
+    workspaceStatusOverhang: Boolean = false,
     showAttachmentButton: Boolean = true,
     allowQueueWhileStreaming: Boolean = true,
     onAttachmentAnchorChanged: ((IntRect) -> Unit)? = null,
@@ -205,10 +207,12 @@ fun ChatInputBar(
                 modifier = Modifier.padding(bottom = 4.dp)
             )
 
+            // Only the optional companion paints its feet over the composer edge.
+            val statusLayer = if (workspaceStatusOverhang) Modifier.zIndex(1f) else Modifier
             if (workspaceAction != null) {
                 val reducedMotion = AgclioDesign.reducedMotion
                 Row(
-                    modifier = Modifier
+                    modifier = statusLayer
                         .fillMaxWidth()
                         .heightIn(min = 32.dp)
                         .padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
@@ -243,7 +247,7 @@ fun ChatInputBar(
                 }
             } else if (workspaceStatus != null) {
                 Box(
-                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
+                    statusLayer.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) { workspaceStatus() }
             }

@@ -15,6 +15,7 @@ enum class ChatVisualStyle { MINIMAL, STANDARD, ENGINEERING }
 
 object ChatDisplayPrefs {
     private const val PREFS_NAME = "chat_display_policy"
+    private const val KEY_CHAT_PET = "chat_pet"
     private const val KEY_STYLE = "visual_style"
     private const val KEY_MODE = "mode"
     private const val KEY_SHOW_THINKING = "show_thinking"
@@ -31,11 +32,20 @@ object ChatDisplayPrefs {
     private val _visualStyle = MutableStateFlow(ChatVisualStyle.MINIMAL)
     val visualStyle: StateFlow<ChatVisualStyle> = _visualStyle.asStateFlow()
 
+    private val _chatPet = MutableStateFlow(false)
+    val chatPet = _chatPet.asStateFlow()
+
+    fun setChatPet(enabled: Boolean) {
+        _chatPet.value = enabled
+        prefs?.edit()?.putBoolean(KEY_CHAT_PET, enabled)?.apply()
+    }
+
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
+        _chatPet.value = sp.getBoolean(KEY_CHAT_PET, false)
         val styleName = sp.getString(KEY_STYLE, null)
         _visualStyle.value = if (styleName == "EXPRESSIVE") ChatVisualStyle.STANDARD
             else ChatVisualStyle.entries.firstOrNull { it.name == styleName } ?: ChatVisualStyle.MINIMAL

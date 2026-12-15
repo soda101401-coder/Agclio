@@ -1,6 +1,8 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.data.preferences.ChatDisplayPrefs
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
@@ -103,6 +105,7 @@ internal fun ChatScreenScaffold(
     onTurnStatusChanged: (ai.antigem.domain.model.AgentRunSnapshot?) -> Unit,
 ) {
     val density = LocalDensity.current
+    val petEnabled by ChatDisplayPrefs.chatPet.collectAsStateWithLifecycle()
     var bottomDockHeight by remember { mutableIntStateOf(0) }
     var composerContentHeight by remember { mutableIntStateOf(0) }
     val overlayHeader = hasFeedItems && (!mode.isPaseo || conversationError.isNullOrBlank())
@@ -230,7 +233,7 @@ internal fun ChatScreenScaffold(
                     }
                     // System insets already animate. Tween only changes to the composer itself.
                     val composerPadding = with(density) { composerContentHeight.toDp() }
-                    val scrollButtonBottomTarget = if (hasSeparateWorkspaceRow && !hasActiveExecutionPlan) {
+                    val scrollButtonBottomTarget = if (hasSeparateWorkspaceRow && !hasActiveExecutionPlan && !petEnabled) {
                         (composerPadding - 38.dp).coerceAtLeast(12.dp)
                     } else {
                         composerPadding + 10.dp
@@ -379,6 +382,8 @@ internal fun ChatScreenScaffold(
                                     onDockedQuestionChanged = onDockedQuestionChanged,
                                     onTurnStatusChanged = onTurnStatusChanged,
                                     workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
+                                    petEnabled = petEnabled,
+                                    petVisible = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen,
                                     workspacePicker = { close ->
                                         ChatWorkspacePicker(
                                             viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,
