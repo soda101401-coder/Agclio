@@ -19,4 +19,6 @@
     <string name="phone_notice_key">System action</string>
     <string name="phone_notice_check">Check device</string>
     <string name="phone_notice_details">Review the full request in Settings → Android Automation</string>
+    <string name="phone_notice_batch">Phone actions</string>
+    <string name="phone_batch_wait">Wait</string>
 </resources>

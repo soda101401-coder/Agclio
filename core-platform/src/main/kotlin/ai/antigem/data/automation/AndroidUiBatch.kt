@@ -1,0 +1,195 @@
+package ai.antigem.data.automation
+
+import ai.antigem.core.platform.R
+import android.graphics.Rect
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A single local foreground transaction. No generic tool dispatch, coordinates, intents or shell fallback. */
+internal class AndroidUiBatch(
+    private val service: AutomationAccessibilityService,
+    private val epoch: Long,
+    args: JSONObject,
+    private val snapshot: UiSnapshot,
+    private val resolve: (String) -> AccessibilityNodeInfo?,
+    private val readTree: (AccessibilityNodeInfo) -> String
+) {
+    private data class Step(
+        val tool: String, val id: String, val text: String, val direction: String, val timeout: Long,
+        val expected: String
+    )
+
+    private fun checkAccess() {
+        if (AutomationAccessibilityService.instance !== service ||
+            AutomationControl.foregroundReadGeneration(service) != epoch) {
+            throw GuiBatchStop("Control changed or phone locked. Do not retry.")
+        }
+    }
+
+    private fun activeRoot(): AccessibilityNodeInfo {
+        checkAccess()
+        return service.rootInActiveWindow ?: throw GuiBatchStop("No active window.")
+    }
+
+    private val origin = activeRoot()
+    private val pkg = origin.packageName?.toString().orEmpty()
+    private val window = origin.windowId
+    private val readRequested = args.optBoolean("include_final_snapshot", false)
+    private val steps: List<Step>
+    val review: String
+
+    private fun sameScreen(root: AccessibilityNodeInfo) =
+        root.windowId == window && root.packageName?.toString() == pkg && root == origin
+
+    private fun checkedRoot() = activeRoot().also {
+        if (!sameScreen(it)) throw GuiBatchStop("Window changed. Request a new snapshot.")
+    }
+
+    private fun target(step: Step): Pair<AccessibilityNodeInfo, String> {
+        checkedRoot()
+        val n = resolve(step.id)
+        if (n == null || n.windowId != window || n.packageName?.toString() != pkg ||
+            !n.isVisibleToUser || !n.isEnabled || n.isPassword) throw GuiBatchStop("Target is unavailable.")
+        val line = compactRow(n, Rect().also { n.getBoundsInScreen(it) }, n.text?.toString()?.trim().orEmpty(),
+            n.contentDescription?.toString()?.trim().orEmpty(), n.hintText?.toString()?.trim().orEmpty(),
+            n.viewIdResourceName?.substringAfter(":id/").orEmpty(), false)
+        if (!snapshot.matches(step.id, line)) throw GuiBatchStop("Target changed. Request a new snapshot.")
+        when (step.tool) {
+            "android_tap" -> require(n.isClickable) { "Choose a clickable element." }
+            "android_type_text" -> require(n.isEditable) { "Choose an editable element." }
+            "android_scroll" -> require(n.isScrollable) { "Choose a scrollable element." }
+        }
+        return n to line
+    }
+
+    private fun JSONObject.only(vararg allowed: String) {
+        require(keys().asSequence().all { it in allowed }) { "Unsupported batch argument." }
+    }
+
+    private fun clean(value: String): String {
+        require(value.length <= 256 && value.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }) {
+            "Use a short single-line value."
+        }
+        return value
+    }
+
+    init {
+        args.only("snapshot", "steps", "include_final_snapshot")
+        require(!args.has("include_final_snapshot") || args.get("include_final_snapshot") is Boolean)
+        require(pkg.isNotBlank() && pkg != service.packageName && window >= 0 &&
+            snapshot.accepts(args.optString("snapshot"), UiSnapshot.scope(window, pkg, null, 120, false))) {
+            "Use the latest complete unfiltered compact snapshot with default options."
+        }
+        val items = args.getJSONArray("steps")
+        require(items.length() in 1..20) { "Expected 1 to 20 steps." }
+        steps = List(items.length()) { i ->
+            val raw = items.getJSONObject(i)
+            raw.only("tool", "args", "guard")
+            val tool = raw.getString("tool")
+            val a = raw.getJSONObject("args")
+            val guard = if (raw.has("guard")) raw.getJSONObject("guard") else JSONObject()
+            guard.only("expect_text", "expect_package", "timeout_ms")
+            require(!guard.has("expect_package") || guard.getString("expect_package") == pkg)
+            if (guard.has("expect_text")) require(guard.get("expect_text") is String && guard.getString("expect_text").isNotBlank())
+            if (a.has("text")) require(a.get("text") is String)
+            val expected = clean(guard.optString("expect_text"))
+            val id = a.optString("element_id")
+            if (tool != "android_wait_for") require(Regex("e[0-9]+").matches(id)) { "Expected a current e-id." }
+            val text = clean(a.optString("text"))
+            val direction = a.optString("direction")
+            when (tool) {
+                "android_tap" -> a.only("element_id")
+                "android_type_text" -> { a.only("element_id", "text"); require(text.isNotEmpty()) }
+                "android_scroll" -> {
+                    a.only("element_id", "direction")
+                    require(direction in setOf("up", "down", "left", "right"))
+                }
+                "android_wait_for" -> { a.only("text", "timeout_ms"); require(text.isNotBlank() && expected.isEmpty()) }
+                else -> throw GuiBatchStop("Unsupported operation in UI batch.")
+            }
+            val timeout = if (tool == "android_wait_for") a.optLong("timeout_ms", 5000) else guard.optLong("timeout_ms", 1500)
+            require(timeout in 100..5000)
+            Step(tool, id, text, direction, timeout, expected)
+        }
+        review = buildString {
+            append(pkg).append(" #").append(window)
+            steps.forEachIndexed { i, step ->
+                append('\n').append(i + 1).append(". ")
+                if (step.expected.isNotEmpty()) append(service.getString(R.string.phone_batch_wait)).append(": ")
+                    .append(JSONObject.quote(step.expected)).append(" → ")
+                if (step.tool == "android_wait_for") append(service.getString(R.string.phone_batch_wait))
+                else {
+                    append(AutomationNotice.title(service, step.tool)).append(" [").append(step.id).append("] ")
+                    append(target(step).second)
+                }
+                if (step.text.isNotEmpty()) append(" ").append(JSONObject.quote(step.text))
+                if (step.direction.isNotEmpty()) append(" ").append(step.direction)
+            }
+            if (readRequested) append('\n').append(AutomationNotice.title(service, "android_get_ui_tree"))
+        }
+    }
+
+    private suspend fun perform(step: Step) {
+        val query = if (step.tool == "android_wait_for") step.text else step.expected
+        if (query.isNotEmpty()) {
+            val found = awaitGuiCondition(service.uiChanges, step.timeout, ::checkAccess) {
+                checkedRoot().findAccessibilityNodeInfosByText(query).any { node ->
+                    node.isVisibleToUser && !node.isPassword && node.windowId == window &&
+                        node.packageName?.toString() == pkg && (node.text?.toString() == query || node.contentDescription?.toString() == query)
+                }
+            }
+            if (!found) throw GuiBatchStop("Condition timed out.")
+        }
+        if (step.tool == "android_wait_for") return
+        val node = target(step).first
+        checkedRoot()
+        checkAccess()
+        val ok = when (step.tool) {
+            "android_tap" -> node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            "android_type_text" -> node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, step.text)
+            })
+            "android_scroll" -> node.performAction(when (step.direction) {
+                "down" -> AccessibilityAction.ACTION_SCROLL_DOWN.id
+                "up" -> AccessibilityAction.ACTION_SCROLL_UP.id
+                "left" -> AccessibilityAction.ACTION_SCROLL_LEFT.id
+                else -> AccessibilityAction.ACTION_SCROLL_RIGHT.id
+            })
+            else -> false
+        }
+        if (!ok) throw GuiBatchStop("Android did not accept the action. Do not replay.")
+    }
+
+    suspend fun execute(afterReview: Boolean): JSONObject {
+        if (afterReview && !awaitGuiCondition(service.uiChanges, 6000, ::checkAccess) { sameScreen(activeRoot()) }) {
+            throw GuiBatchStop("Return to the reviewed screen. No actions sent.")
+        }
+        val result = try {
+            runGuiBatch(steps.size, { checkedRoot() }, { perform(steps[it]) },
+                if (readRequested) ({ readTree(checkedRoot()) }) else null)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            AndroidAutomation.forgetElements()
+            throw cancelled
+        }
+        if (result.readback == null) AndroidAutomation.forgetElements()
+        val report = JSONObject()
+            .put("status", if (result.stopped == null) "completed" else "halted")
+            .put("completed_steps", result.completed)
+            .put("total_steps", steps.size)
+            .put("step_results", JSONArray().apply {
+                repeat(result.completed) { i ->
+                    put(JSONObject().put("step", i).put("tool", steps[i].tool).put("ok", true))
+                }
+            })
+        if (result.stopped != null) {
+            report.put("reason", result.stopped)
+            if (result.completed < steps.size) report.put("next_unconfirmed_step", result.completed)
+        }
+        result.readback?.let { report.put("snapshot", it) }
+        return JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", report.toString())))
+            .put("isError", result.stopped != null)
+    }
+}

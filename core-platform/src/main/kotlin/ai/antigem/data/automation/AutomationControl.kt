@@ -16,7 +16,7 @@ import java.util.UUID
 object AutomationControl {
     enum class Mode { CONFIRM_RISK, AUTO }
     enum class State { READY, PAUSED, STOPPED }
-    data class Request(val id: String, val description: String)
+    data class Request(val id: String, val description: String, val reviewInApp: Boolean = false)
     data class Status(
         val mode: Mode = Mode.CONFIRM_RISK, val state: State = State.READY,
         val shell: Boolean = false, val request: Request? = null, val activity: String? = null
@@ -56,20 +56,24 @@ object AutomationControl {
     /** Changes to Phone Control revoke old automatic reads, even if the user enables them again. */
     @Synchronized fun automaticUiReadGeneration(context: Context): Long? {
         initialize(context)
-        val current = status.value
-        if (current.mode != Mode.AUTO || current.state != State.READY ||
+        if (status.value.mode != Mode.AUTO) return null
+        return foregroundReadGeneration(context)
+    }
+
+    @Synchronized internal fun foregroundReadGeneration(context: Context): Long? {
+        if (status.value.state != State.READY ||
             context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false ||
             context.getSystemService(PowerManager::class.java)?.isInteractive != true) return null
         return generation
     }
 
     @Synchronized fun disconnect(context: Context) {
-        AndroidAutomation.forgetElements()
         clear(context, mutable.value.copy(request = null, activity = null))
     }
 
     private fun clear(context: Context, next: Status) {
         generation++
+        AndroidAutomation.forgetElements()
         expire?.cancel()
         approval?.complete(false)
         approval = null
@@ -139,16 +143,18 @@ object AutomationControl {
                     AutomationAccessibilityService.instance === svc) { "Automation paused, stopped or changed. Wait for the user." }
             }
             checkActive()
+            val batch = if (tool == "android_batch") AndroidAutomation.prepareBatch(svc, args, epoch) else null
             val title = AutomationNotice.title(svc, tool)
             val manual = mutable.value.mode == Mode.CONFIRM_RISK
-            val before = if (manual && AutomationRisk.needsApproval(tool, submit = args.optBoolean("submit")))
+            val before = if (batch == null && manual && AutomationRisk.needsApproval(tool, submit = args.optBoolean("submit")))
                 target(svc, tool, args, element) else null
-            val confirm = before != null && AutomationRisk.needsApproval(tool, before.label, args.optBoolean("submit"))
+            val confirm = if (batch != null) manual else
+                before != null && AutomationRisk.needsApproval(tool, before.label, args.optBoolean("submit"))
             val deferred = if (confirm) CompletableDeferred<Boolean>() else null
             val request = if (confirm) Request(UUID.randomUUID().toString(),
-                listOfNotNull(before?.app, before?.label?.ifBlank { null } ?: args.optString("element_id").ifBlank {
+                batch?.review ?: listOfNotNull(before?.app, before?.label?.ifBlank { null } ?: args.optString("element_id").ifBlank {
                     if (tool == "android_tap") "(${args.optInt("x")}, ${args.optInt("y")})" else null
-                }).joinToString("\n")) else null
+                }).joinToString("\n"), reviewInApp = batch != null) else null
             synchronized(this) {
                 checkActive()
                 expire?.cancel()
@@ -185,7 +191,7 @@ object AutomationControl {
                 }
                 checkActive()
                 dispatched = true
-                action()
+                batch?.execute(afterReview = confirm) ?: action()
             } finally {
                 synchronized(this) {
                     if (epoch == generation) {

@@ -14,6 +14,7 @@ internal object AutomationNotice {
     private const val ID = 7371
     private const val CHANNEL = "phone_automation"
     fun title(c: Context, tool: String) = c.getString(when (tool) {
+        "android_batch" -> R.string.phone_notice_batch
         "android_tap" -> R.string.phone_notice_tap
         "android_swipe", "android_scroll" -> R.string.phone_notice_scroll
         "android_type_text" -> R.string.phone_notice_type
@@ -46,7 +47,7 @@ internal object AutomationNotice {
         }
         val details = if (paused) c.getString(R.string.phone_notice_paused)
             else listOfNotNull(status.activity, pending?.description).joinToString("\n")
-        val fullReview = pending != null && (details.length > 220 || details.lines().size > 4)
+        val fullReview = pending != null && (pending.reviewInApp || details.length > 220 || details.lines().size > 4)
         val body = if (fullReview) c.getString(R.string.phone_notice_details) else details
         val builder = NotificationCompat.Builder(c, channel)
             .setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle(title)

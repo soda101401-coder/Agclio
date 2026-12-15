@@ -40,7 +40,9 @@ object AndroidAutomation {
         "coordinates when an element has no id. Ids are only valid for the latest tree, so read it again after the screen changes. " +
         "Set expected_text when available, use android_wait_for or read the screen after an action to verify the expected outcome. " +
         "Agclio handles approvals according to the user setting. On rejection, pause, stop or timeout, stop and wait for the user. " +
-        "Use android_get_status to check available system controls."
+        "Use android_get_status to check available system controls. For a short same-screen sequence, " +
+        "use android_get_ui_tree(compact=true), then android_batch with that snapshot token and ids. " +
+        "Use a wait step to check the outcome. Never replay a halted batch."
 
     private const val ADB_NEEDED = "Enable Shizuku in Android Automation or connect ADB."
 
@@ -48,7 +50,11 @@ object AndroidAutomation {
     private val elements = ConcurrentHashMap<String, AccessibilityNodeInfo>()
 
     private val elementSequence = java.util.concurrent.atomic.AtomicLong()
-    internal fun forgetElements() = elements.clear()
+    @Volatile private var previousSnapshot: UiSnapshot? = null
+    internal fun forgetElements() {
+        elements.clear()
+        previousSnapshot = null
+    }
 
     // ---------------- readiness ----------------
 
@@ -132,12 +138,22 @@ object AndroidAutomation {
     private fun error(message: String) = text(message).put("isError", true)
     private fun staleElement(id: String) = error("Element $id isn't in the latest UI tree (the screen changed). Call android_get_ui_tree again.")
 
+    internal fun prepareBatch(svc: AutomationAccessibilityService, args: JSONObject, epoch: Long): AndroidUiBatch {
+        val snapshot = previousSnapshot ?: throw GuiBatchStop("Read a compact snapshot first.")
+        return AndroidUiBatch(svc, epoch, args, snapshot, { id ->
+            elements[id]?.takeIf { it.refresh() && it.isVisibleToUser }
+        }) { root ->
+            uiTree(svc, JSONObject().put("since_snapshot", snapshot.token), compact = true, checkedRoot = root)
+        }
+    }
+
     // ---------------- calls ----------------
 
     suspend fun call(context: Context, name: String, args: JSONObject,
                      currentAutomaticRead: (() -> Boolean)? = null): JSONObject {
         notReadyMessage(context)?.let { return error(it) }
         val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
+        if (currentAutomaticRead != null && name != "android_get_ui_tree") return error("Read capability only.")
         return try {
             AutomationControl.execute(svc, name, args, { element(args).second }) {
                 fun revoked() = error("Automatic foreground UI access is no longer authorized. Unlock the phone and check Phone Control. If its mode changed, open a new local Codex chat so native approvals apply. Do not retry here.")
@@ -145,8 +161,20 @@ object AndroidAutomation {
                     if (!currentAutomaticRead()) return@execute revoked()
                     if (args.optBoolean("all_windows")) return@execute error("Automatic UI reads are limited to the foreground window.")
                 }
-                val result = dispatch(context, svc, name, args)
-                if (currentAutomaticRead?.invoke() == false) return@execute revoked()
+                val compact = name == "android_get_ui_tree" &&
+                    (args.optBoolean("compact") || args.optString("since_snapshot").isNotBlank())
+                val epoch = if (compact) {
+                    if (args.optBoolean("all_windows")) return@execute error("Compact snapshots require the active window only.")
+                    AutomationControl.foregroundReadGeneration(svc) ?: return@execute error("Unlock the phone before reading.")
+                } else null
+                val result = if (name == "android_get_ui_tree") {
+                    text(uiTree(svc, args, compact))
+                } else dispatch(context, svc, name, args)
+                if (currentAutomaticRead?.invoke() == false || (epoch != null &&
+                    (AutomationControl.foregroundReadGeneration(svc) != epoch || AutomationAccessibilityService.instance !== svc))) {
+                    forgetElements()
+                    return@execute revoked()
+                }
                 val expected = args.optString("expected_text")
                 if (result.optBoolean("isError") || expected.isBlank() || name !in AutomationTools.verifiable) result
                 else {
@@ -171,7 +199,6 @@ object AndroidAutomation {
         return when (name) {
             "android_get_status" -> status(context, svc)
             "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-            "android_get_ui_tree" -> text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000)))
             "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100))
             "android_tap" -> tap(svc, args)
             "android_type_text" -> typeText(svc, args)
@@ -424,11 +451,20 @@ object AndroidAutomation {
 
     // ---------------- UI tree ----------------
 
-    private fun uiTree(svc: AutomationAccessibilityService, filter: String?, allWindows: Boolean, max: Int): String {
-        elements.clear()
+    private fun uiTree(
+        svc: AutomationAccessibilityService, args: JSONObject, compact: Boolean,
+        checkedRoot: AccessibilityNodeInfo? = null
+    ): String {
+        val filter = args.optString("filter").ifBlank { null }
+        val allWindows = !compact && args.optBoolean("all_windows")
+        val max = args.optInt("max_elements", if (compact) 120 else 300).coerceIn(10, 2000)
+        val bounds = args.optBoolean("include_bounds")
+        val previous = previousSnapshot
+        forgetElements()
         val roots = if (allWindows) svc.windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
-        else listOfNotNull(svc.rootInActiveWindow?.let { "${it.packageName}" to it })
+        else listOfNotNull((checkedRoot ?: svc.rootInActiveWindow)?.let { "${it.packageName}" to it })
         if (roots.isEmpty()) return "No window content available (the screen may be off, or showing a secure lock screen)."
+        val shortRows = if (compact) linkedMapOf<String, String>() else null
         val out = StringBuilder()
         var count = 0
         var truncated = false
@@ -437,8 +473,8 @@ object AndroidAutomation {
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
             if (!node.isVisibleToUser) return
             val label = if (node.isPassword) "" else node.text?.toString()?.trim().orEmpty()
-            val desc = node.contentDescription?.toString()?.trim().orEmpty()
-            val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim().orEmpty() else ""
+            val desc = if (node.isPassword) "" else node.contentDescription?.toString()?.trim().orEmpty()
+            val hint = if (!node.isPassword && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim().orEmpty() else ""
             val resId = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
             val actionable = node.isClickable || node.isLongClickable || node.isEditable || node.isScrollable || node.isCheckable
             val matches = filter == null || listOf(label, desc, hint, resId).any { it.contains(filter, ignoreCase = true) }
@@ -449,26 +485,30 @@ object AndroidAutomation {
                 val id = "e${elementSequence.incrementAndGet()}"
                 elements[id] = node
                 node.getBoundsInScreen(rect)
-                out.append("  ".repeat(depth)).append('[').append(id).append("] ").append(node.className?.toString()?.substringAfterLast('.') ?: "View")
-                if (label.isNotEmpty()) out.append(" \"").append(label.take(120).replace('\n', ' ')).append('"')
-                if (desc.isNotEmpty() && desc != label) out.append(" desc=\"").append(desc.take(120).replace('\n', ' ')).append('"')
-                if (hint.isNotEmpty() && hint != label) out.append(" hint=\"").append(hint.take(60)).append('"')
-                if (resId.isNotEmpty()) out.append(" id=").append(resId)
-                out.append(" @").append(rect.centerX()).append(',').append(rect.centerY())
-                out.append(" [").append(rect.left).append(',').append(rect.top).append(',').append(rect.right).append(',').append(rect.bottom).append(']')
-                val flags = buildList {
-                    if (node.isClickable) add("clickable")
-                    if (node.isLongClickable) add("long-clickable")
-                    if (node.isEditable) add("editable")
-                    if (node.isScrollable) add("scrollable")
-                    if (node.isCheckable) add(if (node.isChecked) "checked" else "unchecked")
-                    if (node.isSelected) add("selected")
-                    if (node.isFocused) add("focused")
-                    if (!node.isEnabled) add("disabled")
-                    if (node.isPassword) add("password")
+                if (shortRows != null) {
+                    shortRows[id] = compactRow(node, rect, label, desc, hint, resId, bounds)
+                } else {
+                    out.append("  ".repeat(depth)).append('[').append(id).append("] ").append(node.className?.toString()?.substringAfterLast('.') ?: "View")
+                    if (label.isNotEmpty()) out.append(" \"").append(label.take(120).replace('\n', ' ')).append('"')
+                    if (desc.isNotEmpty() && desc != label) out.append(" desc=\"").append(desc.take(120).replace('\n', ' ')).append('"')
+                    if (hint.isNotEmpty() && hint != label) out.append(" hint=\"").append(hint.take(60)).append('"')
+                    if (resId.isNotEmpty()) out.append(" id=").append(resId)
+                    out.append(" @").append(rect.centerX()).append(',').append(rect.centerY())
+                    out.append(" [").append(rect.left).append(',').append(rect.top).append(',').append(rect.right).append(',').append(rect.bottom).append(']')
+                    val flags = buildList {
+                        if (node.isClickable) add("clickable")
+                        if (node.isLongClickable) add("long-clickable")
+                        if (node.isEditable) add("editable")
+                        if (node.isScrollable) add("scrollable")
+                        if (node.isCheckable) add(if (node.isChecked) "checked" else "unchecked")
+                        if (node.isSelected) add("selected")
+                        if (node.isFocused) add("focused")
+                        if (!node.isEnabled) add("disabled")
+                        if (node.isPassword) add("password")
+                    }
+                    if (flags.isNotEmpty()) out.append(' ').append(flags.joinToString(","))
+                    out.append('\n')
                 }
-                if (flags.isNotEmpty()) out.append(' ').append(flags.joinToString(","))
-                out.append('\n')
                 if (filter == null) childDepth = depth + 1
             }
             for (i in 0 until node.childCount) {
@@ -480,6 +520,13 @@ object AndroidAutomation {
         roots.forEach { (title, root) ->
             out.append("Window: ").append(title).append('\n')
             walk(root, 1)
+        }
+        if (shortRows != null) {
+            val root = roots.single().second
+            val scope = UiSnapshot.scope(root.windowId, root.packageName?.toString().orEmpty(), filter, max, bounds)
+            val snapshot = UiSnapshot.capture(scope, shortRows, truncated)
+            previousSnapshot = snapshot
+            return snapshot.render(shortRows, previous, args.optString("since_snapshot"))
         }
         if (count == 0) out.append(if (filter != null) "No elements match \"$filter\".\n" else "No readable elements; try android_screenshot.\n")
         if (truncated) out.append("…more elements not shown; use filter or max_elements.\n")

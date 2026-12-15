@@ -18,6 +18,8 @@ import kotlin.coroutines.resume
  */
 class AutomationAccessibilityService : AccessibilityService() {
 
+    internal val uiChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
     /** Last time the screen changed, so actions can wait for the UI to settle. */
     @Volatile var lastEventAt = 0L
         private set
@@ -34,6 +36,7 @@ class AutomationAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         lastEventAt = System.currentTimeMillis()
+        uiChanges.value++
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             event.packageName?.toString()?.let { foregroundPackage = it }
             event.className?.toString()?.let { foregroundClass = it }

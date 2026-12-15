@@ -32,6 +32,10 @@ In the MCP settings, **Presets** provides pre-configured server templates:
 | **Theme** | *Create & switch app themes* | Local bridge `/theme` (`theme_mcp`) for generating, previewing, and applying custom app color schemes |
 | **Stitch** | *Google Stitch UI design · API key* | Remote SSE endpoint (`https://stitch.googleapis.com/mcp`) for generating UI prototypes using Google Stitch (requires entering your `X-Goog-Api-Key` in HTTP headers) |
 
+For a shorter Android view, request `android_get_ui_tree` with `compact: true` on an unlocked phone. This reads only the active window. Pass its snapshot token as `since_snapshot` on the next read for a diff. An entry like `e12>e20` means the same row now uses `e20`. A changed window, missing baseline or incomplete list gives a fresh snapshot. Omit these options for the normal tree.
+
+For several steps on one screen, use `android_batch` with the latest complete default compact snapshot. It supports tap, replace text, scroll and wait for visible text. In review mode, review the entire list in Android Automation and return to the original app after approving. An accepted action is not proof that the page changed. Check the result with a wait, or request `include_final_snapshot` for one final view. If it stops, check the completed count, refresh the view and do not repeat the whole list.
+
 Tapping any preset tile opens the editor with all required arguments pre-filled, making it easy to configure or activate in seconds. If a preset is already active, its tile displays an added badge.
 
 ---
