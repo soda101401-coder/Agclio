@@ -137,7 +137,7 @@ fun FullscreenVideoHost() {
 }
 
 private fun VideoPlayerController.thumbnailCacheKey(): String =
-    previewStream.connectionScope.orEmpty() + "\n" + source
+    ownerKey
 
 private fun Context.findActivity(): Activity? {
     var c: Context? = this
@@ -519,7 +519,7 @@ private fun VideoOverlay(
                                             DsActionItem(
                                                 text = { Text(stringResource(R.string.full_screen_image_dialog_download)) },
                                                 leadingIcon = { Icon(DsIconKind.Download.vector, null) },
-                                                onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; ImageDownloadHelper.downloadVideo(context, c.source, title, scope) }
+                                                onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; ImageDownloadHelper.downloadVideo(context, c.source, title, scope, c.ownerKey) }
                                             )
                                             DsActionItem(
                                                 text = { Text(stringResource(R.string.share_text)) },

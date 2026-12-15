@@ -78,6 +78,7 @@ fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String
 }
 
 private val VIDEO_OPEN_TAG_REGEX = Regex("<video\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val AUDIO_OPEN_TAG_REGEX = Regex("<audio\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val SOURCE_TAG_REGEX = Regex("<source\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val HTML_SRC_ATTR_REGEX = Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 private val HTML_TITLE_ATTR_REGEX = Regex("""\b(title|aria-label)\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
@@ -474,6 +475,24 @@ fun parseMarkdownBlocks(
             }
         }
 
+        // 4c. HTML audio: <audio src="..."></audio>, or <audio> with <source src="..."> lines up to </audio>
+        if (line.trimStart().startsWith("<audio", ignoreCase = true)) {
+            var end = i
+            while (end < lines.size && end - i < 20 && !lines[end].contains("</audio>", ignoreCase = true)) end++
+            // No closing tag (yet, while streaming): only the opening line counts
+            if (end >= lines.size || end - i >= 20) end = i
+            val html = lines.subList(i, end + 1).joinToString("\n")
+            val openTag = AUDIO_OPEN_TAG_REGEX.find(html)?.value.orEmpty()
+            val src = HTML_SRC_ATTR_REGEX.find(openTag)?.groupValues?.get(1)
+                ?: SOURCE_TAG_REGEX.findAll(html).firstNotNullOfOrNull { HTML_SRC_ATTR_REGEX.find(it.value)?.groupValues?.get(1) }
+            if (!src.isNullOrBlank()) {
+                val title = HTML_TITLE_ATTR_REGEX.find(openTag)?.groupValues?.get(2).orEmpty()
+                addSpecial(MarkdownBlock.Audio(alt = title, url = src.trim()))
+                i = end + 1
+                continue
+            }
+        }
+
         // 5a. Linked Markdown Images: [![alt](imgUrl)](linkUrl)
         val linkedImageMatch = Regex("""^\s*\[!\[(.*?)\]\((.*?)\)\]\((.*?)\)\s*$""", RegexOption.IGNORE_CASE).find(line)
         if (linkedImageMatch != null) {
@@ -499,9 +518,20 @@ fun parseMarkdownBlocks(
 
         // 5a-2. Video files: ![alt](path.mp4) plays; a link [alt](path.mp4) stays a link (models often write both).
         // .m3u8 = an HLS stream (e.g. a ClipPolish preview that plays while it renders); Android's player streams it.
-        val videoMatch = Regex("^\\s*!\\[(.*?)\\]\\(([^\\s)]+\\.(?:mp4|webm|mov|m4v|3gp|m3u8)(?:\\?[^\\s)]*)?)\\)\\s*$", RegexOption.IGNORE_CASE).find(line)
+        val videoMatch = Regex("^\\s*!\\[(.*?)\\]\\(([^\\s)]+\\.(?:mp4|webm|mov|m4v|3gp|mkv|m3u8)(?:\\?[^\\s)]*)?)\\)\\s*$", RegexOption.IGNORE_CASE).find(line)
         if (videoMatch != null) {
             addSpecial(MarkdownBlock.Video(alt = videoMatch.groupValues[1], url = videoMatch.groupValues[2]))
+            i++
+            continue
+        }
+
+        // 5a-3. Audio files: ![alt](path.mp3) or ![alt](data:audio/...) plays inline (must precede imageMatch).
+        val audioMatch = Regex(
+            "^\\s*!\\[(.*?)\\]\\(((?:[^\\s)]+\\.(?:mp3|wav|m4a|ogg|oga|opus|flac|aac)(?:\\?[^\\s)]*)?|data:audio/[^\\s)]+))\\)\\s*$",
+            RegexOption.IGNORE_CASE
+        ).find(line)
+        if (audioMatch != null) {
+            addSpecial(MarkdownBlock.Audio(alt = audioMatch.groupValues[1], url = audioMatch.groupValues[2]))
             i++
             continue
         }

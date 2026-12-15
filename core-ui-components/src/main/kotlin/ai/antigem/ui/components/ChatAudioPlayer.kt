@@ -1,57 +1,98 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsActivityIndicator
-
-import ai.antigem.theme.AgclioDesign
-
-import ai.antigem.theme.AppMotion
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import android.media.MediaPlayer
+import ai.antigem.data.remote.HubMediaResolver
+import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
+import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.net.Uri
 import android.util.Base64
-import android.util.Log
+import ai.antigem.ui.designsystem.DsPresetChip
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CancellationException
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.domain.model.ChatAttachment
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import ai.antigem.ui.designsystem.DsProgress
+import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicBoolean
 
-private class InMemoryMediaDataSource(private val data: ByteArray) : android.media.MediaDataSource() {
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (position >= data.size) return -1
-        val remaining = data.size - position
-        val bytesToRead = minOf(size.toLong(), remaining).toInt()
-        System.arraycopy(data, position.toInt(), buffer, offset, bytesToRead)
-        return bytesToRead
+/** One audio clip at a time: starting one pauses any previously playing audio clip and video. */
+internal object ActiveAudio {
+    private var current: WeakReference<ExoPlayer>? = null
+
+    fun claim(player: ExoPlayer) {
+        ActiveVideo.pauseCurrent()
+        val prev = current?.get()
+        if (prev != null && prev !== player) {
+            runCatching { prev.pause() }
+        }
+        current = WeakReference(player)
     }
 
-    override fun getSize(): Long = data.size.toLong()
+    fun drop(player: ExoPlayer) {
+        if (current?.get() === player) current = null
+    }
 
-    override fun close() {}
+    fun owns(player: ExoPlayer) = current?.get() === player
+
+    fun pauseCurrent() {
+        current?.get()?.let { p -> runCatching { p.pause() } }
+        current = null
+    }
 }
 
 fun formatAudioDuration(seconds: Int): String {
@@ -69,160 +110,309 @@ fun ChatAudioPlayer(
     attachment: ChatAttachment,
     modifier: Modifier = Modifier
 ) {
+    // Snapshot nullable properties from core-domain. Never use a matching Android path
+    // as proof that the active remote workspace owns an attachment.
+    val localUri = attachment.localUri.orEmpty()
+    val resolvedSource = when {
+        localUri.startsWith("content://", true) -> localUri
+        !attachment.url.isNullOrBlank() -> attachment.url.orEmpty()
+        attachment.path.isNotBlank() -> attachment.path
+        else -> localUri
+    }
+    val inlineBase64 = attachment.base64?.takeIf { it.isNotBlank() }
+    val defaultTitle = stringResource(R.string.chat_audio_player_voice_note)
+    val displayTitle = attachment.name.ifBlank {
+        resolvedSource.takeIf { it.isNotBlank() && !it.startsWith("data:", true) }?.let { HubMediaResolver.displayNameOf(it) }.orEmpty()
+    }.ifBlank { defaultTitle }
+
+    ChatAudioPlayerCore(
+        identity = attachment.id,
+        source = resolvedSource,
+        inlineBase64 = inlineBase64,
+        fallbackMimeType = attachment.mimeType.orEmpty(),
+        displayTitle = displayTitle,
+        initialDurationMs = (attachment.durationSeconds * 1000).coerceAtLeast(0),
+        modifier = modifier
+    )
+}
+
+@Composable
+fun ChatAudioPlayer(
+    source: String,
+    title: String = "",
+    modifier: Modifier = Modifier,
+) {
+    val defaultTitle = stringResource(R.string.chat_audio_player_voice_note)
+    val displayTitle = title.ifBlank {
+        if (source.startsWith("data:", true)) defaultTitle else HubMediaResolver.displayNameOf(source)
+    }.ifBlank { defaultTitle }
+
+    ChatAudioPlayerCore(
+        identity = source,
+        source = source,
+        inlineBase64 = null,
+        fallbackMimeType = "",
+        displayTitle = displayTitle,
+        initialDurationMs = 0,
+        modifier = modifier
+    )
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun ChatAudioPlayerCore(
+    identity: String,
+    source: String,
+    inlineBase64: String?,
+    fallbackMimeType: String,
+    displayTitle: String,
+    initialDurationMs: Int,
+    modifier: Modifier = Modifier,
+) {
+    val ownerKey = remember(source) { AgclioMedia3.cacheKeyFor(source) }
+    val playerKey = remember(identity, ownerKey, inlineBase64) { Any() }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var isPlaying by remember { mutableStateOf(false) }
-    var isBuffering by remember { mutableStateOf(false) }
-    var currentPositionMs by remember { mutableStateOf(0) }
-    var durationMs by remember { mutableStateOf((attachment.durationSeconds * 1000).coerceAtLeast(1000)) }
-    var isPrepared by remember { mutableStateOf(false) }
-    var hasError by remember { mutableStateOf(false) }
+    val snackbarHostState = LocalSnackbarHostState.current
 
-    val mediaPlayer = remember {
-        MediaPlayer().apply {
-            setOnCompletionListener {
-                isPlaying = false
-                currentPositionMs = 0
+    var isPlaying by remember(playerKey) { mutableStateOf(false) }
+    var isBuffering by remember(playerKey) { mutableStateOf(false) }
+    var currentPositionMs by remember(playerKey) { mutableIntStateOf(0) }
+    var durationMs by remember(playerKey) { mutableIntStateOf(initialDurationMs) }
+    var isPrepared by remember(playerKey) { mutableStateOf(false) }
+    var hasError by remember(playerKey) { mutableStateOf(false) }
+    var triedFallback by remember(playerKey) { mutableStateOf(false) }
+    var playbackSpeed by remember(playerKey) { mutableFloatStateOf(1f) }
+
+    val isDisposed = remember(playerKey) { AtomicBoolean(false) }
+    val fallbackFileRef = remember(playerKey) { arrayOfNulls<File>(1) }
+    val holder = remember(playerKey) { lazy { AgclioMedia3.buildExoPlayer(context, isAudioOnly = true) } }
+    val exoPlayer by holder
+    fun currentOwner() = !isDisposed.get() && ownerKey == AgclioMedia3.cacheKeyFor(source)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    val downloadSource = remember(source, inlineBase64, fallbackMimeType) {
+        when {
+            !inlineBase64.isNullOrBlank() -> {
+                val mime = fallbackMimeType.ifBlank { "audio/mp4" }
+                "data:$mime;base64,$inlineBase64"
             }
-            setOnErrorListener { _, what, extra ->
-                Log.e("ChatAudioPlayer", "MediaPlayer error: what=$what, extra=$extra")
-                hasError = true
-                isPlaying = false
+            else -> source
+        }
+    }
+
+    val listener = remember(holder) {
+        object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        isBuffering = true
+                    }
+                    Player.STATE_READY -> {
+                        isBuffering = false
+                        isPrepared = true
+                        hasError = false
+                        val d = exoPlayer.duration
+                        if (d > 0L) {
+                            durationMs = d.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                        }
+                    }
+                    Player.STATE_ENDED -> {
+                        isBuffering = false
+                        isPlaying = false
+                        runCatching {
+                            exoPlayer.pause()
+                            exoPlayer.seekTo(0L)
+                        }
+                        currentPositionMs = 0
+                    }
+                    Player.STATE_IDLE -> {
+                        isBuffering = false
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                if (playing) {
+                    isBuffering = false
+                    hasError = false
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                true
+                isPlaying = false
+                isPrepared = false
+                if (triedFallback || source.isBlank() || AgclioMedia3.isHlsSource(source) ||
+                    !currentOwner() || !ActiveAudio.owns(exoPlayer)
+                ) {
+                    hasError = true
+                    return
+                }
+                triedFallback = true
+                isBuffering = true
+                coroutineScope.launch {
+                    var pending: File? = null
+                    try {
+                        val fallback = withContext(Dispatchers.IO) {
+                            val file = File.createTempFile("agclio-audio-fb-", ".tmp", context.cacheDir)
+                            pending = file
+                            check(currentOwner() && HubMediaResolver.copySourceTo(context, source, file))
+                            check(file.length() > 0L)
+                            file
+                        }
+                        if (!currentOwner() || !ActiveAudio.owns(exoPlayer)) return@launch
+                        exoPlayer.stop()
+                        fallbackFileRef[0]?.delete()
+                        fallbackFileRef[0] = fallback
+                        pending = null
+                        exoPlayer.setMediaSource(AgclioMedia3.buildLocalFileMediaSource(context, fallback))
+                        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        hasError = true
+                    } finally {
+                        pending?.delete()
+                        isBuffering = false
+                    }
+                }
             }
         }
     }
 
-    DisposableEffect(attachment.id) {
-        onDispose {
-            try {
-                if (mediaPlayer.isPlaying) {
-                    mediaPlayer.stop()
-                }
-                mediaPlayer.release()
-            } catch (e: Exception) {
-                Log.w("ChatAudioPlayer", "Error releasing MediaPlayer: ${e.message}")
+    DisposableEffect(lifecycle, holder) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && holder.isInitialized() && ActiveAudio.owns(exoPlayer)) {
+                ActiveAudio.pauseCurrent()
             }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(holder) {
+        onDispose {
+            isDisposed.set(true)
+            if (holder.isInitialized()) {
+                ActiveAudio.drop(exoPlayer)
+                exoPlayer.removeListener(listener)
+                exoPlayer.release()
+            }
+            fallbackFileRef[0]?.delete()
+            fallbackFileRef[0] = null
         }
     }
 
     fun playOrPauseAudio() {
-        if (hasError) return
+        if (isBuffering) return
+        if (!currentOwner()) {
+            if (holder.isInitialized()) exoPlayer.pause()
+            hasError = true
+            return
+        }
         if (isPlaying) {
-            try {
-                mediaPlayer.pause()
-                isPlaying = false
-            } catch (e: Exception) {
-                Log.w("ChatAudioPlayer", "Pause failed: ${e.message}")
+            ActiveAudio.drop(exoPlayer)
+            runCatching { exoPlayer.pause() }
+            return
+        }
+
+        if (isPrepared && !hasError) {
+            ActiveAudio.claim(exoPlayer)
+            runCatching {
+                exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+                exoPlayer.play()
+            }.onFailure {
+                hasError = true
             }
             return
         }
 
-        if (isPrepared) {
-            try {
-                mediaPlayer.start()
-                isPlaying = true
-            } catch (e: Exception) {
-                Log.w("ChatAudioPlayer", "Start failed: ${e.message}")
-            }
-            return
+        if (hasError) {
+            hasError = false
+            triedFallback = false
+            isPrepared = false
         }
 
+        if (!holder.isInitialized() && runCatching { exoPlayer.addListener(listener) }.isFailure) {
+            hasError = true
+            return
+        }
+        ActiveAudio.claim(exoPlayer)
+        isBuffering = true
         coroutineScope.launch {
-            isBuffering = true
             hasError = false
             try {
-                withContext(Dispatchers.IO) {
-                    mediaPlayer.reset()
-
-                    // 1. Direct local file if already available (e.g. freshly recorded)
-                    val directLocalFile = when {
-                        attachment.path.isNotBlank() && File(attachment.path).exists() -> File(attachment.path)
-                        !attachment.localUri.isNullOrBlank() && File(Uri.parse(attachment.localUri).path ?: "").exists() -> {
-                            File(Uri.parse(attachment.localUri).path ?: "")
+                val mediaSource = withContext(Dispatchers.IO) {
+                    when {
+                        !inlineBase64.isNullOrBlank() -> {
+                            val bytes = Base64.decode(inlineBase64, Base64.DEFAULT)
+                            if (bytes.isEmpty()) {
+                                throw IllegalStateException("Empty base64 audio data")
+                            }
+                            AgclioMedia3.buildByteArrayMediaSource(bytes)
                         }
-                        else -> null
-                    }
-
-                    if (directLocalFile != null && directLocalFile.exists()) {
-                        mediaPlayer.setDataSource(directLocalFile.absolutePath)
-                        mediaPlayer.prepare()
-                    } else if (!attachment.base64.isNullOrBlank()) {
-                        // 2. In-memory playback for base64 without writing files to disk
-                        val bytes = Base64.decode(attachment.base64, Base64.DEFAULT)
-                        if (bytes.isNotEmpty()) {
-                            mediaPlayer.setDataSource(InMemoryMediaDataSource(bytes))
-                            mediaPlayer.prepare()
-                        } else {
-                            throw IllegalStateException("Empty base64 audio data")
+                        source.isNotBlank() -> {
+                            AgclioMedia3.buildMediaSource(context, source)
                         }
-                    } else {
-                        // 3. Direct HTTP streaming from host without caching to local disk
-                        val attUrl = attachment.url
-                        val streamUrl = when {
-                            !attUrl.isNullOrBlank() && (attUrl.startsWith("http://") || attUrl.startsWith("https://")) -> {
-                                AuthPreferences.rebaseBridgeUrl(attUrl)
-                            }
-                            attachment.path.isNotBlank() && (attachment.path.startsWith("http://") || attachment.path.startsWith("https://")) -> {
-                                attachment.path
-                            }
-                            attachment.path.isNotBlank() -> {
-                                val bridgeBase = AuthPreferences.currentBridgeHttpUrl.removeSuffix("/")
-                                "$bridgeBase/api/file/read?path=" + java.net.URLEncoder.encode(attachment.path, "UTF-8")
-                            }
-                            else -> null
-                        }
-
-                        if (!streamUrl.isNullOrBlank()) {
-                            // files on the bridge need the security header; MediaPlayer cannot set it by itself
-                            val onBridge = AuthPreferences.currentBridgeHttpUrl.trimEnd('/').let { streamUrl.startsWith(it) }
-                            if (onBridge) {
-                                mediaPlayer.setDataSource(
-                                    context, android.net.Uri.parse(streamUrl),
-                                    buildMap {
-                                        put(AuthPreferences.currentFramedHeader, "true")
-                                        AuthPreferences.edgeHeader()?.let { (n, v) -> put(n, v) }
-                                    }
-                                )
-                            } else {
-                                mediaPlayer.setDataSource(streamUrl)
-                            }
-                            mediaPlayer.prepare()
-                        } else {
-                            throw IllegalStateException("No audio source available for ${attachment.name}")
+                        else -> {
+                            throw IllegalStateException("No audio source available for $displayTitle")
                         }
                     }
                 }
 
-                isPrepared = true
+                if (!currentOwner() || !ActiveAudio.owns(exoPlayer)) {
+                    isBuffering = false
+                    return@launch
+                }
+                exoPlayer.stop()
+                exoPlayer.setMediaSource(mediaSource)
+                exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 isBuffering = false
-                val d = mediaPlayer.duration
-                if (d > 0) durationMs = d
-                mediaPlayer.start()
-                isPlaying = true
-            } catch (e: Exception) {
-                Log.e("ChatAudioPlayer", "Failed to prepare/play audio player: ${e.message}", e)
-                isBuffering = false
-                hasError = true
                 isPlaying = false
+                hasError = true
             }
         }
     }
 
-    // Playback ticker
-    LaunchedEffect(isPlaying) {
+    fun cyclePlaybackSpeed() {
+        val next = when {
+            playbackSpeed < 1.25f -> 1.5f
+            playbackSpeed < 1.75f -> 2f
+            else -> 1f
+        }
+        playbackSpeed = next
+        if (holder.isInitialized()) runCatching { exoPlayer.playbackParameters = PlaybackParameters(next) }
+    }
+
+    // Playback position ticker
+    LaunchedEffect(isPlaying, holder) {
         while (isPlaying && isActive) {
-            try {
-                if (mediaPlayer.isPlaying) {
-                    currentPositionMs = mediaPlayer.currentPosition
-                }
-            } catch (_: Exception) {
-                break
+            val pos = runCatching { exoPlayer.currentPosition }.getOrDefault(-1L)
+            if (pos >= 0L) {
+                currentPositionMs = pos.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            }
+            val dur = runCatching { exoPlayer.duration }.getOrDefault(-1L)
+            if (dur > 0L) {
+                durationMs = dur.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             }
             delay(80)
         }
     }
+
+    val speedLabel = when {
+        playbackSpeed >= 1.9f -> "2x"
+        playbackSpeed >= 1.4f -> "1.5x"
+        else -> "1x"
+    }
+    val speedContentDescription = stringResource(R.string.video_player_ui_playback_speed, speedLabel)
 
     Surface(
         modifier = modifier
@@ -230,7 +420,7 @@ fun ChatAudioPlayer(
             .padding(vertical = 4.dp),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-        border = androidx.compose.foundation.BorderStroke(
+        border = BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
         )
@@ -241,11 +431,11 @@ fun ChatAudioPlayer(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Play / Pause Circle Button
+            // Play / Pause / Retry Circle Button
             Surface(
                 onClick = { playOrPauseAudio() },
                 shape = CircleShape,
-                color = AppColors.primary,
+                color = if (hasError) MaterialTheme.colorScheme.error else AppColors.primary,
                 modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -258,14 +448,24 @@ fun ChatAudioPlayer(
                     } else {
                         val reducedMotion = AgclioDesign.reducedMotion
                         AnimatedContent(
-                            targetState = isPlaying,
+                            targetState = if (hasError) -1 else if (isPlaying) 1 else 0,
                             transitionSpec = { AppMotion.Transitions.selectionSwap(reducedMotion) },
                             label = "playPauseIcon"
-                        ) { playing ->
+                        ) { state ->
+                            val icon = when (state) {
+                                -1 -> DsRoundedIcons.Refresh
+                                1 -> DsRoundedIcons.Pause
+                                else -> DsRoundedIcons.Play
+                            }
+                            val cd = when (state) {
+                                -1 -> stringResource(R.string.chat_screen_retry)
+                                1 -> stringResource(R.string.chat_audio_player_pause)
+                                else -> stringResource(R.string.chat_audio_player_play)
+                            }
                             Icon(
-                                imageVector = if (playing) DsRoundedIcons.Pause else DsRoundedIcons.Play,
-                                contentDescription = if (playing) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
-                                tint = MaterialTheme.colorScheme.onPrimary,
+                                imageVector = icon,
+                                contentDescription = cd,
+                                tint = if (state == -1) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -283,7 +483,9 @@ fun ChatAudioPlayer(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -294,7 +496,7 @@ fun ChatAudioPlayer(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (attachment.name.isNotBlank()) attachment.name else stringResource(R.string.chat_audio_player_voice_note),
+                            text = displayTitle,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -313,8 +515,11 @@ fun ChatAudioPlayer(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Progress Indicator
-                val progress = if (durationMs > 0) (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                val progress = if (durationMs > 0) {
+                    (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
                 DsProgress(
                     progress = progress,
                     modifier = Modifier.fillMaxWidth(),
@@ -322,15 +527,54 @@ fun ChatAudioPlayer(
                 )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
-            // Audio Waveform Decorative Icon
-            Icon(
-                imageVector = DsRoundedIcons.AudioWave,
-                contentDescription = null,
-                tint = if (isPlaying) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                modifier = Modifier.size(20.dp)
+            DsPresetChip(
+                label = speedLabel,
+                selected = playbackSpeed != 1f,
+                onClick = { cyclePlaybackSpeed() },
+                modifier = Modifier.semantics { contentDescription = speedContentDescription }
             )
+
+            if (downloadSource.isNotBlank() && !AgclioMedia3.isHlsSource(downloadSource)) {
+                Spacer(modifier = Modifier.width(2.dp))
+                DsIconButton(
+                    icon = DsRoundedIcons.Download,
+                    label = stringResource(R.string.full_screen_image_dialog_download),
+                    onClick = {
+                        if (currentOwner()) ImageDownloadHelper.downloadAudio(
+                            context = context,
+                            audioSource = downloadSource,
+                            title = displayTitle,
+                            coroutineScope = coroutineScope,
+                            snackbarHostState = snackbarHostState
+                        )
+                    },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconSize = 18.dp,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
         }
+    }
+}
+
+/**
+ * Renders a local, remote, or data-URI audio file (mp3/wav/m4a/ogg/oga/opus/flac/aac) inline via [ChatAudioPlayer].
+ */
+@Composable
+fun MarkdownAudioView(
+    audio: MarkdownBlock.Audio,
+    modifier: Modifier = Modifier
+) {
+    val sourceResult by rememberMarkdownMediaSource(audio.url)
+    val source = sourceResult?.getOrNull()?.takeIf { it.isNotBlank() }
+    when {
+        source != null -> ChatAudioPlayer(source = source, title = audio.alt, modifier = modifier)
+        sourceResult != null -> Text(
+            stringResource(R.string.message_bubble_cannot_open, audio.alt.ifBlank { stringResource(R.string.chat_audio_player_voice_note) }),
+            modifier = modifier, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        else -> DsActivityIndicator(modifier = modifier.size(24.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
     }
 }

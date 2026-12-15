@@ -269,6 +269,7 @@ fun formatMarkdownForReadingClipboard(markdown: String): ReadingClipboardPayload
             is MarkdownBlock.HorizontalRule,
             is MarkdownBlock.Image,
             is MarkdownBlock.Video,
+            is MarkdownBlock.Audio,
             is MarkdownBlock.YouTubeVideo,
             is MarkdownBlock.A2Ui,
             is MarkdownBlock.InteractiveUi,

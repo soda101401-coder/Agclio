@@ -6,7 +6,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.staticCompositionLocalOf
-import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.remote.HubMediaResolver
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
@@ -14,7 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 import java.io.File
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -25,7 +23,6 @@ val LocalSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null
 
 object ImageDownloadHelper {
     private const val STREAM_BUFFER_SIZE = 64 * 1024
-    private val externalClient by lazy { SharedHttpClient.root.newBuilder().build() }
 
     fun downloadImage(
         context: Context,
@@ -65,16 +62,20 @@ object ImageDownloadHelper {
     }
 
     /**
-     * Saves a video (local path, file://, content:// or http(s) URL) to Downloads/AntiGem, streaming it to disk.
+     * Saves a video (local path, file://, content:// or http(s) URL) to Downloads/Agclio,
+     * hitting Media3 SimpleCache first and falling back to HubMediaResolver streaming.
      */
-    fun downloadVideo(context: Context, videoSource: String, title: String, coroutineScope: CoroutineScope) {
+    fun downloadVideo(
+        context: Context, videoSource: String, title: String, coroutineScope: CoroutineScope,
+        ownerKey: String = AgclioMedia3.cacheKeyFor(videoSource),
+    ) {
         if (videoSource.isBlank()) {
             AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_no_video), ChatToastType.ERROR)
             return
         }
         coroutineScope.launch {
             AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_saving_video))
-            val saved = withContext(Dispatchers.IO) { saveVideoToDownloads(context, videoSource, title) }
+            val saved = withContext(Dispatchers.IO) { saveVideoToDownloads(context, videoSource, title, ownerKey) }
             if (saved != null) {
                 AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_video_saved), ChatToastType.SUCCESS)
             } else {
@@ -83,37 +84,154 @@ object ImageDownloadHelper {
         }
     }
 
-    private fun saveVideoToDownloads(context: Context, source: String, title: String): Uri? = try {
-        val clean = ai.antigem.data.remote.HubMediaResolver.displayNameOf(source)
-        val extension = clean.substringBefore('?').substringAfterLast('.', "mp4").lowercase().takeIf { it.length in 2..4 } ?: "mp4"
-        val mimeType = when (extension) {
-            "webm" -> "video/webm"
-            "mov" -> "video/quicktime"
-            "3gp" -> "video/3gpp"
-            else -> "video/mp4"
+    /**
+     * Saves an audio clip (local path, file://, content://, data:, or http(s) URL) to Downloads/Agclio,
+     * hitting Media3 SimpleCache first and falling back to HubMediaResolver streaming.
+     */
+    fun downloadAudio(
+        context: Context,
+        audioSource: String,
+        title: String = "",
+        coroutineScope: CoroutineScope,
+        snackbarHostState: SnackbarHostState? = null
+    ) {
+        if (audioSource.isBlank()) {
+            AppToastHelper.showToast(
+                context.getString(ai.antigem.core.resources.R.string.artifact_download_no_file),
+                ChatToastType.ERROR
+            )
+            return
         }
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
-        val fileName = if (safeTitle.isNotBlank()) "VID_${safeTitle}_$timestamp.$extension" else "VID_$timestamp.$extension"
 
-        // a file only the bridge sees (Server mode, a Linux distro) is streamed from it, never loaded whole into memory
-        val media = ai.antigem.data.remote.HubMediaResolver.mediaStreamFor(source)
-        val input: java.io.InputStream? = when {
-            media.viaBridge -> {
-                val resp = ai.antigem.data.files.FileExplorerApi.transferClient.newCall(Request.Builder().url(media.uri.toString()).get().build()).execute()
-                if (resp.isSuccessful) resp.body?.byteStream() else { resp.close(); null }
+        val ownerKey = AgclioMedia3.cacheKeyFor(audioSource)
+        coroutineScope.launch {
+            val (savedUri, mimeType, savedName) = withContext(Dispatchers.IO) {
+                saveAudioToDownloads(context, audioSource, title, ownerKey)
             }
-            media.uri.scheme == "http" || media.uri.scheme == "https" -> {
-                val resp = externalClient.newCall(Request.Builder().url(media.uri.toString()).get().build()).execute()
-                if (resp.isSuccessful) resp.body?.byteStream() else { resp.close(); null }
+
+            if (savedUri != null) {
+                val savedMessage = context.getString(
+                    ai.antigem.core.resources.R.string.artifact_download_saved,
+                    savedName
+                )
+                if (snackbarHostState != null) {
+                    val result = snackbarHostState.showSnackbar(
+                        message = savedMessage,
+                        actionLabel = context.getString(ai.antigem.core.resources.R.string.artifact_download_open),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        openAudio(context, savedUri, mimeType)
+                    }
+                } else {
+                    AppToastHelper.showToast(savedMessage, ChatToastType.SUCCESS)
+                }
+            } else {
+                val failLabel = title.ifBlank { context.getString(ai.antigem.core.resources.R.string.chat_audio_player_voice_note) }
+                AppToastHelper.showToast(
+                    context.getString(ai.antigem.core.resources.R.string.artifact_download_failed, failLabel),
+                    ChatToastType.ERROR
+                )
             }
-            else -> context.contentResolver.openInputStream(media.uri)
         }
-        input?.use { stream ->
-            writePublicDownload(context, fileName, mimeType) { out -> stream.copyTo(out) }
+    }
+
+    private suspend fun stageMedia(context: Context, source: String, file: File, ownerKey: String): Boolean {
+        fun current() = ownerKey == AgclioMedia3.cacheKeyFor(source)
+        if (!current() || AgclioMedia3.isHlsSource(source)) return false
+        if (!AgclioMedia3.openCachedFileCopy(context, source, file)) {
+            if (!current() || !HubMediaResolver.copySourceTo(context, source, file)) return false
         }
-    } catch (_: Exception) {
-        null
+        return current() && file.isFile && file.length() > 0L
+    }
+
+    private suspend fun saveVideoToDownloads(context: Context, source: String, title: String, ownerKey: String): Uri? = withContext(Dispatchers.IO) {
+        val tempFile = try {
+            File.createTempFile("agclio-vid-dl-", ".tmp", context.cacheDir)
+        } catch (_: Exception) {
+            return@withContext null
+        }
+        try {
+            if (!stageMedia(context, source, tempFile, ownerKey)) return@withContext null
+            val clean = HubMediaResolver.displayNameOf(source)
+            val rawExt = clean.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
+            val (extension, mimeType) = when (rawExt) {
+                "webm" -> "webm" to "video/webm"
+                "mov" -> "mov" to "video/quicktime"
+                "mkv" -> "mkv" to "video/x-matroska"
+                "m4v" -> "m4v" to "video/x-m4v"
+                "3gp" -> "3gp" to "video/3gpp"
+                "mp4" -> "mp4" to "video/mp4"
+                else -> "mp4" to "video/mp4"
+            }
+
+            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val safeTitle = title.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
+            val fileName = if (safeTitle.isNotBlank()) "VID_${safeTitle}_$timestamp.$extension" else "VID_$timestamp.$extension"
+
+            writePublicDownload(context, fileName, mimeType) { out ->
+                streamFileTo(tempFile, out)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    private suspend fun saveAudioToDownloads(
+        context: Context,
+        source: String,
+        title: String,
+        ownerKey: String,
+    ): Triple<Uri?, String, String> = withContext(Dispatchers.IO) {
+        val tempFile = try {
+            File.createTempFile("agclio-aud-dl-", ".tmp", context.cacheDir)
+        } catch (_: Exception) {
+            return@withContext Triple(null, "audio/mp4", "")
+        }
+        try {
+            if (!stageMedia(context, source, tempFile, ownerKey)) return@withContext Triple(null, "audio/mp4", "")
+            val clean = HubMediaResolver.displayNameOf(source)
+            val rawExt = clean.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
+            val dataMime = parseAudioDataUri(source)?.mimeType
+            val (extension, mimeType) = when (rawExt) {
+                "mp3" -> "mp3" to "audio/mpeg"
+                "wav" -> "wav" to "audio/wav"
+                "m4a" -> "m4a" to "audio/mp4"
+                "ogg" -> "ogg" to "audio/ogg"
+                "oga" -> "oga" to "audio/ogg"
+                "opus" -> "opus" to "audio/opus"
+                "flac" -> "flac" to "audio/flac"
+                "aac" -> "aac" to "audio/aac"
+                else -> when (dataMime) {
+                    "audio/mpeg", "audio/mp3" -> "mp3" to "audio/mpeg"
+                    "audio/wav", "audio/x-wav" -> "wav" to "audio/wav"
+                    "audio/ogg" -> "ogg" to "audio/ogg"
+                    "audio/opus" -> "opus" to "audio/opus"
+                    "audio/flac" -> "flac" to "audio/flac"
+                    "audio/aac" -> "aac" to "audio/aac"
+                    else -> "m4a" to "audio/mp4"
+                }
+            }
+
+            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val safeTitle = title.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
+            val fileName = if (safeTitle.isNotBlank()) "AUD_${safeTitle}_$timestamp.$extension" else "AUD_$timestamp.$extension"
+
+            val itemUri = writePublicDownload(context, fileName, mimeType) { out ->
+                streamFileTo(tempFile, out)
+            }
+            Triple(itemUri, mimeType, fileName)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Triple(null, "audio/mp4", "")
+        } finally {
+            tempFile.delete()
+        }
     }
 
     private fun openImage(context: Context, uri: Uri, mimeType: String) {
@@ -122,6 +240,22 @@ object ImageDownloadHelper {
                 context.getString(ai.antigem.core.resources.R.string.image_download_open_image))
         } catch (e: Exception) {
             AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_no_app), ChatToastType.ERROR)
+        }
+    }
+
+    private fun openAudio(context: Context, uri: Uri, mimeType: String) {
+        try {
+            openPublicDownload(
+                context,
+                uri,
+                mimeType.ifBlank { "audio/*" },
+                context.getString(ai.antigem.core.resources.R.string.artifact_download_open_file)
+            )
+        } catch (e: Exception) {
+            AppToastHelper.showToast(
+                context.getString(ai.antigem.core.resources.R.string.artifact_download_no_app),
+                ChatToastType.ERROR
+            )
         }
     }
 

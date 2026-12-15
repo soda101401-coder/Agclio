@@ -92,6 +92,7 @@ private fun SelectableBlock(block: MarkdownBlock) {
     val placeholder = when (block) {
         is MarkdownBlock.Image -> "[Image${block.alt.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}]"
         is MarkdownBlock.Video -> "[Video${block.alt.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}]"
+        is MarkdownBlock.Audio -> "[Audio${block.alt.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}]"
         is MarkdownBlock.YouTubeVideo -> "[YouTube: ${block.originalUrl}]"
         is MarkdownBlock.Mermaid -> "[Diagram]"
         is MarkdownBlock.InteractiveUi -> "[${block.title}]"

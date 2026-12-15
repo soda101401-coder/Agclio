@@ -52,7 +52,7 @@ import ai.antigem.ui.designsystem.DsCard
 import androidx.compose.foundation.layout.PaddingValues
 
 @Composable
-private fun rememberMarkdownMediaSource(source: String): State<Result<String>?> {
+internal fun rememberMarkdownMediaSource(source: String): State<Result<String>?> {
     val resolver = LocalFileLinkHandler.current.resolveMediaPath
     val external = source.startsWith("http://", true) || source.startsWith("https://", true) ||
         source.startsWith("content://", true) || source.startsWith("data:", true)

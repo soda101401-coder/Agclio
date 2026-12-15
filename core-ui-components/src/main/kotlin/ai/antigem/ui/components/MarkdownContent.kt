@@ -97,6 +97,8 @@ sealed class MarkdownBlock {
     @androidx.compose.runtime.Immutable
     data class Video(val alt: String, val url: String) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
+    data class Audio(val alt: String, val url: String) : MarkdownBlock()
+    @androidx.compose.runtime.Immutable
     data class YouTubeVideo(
         val videoId: String,
         val originalUrl: String,
@@ -182,6 +184,9 @@ fun MarkdownBlockView(
         }
         is MarkdownBlock.Video -> {
             MarkdownVideoView(video = block, modifier = modifier)
+        }
+        is MarkdownBlock.Audio -> {
+            MarkdownAudioView(audio = block, modifier = modifier)
         }
         is MarkdownBlock.YouTubeVideo -> {
             YouTubeVideoView(video = block, modifier = modifier)

@@ -1,11 +1,13 @@
 package ai.antigem.ui.components
 
+import ai.antigem.data.files.FileKinds
+import ai.antigem.data.remote.HubMediaResolver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Surface
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -13,9 +15,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
-import ai.antigem.data.files.FileKinds
-import android.content.ClipData
-import ai.antigem.data.remote.HubMediaResolver
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +32,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.withContext
 
 /** Which view shows the picture: the chat card or the full-screen player (full screen wins while it is open). */
 enum class VideoSlot { INLINE, FULLSCREEN }
@@ -35,6 +42,7 @@ internal object ActiveVideo {
     private var current: WeakReference<VideoPlayerController>? = null
 
     fun claim(c: VideoPlayerController) {
+        ActiveAudio.pauseCurrent()
         val prev = current?.get()
         if (prev != null && prev !== c) prev.pause()
         current = WeakReference(c)
@@ -50,10 +58,11 @@ internal object ActiveVideo {
 }
 
 /**
- * Plays one video with Android's MediaPlayer. Files on the phone play from disk; files only the bridge sees are
- * streamed (with seeking), so a 2 GB video starts in a moment and is never held in memory or copied first. Only if a
- * stream cannot be played is the file downloaded once, with progress. Shared by the chat card and the full-screen
- * player: the full-screen view takes over the picture without restarting playback.
+ * Plays one video with Jetpack Media3 [ExoPlayer] via [AgclioMedia3]. Files on the phone play from disk; files only
+ * the bridge sees are streamed via OkHttp with range seeking and backed by Media3's LRU disk cache, so a large video
+ * starts immediately without being held in memory or copied first. Only if a stream cannot be played is the file
+ * downloaded once, with progress. Shared by the chat card and the full-screen player: the full-screen view takes over
+ * the picture without restarting playback.
  *
  * Owners call [retain] / [releaseRef]; the player is freed when the last owner lets go.
  */
@@ -68,9 +77,10 @@ class VideoPlayerController(context: Context, val source: String) {
     val name: String = HubMediaResolver.displayNameOf(source)
 
     /** An HLS stream (.m3u8) rather than a single file. */
-    val isStream: Boolean = source.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)
+    val isStream: Boolean = AgclioMedia3.isHlsSource(source)
 
     /** Where the thumbnail is read from (the original source, even after a fallback download). */
+    internal val ownerKey = AgclioMedia3.cacheKeyFor(source)
     val previewStream: HubMediaResolver.MediaStream = HubMediaResolver.mediaStreamFor(source)
     private var stream = previewStream
 
@@ -95,14 +105,14 @@ class VideoPlayerController(context: Context, val source: String) {
 
     val aspect: Float? get() = if (videoWidth > 0 && videoHeight > 0) videoWidth.toFloat() / videoHeight else null
 
-    private var player: MediaPlayer? = null
+    private var player: ExoPlayer? = null
+    private var fallbackFile: File? = null
     private var inlineSurface: Surface? = null
     private var fullSurface: Surface? = null
     private var playWhenReady = false
     private var seekTarget: Int? = null
     private var triedDownload = false
     private var pollJob: Job? = null
-    private var openJob: Job? = null
     private var taskJob: Job? = null
     private var refs = 0
     private var released = false
@@ -120,24 +130,36 @@ class VideoPlayerController(context: Context, val source: String) {
 
     fun play() {
         if (released) return
+        if (!mediaConnectionCurrent(previewStream)) {
+            pause()
+            phase = Phase.ERROR
+            error = "媒体所属连接已切换，请重新打开文件。"
+            return
+        }
         ActiveVideo.claim(this)
         error = null
         val p = player
         when {
-            phase == Phase.PREPARING && (openJob?.isActive == true || taskJob?.isActive == true) -> playWhenReady = true
+            phase == Phase.PREPARING && taskJob?.isActive == true -> playWhenReady = true
             p == null || phase == Phase.ERROR -> {
                 playWhenReady = true
                 open()
             }
             phase == Phase.READY -> start(p)
-            else -> playWhenReady = true
+            else -> {
+                playWhenReady = true
+                p.playWhenReady = true
+            }
         }
     }
 
     fun pause() {
         playWhenReady = false
         val p = player ?: return
-        try { if (p.isPlaying) p.pause() } catch (_: Exception) {}
+        try {
+            p.pause()
+        } catch (_: Exception) {
+        }
         isPlaying = false
         syncPosition()
     }
@@ -145,32 +167,34 @@ class VideoPlayerController(context: Context, val source: String) {
     fun toggle() = if (isPlaying || (playWhenReady && phase == Phase.PREPARING)) pause() else play()
 
     fun retry() {
-        openJob?.cancel()
         taskJob?.cancel()
         triedDownload = false
+        fallbackFile = null
         stream = previewStream
         player?.let { releasePlayer() }
         phase = Phase.IDLE
         play()
     }
 
-    private fun start(p: MediaPlayer) {
+    private fun start(p: ExoPlayer) {
         try {
-            if (completed) {
-                seekInternal(p, 0)
+            if (completed || p.playbackState == Player.STATE_ENDED) {
+                p.seekTo(0L)
                 positionMs = 0
                 completed = false
             }
-            p.start()
-            applySpeed(p)
-            isPlaying = true
-            playWhenReady = false
+            if (speed != 1f) {
+                p.setPlaybackParameters(PlaybackParameters(speed))
+            }
+            p.playWhenReady = true
+            p.play()
+            playWhenReady = true
             startPolling()
         } catch (_: Exception) {
         }
     }
 
-    /** Seeks to the exact frame (not the previous keyframe, which in short clips is often 0:00). */
+    /** Seeks to the target position in milliseconds. */
     fun seekTo(ms: Int) {
         val d = durationMs
         if (d <= 0) return
@@ -182,44 +206,47 @@ class VideoPlayerController(context: Context, val source: String) {
             seekTarget = t
             return
         }
-        seekInternal(p, t)
+        seekTarget = null
+        try {
+            p.seekTo(t.toLong())
+        } catch (_: Exception) {
+        }
     }
 
     fun seekBy(deltaMs: Int) = seekTo((seekTarget ?: positionMs) + deltaMs)
 
-    private fun seekInternal(p: MediaPlayer, t: Int) {
-        seekTarget = t
-        try {
-            p.seekTo(t.toLong(), MediaPlayer.SEEK_CLOSEST)
-        } catch (_: Exception) {
-            seekTarget = null
-        }
-    }
-
     fun setPlaybackSpeed(value: Float) {
         speed = value
         val p = player ?: return
-        if (isPlaying) applySpeed(p)
+        try {
+            p.setPlaybackParameters(PlaybackParameters(value))
+        } catch (_: Exception) {
+        }
     }
-
-    /** Only while playing: on many phones setting the speed of a paused player starts it. */
-    private fun applySpeed(p: MediaPlayer) {
-        if (speed == 1f && !speedChanged) return
-        speedChanged = true
-        try { p.playbackParams = p.playbackParams.setSpeed(speed) } catch (_: Exception) {}
-    }
-
-    private var speedChanged = false
 
     fun toggleMute() {
         muted = !muted
         val v = if (muted) 0f else 1f
-        try { player?.setVolume(v, v) } catch (_: Exception) {}
+        try {
+            player?.volume = v
+        } catch (_: Exception) {
+        }
     }
 
     private fun syncPosition() {
         val p = player ?: return
-        if (seekTarget == null && phase == Phase.READY) positionMs = runCatching { p.currentPosition }.getOrDefault(positionMs)
+        if (seekTarget == null && phase == Phase.READY) {
+            val pos = runCatching { p.currentPosition }.getOrDefault(positionMs.toLong())
+            if (pos >= 0L) {
+                positionMs = pos.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            }
+            val dur = runCatching { p.duration }.getOrDefault(C.TIME_UNSET)
+            if (dur != C.TIME_UNSET && dur > 0L) {
+                durationMs = dur.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            }
+            bufferedFraction = runCatching { (p.bufferedPercentage / 100f).coerceIn(0f, 1f) }
+                .getOrDefault(bufferedFraction)
+        }
     }
 
     private fun startPolling() {
@@ -238,103 +265,136 @@ class VideoPlayerController(context: Context, val source: String) {
         if (slot == VideoSlot.FULLSCREEN) fullSurface = surface else inlineSurface = surface
         val target = fullSurface ?: inlineSurface
         val p = player ?: return
-        try { p.setSurface(target) } catch (_: Exception) {}
+        try {
+            p.setVideoSurface(target)
+        } catch (_: Exception) {
+        }
         if (target == null) {
             // the card scrolled away and nothing else shows the picture
             if (isPlaying) pause()
-        } else if (phase == Phase.READY && !isPlaying) {
-            // a paused player does not repaint a new view on its own
-            seekInternal(p, seekTarget ?: positionMs)
         }
     }
 
     // ---------------- player lifecycle ----------------
 
+    @OptIn(UnstableApi::class)
     private fun open() {
         if (released) return
         releasePlayer()
         phase = Phase.PREPARING
         hasFrame = false
         isBuffering = false
-        bufferedFraction = if (stream.viaBridge || stream.uri.scheme?.startsWith("http") == true) 0f else 1f
-        openJob?.cancel()
-        val sourceStream = stream
-        openJob = scope.launch {
-            val resolved = try {
-                HubMediaResolver.nativeMediaStream(sourceStream)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                phase = Phase.ERROR
-                error = e.message ?: "无法读取视频文件"
-                return@launch
-            }
-            if (!released) openResolved(resolved)
+        val localFallback = fallbackFile
+        bufferedFraction = if (localFallback == null &&
+            (stream.viaBridge || stream.uri.scheme.equals("http", ignoreCase = true) || stream.uri.scheme.equals("https", ignoreCase = true))
+        ) {
+            0f
+        } else {
+            1f
         }
-    }
 
-    private fun openResolved(s: HubMediaResolver.MediaStream) {
-        val mp = MediaPlayer()
-        player = mp
+        if (!mediaConnectionCurrent(previewStream)) {
+            phase = Phase.ERROR
+            error = "媒体所属连接已切换，请重新打开文件。"
+            return
+        }
+
         try {
-            mp.setAudioAttributes(
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()
-            )
-            if (s.headers.isEmpty()) mp.setDataSource(appContext, s.uri) else mp.setDataSource(appContext, s.uri, s.headers)
-            mp.setOnPreparedListener { onPrepared(it) }
-            mp.setOnVideoSizeChangedListener { _, w, h ->
-                if (w > 0 && h > 0) {
-                    videoWidth = w
-                    videoHeight = h
-                }
+            val exo = AgclioMedia3.buildExoPlayer(appContext, isAudioOnly = false)
+            player = exo
+            val mediaSource = if (localFallback != null) {
+                AgclioMedia3.buildLocalFileMediaSource(appContext, localFallback)
+            } else {
+                AgclioMedia3.buildMediaSource(appContext, source)
             }
-            mp.setOnBufferingUpdateListener { _, pct -> bufferedFraction = (pct / 100f).coerceIn(0f, 1f) }
-            mp.setOnInfoListener { _, what, _ ->
-                when (what) {
-                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> isBuffering = true
-                    MediaPlayer.MEDIA_INFO_BUFFERING_END -> isBuffering = false
-                    MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> {
-                        isBuffering = false
-                        hasFrame = true
+            exo.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (player !== exo) return
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> {
+                            isBuffering = true
+                        }
+                        Player.STATE_READY -> {
+                            isBuffering = false
+                            val dur = exo.duration
+                            if (dur != C.TIME_UNSET && dur > 0L) {
+                                durationMs = dur.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                            }
+                            val size = exo.videoSize
+                            if (size.width > 0 && size.height > 0) {
+                                videoWidth = size.width
+                                videoHeight = size.height
+                            }
+                            bufferedFraction = (exo.bufferedPercentage / 100f).coerceIn(0f, 1f)
+                            phase = Phase.READY
+                            val pendingSeek = seekTarget
+                            if (pendingSeek != null) {
+                                seekTarget = null
+                                exo.seekTo(pendingSeek.toLong())
+                            }
+                        }
+                        Player.STATE_ENDED -> {
+                            isPlaying = false
+                            isBuffering = false
+                            playWhenReady = false
+                            completed = true
+                            if (durationMs > 0) positionMs = durationMs
+                            pollJob?.cancel()
+                        }
+                        Player.STATE_IDLE -> {
+                            isBuffering = false
+                        }
                     }
                 }
-                false
-            }
-            mp.setOnSeekCompleteListener {
-                seekTarget = null
-                if (phase == Phase.READY) hasFrame = true
-                syncPosition()
-            }
-            mp.setOnCompletionListener {
-                isPlaying = false
-                completed = true
-                positionMs = durationMs
-            }
-            mp.setOnErrorListener { _, _, _ ->
-                // freeing the player inside its own callback is unsafe: do it right after
-                scope.launch { if (player === mp) onPlayerError() }
-                true
-            }
-            (fullSurface ?: inlineSurface)?.let { mp.setSurface(it) }
-            if (muted) mp.setVolume(0f, 0f)
-            mp.prepareAsync()
-        } catch (_: Exception) {
-            scope.launch { if (player === mp) onPlayerError() }
-        }
-    }
 
-    private fun onPrepared(mp: MediaPlayer) {
-        if (player !== mp) return
-        durationMs = mp.duration.coerceAtLeast(0)
-        if (mp.videoWidth > 0 && mp.videoHeight > 0) {
-            videoWidth = mp.videoWidth
-            videoHeight = mp.videoHeight
+                override fun onIsPlayingChanged(playing: Boolean) {
+                    if (player !== exo) return
+                    isPlaying = playing
+                    if (playing) {
+                        completed = false
+                        startPolling()
+                    } else {
+                        syncPosition()
+                    }
+                }
+
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (player !== exo) return
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        videoWidth = videoSize.width
+                        videoHeight = videoSize.height
+                    }
+                }
+
+                override fun onRenderedFirstFrame() {
+                    if (player !== exo) return
+                    isBuffering = false
+                    hasFrame = true
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    if (player !== exo) return
+                    // releasing inside the callback is unsafe: dispatch right after
+                    scope.launch(Dispatchers.Main) { if (player === exo) this@VideoPlayerController.onPlayerError() }
+                }
+            })
+
+            (fullSurface ?: inlineSurface)?.let { exo.setVideoSurface(it) }
+            exo.volume = if (muted) 0f else 1f
+            if (speed != 1f) {
+                exo.setPlaybackParameters(PlaybackParameters(speed))
+            }
+            exo.setMediaSource(mediaSource)
+            val resumePos = seekTarget ?: positionMs.takeIf { it > 0 }
+            if (resumePos != null && resumePos > 0) {
+                seekTarget = null
+                exo.seekTo(resumePos.toLong())
+            }
+            exo.playWhenReady = playWhenReady
+            exo.prepare()
+        } catch (_: Exception) {
+            onPlayerError()
         }
-        phase = Phase.READY
-        isBuffering = false
-        val pendingSeek = seekTarget ?: positionMs.takeIf { it > 0 && it < durationMs }
-        pendingSeek?.let { seekInternal(mp, it) }
-        if (playWhenReady) start(mp)
     }
 
     private fun onPlayerError() {
@@ -342,8 +402,13 @@ class VideoPlayerController(context: Context, val source: String) {
         isPlaying = false
         isBuffering = false
         releasePlayer()
-        // a stream the player cannot handle (or an older bridge without streaming): fetch the file once instead
-        if (stream.viaBridge && !triedDownload) {
+        // a stream the player cannot handle (older bridge, non-HTTP AGY Hub video, or flush race): fetch once instead
+        val canFallbackDownload = !triedDownload && !isStream && fallbackFile == null &&
+            (stream.viaBridge ||
+                stream.uri.scheme.equals("http", ignoreCase = true) ||
+                stream.uri.scheme.equals("https", ignoreCase = true) ||
+                !source.trim().startsWith("content://", ignoreCase = true))
+        if (canFallbackDownload) {
             triedDownload = true
             downloadThenPlay()
             return
@@ -354,7 +419,7 @@ class VideoPlayerController(context: Context, val source: String) {
 
     private fun downloadThenPlay() {
         val primary = stream.uri.toString()
-        if (!mediaConnectionCurrent(stream)) {
+        if (!mediaConnectionCurrent(previewStream)) {
             phase = Phase.ERROR
             error = "媒体所属连接已切换，请重新打开文件。"
             return
@@ -362,13 +427,31 @@ class VideoPlayerController(context: Context, val source: String) {
         val legacy = listOfNotNull(HubMediaResolver.bridgeUrlFor(source))
         phase = Phase.PREPARING
         runTask("正在加载视频…") { progress ->
-            val file = HubMediaResolver.downloadBridgeMedia(appContext, primary, legacy, progress)
-            if (file == null) {
+            val downloaded = if (stream.viaBridge) {
+                HubMediaResolver.downloadBridgeMedia(appContext, primary, legacy, progress)
+            } else {
+                null
+            }
+            val file = downloaded ?: withContext(Dispatchers.IO) {
+                if (!mediaConnectionCurrent(previewStream)) return@withContext null
+                val dir = File(appContext.cacheDir, "bridge-media").apply { mkdirs() }
+                val ext = name.substringAfterLast('.', "").takeIf { it.length in 2..5 && it.all(Char::isLetterOrDigit) } ?: "mp4"
+                val target = try { File.createTempFile("fallback-", ".$ext", dir) } catch (_: Exception) { return@withContext null }
+                var saved = false
+                try {
+                    saved = HubMediaResolver.copySourceTo(appContext, source, target) &&
+                        target.length() > 0L && mediaConnectionCurrent(previewStream)
+                    target.takeIf { saved }
+                } finally {
+                    if (!saved) target.delete()
+                }
+            }
+            if (file == null || !mediaConnectionCurrent(previewStream)) {
                 phase = Phase.ERROR
                 error = "无法从文件服务读取此视频"
             } else {
+                fallbackFile = file
                 stream = HubMediaResolver.MediaStream(Uri.fromFile(file), emptyMap(), false)
-                playWhenReady = true
                 open()
             }
         }
@@ -378,9 +461,16 @@ class VideoPlayerController(context: Context, val source: String) {
         val p = player ?: return
         player = null
         pollJob?.cancel()
-        try { p.setSurface(null) } catch (_: Exception) {}
-        try { p.release() } catch (_: Exception) {}
+        try {
+            p.setVideoSurface(null)
+        } catch (_: Exception) {
+        }
+        try {
+            p.release()
+        } catch (_: Exception) {
+        }
         isPlaying = false
+        isBuffering = false
     }
 
     private fun release() {
@@ -388,7 +478,6 @@ class VideoPlayerController(context: Context, val source: String) {
         released = true
         ActiveVideo.drop(this)
         taskJob?.cancel()
-        openJob?.cancel()
         releasePlayer()
         scope.cancel()
         phase = Phase.IDLE
@@ -404,6 +493,11 @@ class VideoPlayerController(context: Context, val source: String) {
             try {
                 // progress comes from the download thread; ignore any that lands after the task ended
                 block { p -> scope.launch { if (task != null) taskProgress = p } }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (phase == Phase.PREPARING) phase = Phase.ERROR
+                error = "无法从文件服务读取此视频"
             } finally {
                 task = null
                 taskProgress = null
@@ -418,9 +512,14 @@ class VideoPlayerController(context: Context, val source: String) {
 
     /** A `content://` uri other apps can read: files on the phone go through FileProvider, bridge videos are fetched once. */
     private fun mediaConnectionCurrent(s: HubMediaResolver.MediaStream): Boolean =
-        s.connectionScope == null || s.connectionScope == ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+        ownerKey == AgclioMedia3.cacheKeyFor(source) &&
+            (s.connectionScope == null || s.connectionScope == ai.antigem.data.local.RustPublicServices.editorConnectionScope())
 
     private suspend fun shareableUri(onProgress: (Float?) -> Unit): Uri? {
+        if (!mediaConnectionCurrent(previewStream)) return null
+        fallbackFile?.takeIf { it.isFile && it.length() > 0L }?.let { local ->
+            return runCatching { FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", local) }.getOrNull()
+        }
         val s = previewStream
         if (!mediaConnectionCurrent(s)) return null
         return when {
@@ -438,7 +537,7 @@ class VideoPlayerController(context: Context, val source: String) {
         pause()
         runTask("Preparing…") { progress ->
             val uri = shareableUri(progress)
-            if (uri == null) {
+            if (uri == null || !mediaConnectionCurrent(previewStream)) {
                 AppToastHelper.showToast("无法准备 $name", ChatToastType.ERROR)
             } else {
                 val mime = FileKinds.mimeOf(name).let { if (it == "*/*") "video/*" else it }
@@ -452,7 +551,7 @@ class VideoPlayerController(context: Context, val source: String) {
                         Intent.createChooser(intent, name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
                 }.onFailure {
-                    AppToastHelper.showToast(it.message ?: "无法打开 $name", ChatToastType.ERROR)
+                    AppToastHelper.showToast("无法打开 $name", ChatToastType.ERROR)
                 }
             }
         }
@@ -486,7 +585,7 @@ class VideoPlayerController(context: Context, val source: String) {
                             Intent.createChooser(send, name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                     }.onFailure {
-                        AppToastHelper.showToast(it.message ?: "无法分享 $name", ChatToastType.ERROR)
+                        AppToastHelper.showToast("无法分享 $name", ChatToastType.ERROR)
                     }
                 }
             }
