@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,10 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +35,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.agents.AgentSheetHeader
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 
@@ -44,8 +44,8 @@ import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 @Composable
 fun ClaudePickerSheet(title: String, detail: String, onDismiss: () -> Unit, agent: AgentKind = AgentKind.CLAUDE, content: @Composable ColumnScope.() -> Unit) {
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp)
+        DsSheetScrollColumn(
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp)
         ) {
             AgentSheetHeader(agent, title, detail)
             Spacer(Modifier.height(14.dp))

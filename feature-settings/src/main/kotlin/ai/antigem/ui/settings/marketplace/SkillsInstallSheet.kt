@@ -5,6 +5,7 @@ import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.data.skills.RepoSkillsInspectResponse
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -21,13 +22,12 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,11 +94,8 @@ internal fun SkillsRepoInstallBottomSheet(
     val pickedPaths = selectedPaths.filterValues { it }.keys.toList()
 
     DsBottomSheet(onDismiss = onDismiss, dismissible = !installing) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = AgclioDesign.spacing.xl, vertical = AgclioDesign.spacing.md),
+        DsSheetScrollColumn(
+            contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.xl, vertical = AgclioDesign.spacing.md),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             Text(

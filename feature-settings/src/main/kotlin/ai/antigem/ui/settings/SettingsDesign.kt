@@ -51,6 +51,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsSheetHeader
@@ -86,7 +87,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -510,14 +510,13 @@ internal fun SettingsSheet(
                 leading = leading,
                 actions = headerActions
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                content = content
-            )
+            val body = Modifier.fillMaxWidth().weight(1f, fill = false)
+            val spacing = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            if (scrollContent) {
+                DsSheetScrollColumn(body, verticalArrangement = spacing, content = content)
+            } else {
+                Column(body, verticalArrangement = spacing, content = content)
+            }
             footer?.invoke()
         }
     }

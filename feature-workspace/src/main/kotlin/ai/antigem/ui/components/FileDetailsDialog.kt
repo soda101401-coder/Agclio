@@ -7,6 +7,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -14,8 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -124,12 +123,11 @@ fun FileDetailsDialog(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
     ) {
-            Column(
+            DsSheetScrollColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = AgclioDesign.spacing.lg)
                     .padding(bottom = AgclioDesign.spacing.lg)
-                    .verticalScroll(rememberScrollState())
             ) {
                 // Header: Icon + Name + Badge
                 Row(
