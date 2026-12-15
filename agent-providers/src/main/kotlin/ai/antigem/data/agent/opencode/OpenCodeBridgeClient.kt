@@ -129,7 +129,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }
 
     private val directStreamClient by lazy {
-        directClient.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
+        directClient.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+    }
+
+    private val directWsClient by lazy {
+        directClient.newBuilder()
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .pingInterval(30, TimeUnit.SECONDS).build()
     }
 
     private fun directRequest(request: Request, connection: RustOpenCodeRuntime.Connection): Request {
@@ -188,8 +194,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** Cold starts of `opencode serve` can take a while on a phone. */
     private val client by lazy { bridge.client.newBuilder().readTimeout(75, TimeUnit.SECONDS).build() }
 
-    /** The event stream: OpenCode sends a heartbeat every 15 s, so a minute of silence means the connection is dead. */
-    private val streamClient by lazy { bridge.client.newBuilder().readTimeout(60, TimeUnit.SECONDS).retryOnConnectionFailure(true).build() }
+    /** The event stream: OpenCode sends a heartbeat every 15 s; 120 s tolerates brief mobile/Doze pauses while still catching dead sockets. */
+    private val streamClient by lazy { bridge.client.newBuilder().readTimeout(120, TimeUnit.SECONDS).retryOnConnectionFailure(true).build() }
 
     /** Close the actual socket when the calling coroutine is cancelled, even
      * while the IO thread is blocked in a native response or SSE read. */
@@ -309,7 +315,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             val ticket = OpenCodePtyProtocol.ticket(response, canonical)
             checkLocation(pinned, requireRunning = true)
             val request = RustOpenCodeRuntime.nativePtySocketRequest(nativeContext(), binding, id, canonical, ticket)
-            directClient.newWebSocket(request, listener)
+            directWsClient.newWebSocket(request, listener)
         }) { method, route, body ->
             api(method, route, body, pinned).getOrThrow()
         }

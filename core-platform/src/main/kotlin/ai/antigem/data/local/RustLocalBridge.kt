@@ -272,6 +272,15 @@ object RustLocalBridge {
         hostClient.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
     }
 
+    // Dedicated long-lived WebSocket client for local bridge sockets (e.g. ACP stdio relay).
+    internal val localWsClient by lazy {
+        SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
+            .followRedirects(false).followSslRedirects(false)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .pingInterval(30, TimeUnit.SECONDS).build()
+    }
+
     fun packaged(context: Context): Boolean = RustProcessRuntime.packaged(context) && executable(context).canExecute()
 
     /** Verified Rust executable; component commands share the same Rust store as HTTP. */

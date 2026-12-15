@@ -36,8 +36,8 @@ use tokio::{
     time::timeout,
 };
 
-const MAX_FRAME: usize = 8 * 1024 * 1024;
-const MAX_REPLAY: usize = 16 * 1024 * 1024;
+const MAX_FRAME: usize = 64 * 1024 * 1024;
+const REPLAY_BUDGET: usize = 32 * 1024 * 1024;
 const MAX_SESSIONS: usize = 8;
 const MAX_PENDING: usize = 256;
 const MAX_PROMPTS: usize = 16384;
@@ -230,7 +230,8 @@ impl Stream {
         self.replay.push_back((self.next, bytes, v));
         self.next += 1;
         self.bytes += bytes;
-        while self.bytes > MAX_REPLAY || self.replay.len() > 4096 {
+        // Keep the latest pair even when large; each frame is bounded by MAX_FRAME.
+        while self.replay.len() > 4096 || (self.bytes > REPLAY_BUDGET && self.replay.len() > 2) {
             if let Some((_, size, _)) = self.replay.pop_front() { self.bytes -= size; }
         }
         Ok(())

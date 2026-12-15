@@ -24,7 +24,7 @@ use tokio::{
 };
 
 const LAUNCH_LIMIT: usize = 256 * 1024;
-const MESSAGE_LIMIT: usize = 32 * 1024 * 1024;
+const MESSAGE_LIMIT: usize = 64 * 1024 * 1024;
 const READY_ACK: &str = "AGCLIO_ACP_READY";
 
 #[derive(Clone)]

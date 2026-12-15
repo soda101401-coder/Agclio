@@ -77,7 +77,7 @@ class RustAcpSocket private constructor(
     private fun connect(launch: String) {
         val request = Request.Builder().url(host.baseUrl + "/api/local/acp/socket")
             .header(host.authHeaderName, "1").build()
-        socket = RustLocalBridge.healthClient.newWebSocket(request, object : WebSocketListener() {
+        socket = RustLocalBridge.localWsClient.newWebSocket(request, object : WebSocketListener() {
             private var initialRequest: String? = launch
 
             override fun onOpen(webSocket: WebSocket, response: Response) {

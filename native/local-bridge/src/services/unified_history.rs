@@ -132,7 +132,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(state: SharedStoreState) 
         .route("/api/conversations/get", get(get_thread))
         .route(
             "/api/conversations/upsert",
-            post(upsert_thread).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+            post(upsert_thread).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
         )
         .route("/api/conversations/handoff", post(handoff_thread))
         .route("/api/conversations/delete", post(delete_thread))

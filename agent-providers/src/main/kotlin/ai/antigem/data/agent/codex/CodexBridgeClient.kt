@@ -103,10 +103,16 @@ class CodexBridgeClient(
 
     private val directClientDelegate = lazy {
         SharedHttpClient.root.newBuilder().proxy(java.net.Proxy.NO_PROXY)
-            .retryOnConnectionFailure(false).readTimeout(150, TimeUnit.SECONDS)
-            .pingInterval(15, TimeUnit.SECONDS).build()
+            .retryOnConnectionFailure(false).readTimeout(150, TimeUnit.SECONDS).build()
     }
     private val directClient by directClientDelegate
+
+    // Keep the HTTP upgrade bounded; OkHttp handles idle reads after the handshake.
+    private val directWsClient by lazy {
+        directClient.newBuilder()
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .pingInterval(30, TimeUnit.SECONDS).build()
+    }
 
     /** Drops idle keep-alive sockets after backgrounding or network switches so the next RPC uses a fresh connection. */
     fun evictIdleConnections() {
@@ -447,10 +453,10 @@ class CodexBridgeClient(
             return@callbackFlow
         }
         val ws = if (local == null) bridge.wsClient.newWebSocket(request, listener)
-        else directClient.newWebSocket(directRequest(request, local), listener)
+        else directWsClient.newWebSocket(directRequest(request, local), listener)
         awaitClose { ws.cancel() }
         // The server's sequence/replay contract repairs overflow on reconnect.
-    }.buffer(64)
+    }.buffer(512)
 
     /** Each turn's model, effort, token use and duration (read by the bridge from the thread's record on disk). */
     suspend fun turnsMeta(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<Map<String, CodexTurnMeta>> = runCatching {

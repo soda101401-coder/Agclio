@@ -25,9 +25,9 @@ use tokio::{
     time::{timeout, timeout_at, Instant},
 };
 
-const MAX_LINE: usize = 16 * 1024 * 1024;
-const EVENT_BYTES: usize = 4 * 1024 * 1024;
-const EVENT_SEND_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_LINE: usize = 64 * 1024 * 1024;
+const EVENT_BYTES: usize = 16 * 1024 * 1024;
+const EVENT_SEND_TIMEOUT: Duration = Duration::from_secs(30);
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 fn next_generation() -> u64 {
@@ -641,7 +641,7 @@ impl Codex {
         let frame: Utf8Bytes = frame.to_string().into();
         session.event_bytes += frame.len();
         session.events.push_back((seq, frame.clone()));
-        while session.events.len() > 128 || session.event_bytes > EVENT_BYTES {
+        while session.events.len() > 512 || session.event_bytes > EVENT_BYTES {
             if let Some((_, old)) = session.events.pop_front() {
                 session.event_bytes -= old.len();
             }
@@ -669,11 +669,11 @@ impl Codex {
 pub(crate) fn protocol_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         Router::new()
             .route("/api/codex/status", get(status))
-            .route("/api/codex/rpc", post(rpc).layer(DefaultBodyLimit::max(12 * 1024 * 1024)))
+            .route("/api/codex/rpc", post(rpc).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
             .route("/api/codex/turns-meta", get(turns_meta))
             .route(
                 "/api/codex/attachment",
-                post(save_attachment).layer(DefaultBodyLimit::max(24 * 1024 * 1024)),
+                post(save_attachment).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
             )
             .route("/api/codex/requests", get(requests))
             .route("/api/codex/requests/{key}/reply", post(reply))
@@ -818,7 +818,7 @@ async fn websocket(
     let since = query
         .get("since")
         .and_then(|since| since.parse::<u64>().ok());
-    upgrade.max_message_size(1024 * 1024).on_upgrade(move |mut socket| async move {
+    upgrade.max_message_size(16 * 1024 * 1024).on_upgrade(move |mut socket| async move {
         let (mut live, frames) = {
             let session = codex.inner.lock().await;
             let live = codex.events.subscribe();
