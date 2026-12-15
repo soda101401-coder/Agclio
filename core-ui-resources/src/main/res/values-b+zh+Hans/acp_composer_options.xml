@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acp_composer_more">更多设置</string>
+    <string name="acp_composer_scope">仅对当前会话生效。</string>
+    <string name="acp_composer_unconfirmed">当前选项尚未确认。</string>
+</resources>

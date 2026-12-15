@@ -375,9 +375,25 @@ private fun routedComposerSections(
         }
     }
     val context = LocalContext.current
-    val controlGroups = remember(controls.options, controls.conversationId, context, LocalConfiguration.current.locales, viewModel) {
-        projectComposerControlGroups(context, controls.options) { option, choice ->
-            viewModel.selectChatOption(option.id, choice, controls.conversationId)
+    val provider = state.currentConv?.acpProvider?.takeUnless { state.isPaseoChat }
+    val sessionId = state.currentConv?.sessionId
+    val controlGroups = remember(controls.options, controls.conversationId, controls.modelId, provider,
+        sessionId, context, LocalConfiguration.current.locales, viewModel) {
+        if (provider == null) {
+            projectComposerControlGroups(context, controls.options) { option, choice ->
+                viewModel.selectChatOption(option.id, choice, controls.conversationId)
+            }
+        } else {
+            val id = controls.conversationId
+            val nativeSession = viewModel.acpBackend.sessions.value[id]?.transcript?.conversation?.sessionId
+            projectComposerControlGroups(controls.options, { acpControlText(context, it) }, acpSessionKey = "$id:$nativeSession") { option, choice ->
+                val current = viewModel.acpBackend.sessions.value[id]?.transcript
+                val latest = viewModel.acpBackend.controls(id)
+                if (nativeSession != null && nativeSession == current?.conversation?.sessionId &&
+                    current?.provider?.id == provider && latest != null && latest.modelId == controls.modelId && latest.options == controls.options) {
+                    viewModel.selectChatOption(option.id, choice, id)
+                }
+            }
         }
     }
     LaunchedEffect(controls.conversationId, state.showModelQuota) {

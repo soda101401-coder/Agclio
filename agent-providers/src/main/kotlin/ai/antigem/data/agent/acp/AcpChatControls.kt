@@ -7,6 +7,7 @@ import ai.antigem.data.agent.AgentContextUsage
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlType
+import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
 import kotlinx.serialization.json.*
@@ -53,10 +54,9 @@ internal fun AcpChatBackend.SessionState.mapControls(
     allowAgySandboxMode: Boolean = false,
 ): AcpChatControlMapping {
     val setup = transcript.setup
-    val options = (setup?.get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-        .filter { it.text("type") in listOf(null, "select", "boolean") }
-    val modelOptions = options.filter { it.text("type") != "boolean" &&
-        it.acpSelectEntries().any { entry -> (entry["value"] as? JsonPrimitive)?.isString == true } }
+    val options = setup?.acpConfigOptions().orEmpty()
+    val mode = setup?.modeOption()
+    val modelOptions = options.filter { it.hasAcpSelectValues() }
     // ACP orders same-category options by the agent's preferred presentation priority.
     val model = modelOptions.firstOrNull { it.text("category") == "model" }
         ?: modelOptions.firstOrNull { it.text("category") == null && it.text("id") == "model" }
@@ -75,7 +75,7 @@ internal fun AcpChatBackend.SessionState.mapControls(
             )
         } else entries.mapNotNull { (entry, group) ->
             val value = (entry["value"] as? JsonPrimitive)?.takeIf { it.isString } ?: return@mapNotNull null
-            if (!allowAgySandboxMode && transcript.provider.id == "agy" && option.isAcpModeOption() && value.content == "auto") return@mapNotNull null
+            if (!allowAgySandboxMode && transcript.provider.id == "agy" && (option === mode || option.isAcpModeOption()) && value.content == "auto") return@mapNotNull null
             AgentControlChoice(value.content, entry.text("name") ?: value.content,
                 description = entry.text("description").orEmpty(), groupLabel = group) to value
         }
@@ -110,85 +110,46 @@ internal fun AcpChatBackend.SessionState.mapControls(
         nativeModel(it.id, it.label, it.description, it.groupLabel)
     } else (legacyModels?.get("availableModels") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         .mapNotNull { item -> item.text("modelId")?.let { nativeModel(it, item.text("name"), item.text("description")) } }
-    // Categories affect presentation only. Preserve explicitly advertised semantics;
-    // normalize known ACP permission/mode aliases so frontend controls and localization stay aligned.
-    fun semanticCategory(optionId: String, category: String?): String? {
-        val normalizedCategory = category?.trim()?.lowercase()
-        val normalizedId = optionId.trim().lowercase()
-        return when (normalizedCategory) {
-            "thinking_level", "reasoning_effort", "reasoning" -> "thought_level"
-            "permission", "permissions", "permission_mode", "permissionmode",
-            "tool_approval", "approval", "approval_policy", "approvalpolicy",
-            "sandbox", "sandbox_mode", "sandboxmode" -> "permission"
-            "mode", "execution_mode", "executionmode", "agent_mode", "agentmode",
-            "session_mode", "sessionmode", "collaboration_mode" -> "mode"
-            null -> when (normalizedId) {
-                "effort", "reasoning_effort", "reasoning", "thinking", "thinking_level", "thought_level" -> "thought_level"
-                "fast", "speed", "service_tier" -> "speed"
-                "permission", "permissions", "permission_mode", "permissionmode",
-                "tool_approval", "approval", "approval_policy", "approvalpolicy",
-                "sandbox", "sandbox_mode", "sandboxmode" -> "permission"
-                "mode", LEGACY_MODE, "execution_mode", "executionmode",
-                "agent_mode", "agentmode", "session_mode", "sessionmode" -> "mode"
-                else -> null
-            }
-            else -> category
-        }
-    }
-
-    // ACP servers frequently expose permission policies (Accept Edits / Bypass / YOLO / Full Access)
-    // through session/set_mode or category="mode". Separate real permission presets from work modes.
-    fun isPermissionPolicyChoices(choices: List<AgentControlChoice>): Boolean {
-        val permissionTokens = setOf(
-            "accept-edits", "accept_edits", "acceptedits", "accept edits", "accept file edits",
-            "auto-edit", "auto_edit", "autoedit", "auto edit", "auto-edits", "auto edits",
-            "bypass", "bypasspermissions", "bypass-permissions", "bypass_permissions", "bypass permissions",
-            "dontask", "dont-ask", "dont_ask", "don't ask",
-            "full-access", "full_access", "fullaccess", "full access",
-            "danger-full-access", "danger_full_access", "danger full access",
-            "auto-review", "auto_review", "autoreview", "auto review",
-            "always-ask", "always_ask", "always ask", "request review",
-            "on-request", "on_request", "on request",
-            "workspace-write", "workspace_write", "workspace write",
-            "full-auto", "full_auto", "fullauto", "full auto",
-            "auto-approve", "auto_approve", "autoapprove", "auto approve",
-            "yolo", "yolo mode", "untrusted", "never", "default permissions", "skip permissions"
-        )
-        return choices.any { choice ->
-            choice.id.trim().lowercase() in permissionTokens ||
-                choice.label.trim().lowercase() in permissionTokens
-        }
-    }
-
+    // ACP v1: categories are placement hints, never permissions inferred from a choice name.
+    // Keep all supported session options addressable, in native order, including secondary ones.
+    val prominent = mutableSetOf<String>()
     val controls = options.filterNot { it === model }.mapNotNull { option ->
-        val id = option.text("id") ?: return@mapNotNull null
-        val choices = choices(option)
-        val rawCategory = semanticCategory(id, option.text("category"))
-        val resolvedCategory = if (option.text("category") == null && rawCategory == "mode" && isPermissionPolicyChoices(choices)) {
-            "permission"
-        } else {
-            rawCategory
+        val id = option.string("id") ?: return@mapNotNull null
+        val items = choices(option)
+        if (items.isEmpty()) return@mapNotNull null
+        val isToggle = values[id]?.values?.all { !it.isString && it.booleanOrNull != null } == true
+        val selected = selectedChoice(option)
+        val declared = option.string("category")
+        val agyThought = transcript.provider.id == "agy" &&
+            (declared == "thinking_level" || (declared == null && id == "thinking_level"))
+        val category = when {
+            isToggle -> if (declared == "speed") "speed" else null
+            option === mode -> "mode"
+            agyThought -> "thought_level"
+            else -> declared
         }
-        if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, selectedChoice(option), choices,
-            category = resolvedCategory,
-            type = if (values[id]?.values?.all { !it.isString && it.booleanOrNull != null } == true)
-                AgentControlType.TOGGLE else AgentControlType.SELECT,
-            description = option.text("description").orEmpty())
+        val eligible = when {
+            isToggle -> declared == "speed"
+            declared == "mode" -> option === mode
+            declared == "thought_level" || declared == "model_config" || declared == "speed" -> true
+            else -> agyThought
+        }
+        val quick = eligible && selected != null && category != null && prominent.add(category)
+        AgentControl(id, option.string("name")?.ifBlank { id } ?: id, selected, items,
+            category = category,
+            placement = if (quick) AgentControlPlacement.QUICK else AgentControlPlacement.MORE,
+            type = if (isToggle) AgentControlType.TOGGLE else AgentControlType.SELECT,
+            description = option.string("description").orEmpty())
     }.toMutableList()
-    if (options.none { it.isAcpModeOption() }) {
+    if (mode == null) {
         setup?.obj("modes")?.let { modes ->
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-                .mapNotNull { item -> item.text("id")?.takeUnless { !allowAgySandboxMode && transcript.provider.id == "agy" && it == "auto" }
-                    ?.let { AgentControlChoice(it, item.text("name") ?: it, description = item.text("description").orEmpty()) } }
+                .mapNotNull { item -> item.string("id")?.takeUnless { !allowAgySandboxMode && transcript.provider.id == "agy" && it == "auto" }
+                    ?.let { AgentControlChoice(it, item.string("name") ?: it, description = item.string("description").orEmpty()) } }
             if (choices.isNotEmpty()) {
-                val isPermission = isPermissionPolicyChoices(choices)
-                controls += AgentControl(
-                    LEGACY_MODE,
-                    if (isPermission) "权限" else "执行模式",
-                    modes.text("currentModeId")?.takeUnless { !allowAgySandboxMode && transcript.provider.id == "agy" && it == "auto" },
-                    choices,
-                    category = if (isPermission) "permission" else "mode"
-                )
+                val current = modes.string("currentModeId")?.takeIf { value -> choices.any { it.id == value } }
+                controls += AgentControl(LEGACY_MODE, "Mode", current, choices, category = "mode",
+                    placement = if (current != null) AgentControlPlacement.QUICK else AgentControlPlacement.MORE)
             }
         }
     }
@@ -265,15 +226,43 @@ private fun JsonObject.acpGroupedSelectEntries(): List<Pair<JsonObject, String?>
                 ?: listOf(group to null)
         }
 
-/** A declared category takes precedence over a legacy ID. */
+private fun JsonObject.acpConfigOptions(): List<JsonObject> {
+    val options = (get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    // A duplicate or reserved ID cannot be written unambiguously by selectOptionImpl.
+    val counts = options.groupingBy { it.string("id") }.eachCount()
+    return options.filter {
+        val id = it.string("id")
+        !id.isNullOrBlank() && id != LEGACY_MODE && counts[id] == 1 && it.text("type") in listOf(null, "select", "boolean")
+    }
+}
+
+private fun JsonObject.hasAcpSelectValues(): Boolean =
+    text("type") != "boolean" && acpSelectEntries().any { it.string("value") != null }
+
+/** Do not treat an unknown category, a boolean or an empty selector as the native mode. */
 internal fun JsonObject.isAcpModeOption(): Boolean =
-    text("category")?.let { it == "mode" } ?: (text("id") == "mode")
+    (text("category")?.let { it == "mode" } ?: (string("id") == "mode")) && hasAcpSelectValues()
+
+/** Display, reconnect and sandbox enforcement must all target the same selector. */
+internal fun JsonObject.modeOption(): JsonObject? {
+    val options = acpConfigOptions()
+    options.firstOrNull { it.string("category") == "mode" && it.hasAcpSelectValues() }?.let { return it }
+    options.firstOrNull { it.isAcpModeOption() }?.let { return it }
+    // Only deduplicate a vendor alias when the legacy catalog independently verifies the IDs.
+    val legacy = (obj("modes")?.get("availableModes") as? JsonArray).orEmpty()
+        .filterIsInstance<JsonObject>().mapNotNull { it.string("id") }.toSet()
+    if (legacy.isEmpty()) return null
+    return options.firstOrNull { option ->
+        option.text("category") == null && option.string("id").orEmpty() in setOf(
+            "execution_mode", "executionMode", "session_mode", "sessionMode", "agent_mode", "agentMode"
+        ) && option.hasAcpSelectValues() && option.acpSelectEntries().mapNotNull { it.string("value") }.toSet() == legacy
+    }
+}
 
 /** AGY's official auto mode requires its terminal sandbox. Do not guess an ID. */
 internal fun JsonObject.agyNonSandboxMode(): String? {
-    val config = (get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-        .firstOrNull { it.isAcpModeOption() }
-    val ids = if (config != null) config.acpSelectEntries().mapNotNull { it.text("value") }
+    val config = modeOption()
+    val ids = if (config != null) config.acpSelectEntries().mapNotNull { it.string("value") }
         else (obj("modes")?.get("availableModes") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             .mapNotNull { it.text("id") }
     return listOf("default", "").firstOrNull { it in ids }

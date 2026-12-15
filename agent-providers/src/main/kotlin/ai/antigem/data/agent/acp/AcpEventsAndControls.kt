@@ -166,7 +166,15 @@ internal fun AcpChatBackend.runControl(id: String, block: suspend (Executor, Acp
 }
 
 internal fun AcpChatBackend.setLegacyOptionImpl(id: String, model: Boolean, value: String) = runControl(id) { executor, client ->
-    val record = state(id).transcript
+    val current = state(id)
+    val record = current.transcript
+    val live = current.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY))
+    val offered = if (model) live.modelOption == null && live.controls.models.any { it.id == value }
+        else live.controls.options.any { it.id == LEGACY_MODE && it.choices.any { choice -> choice.id == value } }
+    if (!offered) {
+        controlNotice("原生配置已变化，请重新选择。")
+        return@runControl
+    }
     check(model || record.provider.id != "agy" || value != "auto" || ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)) {
         "AGY 自动模式需要终端沙箱，请在 AGY 权限设置中开启终端沙箱后再切换。"
     }

@@ -807,13 +807,9 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
     }
 }
 
-internal fun JsonObject.modeOption(): JsonObject? =
-    (get("configOptions") as? JsonArray)?.filterIsInstance<JsonObject>()
-        ?.firstOrNull { it.isAcpModeOption() }
-
 internal fun JsonObject.nativeMode(): String? {
     val config = modeOption()
-    return if (config != null) config.str("currentValue") else obj("modes")?.str("currentModeId")
+    return if (config != null) config.string("currentValue") else obj("modes")?.string("currentModeId")
 }
 
 internal suspend fun AcpChatBackend.restoreMode(client: AcpClient, record: Transcript, sessionId: String, setup: JsonObject,
@@ -825,7 +821,7 @@ internal suspend fun AcpChatBackend.restoreMode(client: AcpClient, record: Trans
     ).getOrNull()?.restoreModeId ?: return setup
     val config = setup.modeOption()
     if (config != null) {
-        val supported = config.acpSelectEntries().any { it.str("value") == preferred }
+        val supported = config.acpSelectEntries().any { it.string("value") == preferred }
         if (supported && config.str("currentValue") != preferred) {
             val configId = config.str("id") ?: return setup
             return JsonObject(setup + client.setConfigOption(sessionId, configId, JsonPrimitive(preferred)))

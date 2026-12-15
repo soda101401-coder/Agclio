@@ -177,12 +177,12 @@ internal fun ComposerModelCardPopover(
                 cornerRadius = AgclioDesign.radii.composer,
                 backdrop = true
             ) {
-                Column(
+                ComposerOptionPages(controlGroups, currentModel.id, scroll, exit == null,
                     Modifier.fillMaxWidth().heightIn(max = 520.dp)
                         .onSizeChanged { viewportHeight = it.height }
                         .verticalScroll(scroll, enabled = scroll.maxValue > 0)
                         .padding(horizontal = 10.dp, vertical = 10.dp)
-                ) {
+                ) { moreSettings ->
                     val sections = quotaSections.ifEmpty {
                         if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
                     }
@@ -245,6 +245,7 @@ internal fun ComposerModelCardPopover(
                         )
                     }
 
+                    moreSettings()
                     // Anchored bottom model row closest to the composer model pill.
                     Row(
                         Modifier.fillMaxWidth()
@@ -326,7 +327,7 @@ internal fun ComposerModelCardPopover(
 @Composable
 private fun unifiedCardTitle(group: ComposerOptionGroup, keepDistinctTitle: Boolean = false): String {
     val title = group.title.trim()
-    if (group.type == AgentControlType.READ_ONLY) return title
+    if (group.acp || group.type == AgentControlType.READ_ONLY) return title
     if (keepDistinctTitle && title.isNotBlank()) return title
     if (title.contains("·") || title.contains("下一轮") || title.startsWith("Next turn", ignoreCase = true) || title.contains("待同步")) return title
     return when (group.category) {
@@ -505,7 +506,7 @@ private fun controlLabelStyle() =
     MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 
 @Composable
-private fun ControlSelector(
+internal fun ControlSelector(
     options: List<ComposerControlOption>,
     modifier: Modifier,
     compactPermissionLabels: Boolean = false,
@@ -518,7 +519,8 @@ private fun ControlSelector(
     val confirmingLabel = stringResource(R.string.composer_confirming)
     val requestedId = options.firstOrNull { it.requested }?.id
     var localPendingId by remember { mutableStateOf<String?>(null) }
-    val pendingId = if (confirmedWrite) requestedId else localPendingId
+    val nativeOnly = options.first().nativeSnapshotOnly
+    val pendingId = if (nativeOnly) null else if (confirmedWrite) requestedId else localPendingId
     val visualId = pendingId ?: selectedId
     LaunchedEffect(optionIds, selectedId, localPendingId) {
         val local = localPendingId
@@ -539,7 +541,7 @@ private fun ControlSelector(
         val currentId = if (latestConfirmedWrite) latestRequestedId ?: latestSelectedId else latestSelectedId
         if (id == currentId) return
         val option = latestOptions.firstOrNull { it.id == id } ?: return
-        if (!latestConfirmedWrite) localPendingId = id
+        if (!latestConfirmedWrite && !nativeOnly) localPendingId = id
         option.onSelect()
     }
     if (booleanToggle) {

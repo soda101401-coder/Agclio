@@ -131,6 +131,7 @@ internal data class ComposerControlOption(
     val confirmedWrite: Boolean = false,
     val confirming: Boolean = false,
     val description: String = "",
+    val nativeSnapshotOnly: Boolean = false,
     val onSelect: () -> Unit = {},
 )
 
@@ -148,7 +149,10 @@ internal data class ComposerOptionGroup(
     val advanced: Boolean,
     val id: String = title,
     val type: AgentControlType = AgentControlType.SELECT,
-)
+    val sessionKey: String? = null,
+) {
+    val acp: Boolean get() = sessionKey != null
+}
 
 /**
  * Projects raw backend [AgentControl]s into [ComposerOptionGroup]s using one shared rule
@@ -157,6 +161,7 @@ internal data class ComposerOptionGroup(
 internal fun projectComposerControlGroups(
     controls: List<AgentControl>,
     localize: (AgentControl) -> AgentControl,
+    acpSessionKey: String? = null,
     pendingOf: (AgentControl) -> ConfirmedComposerChoice? = { null },
     onSelect: (AgentControl, String) -> Unit,
 ): List<ComposerOptionGroup> = controls.filter { it.isChatControl }.map { raw ->
@@ -164,6 +169,7 @@ internal fun projectComposerControlGroups(
     val pending = pendingOf(raw)
     ComposerOptionGroup(
         category = raw.semantic,
+        sessionKey = acpSessionKey,
         title = display.label,
         options = display.composerChoices(pending?.target, pending?.inFlight).map { choice ->
             ComposerControlOption(
@@ -172,6 +178,7 @@ internal fun projectComposerControlGroups(
                 selected = choice.id == raw.selectedId,
                 requested = pending?.target == choice.id,
                 confirmedWrite = raw.confirmedWrite,
+                nativeSnapshotOnly = acpSessionKey != null,
                 confirming = pending?.inFlight != null,
                 description = choice.description.ifBlank { display.description },
                 onSelect = { onSelect(raw, choice.id) },

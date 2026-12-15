@@ -2,6 +2,7 @@ package ai.antigem.data.agent.acp
 
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControlCategory
+import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -86,18 +87,20 @@ class AcpChatControlsTest {
         assertEquals(ai.antigem.data.agent.AgentControlType.TOGGLE, mapped.controls.options.first { it.id == "fast" }.type)
         assertEquals(ai.antigem.data.agent.AgentControlType.SELECT, mapped.controls.options.first { it.id == "effort" }.type)
         assertEquals("More reasoning", mapped.controls.options.first { it.id == "effort" }.choices.single().description)
-        assertEquals(listOf(AgentControlCategory.REASONING, AgentControlCategory.SPEED, AgentControlCategory.MODE),
+        assertEquals(listOf(AgentControlCategory.OTHER, AgentControlCategory.OTHER, AgentControlCategory.MODE),
             mapped.controls.options.map { it.semantic })
     }
 
     @Test
     fun mapsAgyThinkingLevelWithoutChangingNativeIds() {
-        val mapped = state("""
+        val initial = state("""
             {"configOptions":[
               {"id":"thinking_level","currentValue":"high","options":[{"value":"high","name":"High"}]},
               {"id":"effort-v2","category":"thinking_level","currentValue":"low","options":[{"value":"low","name":"Low"}]}
             ]}
-        """).mapControls(true)
+        """)
+        val agy = initial.copy(transcript = initial.transcript.copy(provider = AcpProvider("agy", "AGY", listOf("agy", "acp"))))
+        val mapped = agy.mapControls(true)
         assertEquals(listOf("thinking_level", "effort-v2"), mapped.controls.options.map { it.id })
         assertEquals(listOf(AgentControlCategory.REASONING, AgentControlCategory.REASONING), mapped.controls.options.map { it.semantic })
         assertEquals(JsonPrimitive("high"), mapped.values.getValue("thinking_level").getValue("high"))
@@ -378,6 +381,85 @@ class AcpChatControlsTest {
         val reconnected = active.withoutCommandCatalog()
         assertNull(reconnected.compactCommand("native"))
         assertEquals(listOf(objectOf(usage)), reconnected.updates)
+    }
+
+    @Test
+    fun mixedModesAreNotPermissionPresetsEvenWhenLabelsChangeLanguage() {
+        for (label in listOf("Never", "从不")) {
+            val mixed = state("""{"configOptions":[{"id":"mode","name":"Workflow","currentValue":"plan",
+                "options":[{"value":"n","name":"$label"},{"value":"plan","name":"Plan"}]}]}""")
+            val control = mixed.mapControls(true).controls.options.single()
+            assertEquals("Workflow", control.label)
+            assertEquals(AgentControlPlacement.MORE, control.placement)
+            assertEquals(AgentControlCategory.MODE, control.semantic)
+            assertEquals(listOf(label, "Plan"), control.choices.map { it.label })
+        }
+        val legacy = state("""{"modes":{"currentModeId":"plan","availableModes":[
+            {"id":"acceptEdits","name":"Accept edits"},{"id":"plan","name":"Plan"}]}}""")
+        assertEquals(AgentControlCategory.MODE, legacy.mapControls(true).controls.options.single().semantic)
+    }
+
+    @Test
+    fun booleanAndVendorOptionsDoNotImplyReasoningOrPermission() {
+        val result = state("""{"configOptions":[
+            {"id":"thinking","type":"boolean","category":"thought_level","currentValue":true},
+            {"id":"sandbox_mode","type":"select","currentValue":"a","options":[{"value":"a"}]},
+            {"id":"permission","category":"_vendor","name":"Scope","currentValue":"unknown","options":[{"value":"all"}]},
+            {"id":"effort","currentValue":"budget","options":[{"value":"budget"}]},
+            {"id":"hidden","type":"slider","currentValue":"2","options":[{"value":"2"}]},
+            {"id":"collision","type":"boolean","currentValue":false},
+            {"id":"collision","type":"select","options":[{"value":"true"}]},
+            {"id":"session/set_mode","type":"boolean","currentValue":true}
+        ]}""").mapControls(true)
+        assertEquals(4, result.controls.options.size)
+        assertEquals(setOf(AgentControlPlacement.MORE), result.controls.options.map { it.placement }.toSet())
+        assertEquals(AgentControlCategory.OTHER, result.controls.options.first().semantic)
+        assertEquals(JsonPrimitive(true), result.values.getValue("thinking").getValue("true"))
+        assertNull(result.controls.options.single { it.id == "permission" }.selectedId)
+        assertNull(result.values["hidden"])
+        assertNull(result.values["collision"])
+        assertNull(result.values[LEGACY_MODE])
+    }
+
+    @Test
+    fun preserveNativeTiersAndReplaceTheCatalogOnModelChange() {
+        val before = state("""{"configOptions":[
+            {"id":"engine","category":"model","currentValue":"one","options":[{"value":"one"}]},
+            {"id":"level","category":"thought_level","currentValue":"max",
+             "options":[{"value":"default"},{"value":"xhigh"},{"value":"max"}]},
+            {"id":"second","category":"thought_level","currentValue":"auto","options":[{"value":"auto"}]},
+            {"id":"speed","category":"speed","type":"boolean","currentValue":false}]}""")
+        val mapped = before.mapControls(true)
+        val first = mapped.controls.options.first()
+        assertEquals(AgentControlPlacement.QUICK, first.placement)
+        assertEquals(listOf("default", "xhigh", "max"), first.composerChoices().map { it.id })
+        assertEquals("max", first.selectedId)
+        assertEquals(AgentControlPlacement.MORE, mapped.controls.options[1].placement)
+        assertEquals(AgentControlPlacement.QUICK, mapped.controls.options.last().placement)
+        val replacement = objectOf("""{"configOptions":[
+            {"id":"engine","category":"model","currentValue":"two","options":[{"value":"two"}]}]}""")
+        val after = before.copy(transcript = before.transcript.copy(setup = replacement)).mapControls(true)
+        assertEquals("two", after.controls.modelId)
+        assertEquals(emptyList<String>(), after.controls.options.map { it.id })
+        assertNull(after.values["level"])
+    }
+
+    @Test
+    fun onlyAUsableModeSupersedesLegacyDisplayAndRestore() {
+        val old = """"modes":{"currentModeId":"plan","availableModes":[{"id":"plan"},{"id":"build"}]}"""
+        for (option in listOf(
+            """{"id":"mode","type":"select","options":[]}""",
+            """{"id":"mode","type":"slider","options":[{"value":"build"}]}""",
+            """{"id":"mode","category":"mode","options":[{"value":true}]}"""
+        )) {
+            val session = state("""{$old,"configOptions":[$option]}""")
+            assertEquals(LEGACY_MODE, session.mapControls(true).controls.options.single().id)
+            assertEquals("plan", session.transcript.setup!!.nativeMode())
+        }
+        val session = state("""{$old,"configOptions":[{"id":"execution_mode","currentValue":"build",
+            "options":[{"value":"build"},{"value":"plan"}]}]}""")
+        assertEquals("execution_mode", session.mapControls(true).controls.options.single().id)
+        assertEquals("build", session.transcript.setup!!.nativeMode())
     }
 
     private fun state(setup: String, updates: List<String> = emptyList()) = AcpChatBackend.SessionState(

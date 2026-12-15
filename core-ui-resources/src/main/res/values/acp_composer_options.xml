@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acp_composer_more">More settings</string>
+    <string name="acp_composer_scope">Only affects this session.</string>
+    <string name="acp_composer_unconfirmed">Current selection not confirmed.</string>
+</resources>

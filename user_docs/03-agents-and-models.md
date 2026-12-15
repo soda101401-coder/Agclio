@@ -107,6 +107,10 @@ Each agent authenticates separately:
 
 ---
 
+### ACP session options
+
+Open the model panel above the keyboard. **More settings** appears when the current Agent offers additional session options. Changes use the Agent's native values, not global permission defaults. A missing selection means the Agent has not confirmed a matching value.
+
 ## 🛡️ 6. Permission Modes & Approvals
 
 AI agents need to run terminal commands, create files, and inspect code. To protect your phone, Agclio provides comprehensive security policies and interactive approval cards:
