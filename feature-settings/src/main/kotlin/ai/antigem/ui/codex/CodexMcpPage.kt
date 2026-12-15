@@ -25,6 +25,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,6 +101,7 @@ private fun stringsOf(o: kotlinx.serialization.json.JsonObject?, key: String): M
 @Composable
 fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
@@ -135,58 +138,58 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
     val androidPreset = bridge.instance.androidAutomationPreset()
     val presets = listOf(
-        CodexMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
+        CodexMcpPreset(stringResource(R.string.settings_section_terminal_title), stringResource(R.string.codex_mcp_page_terminal_desc), DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
         CodexMcpPreset("Android", stringResource(if (androidPreset == null) R.string.phone_preset_unavailable
             else R.string.phone_preset_summary), DsRoundedIcons.Device,
             androidPreset?.let { McpDraft(name = it.name, url = it.url, headers = lines(it.headers)) }),
-        CodexMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
-        CodexMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", DsRoundedIcons.Palette,
+        CodexMcpPreset(stringResource(R.string.settings_section_themes_title), stringResource(R.string.codex_mcp_page_themes_desc), DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
+        CodexMcpPreset("Stitch", stringResource(R.string.codex_mcp_page_stitch_desc), DsRoundedIcons.Palette,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
     )
 
     SettingsPageBody {
-        val targetLabel = if (threadId != null && !remote) backend.nativeRuntimeId(threadId) ?: "会话所属环境" else target
+        val targetLabel = if (threadId != null && !remote) backend.nativeRuntimeId(threadId) ?: stringResource(R.string.codex_mcp_page_session_env) else target
         AgentMcpHeader(
             count = servers.size,
-            subtitle = if (threadId != null) "会话所属 CLI · $targetLabel" else "当前设置环境 · $targetLabel",
+            subtitle = if (threadId != null) stringResource(R.string.codex_mcp_page_session_cli, targetLabel) else stringResource(R.string.codex_mcp_page_settings_env, targetLabel),
         ) { draft = McpDraft() }
         DsGroupedCard {
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
             when {
-                servers.isEmpty() && loading -> DsLoadingRow(label = "正在加载 MCP 服务器…", modifier = Modifier.padding(SettingsDesign.PageGutter))
-                servers.isEmpty() && error == null -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = "暂无 MCP 服务器")
+                servers.isEmpty() && loading -> DsLoadingRow(label = stringResource(R.string.codex_mcp_page_loading), modifier = Modifier.padding(SettingsDesign.PageGutter))
+                servers.isEmpty() && error == null -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.codex_mcp_page_empty))
             }
             servers.forEachIndexed { i, srv ->
                 if (i > 0) DsHairlineDivider()
                 val (label, color) = when (srv.status) {
-                    "connected" -> (if (srv.toolCount > 0) "已连接 · ${srv.toolCount} 个工具" else "已连接") to AppColors.success
-                    "failed" -> "失败" to MaterialTheme.colorScheme.error
-                    "disabled" -> "已停用" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                    "authenticationRequired" -> "需要登录" to ai.antigem.theme.AppColors.warning
-                    "starting" -> "连接中…" to ai.antigem.theme.AppColors.warning
-                    "notStarted" -> "未启动" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                    "cancelled" -> "已取消" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                    null -> "连接状态未知" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    "connected" -> (if (srv.toolCount > 0) pluralStringResource(R.plurals.codex_mcp_page_connected_tools, srv.toolCount, srv.toolCount) else stringResource(R.string.ordinary_mcp_status_connected)) to AppColors.success
+                    "failed" -> stringResource(R.string.ordinary_mcp_status_failed) to MaterialTheme.colorScheme.error
+                    "disabled" -> stringResource(R.string.ordinary_mcp_status_disabled) to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    "authenticationRequired" -> stringResource(R.string.codex_mcp_page_login_required) to ai.antigem.theme.AppColors.warning
+                    "starting" -> stringResource(R.string.codex_mcp_page_connecting) to ai.antigem.theme.AppColors.warning
+                    "notStarted" -> stringResource(R.string.codex_mcp_page_not_started) to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    "cancelled" -> stringResource(R.string.codex_mcp_page_cancelled) to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    null -> stringResource(R.string.codex_mcp_page_connection_unknown) to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                     else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 }
                 val c = srv.config
                 val authLabel = when (srv.authStatus) {
-                    "notLoggedIn" -> "未授权"
+                    "notLoggedIn" -> stringResource(R.string.codex_mcp_page_not_authorized)
                     "oAuth" -> "OAuth"
-                    "bearerToken" -> "令牌认证"
-                    "unsupported" -> "不支持认证"
-                    else -> "认证状态未知"
+                    "bearerToken" -> stringResource(R.string.codex_mcp_page_token_auth)
+                    "unsupported" -> stringResource(R.string.codex_mcp_page_auth_unsupported)
+                    else -> stringResource(R.string.codex_mcp_page_auth_unknown)
                 }
                 DsSettingsRow(
                     title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) },
-                    subtitle = listOfNotNull(label, authLabel, srv.pluginId?.let { "插件：$it" },
-                        "原生服务".takeIf { !srv.configurable && srv.pluginId == null }).joinToString(" · "),
+                    subtitle = listOfNotNull(label, authLabel, srv.pluginId?.let { stringResource(R.string.codex_mcp_page_plugin, it) },
+                        stringResource(R.string.codex_mcp_page_native).takeIf { !srv.configurable && srv.pluginId == null }).joinToString(" · "),
                     trailing = { if (srv.configurable) {
                         var menuOpen by remember(srv.name) { mutableStateOf(false) }
                         Box {
                             DsIconButton(
                                 icon = DsRoundedIcons.More,
-                                label = "更多操作",
+                                label = stringResource(R.string.codex_mcp_page_actions),
                                 onClick = { menuOpen = true }
                             )
                             DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }, fitContent = true) {
@@ -224,17 +227,17 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                 )
                 if ((!c.str("url").isNullOrBlank() || !srv.httpOrigin.isNullOrBlank()) &&
                     (srv.authStatus == "notLoggedIn" || srv.status == "authenticationRequired")) {
-                    DsSettingsRow(title = "授权", trailingText = "打开浏览器", showChevron = true, onClick = {
+                    DsSettingsRow(title = stringResource(R.string.codex_mcp_page_authorize), trailingText = stringResource(R.string.codex_mcp_page_open_browser), showChevron = true, onClick = {
                             scope.launch {
                                 backend.startMcpOAuth(srv.name, threadId = threadId, expectedTarget = target).onSuccess { url ->
                                     runCatching {
                                         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                                             android.net.Uri.parse(url)))
                                     }.onFailure {
-                                        AppToastHelper.showToast("无法打开授权页面", ChatToastType.ERROR)
+                                        AppToastHelper.showToast(resources.getString(R.string.codex_mcp_page_oauth_page_failed), ChatToastType.ERROR)
                                     }
                                 }.onFailure {
-                                    AppToastHelper.showToast("无法启动 MCP 授权", ChatToastType.ERROR)
+                                    AppToastHelper.showToast(resources.getString(R.string.codex_mcp_page_oauth_start_failed), ChatToastType.ERROR)
                                 }
                             }
                     })
@@ -256,8 +259,8 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
 
     pendingRemoveName?.let { name ->
         DsConfirmDialog(
-            title = "移除 MCP 服务「$name」？",
-            message = "移除后 Codex 将不再连接该 MCP 服务。",
+            title = stringResource(R.string.codex_mcp_page_remove_title, name),
+            message = stringResource(R.string.codex_mcp_page_remove_body),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -266,8 +269,8 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                 pendingRemoveName = null
                 scope.launch {
                     backend.removeMcp(name, expectedTarget = target, threadId = threadId)
-                        .onSuccess { AppToastHelper.showToast("$name 已移除", ChatToastType.SUCCESS) }
-                        .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
+                        .onSuccess { AppToastHelper.showToast(resources.getString(R.string.codex_mcp_page_removed, name), ChatToastType.SUCCESS) }
+                        .onFailure { AppToastHelper.showToast(resources.getString(R.string.codex_mcp_page_remove_failed, it.message.toString()), ChatToastType.ERROR) }
                     reload()
                 }
             }
@@ -279,10 +282,10 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                 val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), expectedTarget = target, threadId = threadId, enabled = saved.disabled?.not(), editing = !saved.isNew)
                 else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), expectedTarget = target, threadId = threadId, enabled = saved.disabled?.not(), editing = !saved.isNew)
                 r.onSuccess {
-                    AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
+                    AppToastHelper.showToast(resources.getString(R.string.codex_mcp_page_saved, saved.name.trim()), ChatToastType.SUCCESS)
                     draft = null
                     reload()
-                }.onFailure { AppToastHelper.showToast("无法保存：${it.message}", ChatToastType.ERROR) }
+                }.onFailure { AppToastHelper.showToast(resources.getString(R.string.codex_mcp_page_save_failed, it.message.toString()), ChatToastType.ERROR) }
                 done()
             }
         }

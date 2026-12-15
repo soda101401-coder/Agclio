@@ -1,6 +1,7 @@
 package ai.antigem.ui.codex
 import ai.antigem.ui.settings.SettingsPageBody
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
@@ -17,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -24,6 +27,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     var status by remember { mutableStateOf<CodexChatBackend.NativeRemoteStatus?>(null) }
     var devices by remember { mutableStateOf<List<CodexChatBackend.NativeRemoteClient>?>(null) }
     var pairing by remember { mutableStateOf<CodexChatBackend.NativeRemotePairing?>(null) }
@@ -46,14 +50,14 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
             if (next.status == "connected" && !id.isNullOrBlank()) {
                 backend.nativeRemoteClients(id).onSuccess { devices = it }.onFailure {
                     devices = null
-                    notice = it.message ?: "无法读取设备列表"
+                    notice = it.message ?: resources.getString(R.string.codex_remote_control_load_failed)
                 }
             }
         }.onFailure {
             status = null
             pairing = null
             devices = null
-            notice = it.message ?: "当前版本或服务不支持官方远程控制"
+            notice = it.message ?: resources.getString(R.string.codex_remote_control_unsupported)
         }
     }
     fun operation(block: suspend () -> Unit) {
@@ -80,21 +84,21 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
 
     SettingsPageBody {
         SettingsSection(
-            footer = "允许通过 OpenAI 官方服务访问当前连接的 Codex 主机。与 Paseo 和云端任务相互独立。"
+            footer = stringResource(R.string.codex_remote_control_footer)
         ) {
             SettingsContentCard {
                 status?.let {
                     Text(when (it.status) {
-                        "disabled" -> "已关闭"
-                        "connecting" -> "连接中"
-                        "connected" -> "已连接"
-                        "errored" -> "连接错误"
+                        "disabled" -> stringResource(R.string.codex_remote_control_disabled)
+                        "connecting" -> stringResource(R.string.codex_remote_control_connecting)
+                        "connected" -> stringResource(R.string.codex_remote_control_connected)
+                        "errored" -> stringResource(R.string.codex_remote_control_error)
                         else -> it.status
                     }, style = AgclioDesign.typography.rowTitle)
                     if (it.serverName.isNotBlank()) Text(it.serverName, style = AgclioDesign.typography.rowSubtitle)
                     if (it.status in setOf("disabled", "connecting", "connected", "errored")) {
                         val enable = it.status == "disabled"
-                        DsButton(text = if (enable) "启用" else "关闭远程控制", kind = DsButtonKind.SECONDARY,
+                        DsButton(text = if (enable) stringResource(R.string.agclio_codex_settings_enable) else stringResource(R.string.codex_remote_control_disable), kind = DsButtonKind.SECONDARY,
                             enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { enableConfirmation = enable })
                     }
                 }
@@ -103,15 +107,15 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
         }
         if (status?.status == "connected" && !status?.environmentId.isNullOrBlank()) {
             SettingsSection(
-                footer = "仅在受信任设备上输入配对码。配对码不会保存到应用配置。"
+                footer = stringResource(R.string.codex_remote_control_pairing_footer)
             ) {
             SettingsContentCard {
-                Text("配对新设备", style = AgclioDesign.typography.rowTitle)
+                Text(stringResource(R.string.codex_remote_control_pair_device), style = AgclioDesign.typography.rowTitle)
                 pairing?.let { active ->
                     if (active.expiresAt > now) {
                         SelectionContainer { Text(active.manualCode, style = MaterialTheme.typography.titleLarge) }
-                        Text("剩余 ${(active.expiresAt - now).coerceAtLeast(0)} 秒", style = AgclioDesign.typography.rowSubtitle)
-                        DsButton(text = "检查配对结果", kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy,
+                        Text(stringResource(R.string.codex_remote_control_seconds_left, (active.expiresAt - now).coerceAtLeast(0)), style = AgclioDesign.typography.rowSubtitle)
+                        DsButton(text = stringResource(R.string.codex_remote_control_check_pairing), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy,
                             onClick = { operation {
                                 backend.nativeRemotePairingClaimed(active).onSuccess { claimed ->
                                     if (claimed) {
@@ -119,30 +123,30 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                                         refresh()
                                         if (notice == null) {
                                             noticeTone = DsStatusTone.SUCCESS
-                                            notice = "配对成功"
+                                            notice = resources.getString(R.string.codex_remote_control_paired)
                                         }
                                     } else {
                                         noticeTone = DsStatusTone.NEUTRAL
-                                        notice = "尚未完成配对"
+                                        notice = resources.getString(R.string.codex_remote_control_pairing_pending)
                                     }
-                                }.onFailure { notice = "无法检查配对结果，请刷新后重试。" }
+                                }.onFailure { notice = resources.getString(R.string.codex_remote_control_check_pairing_failed) }
                             } })
                     }
                 }
-                DsButton(text = "生成短时配对码", kind = DsButtonKind.PRIMARY, enabled = !busy && pairing == null,
+                DsButton(text = stringResource(R.string.codex_remote_control_generate_code), kind = DsButtonKind.PRIMARY, enabled = !busy && pairing == null,
                     modifier = Modifier.fillMaxWidth(), onClick = { operation {
                         backend.nativeRemotePairing().onSuccess {
                             now = System.currentTimeMillis() / 1000
                             pairing = it
-                        }.onFailure { notice = "无法生成配对码，请确认登录和连接状态。" }
+                        }.onFailure { notice = resources.getString(R.string.codex_remote_control_code_failed) }
                     } })
             }
             }
             SettingsContentCard {
-                Text("授权设备", style = AgclioDesign.typography.rowTitle)
-                if (busy && devices == null) DsLoadingRow(label = "正在读取设备…")
-                if (!busy && devices?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Device, title = "暂无授权设备", kind = DsEmptyStateKind.INLINE)
-                if (!busy && devices == null) DsHintBanner(text = "设备列表未加载")
+                Text(stringResource(R.string.codex_remote_control_devices), style = AgclioDesign.typography.rowTitle)
+                if (busy && devices == null) DsLoadingRow(label = stringResource(R.string.codex_remote_control_loading))
+                if (!busy && devices?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Device, title = stringResource(R.string.codex_remote_control_empty), kind = DsEmptyStateKind.INLINE)
+                if (!busy && devices == null) DsHintBanner(text = stringResource(R.string.codex_remote_control_not_loaded))
                 devices.orEmpty().forEach { device ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -150,7 +154,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                             Text(listOfNotNull(device.device, device.platform).joinToString(" · "),
                                 style = AgclioDesign.typography.rowSubtitle)
                         }
-                        DsButton(text = "撤销", kind = DsButtonKind.SECONDARY, enabled = !busy,
+                        DsButton(text = stringResource(R.string.codex_remote_control_revoke), kind = DsButtonKind.SECONDARY, enabled = !busy,
                             onClick = { revokeConfirmation = device })
                     }
                 }
@@ -158,30 +162,30 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
         }
     }
     enableConfirmation?.let { enable ->
-        DsConfirmDialog(title = if (enable) "启用官方远程控制" else "关闭官方远程控制",
-            message = if (enable) "开启后可以通过官方服务配对并授权其他设备访问当前 Codex 主机。"
-                else "关闭当前主机的远程控制连接，不会删除聊天记录。",
-            confirmLabel = if (enable) "启用" else "关闭", dismissLabel = "取消",
+        DsConfirmDialog(title = if (enable) stringResource(R.string.codex_remote_control_enable_title) else stringResource(R.string.codex_remote_control_disable_title),
+            message = if (enable) stringResource(R.string.codex_remote_control_enable_confirm)
+                else stringResource(R.string.codex_remote_control_disable_confirm),
+            confirmLabel = if (enable) stringResource(R.string.agclio_codex_settings_enable) else stringResource(R.string.codex_remote_control_disable_action), dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = !busy, onDismiss = { enableConfirmation = null }, onConfirm = {
                 enableConfirmation = null
                 operation {
                     pairing = null
                     devices = null
                     backend.setNativeRemoteEnabled(enable).onSuccess { status = it; refresh() }
-                        .onFailure { notice = it.message ?: "操作失败，请刷新确认状态" }
+                        .onFailure { notice = it.message ?: resources.getString(R.string.codex_remote_control_update_failed) }
                 }
             })
     }
     revokeConfirmation?.let { device ->
         val id = status?.environmentId
-        DsConfirmDialog(title = "撤销设备授权", message = device.name,
-            confirmLabel = "撤销", dismissLabel = "取消", destructive = true,
+        DsConfirmDialog(title = stringResource(R.string.codex_remote_control_revoke_title), message = device.name,
+            confirmLabel = stringResource(R.string.codex_remote_control_revoke), dismissLabel = stringResource(R.string.accounts_ui_cancel), destructive = true,
             confirmEnabled = !busy && !id.isNullOrBlank(), onDismiss = { revokeConfirmation = null },
             onConfirm = {
                 revokeConfirmation = null
                 if (id != null) operation {
                     backend.revokeNativeRemoteClient(id, device.id).onSuccess { refresh() }
-                        .onFailure { notice = it.message ?: "撤销失败，请刷新确认状态" }
+                        .onFailure { notice = it.message ?: resources.getString(R.string.codex_remote_control_revoke_failed) }
                 }
             })
     }
