@@ -2,6 +2,7 @@ package ai.antigem.data.git
 
 import ai.antigem.core.resources.R
 
+import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import android.content.Context
 import kotlinx.coroutines.CancellationException
@@ -61,16 +62,25 @@ object WorkspaceGitRepository {
             !trimmed.endsWith(".lock")
     }
 
-    suspend fun inspect(context: Context, workspacePath: String): Result<GitRepoSnapshot> = runCatching {
-        val runtime = RuntimeEnvironments.current(context)
+    suspend fun inspect(context: Context, workspacePath: String): Result<GitRepoSnapshot> =
+        inspect(context, workspacePath, RuntimeEnvironments.current(context))
+
+    /** Keep every read in the same runtime; Git previews can run before the tab is selected. */
+    suspend fun inspect(context: Context, workspacePath: String, runtime: RuntimeEnvironment): Result<GitRepoSnapshot> = runCatching {
+        suspend fun read(subcommand: List<String>, workingDir: String) =
+            runtime.executeArgv(
+                listOf("git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null") + subcommand,
+                timeoutSeconds = 15,
+                workingDir = workingDir,
+            )
         val dir = RuntimeEnvironments.projectPathForRuntime(context, runtime, workspacePath)
             .takeIf { it.isNotBlank() } ?: error(context.getString(R.string.agclio_git_workbench_path_missing))
-        val topRes = runtime.executeArgv(listOf("git", "rev-parse", "--show-toplevel"), timeoutSeconds = 15, workingDir = dir)
+        val topRes = read(listOf("rev-parse", "--show-toplevel"), dir)
         if (topRes.exitCode != 0 || topRes.output.isBlank()) {
             error(context.getString(R.string.agclio_git_workbench_not_repo))
         }
         val repoRoot = topRes.output.lineSequence().firstOrNull()?.trim().orEmpty()
-        val statusRes = runtime.executeArgv(listOf("git", "status", "--porcelain=v1", "-b"), timeoutSeconds = 15, workingDir = repoRoot)
+        val statusRes = read(listOf("status", "--porcelain=v1", "-b"), repoRoot)
         if (statusRes.exitCode != 0) error(statusRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_status_failed) })
 
         val numstat = mutableMapOf<String, Pair<Int, Int>>()
@@ -85,9 +95,9 @@ object WorkspaceGitRepository {
                 numstat[p] = if (prev == null) add to del else (prev.first + add) to (prev.second + del)
             }
         }
-        runtime.executeArgv(listOf("git", "diff", "--numstat"), timeoutSeconds = 15, workingDir = repoRoot)
+        read(listOf("diff", "--no-ext-diff", "--no-textconv", "--numstat"), repoRoot)
             .takeIf { it.exitCode == 0 }?.let { mergeNumstat(it.output) }
-        runtime.executeArgv(listOf("git", "diff", "--cached", "--numstat"), timeoutSeconds = 15, workingDir = repoRoot)
+        read(listOf("diff", "--cached", "--no-ext-diff", "--no-textconv", "--numstat"), repoRoot)
             .takeIf { it.exitCode == 0 }?.let { mergeNumstat(it.output) }
 
         val lines = statusRes.output.lines().filter { it.isNotBlank() }
@@ -128,7 +138,7 @@ object WorkspaceGitRepository {
             )
         }
 
-        val wtRes = runtime.executeArgv(listOf("git", "worktree", "list", "--porcelain"), timeoutSeconds = 15, workingDir = repoRoot)
+        val wtRes = read(listOf("worktree", "list", "--porcelain"), repoRoot)
         val worktrees = if (wtRes.exitCode == 0) parseWorktrees(wtRes.output, repoRoot) else emptyList()
 
         GitRepoSnapshot(

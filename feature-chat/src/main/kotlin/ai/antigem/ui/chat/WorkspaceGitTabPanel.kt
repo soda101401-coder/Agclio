@@ -3,6 +3,8 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.data.git.WorkspaceGitRepository
+import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsActionPair
@@ -33,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,31 +44,59 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The runtime instance is a binding epoch, not just a distro ID shared by different executors. */
+internal class WorkspaceGitPreviewKey(val runtimeBinding: Any, val path: String) {
+    override fun equals(other: Any?): Boolean =
+        other is WorkspaceGitPreviewKey && runtimeBinding === other.runtimeBinding && path == other.path
+
+    override fun hashCode(): Int = 31 * System.identityHashCode(runtimeBinding) + path.hashCode()
+}
+
+/** Only the current open popover owns one preview. Closed or replaced targets cannot seed a new view. */
+@Composable
+internal fun rememberWorkspaceGitPreview(
+    workspacePath: String,
+    expanded: Boolean,
+    delayMs: Long,
+    isGitTabSelected: () -> Boolean,
+): Result<GitRepoSnapshot>? {
+    val context = LocalContext.current
+    val runtimeFlow = remember(context) { RuntimeEnvironments.observeCurrent(context) }
+    val runtime by runtimeFlow.collectAsStateWithLifecycle<RuntimeEnvironment?>(initialValue = null)
+    val key = runtime?.let { WorkspaceGitPreviewKey(it, workspacePath) }
+    var result by remember(expanded, key) { mutableStateOf<Result<GitRepoSnapshot>?>(null) }
+    LaunchedEffect(expanded, key) {
+        val boundRuntime = runtime ?: return@LaunchedEffect
+        if (!expanded || key == null) return@LaunchedEffect
+        // Let the initial panel motion settle unless the user already opened the Git tab.
+        if (delayMs > 0) {
+            withTimeoutOrNull(delayMs) { snapshotFlow(isGitTabSelected).first { it } }
+        }
+        val snapshot = WorkspaceGitRepository.inspect(context, key.path, boundRuntime)
+        currentCoroutineContext().ensureActive()
+        result = snapshot
+    }
+    return result
+}
 
 /**
  * Compact inline Git & Worktree tab inside the 3-segment workspace popover (`项目 | Git | 环境`).
  */
 @Composable
 internal fun WorkspaceGitTabPanel(
-    workspacePath: String,
+    preview: Result<GitRepoSnapshot>?,
     onSelectWorktree: (path: String, name: String) -> Unit,
     onOpenWorkbench: (openWorktrees: Boolean) -> Unit,
 ) {
-    val context = LocalContext.current
-    var snapshot by remember(workspacePath) { mutableStateOf<GitRepoSnapshot?>(null) }
-    var loading by remember(workspacePath) { mutableStateOf(true) }
-    var error by remember(workspacePath) { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(workspacePath) {
-        loading = true
-        error = null
-        WorkspaceGitRepository.inspect(context, workspacePath)
-            .onSuccess { snapshot = it }
-            .onFailure {
-                snapshot = null
-                error = it.message ?: context.getString(R.string.workspace_tab_git_not_repo)
-            }
-        loading = false
+    val snapshot = preview?.getOrNull()
+    val error = preview?.exceptionOrNull()?.let {
+        it.message ?: stringResource(R.string.workspace_tab_git_not_repo)
     }
 
     Column(
@@ -76,14 +107,14 @@ internal fun WorkspaceGitTabPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {
-            loading -> DsLoadingRow(stringResource(R.string.workspace_tab_git_loading))
+            preview == null -> DsLoadingRow(stringResource(R.string.workspace_tab_git_loading))
             error != null -> DsEmptyState(
                 icon = DsRoundedIcons.Code,
                 title = error.orEmpty(),
                 kind = DsEmptyStateKind.INLINE,
             )
             snapshot != null -> {
-                val snap = snapshot!!
+                val snap = snapshot
                 val changeCount = snap.changes.size
                 val changes = if (changeCount > 0) stringResource(R.string.workspace_tab_git_changes, changeCount)
                     else stringResource(R.string.workspace_tab_git_clean)

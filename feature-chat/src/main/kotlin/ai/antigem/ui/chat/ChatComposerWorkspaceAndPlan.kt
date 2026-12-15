@@ -172,6 +172,14 @@ internal fun ChatComposerWorkspaceControl(
     val capsulePressed = dotPressed || namePressed
     val isDark = ai.antigem.theme.isAppInDarkTheme()
     val reducedMotion = AgclioDesign.reducedMotion
+    val gitPreview = if (showGitTab) {
+        rememberWorkspaceGitPreview(
+            workspacePath = activeLocalWorkspacePath.orEmpty(),
+            expanded = workspaceExpanded,
+            delayMs = AppMotion.Durations.resolve(240, reducedMotion).toLong(),
+            isGitTabSelected = { activeTab == WorkspacePopoverTab.GIT },
+        )
+    } else null
     val capsuleOverlayAlphaState = animateFloatAsState(
         targetValue = if (capsulePressed) AppMotion.Press.CAPSULE_HIGHLIGHT_ALPHA else 0f,
         animationSpec = AppMotion.standardTween(
@@ -327,7 +335,7 @@ internal fun ChatComposerWorkspaceControl(
                                             WorkspacePopoverTab.GIT -> {
                                                 val gitPath = activeLocalWorkspacePath.orEmpty()
                                                 WorkspaceGitTabPanel(
-                                                    workspacePath = gitPath,
+                                                    preview = gitPreview,
                                                     onSelectWorktree = { path, name ->
                                                         onExpandedChange(false)
                                                         onSelectWorktree?.invoke(path, name)
