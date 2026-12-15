@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="codex_native_extras_open_web_console">打开 Codex Web 控制台</string>
+    <string name="codex_native_extras_open_web_console_subtitle">前往 chatgpt.com/codex 查看云端与远程任务</string>
+    <string name="codex_native_extras_cli_quick_actions">原生 CLI 快捷入口</string>
+    <string name="codex_native_extras_run_review_title">在终端运行 codex review</string>
+    <string name="codex_native_extras_run_review_subtitle">先打开一个本地项目</string>
+    <string name="codex_native_extras_review_session_title">Codex Review</string>
+    <string name="codex_native_extras_review_confirm">在 %1$s 运行 codex review --uncommitted？未提交的变更可能会发送给当前 Codex 模型。</string>
+</resources>

@@ -7,7 +7,10 @@ import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.acp.AcpInstallState
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
+import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.navigation.AppRoute
+import ai.antigem.navigation.LocalAppNavigator
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.AcpAgentIcon
@@ -78,6 +81,7 @@ internal fun AcpProviderDetailPage(
     onDelete: (AcpProvider) -> Unit,
 ) {
     val context = LocalContext.current
+    val navigator = LocalAppNavigator.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val busy = installState?.running == true
@@ -117,6 +121,25 @@ internal fun AcpProviderDetailPage(
             .firstNotNullOfOrNull { it.transcript.initialization }
     }
     val capabilitySummary = formatAcpCapabilitiesSummary(init)
+    val nativeInteractiveCmd = remember(provider.id, provider.registryId, provider.command) {
+        acpNativeInteractiveCommand(provider)
+    }
+    val nativeDiagnosticCmd = nativeInteractiveCmd + " --version"
+    val showNativeCliTools = nativeInteractiveCmd.isNotBlank() &&
+        !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+    val activeWorkdir = currentRuntime.projectsPath.takeIf { it.startsWith("/") } ?: currentRuntime.homePath
+
+    fun launchNativeTerminal(command: String, title: String) {
+        if (busy || command.isBlank() || ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
+            ai.antigem.data.local.RuntimeEnvironments.current(context).id != currentRuntime.id) return
+        LocalTerminalManager.createNewSession(
+            context = context.applicationContext,
+            workingDir = activeWorkdir,
+            initialCommand = command,
+            sessionTitle = title,
+        )
+        navigator.navigateTo(AppRoute.Terminal)
+    }
 
     SettingsSubPage(
         title = provider.name,
@@ -265,6 +288,47 @@ internal fun AcpProviderDetailPage(
             )
         }
 
+        if (showNativeCliTools) {
+            DsSectionHeader(stringResource(R.string.agclio_acp_native_tools_section))
+            val nativeToolRows = listOf(
+                AcpDetailRowItem(
+                    title = stringResource(R.string.agclio_acp_native_tools_open_tui),
+                    subtitle = stringResource(R.string.agclio_acp_native_tools_open_tui_subtitle, nativeInteractiveCmd, activeWorkdir),
+                    icon = DsRoundedIcons.Terminal,
+                    enabled = !busy,
+                    onClick = {
+                        launchNativeTerminal(
+                            command = nativeInteractiveCmd,
+                            title = context.getString(R.string.agclio_acp_native_tools_session_tui, provider.name),
+                        )
+                    },
+                ),
+                AcpDetailRowItem(
+                    title = stringResource(R.string.agclio_acp_native_tools_run_diagnostic),
+                    subtitle = stringResource(R.string.agclio_acp_native_tools_run_diagnostic_subtitle, nativeDiagnosticCmd, activeWorkdir),
+                    icon = DsRoundedIcons.Command,
+                    enabled = !busy && nativeDiagnosticCmd.isNotBlank(),
+                    onClick = {
+                        launchNativeTerminal(
+                            command = nativeDiagnosticCmd,
+                            title = context.getString(R.string.agclio_acp_native_tools_session_diagnostic, provider.name),
+                        )
+                    },
+                ),
+            )
+            DsSettingsGroup(nativeToolRows.size) { idx ->
+                val row = nativeToolRows[idx]
+                DsSettingsRow(
+                    title = row.title,
+                    subtitle = row.subtitle,
+                    icon = row.icon,
+                    showChevron = row.showChevron,
+                    enabled = row.enabled,
+                    onClick = row.onClick,
+                )
+            }
+        }
+
         DsSectionHeader(stringResource(R.string.agclio_acp_detail_config))
 
         val configRows = buildList {
@@ -319,6 +383,18 @@ internal fun AcpProviderDetailPage(
                 onClick = { onDelete(provider) },
             )
         }
+    }
+}
+
+// Never echo or execute custom adapter arguments, paths, credentials or wrapper commands.
+private fun acpNativeInteractiveCommand(provider: AcpProvider): String {
+    val name = provider.command.firstOrNull()?.substringAfterLast('/') ?: return ""
+    return when (name) {
+        "claude-agent-acp" -> "claude"
+        "codex-acp" -> "codex"
+        "vibe-acp" -> "vibe"
+        "gemini", "qwen", "goose", "dsh", "opencode", "amp", "claude", "codex", "vibe" -> name
+        else -> ""
     }
 }
 

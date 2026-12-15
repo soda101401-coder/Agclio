@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_opencode_ui_open_web">打开 OpenCode 网页控制台</string>
+    <string name="agclio_opencode_ui_web_console_title">OpenCode 网页控制台</string>
+    <string name="agclio_opencode_ui_web_console_back">返回上一页</string>
+    <string name="agclio_opencode_ui_web_console_refresh">刷新</string>
+    <string name="agclio_opencode_ui_web_console_load_failed">OpenCode 网页控制台加载失败</string>
+    <string name="agclio_opencode_ui_web_console_unavailable">仅支持当前本机服务和独立网页环境。请返回原生聊天。</string>
+    <string name="agclio_opencode_ui_web_console_auth_required">网页需要身份验证。应用不会转交本机服务密码，请返回原生聊天。</string>
+    <string name="agclio_opencode_ui_web_console_private">仅本机，独立打开，不共享服务密码</string>
+</resources>

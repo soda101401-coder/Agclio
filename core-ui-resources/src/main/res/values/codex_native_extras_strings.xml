@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="codex_native_extras_open_web_console">Open Codex Web Console</string>
+    <string name="codex_native_extras_open_web_console_subtitle">Inspect cloud and remote tasks on chatgpt.com/codex</string>
+    <string name="codex_native_extras_cli_quick_actions">Native CLI Quick Actions</string>
+    <string name="codex_native_extras_run_review_title">Run codex review in terminal</string>
+    <string name="codex_native_extras_run_review_subtitle">Open a local project first</string>
+    <string name="codex_native_extras_review_session_title">Codex Review</string>
+    <string name="codex_native_extras_review_confirm">Run codex review --uncommitted in %1$s? Uncommitted changes may be sent to the configured Codex model.</string>
+</resources>

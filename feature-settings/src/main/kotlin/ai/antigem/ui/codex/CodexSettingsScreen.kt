@@ -570,6 +570,10 @@ fun CodexSettingsScreen(
                     }
                 )
             }
+            CodexNativeQuickActions(
+                runtime = runtime,
+                enabled = !remote && !jobRunning && !restarting && status?.installed == true,
+            )
         }
     }
 }

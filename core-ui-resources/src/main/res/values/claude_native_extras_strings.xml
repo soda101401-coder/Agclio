@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="claude_hooks_mode_visual">Visual Editor</string>
+    <string name="claude_hooks_mode_json">Advanced JSON</string>
+
+    <string name="claude_hooks_empty_title">No hooks configured yet</string>
+    <string name="claude_hooks_empty_subtitle">Add a rule manually or start from a quick template below.</string>
+    <string name="claude_hooks_templates_title">Quick Templates</string>
+    <string name="claude_hooks_template_bash_audit">Bash Audit Log</string>
+    <string name="claude_hooks_template_bash_audit_desc">Log every Bash tool call before execution</string>
+    <string name="claude_hooks_template_stop_notify">Completion Notification</string>
+    <string name="claude_hooks_template_stop_notify_desc">Run a shell command when Claude finishes a task</string>
+
+    <string name="claude_hooks_event_count">%1$d rule(s)</string>
+    <string name="claude_hooks_matcher_label">Matcher: %1$s</string>
+    <string name="claude_hooks_matcher_all">Matcher: All tools</string>
+    <string name="claude_hooks_timeout_label">Timeout: %1$ds</string>
+
+    <string name="claude_hooks_add_rule">Add Hook</string>
+    <string name="claude_hooks_edit_rule">Edit Hook</string>
+    <string name="claude_hooks_delete_rule">Delete</string>
+    <string name="claude_hooks_save">Save Hooks</string>
+    <string name="claude_hooks_saving">Saving…</string>
+    <string name="claude_hooks_unsaved_hint">You have unsaved changes.</string>
+    <string name="claude_hooks_preserved_hint">Non-command hook entries and unknown fields in settings.json are preserved automatically.</string>
+
+    <string name="claude_hooks_field_event">Hook Event</string>
+    <string name="claude_hooks_field_event_placeholder">Select or enter event (e.g. PreToolUse)</string>
+    <string name="claude_hooks_field_matcher">Matcher (optional)</string>
+    <string name="claude_hooks_field_matcher_placeholder">e.g. Bash|Edit (leave blank for all)</string>
+    <string name="claude_hooks_field_command">Shell Command</string>
+    <string name="claude_hooks_field_command_placeholder">e.g. echo \"Running tool\"</string>
+    <string name="claude_hooks_field_timeout">Timeout in seconds (optional)</string>
+    <string name="claude_hooks_field_timeout_placeholder">e.g. 30</string>
+    <string name="claude_hooks_field_event_error">Event name cannot be empty.</string>
+    <string name="claude_hooks_field_command_error">Command cannot be empty.</string>
+    <string name="claude_hooks_field_timeout_error">Timeout must be a positive integer.</string>
+    <string name="claude_hooks_dialog_confirm">Apply</string>
+    <string name="claude_hooks_dialog_cancel">Cancel</string>
+
+    <string name="claude_hooks_delete_confirm_title">Delete Hook?</string>
+    <string name="claude_hooks_delete_confirm_message">Remove this hook rule from the draft? Tap Save Hooks to write changes to settings.json.</string>
+
+    <string name="claude_hooks_json_invalid">Invalid JSON: %1$s</string>
+    <string name="claude_hooks_json_must_be_object">hooks must be a JSON object</string>
+    <string name="claude_hooks_reload">Reload</string>
+    <string name="claude_hooks_validate_save">Validate &amp; Save</string>
+
+    <string name="claude_hooks_event_pre_tool_use">Before Tool (PreToolUse)</string>
+    <string name="claude_hooks_event_post_tool_use">After Tool (PostToolUse)</string>
+    <string name="claude_hooks_event_notification">Notification (Notification)</string>
+    <string name="claude_hooks_event_stop">Task Finished (Stop)</string>
+    <string name="claude_hooks_event_subagent_stop">Subagent Finished (SubagentStop)</string>
+    <string name="claude_hooks_event_user_prompt_submit">Prompt Submitted (UserPromptSubmit)</string>
+    <string name="claude_hooks_event_session_start">Session Start (SessionStart)</string>
+    <string name="claude_hooks_event_pre_compact">Before Compact (PreCompact)</string>
+
+    <string name="claude_cli_quick_tools_title">Native CLI Quick Tools</string>
+    <string name="claude_cli_quick_tools_footer">Launches the command in a new Terminal session using your current runtime environment.</string>
+    <string name="claude_cli_doctor_title">claude doctor</string>
+    <string name="claude_cli_doctor_subtitle">Run environment &amp; configuration diagnostics</string>
+    <string name="claude_hooks_scope">Once saved, Claude may automatically run commands on matching events. Add only commands you trust.</string>
+    <string name="claude_hooks_event_conflict">This event name conflicts with a non-list field. Choose a different name.</string>
+</resources>

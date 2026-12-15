@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_opencode_ui_open_web">Open OpenCode web console</string>
+    <string name="agclio_opencode_ui_web_console_title">OpenCode web console</string>
+    <string name="agclio_opencode_ui_web_console_back">Back</string>
+    <string name="agclio_opencode_ui_web_console_refresh">Refresh</string>
+    <string name="agclio_opencode_ui_web_console_load_failed">Could not load OpenCode web console</string>
+    <string name="agclio_opencode_ui_web_console_unavailable">Requires the current local service and an isolated browser. Return to native chat.</string>
+    <string name="agclio_opencode_ui_web_console_auth_required">Authentication required. The app does not share the local server password. Return to native chat.</string>
+    <string name="agclio_opencode_ui_web_console_private">Local only. Uses an isolated browser without the server password.</string>
+</resources>

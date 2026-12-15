@@ -1,7 +1,10 @@
 package ai.antigem.ui.claude
 
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
+import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.navigation.AppRoute
+import ai.antigem.navigation.LocalAppNavigator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.cloud.OnAppResume
@@ -73,6 +76,7 @@ private val prettyJson = Json { prettyPrint = true }
 @Composable
 internal fun AccountPage(deps: ClaudeSettingsDeps) {
     val context = LocalContext.current
+    val navigator = LocalAppNavigator.current
     val status by deps.account.status.collectAsState()
     val statusError by deps.account.statusError.collectAsState()
     val usage by deps.account.usage.collectAsState()
@@ -205,6 +209,33 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                     UsageBar(stringResource(R.string.claude_settings_screen_weekly_limit_scoped, it.name), it.used, formatReset(it.resetsAt))
                 }
             }
+        }
+    }
+
+    SettingsSection(
+        title = stringResource(R.string.claude_cli_quick_tools_title),
+        footer = stringResource(R.string.claude_cli_quick_tools_footer),
+    ) {
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.claude_cli_doctor_title),
+                subtitle = stringResource(R.string.claude_cli_doctor_subtitle),
+                icon = DsRoundedIcons.Terminal,
+                showChevron = true,
+                enabled = installed && !running && !AuthPreferences.currentRemoteMode,
+                onClick = {
+                    if (!AuthPreferences.isRemoteEndpoint() &&
+                        ai.antigem.data.local.RuntimeEnvironments.current(context).id == runtime.id) {
+                        LocalTerminalManager.createNewSession(
+                            context = context.applicationContext,
+                            workingDir = runtime.homePath,
+                            initialCommand = "claude doctor",
+                            sessionTitle = "claude doctor",
+                        )
+                        navigator.navigateTo(AppRoute.Terminal)
+                    }
+                },
+            )
         }
     }
 
@@ -409,49 +440,39 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
     }
 }
 
-/** Edit the user-level hooks object through the existing native settings interface. */
+/** Edit the user-level hooks object through the structured visual/JSON editor. */
 @Composable
 internal fun HooksPage(deps: ClaudeSettingsDeps) {
     val settings by deps.config.settings.collectAsState()
     val path by deps.config.settingsPath.collectAsState()
     val error by deps.config.settingsError.collectAsState()
     val hooks = settings?.get("hooks") ?: JsonObject(emptyMap())
-    val original = prettyJson.encodeToString(JsonElement.serializer(), hooks)
-    var text by remember(settings) { mutableStateOf(original) }
-    var parseError by remember(settings) { mutableStateOf<String?>(null) }
+    var saving by remember(settings) { mutableStateOf(false) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     LaunchedEffect(deps.config) { deps.config.loadSettings() }
+    LaunchedEffect(deps.config) {
+        deps.config.messages.collect { saving = false }
+    }
 
     AgentCliPath(path, title = "配置文件路径")
     error?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
     if (settings != null && error == null) {
-        val events = (hooks as? JsonObject)?.keys.orEmpty()
-        SettingsContentCard {
-            SectionTitle(stringResource(R.string.slash_hooks_label))
-            Hint(if (events.isEmpty()) "用户配置未声明钩子事件。" else events.joinToString(" · "))
-            DsTextField(
-                value = text,
-                onValueChange = { text = it; parseError = null },
-                placeholder = "{ }",
-                singleLine = false,
-                minLines = 12,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
-                isError = parseError != null
-            )
-            parseError?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.browser_screen_reload),
-                primaryLabel = stringResource(R.string.claude_settings_screen_validate_save),
-                onSecondary = { text = original; parseError = null; deps.config.loadSettings() },
-                onPrimary = {
-                    val parsed = runCatching { Json.parseToJsonElement(text) }.getOrElse {
-                        parseError = "JSON 无效：${it.message}"
-                        null
+        androidx.compose.runtime.key(deps.config, path) {
+            Text(stringResource(R.string.claude_hooks_scope), style = AgclioDesign.typography.rowSubtitle)
+            ClaudeStructuredHooksEditor(
+                hooks = hooks,
+                saving = saving,
+                onSave = { updated ->
+                    if (!saving && deps.config.settings.value == settings &&
+                        deps.config.settingsPath.value == path && deps.config.settingsError.value == null) {
+                        saving = true
+                        deps.config.setValue("hooks", updated)
                     }
-                    if (parsed is JsonObject) deps.config.setValue("hooks", parsed)
-                    else if (parsed != null) parseError = "hooks 必须是 JSON 对象"
                 },
-                primaryEnabled = text != original,
+                onReload = {
+                    saving = false
+                    deps.config.loadSettings()
+                },
             )
         }
     }

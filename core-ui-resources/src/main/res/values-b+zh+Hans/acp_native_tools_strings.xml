@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_acp_native_tools_section">原生 CLI 快捷工具</string>
+    <string name="agclio_acp_native_tools_open_tui">打开原生交互终端（TUI）</string>
+    <string name="agclio_acp_native_tools_open_tui_subtitle">在 %2$s 运行 %1$s，不带适配器参数</string>
+    <string name="agclio_acp_native_tools_run_diagnostic">检查原生 CLI 版本</string>
+    <string name="agclio_acp_native_tools_run_diagnostic_subtitle">在 %2$s 运行 %1$s</string>
+    <string name="agclio_acp_native_tools_session_tui">%1$s 终端</string>
+    <string name="agclio_acp_native_tools_session_diagnostic">%1$s 诊断</string>
+</resources>

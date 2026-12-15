@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="claude_hooks_mode_visual">可视化编辑</string>
+    <string name="claude_hooks_mode_json">高级 JSON</string>
+
+    <string name="claude_hooks_empty_title">尚未配置任何 Hook</string>
+    <string name="claude_hooks_empty_subtitle">可手动添加规则，或从下方快捷模板开始。</string>
+    <string name="claude_hooks_templates_title">快捷模板</string>
+    <string name="claude_hooks_template_bash_audit">Bash 命令审计日志</string>
+    <string name="claude_hooks_template_bash_audit_desc">在执行前记录每条 Bash 工具命令</string>
+    <string name="claude_hooks_template_stop_notify">完成后通知</string>
+    <string name="claude_hooks_template_stop_notify_desc">Claude 完成任务后运行通知命令</string>
+
+    <string name="claude_hooks_event_count">%1$d 条规则</string>
+    <string name="claude_hooks_matcher_label">匹配：%1$s</string>
+    <string name="claude_hooks_matcher_all">匹配：全部工具</string>
+    <string name="claude_hooks_timeout_label">超时：%1$d 秒</string>
+
+    <string name="claude_hooks_add_rule">添加 Hook</string>
+    <string name="claude_hooks_edit_rule">编辑 Hook</string>
+    <string name="claude_hooks_delete_rule">删除</string>
+    <string name="claude_hooks_save">保存 Hooks</string>
+    <string name="claude_hooks_saving">保存中…</string>
+    <string name="claude_hooks_unsaved_hint">有未保存的更改。</string>
+    <string name="claude_hooks_preserved_hint">settings.json 中的非 command 条目及未知字段将在保存时自动保留。</string>
+
+    <string name="claude_hooks_field_event">触发事件</string>
+    <string name="claude_hooks_field_event_placeholder">选择或输入事件（如 PreToolUse）</string>
+    <string name="claude_hooks_field_matcher">匹配器（可选）</string>
+    <string name="claude_hooks_field_matcher_placeholder">例如 Bash|Edit（留空匹配全部）</string>
+    <string name="claude_hooks_field_command">Shell 命令</string>
+    <string name="claude_hooks_field_command_placeholder">例如 echo \"Running tool\"</string>
+    <string name="claude_hooks_field_timeout">超时秒数（可选）</string>
+    <string name="claude_hooks_field_timeout_placeholder">例如 30</string>
+    <string name="claude_hooks_field_event_error">事件名称不能为空。</string>
+    <string name="claude_hooks_field_command_error">命令不能为空。</string>
+    <string name="claude_hooks_field_timeout_error">超时时间必须为正整数。</string>
+    <string name="claude_hooks_dialog_confirm">应用</string>
+    <string name="claude_hooks_dialog_cancel">取消</string>
+
+    <string name="claude_hooks_delete_confirm_title">删除此 Hook？</string>
+    <string name="claude_hooks_delete_confirm_message">将从当前草稿中移除该规则，点击“保存 Hooks”后写入 settings.json。</string>
+
+    <string name="claude_hooks_json_invalid">JSON 无效：%1$s</string>
+    <string name="claude_hooks_json_must_be_object">hooks 必须是 JSON 对象</string>
+    <string name="claude_hooks_reload">重新加载</string>
+    <string name="claude_hooks_validate_save">校验并保存</string>
+
+    <string name="claude_hooks_event_pre_tool_use">工具执行前（PreToolUse）</string>
+    <string name="claude_hooks_event_post_tool_use">工具执行后（PostToolUse）</string>
+    <string name="claude_hooks_event_notification">通知（Notification）</string>
+    <string name="claude_hooks_event_stop">任务结束（Stop）</string>
+    <string name="claude_hooks_event_subagent_stop">子代理结束（SubagentStop）</string>
+    <string name="claude_hooks_event_user_prompt_submit">提交提示词（UserPromptSubmit）</string>
+    <string name="claude_hooks_event_session_start">会话开始（SessionStart）</string>
+    <string name="claude_hooks_event_pre_compact">压缩上下文前（PreCompact）</string>
+
+    <string name="claude_cli_quick_tools_title">原生 CLI 快捷工具</string>
+    <string name="claude_cli_quick_tools_footer">将在当前运行环境下新建终端会话并自动执行命令。</string>
+    <string name="claude_cli_doctor_title">claude doctor</string>
+    <string name="claude_cli_doctor_subtitle">运行环境与配置诊断</string>
+    <string name="claude_hooks_scope">保存后，Claude 可在匹配事件发生时自动执行这里的命令。只添加你信任的命令。</string>
+    <string name="claude_hooks_event_conflict">该事件名与已有非列表字段冲突，请先改用其他事件名。</string>
+</resources>

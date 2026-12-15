@@ -24,6 +24,8 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
@@ -159,12 +161,17 @@ fun OpenCodeSettingsScreen(
     var restarting by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OpenCodeCustomProvider?>(null) }
     var pendingDeleteCustom by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var webConsoleSession by remember { mutableStateOf<OpenCodeWebConsoleSession?>(null) }
+    val bindingRevision by ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision.collectAsState()
 
     suspend fun reload() {
         loading = true
         try {
             when (page) {
-                OpenCodeSettingsPage.SERVER -> backend.refreshStatus()
+                OpenCodeSettingsPage.SERVER -> {
+                    backend.refreshStatus()
+
+                }
                 OpenCodeSettingsPage.DEFAULTS -> backend.refreshModels()
                 OpenCodeSettingsPage.PROVIDERS -> backend.client.customProviders()
                     .onSuccess { customs = it }
@@ -200,6 +207,36 @@ fun OpenCodeSettingsScreen(
                         status?.version
                     ).joinToString(" · "),
                     statusColor = agentStatusColor(state)
+                )
+            }
+            val canOpenWebConsole = !settingsRemote && !restarting && !jobRunning &&
+                (state == OpenCodeState.READY || status?.running == true)
+            LaunchedEffect(bindingRevision, settingsRuntime.id, settingsRemote, canOpenWebConsole, webConsoleSession) {
+                if (!canOpenWebConsole || webConsoleSession?.isCurrent?.invoke() != true) webConsoleSession = null
+            }
+            DsSettingsGroup(count = 1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_opencode_ui_open_web),
+                    subtitle = stringResource(if (canOpenWebConsole) R.string.agclio_opencode_ui_web_console_private
+                        else R.string.agclio_settings_not_connected),
+                    icon = DsRoundedIcons.External,
+                    enabled = canOpenWebConsole,
+                    showChevron = true,
+                    onClick = {
+                        val id = settingsRuntime.id
+                        scope.launch {
+                            val candidate = localOpenCodeConsole(settingsContext.applicationContext, id)
+                            if (candidate == null) {
+                                openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_ui_web_console_unavailable), ok = false)
+                            } else webConsoleSession = candidate
+                        }
+                    },
+                )
+            }
+            webConsoleSession?.let { activeSession ->
+                OpenCodeWebConsoleDialog(
+                    session = activeSession,
+                    onDismiss = { webConsoleSession = null }
                 )
             }
             SettingsSection(title = stringResource(R.string.agent_secondary_service_actions)) {
@@ -251,6 +288,7 @@ fun OpenCodeSettingsScreen(
                             restarting = true
                             backend.restartServer { err ->
                                 restarting = false
+
                                 if (err == null) openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_setup_restarted)) else openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_setup_restart_failed, err), ok = false)
                             }
                             Unit
