@@ -117,6 +117,9 @@ fun ChatScreen(
     var visibleRunSnapshot by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
     var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var showModelPopover by remember(currentConv?.id) { mutableStateOf(false) }
+    var acpSessionSettingsTarget by remember(currentConv?.id, currentConv?.acpProvider) {
+        mutableStateOf<AcpSessionSettingsTarget?>(null)
+    }
     var composerWidthPx by remember { mutableIntStateOf(0) }
 
     ChatScreenGlobalEffects(
@@ -486,6 +489,7 @@ fun ChatScreen(
         onOpenCloudRunCommand = { dialogs.showCloudRunCommand = true },
         onOpenModelSelector = { dialogs.showModelSelector = true },
         onSetModelPopoverOpen = { showModelPopover = it },
+        onOpenAcpSessionSettings = { acpSessionSettingsTarget = it },
         onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
         onOpenAttachmentSelector = {
             showModelPopover = false
@@ -675,6 +679,16 @@ fun ChatScreen(
                 onNavigateToIde = onNavigateToIde,
                 onNavigateToTerminal = onNavigateToTerminal,
             )
+
+            acpSessionSettingsTarget?.takeIf { isVisible && !isReadOnlyChat }?.let { target ->
+                AcpSessionSettingsPage(
+                    viewModel = viewModel,
+                    conversation = currentConv,
+                    controls = backendControls,
+                    target = target,
+                    onBack = { acpSessionSettingsTarget = null }
+                )
+            }
 
             ChatVoiceOverlayHost(
                 visible = voice.session.phase != VoiceSessionPhase.IDLE,

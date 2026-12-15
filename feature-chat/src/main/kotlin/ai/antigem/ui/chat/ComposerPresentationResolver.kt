@@ -201,3 +201,15 @@ internal fun projectComposerControlGroups(
     pendingOf = pendingOf,
     onSelect = onSelect,
 )
+
+internal data class AcpSessionSettingsTarget(
+    val conversationId: String,
+    val providerId: String,
+    val sessionId: String,
+) {
+    fun matches(conversationId: String?, providerId: String?, sessionId: String?): Boolean =
+        this.conversationId == conversationId && this.providerId == providerId && this.sessionId == sessionId
+}
+
+internal fun List<ComposerOptionGroup>.acpAdvancedSessionGroups(): List<ComposerOptionGroup> =
+    filter { it.acp && it.advanced && it.options.isNotEmpty() }

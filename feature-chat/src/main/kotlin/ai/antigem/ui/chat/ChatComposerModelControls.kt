@@ -323,6 +323,14 @@ internal fun ChatComposerModelControls(
             )
         }
     }
+    val acpSettingsTarget = if (!isPaseoChat && sections.controlGroups.acpAdvancedSessionGroups().isNotEmpty()) {
+        val provider = currentConv?.acpProvider
+        val id = currentConv?.id
+        val nativeSession = id?.let { viewModel.acpBackend.sessions.value[it]?.transcript?.conversation?.sessionId }
+        if (id != null && provider != null && !nativeSession.isNullOrBlank()) {
+            AcpSessionSettingsTarget(id, provider, nativeSession)
+        } else null
+    } else null
     key(state.activeConversationKey, source, nativeOptionsBackend) {
         ComposerModelCardPopover(
             currentModel = currentModel,
@@ -336,6 +344,9 @@ internal fun ChatComposerModelControls(
             executionModes = executionModes.takeIf { it.size > 1 }.orEmpty(),
             controlGroups = unifiedControlGroups,
             extraActions = emptyList(),
+            onOpenAcpSessionSettings = acpSettingsTarget?.let { target ->
+                { callbacks.onOpenAcpSessionSettings(target) }
+            },
             onOpenFullPicker = { callbacks.onOpenModelSelector() },
             onDismiss = { callbacks.onSetModelPopoverOpen(false) },
         )
@@ -386,14 +397,7 @@ private fun routedComposerSections(
         } else {
             val id = controls.conversationId
             val nativeSession = viewModel.acpBackend.sessions.value[id]?.transcript?.conversation?.sessionId
-            projectComposerControlGroups(controls.options, { acpControlText(context, it) }, acpSessionKey = "$id:$nativeSession") { option, choice ->
-                val current = viewModel.acpBackend.sessions.value[id]?.transcript
-                val latest = viewModel.acpBackend.controls(id)
-                if (nativeSession != null && nativeSession == current?.conversation?.sessionId &&
-                    current?.provider?.id == provider && latest != null && latest.modelId == controls.modelId && latest.options == controls.options) {
-                    viewModel.selectChatOption(option.id, choice, id)
-                }
-            }
+            projectAcpSessionControlGroups(context, viewModel, controls, provider, nativeSession)
         }
     }
     LaunchedEffect(controls.conversationId, state.showModelQuota) {

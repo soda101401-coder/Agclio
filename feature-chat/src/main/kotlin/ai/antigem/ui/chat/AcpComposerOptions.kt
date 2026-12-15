@@ -1,44 +1,36 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.agent.canRenderSwitch
+import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentControlText
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsNestedPopupContent
-import ai.antigem.ui.designsystem.DsPopupBackHeader
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSelectionCheck
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.settings.SettingsSubPage
 import android.content.Context
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Only synthetic booleans and fully localized, collision-free option sets use application labels.
  * Avoid half-translated mixed-language rows (e.g. "高 | On (default)" or "Always Ask | 计划 | Auto"). */
@@ -69,111 +61,98 @@ internal fun acpControlText(context: Context, control: AgentControl): AgentContr
     }
 }
 
-/** One anchored popup, the same native catalog and write path on both levels. */
-@Composable
-internal fun ComposerOptionPages(
-    groups: List<ComposerOptionGroup>,
-    modelId: String,
-    scroll: ScrollState,
-    interactive: Boolean,
-    modifier: Modifier,
-    main: @Composable ColumnScope.(@Composable () -> Unit) -> Unit,
-) {
-    val more = groups.filter { it.acp && it.advanced && it.options.isNotEmpty() }
-    if (more.isEmpty()) {
-        Column(modifier = modifier) { main {} }
-        return
-    }
-    var opened by remember(modelId, more.first().sessionKey) { mutableStateOf(false) }
-    BackHandler(enabled = interactive && opened) { opened = false }
-    LaunchedEffect(opened, modelId, more.first().sessionKey) { scroll.scrollTo(0) }
-    val title = stringResource(R.string.acp_composer_more)
-    Column(modifier = modifier) {
-        DsNestedPopupContent(targetState = opened, isForward = { from, to -> !from && to }) { secondary ->
-            if (!secondary) {
-                main {
-                    DsActionItem(
-                        text = { Text(title) },
-                        trailingIcon = { Icon(DsRoundedIcons.Right, contentDescription = null) },
-                        enabled = interactive,
-                        onClick = { opened = true },
-                    )
-                    DsHairlineDivider()
-                }
-            } else {
-                DsPopupBackHeader(title = title, onBack = { opened = false })
-                more.forEachIndexed { index, group ->
-                    key(modelId, group.id) {
-                        if (index > 0) DsHairlineDivider()
-                        AcpSessionOption(group)
-                    }
-                }
-                DsSectionFooter(text = stringResource(R.string.acp_composer_scope))
-            }
+/** Share the same native reads, labels and writes between the model card and the session page. */
+internal fun projectAcpSessionControlGroups(
+    context: Context,
+    viewModel: ChatViewModel,
+    controls: AgentChatControls,
+    provider: String,
+    nativeSession: String?,
+): List<ComposerOptionGroup> {
+    val id = controls.conversationId
+    return projectComposerControlGroups(controls.options, { acpControlText(context, it) }, acpSessionKey = "$id:$nativeSession") { option, choice ->
+        val current = viewModel.acpBackend.sessions.value[id]?.transcript
+        val latest = viewModel.acpBackend.controls(id)
+        if (nativeSession != null && nativeSession == current?.conversation?.sessionId &&
+            current?.provider?.id == provider && latest != null && latest.modelId == controls.modelId &&
+            latest.options == controls.options
+        ) {
+            viewModel.selectChatOption(option.id, choice, id)
         }
     }
 }
 
 @Composable
-private fun AcpSessionOption(group: ComposerOptionGroup) {
-    val selected = group.options.firstOrNull { it.selected }
-    val toggle = group.type.canRenderSwitch(selected?.id, group.options.map { it.id })
-    val useVerticalList = !toggle && (group.options.size > 4 || group.options.any { it.label.length > 14 })
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(group.title, Modifier.weight(1f), style = AgclioDesign.typography.rowTitle)
-            if (toggle) ControlSelector(group.options, Modifier, booleanToggle = true)
+internal fun AcpSessionSettingsPage(
+    viewModel: ChatViewModel,
+    conversation: Conversation?,
+    controls: AgentChatControls?,
+    target: AcpSessionSettingsTarget,
+    onBack: () -> Unit,
+) {
+    val sessions by viewModel.acpBackend.sessions.collectAsStateWithLifecycle()
+    val transcript = sessions[target.conversationId]?.transcript
+    val provider = conversation?.acpProvider?.takeIf { it == transcript?.provider?.id }
+    val isCurrent = target.matches(conversation?.id, provider, transcript?.conversation?.sessionId)
+    if (!isCurrent) {
+        LaunchedEffect(target, isCurrent) { onBack() }
+        return
+    }
+
+    val liveControls = controls?.takeIf { it.conversationId == target.conversationId }
+    val context = LocalContext.current
+    val groups = liveControls?.let {
+        projectAcpSessionControlGroups(context, viewModel, it, target.providerId, target.sessionId)
+            .acpAdvancedSessionGroups()
+    }.orEmpty()
+    val enabled = liveControls?.connection == AgentConnection.READY
+    SettingsSubPage(title = stringResource(R.string.acp_composer_session_settings), onBack = onBack) {
+        if (groups.isEmpty() || !enabled) {
+            DsSectionFooter(text = stringResource(R.string.acp_composer_unconfirmed))
         }
-        when {
-            toggle -> Unit
-            useVerticalList -> Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                group.options.forEach { option ->
-                    DsActionItem(
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = option.label,
-                                    style = AgclioDesign.typography.rowTitle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (option.description.isNotBlank()) {
-                                    Text(
-                                        text = option.description,
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+        groups.forEach { group ->
+            key(group.id) { AcpSessionSettingsGroup(group, enabled) }
+        }
+        DsSectionFooter(text = stringResource(R.string.acp_composer_scope))
+    }
+}
+
+@Composable
+private fun AcpSessionSettingsGroup(group: ComposerOptionGroup, enabled: Boolean) {
+    val current = group.options.firstOrNull { it.selected }
+    val isSwitch = group.type.canRenderSwitch(current?.id, group.options.map { it.id })
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+        if (isSwitch) {
+            DsSettingsGroup(count = 1) {
+                DsSettingsRow(
+                    title = group.title,
+                    enabled = enabled,
+                    trailing = {
+                        DsSwitch(
+                            checked = current?.id == "true",
+                            enabled = enabled,
+                            onCheckedChange = { checked ->
+                                group.options.firstOrNull { it.id == checked.toString() && !it.selected }
+                                    ?.onSelect?.invoke()
                             }
-                        },
-                        trailingIcon = if (option.selected) {
-                            {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        } else null,
-                        selected = option.selected,
-                        onClick = { if (!option.selected) option.onSelect() }
-                    )
-                }
+                        )
+                    }
+                )
             }
-            else -> ControlSelector(group.options, Modifier.fillMaxWidth())
+        } else {
+            DsSectionHeader(title = group.title)
+            DsSettingsGroup(count = group.options.size) { index ->
+                val option = group.options[index]
+                DsSettingsRow(
+                    title = option.label,
+                    modifier = Modifier.semantics { selected = option.selected },
+                    trailing = if (option.selected) { { DsSelectionCheck() } } else null,
+                    enabled = enabled,
+                    onClick = option.onSelect.takeUnless { option.selected || group.type == AgentControlType.READ_ONLY },
+                )
+            }
         }
-        if (selected == null) DsSectionFooter(text = stringResource(R.string.acp_composer_unconfirmed))
-        if (!useVerticalList) {
-            selected?.description?.takeIf { it.isNotBlank() }?.let { DsSectionFooter(text = it) }
-        }
+        if (current == null) DsSectionFooter(text = stringResource(R.string.acp_composer_unconfirmed))
+        current?.description?.takeIf { it.isNotBlank() }?.let { DsSectionFooter(text = it) }
     }
 }

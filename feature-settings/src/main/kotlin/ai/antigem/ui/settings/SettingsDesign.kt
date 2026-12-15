@@ -211,7 +211,7 @@ internal fun SettingsEditor(
 
 /** The settings page frame also hosts read-only lists and catalogues without a Save action. */
 @Composable
-internal fun SettingsSubPage(
+fun SettingsSubPage(
     title: String,
     onBack: () -> Unit,
     onSave: (() -> Unit)? = null,

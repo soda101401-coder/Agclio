@@ -10,6 +10,7 @@ import androidx.compose.runtime.key
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.dsJoinedActionPairMinWidth
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -98,7 +99,7 @@ import ai.antigem.ui.models.localizedQuotaWindowLabel
 import ai.antigem.domain.model.quotaPercentText
 import ai.antigem.ui.models.quotaLeftColor
 
-private enum class PopoverExit { DISMISS, OPEN_PICKER }
+private enum class PopoverExit { DISMISS, OPEN_PICKER, OPEN_ACP_SETTINGS }
 
 @Composable
 internal fun ComposerModelCardPopover(
@@ -113,6 +114,7 @@ internal fun ComposerModelCardPopover(
     executionModes: List<ComposerControlOption> = emptyList(),
     controlGroups: List<ComposerOptionGroup>,
     extraActions: List<Pair<String, () -> Unit>> = emptyList(),
+    onOpenAcpSessionSettings: (() -> Unit)? = null,
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -167,7 +169,11 @@ internal fun ComposerModelCardPopover(
             onClosed = {
                 val action = exit
                 onDismiss()
-                if (action == PopoverExit.OPEN_PICKER) onOpenFullPicker()
+                when (action) {
+                    PopoverExit.OPEN_PICKER -> onOpenFullPicker()
+                    PopoverExit.OPEN_ACP_SETTINGS -> onOpenAcpSessionSettings?.invoke()
+                    else -> Unit
+                }
             },
             contentAlignment = Alignment.Center
         ) {
@@ -177,12 +183,12 @@ internal fun ComposerModelCardPopover(
                 cornerRadius = AgclioDesign.radii.composer,
                 backdrop = true
             ) {
-                ComposerOptionPages(controlGroups, currentModel.id, scroll, exit == null,
+                Column(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp)
                         .onSizeChanged { viewportHeight = it.height }
                         .verticalScroll(scroll, enabled = scroll.maxValue > 0)
                         .padding(horizontal = 10.dp, vertical = 10.dp)
-                ) { moreSettings ->
+                ) {
                     val sections = quotaSections.ifEmpty {
                         if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
                     }
@@ -245,7 +251,15 @@ internal fun ComposerModelCardPopover(
                         )
                     }
 
-                    moreSettings()
+                    if (onOpenAcpSessionSettings != null) {
+                        DsActionItem(
+                            text = { Text(stringResource(R.string.acp_composer_more)) },
+                            trailingIcon = { Icon(DsRoundedIcons.Right, contentDescription = null) },
+                            enabled = exit == null,
+                            onClick = { exit = PopoverExit.OPEN_ACP_SETTINGS },
+                        )
+                        DsHairlineDivider()
+                    }
                     // Anchored bottom model row closest to the composer model pill.
                     Row(
                         Modifier.fillMaxWidth()
