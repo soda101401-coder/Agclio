@@ -59,7 +59,7 @@ struct GuestBinding {
     execution_id: String,
 }
 
-const GUEST_IMAGE: &str = "/root/.antigem/agy-hub-preview/agy-hub";
+const GUEST_IMAGE: &str = "/root/.agclio/agy-hub-preview/agy-hub";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
