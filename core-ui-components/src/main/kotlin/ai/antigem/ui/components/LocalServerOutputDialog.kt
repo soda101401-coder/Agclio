@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +45,7 @@ private enum class NativeServiceListState {
 @Composable
 fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val preferences = remember(context) { AuthPreferences.getInstance(context) }
     val remote by preferences.observeRemoteMode().collectAsState(initial = AuthPreferences.currentRemoteMode)
     val bridgeUrl by preferences.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
@@ -71,29 +73,29 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
         }
     }
     val statusText = when (val s = status) {
-        is LocalServerStatus.Running -> "运行中"
-        is LocalServerStatus.Starting -> "启动中…"
-        is LocalServerStatus.Stopping -> "停止中…"
-        is LocalServerStatus.Stopped -> "已停止"
-        is LocalServerStatus.Error -> "错误：${s.message}"
-        is LocalServerStatus.Idle -> "空闲"
+        is LocalServerStatus.Running -> resources.getString(R.string.local_server_output_dialog_running)
+        is LocalServerStatus.Starting -> resources.getString(R.string.local_server_output_dialog_starting)
+        is LocalServerStatus.Stopping -> resources.getString(R.string.local_server_output_dialog_stopping)
+        is LocalServerStatus.Stopped -> resources.getString(R.string.local_server_output_dialog_stopped)
+        is LocalServerStatus.Error -> resources.getString(R.string.local_server_output_dialog_error_message, s.message)
+        is LocalServerStatus.Idle -> resources.getString(R.string.local_server_output_dialog_idle)
     }
     val observed = inventory?.takeIf { it.hostGeneration != null && it.hostGeneration == connection.generation }
-    val content = if (remote) remoteLog.ifBlank { "SSH：${sshState.message}\n\n还没有日志。" }
-    else if (!local) "当前连接为外部服务，不能使用本地宿主控制。"
+    val content = if (remote) remoteLog.ifBlank { resources.getString(R.string.local_server_output_dialog_empty_ssh, sshState.message) }
+    else if (!local) resources.getString(R.string.local_server_output_dialog_external_notice)
     else buildString {
         appendLine("Rust Bridge · $statusText")
-        connection.generation?.let { appendLine("宿主代次：$it") }
-        if (hub.selected) appendLine("AGY Hub：${hub.phase}")
-        if (observed == null) appendLine("原生服务清单未确认")
+        connection.generation?.let { appendLine(resources.getString(R.string.local_server_output_dialog_host_generation, it)) }
+        if (hub.selected) appendLine(resources.getString(R.string.local_server_output_dialog_hub_phase, hub.phase))
+        if (observed == null) appendLine(resources.getString(R.string.local_server_output_dialog_unverified))
         else for (entry in observed.entries) {
-            appendLine("${entry.agent} · ${entry.phase.displayLabel()}" +
-                (entry.generation?.let { " · 代次 $it" } ?: "") +
-                (entry.exitCode?.let { " · 退出码 $it" } ?: "") +
-                (entry.pendingTurns?.let { " · 待处理轮次 $it" } ?: ""))
+            appendLine("${entry.agent} · ${resources.getString(entry.phase.labelRes())}" +
+                (entry.generation?.let { " · " + resources.getString(R.string.local_server_output_dialog_generation, it) } ?: "") +
+                (entry.exitCode?.let { " · " + resources.getString(R.string.local_server_output_dialog_exit_code, it) } ?: "") +
+                (entry.pendingTurns?.let { " · " + resources.getString(R.string.local_server_output_dialog_pending, it) } ?: ""))
         }
         appendLine()
-        appendLine("以上为实际服务状态，不是 Agent 终端日志。")
+        appendLine(resources.getString(R.string.local_server_output_dialog_copy_note))
     }
     DsBottomSheet(
         onDismiss = onDismiss,
@@ -110,8 +112,8 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                     val tone = status.toDsStatusTone()
                     Column(Modifier.weight(1f)) {
                         Text(if (remote) stringResource(R.string.local_server_output_dialog_server_logs_ssh)
-                            else if (local) "本地运行服务" else "外部服务", style = AgclioDesign.typography.rowTitle)
-                        DsStatusPill(label = if (!local && !remote) "外部连接" else if (status is LocalServerStatus.Error) "错误" else statusText,
+                            else if (local) resources.getString(R.string.local_server_output_dialog_local_title) else resources.getString(R.string.local_server_output_dialog_external_title), style = AgclioDesign.typography.rowTitle)
+                        DsStatusPill(label = if (!local && !remote) resources.getString(R.string.local_server_output_dialog_external_connection) else if (status is LocalServerStatus.Error) resources.getString(R.string.local_server_output_dialog_error) else statusText,
                             tone = if (!local && !remote) DsStatusTone.NEUTRAL else tone, lifecycleDot = true)
                     }
                     DsIconButton(icon = DsRoundedIcons.Copy,
@@ -172,7 +174,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                         LocalServerDialogMode.LOCAL -> {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                                val hostSubtitle = connection.generation?.let { "宿主代次：$it" } ?: "宿主身份未确认"
+                                val hostSubtitle = connection.generation?.let { resources.getString(R.string.local_server_output_dialog_host_generation, it) } ?: resources.getString(R.string.local_server_output_dialog_host_unknown)
                                 val showBridgeSection = status is LocalServerStatus.Error || hub.selected
                                 if (showBridgeSection) {
                                     DsSectionHeader("Rust Bridge", subtitle = hostSubtitle)
@@ -180,17 +182,17 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                                     if (hub.selected) {
                                         DsSettingsGroup(1) {
                                             DsSettingsRow(title = "AGY Hub", subtitle = when (hub.phase.name) {
-                                                "READY" -> if (hub.loggedIn == true) "已认证" else "已启动 · 待登录"
-                                                "STARTING" -> "启动中"
-                                                "FAILED", "UNREACHABLE" -> hub.error?.takeIf { it.isNotBlank() } ?: "连接未确认"
-                                                "EXITED" -> "已退出"
-                                                "STOPPED" -> "已停止"
-                                                else -> "未确认"
+                                                "READY" -> if (hub.loggedIn == true) resources.getString(R.string.local_server_output_dialog_authenticated) else resources.getString(R.string.local_server_output_dialog_login_pending)
+                                                "STARTING" -> resources.getString(R.string.local_server_output_dialog_phase_starting)
+                                                "FAILED", "UNREACHABLE" -> hub.error?.takeIf { it.isNotBlank() } ?: resources.getString(R.string.local_server_output_dialog_connection_unknown)
+                                                "EXITED" -> resources.getString(R.string.local_server_output_dialog_exited)
+                                                "STOPPED" -> resources.getString(R.string.local_server_output_dialog_stopped)
+                                                else -> resources.getString(R.string.local_server_output_dialog_unknown)
                                             })
                                         }
                                     }
                                 }
-                                DsSectionHeader("原生服务状态", subtitle = if (showBridgeSection) null else hostSubtitle)
+                                DsSectionHeader(resources.getString(R.string.local_server_output_dialog_native_status), subtitle = if (showBridgeSection) null else hostSubtitle)
                                 val serviceListState = when {
                                     observed == null && status is LocalServerStatus.Running && inventory == null -> NativeServiceListState.LOADING
                                     observed == null -> NativeServiceListState.WARNING
@@ -204,25 +206,25 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                                 ) { state ->
                                     when (state) {
                                         NativeServiceListState.LOADING ->
-                                            DsLoadingRow("正在核验原生服务…")
+                                            DsLoadingRow(resources.getString(R.string.local_server_output_dialog_loading))
                                         NativeServiceListState.WARNING ->
-                                            DsHintBanner(text = "当前宿主的原生服务清单未确认。", tone = DsStatusTone.WARNING)
+                                            DsHintBanner(text = resources.getString(R.string.local_server_output_dialog_warning), tone = DsStatusTone.WARNING)
                                         NativeServiceListState.EMPTY ->
                                             DsEmptyState(icon = DsRoundedIcons.Terminal,
-                                                title = "未返回原生服务记录", kind = DsEmptyStateKind.INLINE)
+                                                title = resources.getString(R.string.local_server_output_dialog_empty), kind = DsEmptyStateKind.INLINE)
                                         NativeServiceListState.LIST -> {
                                             val entries = observed?.entries.orEmpty()
                                             DsSettingsGroup(entries.size) { index ->
                                                 val entry = entries[index]
                                                 DsSettingsRow(title = entry.agent.name, subtitle = listOfNotNull(
-                                                    entry.generation?.let { "代次 $it" }, entry.exitCode?.let { "退出码 $it" },
-                                                    entry.pendingTurns?.let { "待处理轮次 $it" }).joinToString(" · ").ifBlank { null },
-                                                    trailing = { DsStatusPill(entry.phase.displayLabel(), entry.phase.toVisualStatus().tone) })
+                                                    entry.generation?.let { resources.getString(R.string.local_server_output_dialog_generation, it) }, entry.exitCode?.let { resources.getString(R.string.local_server_output_dialog_exit_code, it) },
+                                                    entry.pendingTurns?.let { resources.getString(R.string.local_server_output_dialog_pending, it) }).joinToString(" · ").ifBlank { null },
+                                                    trailing = { DsStatusPill(stringResource(entry.phase.labelRes()), entry.phase.toVisualStatus().tone) })
                                             }
                                         }
                                     }
                                 }
-                                DsSectionFooter(text = "此处显示实际服务状态，不是 Agent 终端日志。")
+                                DsSectionFooter(text = resources.getString(R.string.local_server_output_dialog_footer))
                             }
                         }
                     }
@@ -231,14 +233,14 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     }
     if (confirmStop && (local || remote)) {
         DsConfirmDialog(
-            title = if (remote) "停止远程服务" else "停止本地运行服务",
+            title = if (remote) resources.getString(R.string.local_server_output_dialog_stop_remote) else resources.getString(R.string.local_server_output_dialog_stop_local),
             message = if (remote) {
-                "停止远程服务可能中断正在运行的任务，请先结束任务。"
+                resources.getString(R.string.local_server_output_dialog_stop_remote_warning)
             } else {
-                "停止 Rust 宿主及其受管服务可能中断正在运行的任务，请先结束任务。"
+                resources.getString(R.string.local_server_output_dialog_stop_local_warning)
             },
-            confirmLabel = "停止",
-            dismissLabel = "取消",
+            confirmLabel = resources.getString(R.string.local_server_output_dialog_stop),
+            dismissLabel = resources.getString(R.string.local_server_output_dialog_cancel),
             destructive = true,
             confirmEnabled = status is LocalServerStatus.Running || status is LocalServerStatus.Starting,
             onDismiss = { confirmStop = false },
@@ -259,14 +261,14 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     }
 }
 
-private fun NativeServicePhase.displayLabel(): String = when (this) {
-    NativeServicePhase.UNSUPPORTED -> "不支持"
-    NativeServicePhase.UNBOUND -> "未绑定"
-    NativeServicePhase.STARTING -> "启动中"
-    NativeServicePhase.LIVE -> "服务在线"
-    NativeServicePhase.STOPPING -> "停止中"
-    NativeServicePhase.REAPED -> "已回收"
-    NativeServicePhase.FAILED -> "失败"
-    NativeServicePhase.UNKNOWN -> "未确认"
+private fun NativeServicePhase.labelRes(): Int = when (this) {
+    NativeServicePhase.UNSUPPORTED -> R.string.local_server_output_dialog_unsupported
+    NativeServicePhase.UNBOUND -> R.string.local_server_output_dialog_unbound
+    NativeServicePhase.STARTING -> R.string.local_server_output_dialog_phase_starting
+    NativeServicePhase.LIVE -> R.string.local_server_output_dialog_live
+    NativeServicePhase.STOPPING -> R.string.local_server_output_dialog_phase_stopping
+    NativeServicePhase.REAPED -> R.string.local_server_output_dialog_reaped
+    NativeServicePhase.FAILED -> R.string.local_server_output_dialog_failed
+    NativeServicePhase.UNKNOWN -> R.string.local_server_output_dialog_unknown
 }
 
