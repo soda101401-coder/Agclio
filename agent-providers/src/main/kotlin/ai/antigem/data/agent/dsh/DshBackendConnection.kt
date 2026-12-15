@@ -314,7 +314,6 @@ internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean =
     mux = null
     rpc = null
     activeTranscript = null
-    pendingTurnBalance.set(null)
     localCompactingSessionId = null
     _connected.value = false
     _isStreaming.value = false

@@ -48,7 +48,6 @@ import ai.antigem.protocol.dsh.DshSettingsOp
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 import ai.antigem.protocol.dsh.DshSkillInfo
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import kotlinx.serialization.json.JsonElement
@@ -268,35 +267,7 @@ class DshBackendService(
     internal val pendingLocalSentImages = ConcurrentHashMap<String, ArrayDeque<List<DshPromptImage>>>()
     internal val inFlightImageFetches = ConcurrentHashMap.newKeySet<String>()
 
-    internal data class DshBalanceSnapshot(
-        val currency: String,
-        val total: Double,
-        val recharge: Double,
-        val bonus: Double
-    )
-
-    internal data class RecordedTurnCost(
-        val cost: Double?,
-        val currency: String,
-        val detail: String
-    )
-
-    internal val turnCostPrefs by lazy {
-        context.getSharedPreferences("dsh_turn_costs_v1", Context.MODE_PRIVATE)
-    }
-    internal val turnCostCache = ConcurrentHashMap<String, RecordedTurnCost>()
-
-    internal data class PendingTurnBalance(
-        val sessionId: String,
-        val before: DshBalanceSnapshot,
-        val previousAssistantId: String?,
-        val previousAssistantSeq: Int?,
-        val accountId: String?
-    )
-
-    internal val pendingTurnBalance = AtomicReference<PendingTurnBalance?>(null)
-    internal val balanceSettling = AtomicBoolean(false)
-    internal val balanceTurnEpoch = AtomicLong(0L)
+    internal val lastBalanceRefreshAtMs = AtomicLong(0L)
 
     @Volatile
     internal var lastFollowRunning: Boolean = false

@@ -90,7 +90,13 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
                 val reasoning = extractPartsByType(contentArr, "reasoning").takeIf { it.isNotBlank() }
                 val calls = extractToolCalls(contentArr, toolResults)
                 val subagentBlocks = extractSubagentBlocks(contentArr, toolResults, seq, ts)
-                val usage = parseUsage(data["usage"] as? JsonObject)
+                val rawUsage = data["usage"] as? JsonObject
+                val usage = parseUsage(rawUsage)?.let { parsed ->
+                    // Only native DSH counters are disjoint. Never price a restored message at refresh time.
+                    if (nativeTime != null && rawUsage?.int("inputTokens") != null &&
+                        rawUsage.int("outputTokens") != null
+                    ) parsed.copy(updatedAtMs = nativeTime) else parsed
+                }
                 result += ChatMessage(
                     id = "dsh-a-$seq",
                     conversationId = conversationId,

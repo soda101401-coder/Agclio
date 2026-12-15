@@ -21,7 +21,7 @@ import kotlinx.serialization.json.contentOrNull
 import ai.antigem.data.agent.dsh.DshBackendService.*
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
 
-// Session following, transcript publishing, historical image hydration, telemetry, and turn balance/cost tracking.
+// Session following, transcript publishing, historical image hydration, telemetry, and official token-based turn cost estimation.
 
 internal fun DshBackendService.refreshRunState(sessionId: String?) {
     val sid = sessionId?.takeIf { it.isNotBlank() } ?: return
@@ -57,9 +57,6 @@ internal fun DshBackendService.refreshRunState(sessionId: String?) {
 }
 
 internal fun DshBackendService.startFollowingSession(sessionId: String) {
-    pendingTurnBalance.get()?.takeIf { it.sessionId != sessionId }?.let {
-        pendingTurnBalance.compareAndSet(it, null)
-    }
     followJob?.cancel()
     val sessionCwd = _currentConversation.value?.workingDirectory
         ?: _conversations.value.firstOrNull { it.id == sessionId }?.workingDirectory
@@ -179,7 +176,7 @@ internal fun DshBackendService.publishFollowTranscript(
 ) {
     bindPendingLocalSentImages(sessionId, transcript)
     val rawMsgs = transcript.toChatMessages()
-    val enrichedMsgs = enrichMessagesWithTurnCosts(sessionId, rawMsgs)
+    val enrichedMsgs = enrichMessagesWithTurnCosts(rawMsgs)
     val pendingOpt = pendingOptimisticMessage
     val msgs = if (pendingOpt != null && (pendingOpt.sessionId.isBlank() || pendingOpt.sessionId == sessionId)) {
         val durableUserCount = enrichedMsgs.count { it.role == MessageRole.USER }
@@ -197,28 +194,10 @@ internal fun DshBackendService.publishFollowTranscript(
     bindPendingCheckpoints(sessionId, enrichedMsgs)
     val nowRunning = transcript.isRunning
     val justFinished = lastFollowRunning && !nowRunning
-    if (nowRunning && !lastFollowRunning) balanceTurnEpoch.incrementAndGet()
     lastFollowRunning = nowRunning
     _isStreaming.value = nowRunning || (pendingOptimisticMessage != null)
     if (justFinished) {
-        val pending = pendingTurnBalance.get()?.takeIf { it.sessionId == sessionId }
-            ?.takeIf { pendingTurnBalance.compareAndSet(it, null) }
-        val lastAssistant = rawMsgs.lastOrNull {
-            it.id == transcript.lastCompletedTurnAssistantId && !it.isStreaming
-        }?.takeIf {
-            pending != null && it.id != pending.previousAssistantId &&
-                (pending.previousAssistantSeq == null || (it.sequence ?: -1) > pending.previousAssistantSeq)
-        }
-        if (balanceSettling.compareAndSet(false, true)) {
-            val settlementEpoch = balanceTurnEpoch.get()
-            scope.launch {
-                try {
-                    settleTurnBalanceCost(sessionId, lastAssistant, pending, settlementEpoch)
-                } finally {
-                    balanceSettling.set(false)
-                }
-            }
-        }
+        refreshAccountBalanceIfDue()
     }
     refreshRunState(sessionId)
     if (!includeHeavyMetadata) return
@@ -284,7 +263,10 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
     var totalDur = 0L
     var totalReq = 0
     var costSum = 0.0
-    var hasCost = false
+    var hasCost = usages.isNotEmpty() && messages.none {
+        it.role == MessageRole.ASSISTANT && it.tokenUsage == null
+    }
+    var hasEstimate = false
     var costCurrency: String? = null
     for (u in usages) {
         totalIn += u.promptTokens
@@ -294,12 +276,16 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
         totalCacheWrite += u.cacheCreationTokens
         totalDur += u.durationMs
         totalReq += if (u.requestCount > 0) u.requestCount else 1
-        u.costUsd?.let { cost ->
+        val cost = u.costUsd
+        val currency = u.costCurrency
+        if (cost == null || !cost.isFinite() || cost < 0.0 || currency.isNullOrBlank() ||
+            (costCurrency != null && currency != costCurrency)
+        ) {
+            hasCost = false
+        } else {
             costSum += cost
-            hasCost = true
-            if (costCurrency == null && !u.costCurrency.isNullOrBlank()) {
-                costCurrency = u.costCurrency
-            }
+            costCurrency = currency
+            if (!u.costDetail.isNullOrBlank()) hasEstimate = true
         }
     }
     if (usages.isNotEmpty()) _sessionUsage.value = SessionUsageSummary(
@@ -312,8 +298,8 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
         totalRequests = totalReq,
         totalDurationMs = totalDur,
         totalCostUsd = if (hasCost) costSum else null,
-        costCurrency = costCurrency,
-        source = MetricSource.EXACT,
+        costCurrency = costCurrency.takeIf { hasCost },
+        source = if (hasCost && hasEstimate) MetricSource.ESTIMATED else MetricSource.EXACT,
         updatedAtMs = now
     )
     val latest = usages.lastOrNull()
@@ -339,147 +325,58 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
     )
 }
 
-internal fun DshBackendService.extractBalanceSnapshot(balance: ai.antigem.protocol.dsh.DshAccountBalance?): DshBalanceSnapshot? {
-    if (balance == null) return null
-    val all = balance.recharge + balance.bonus
-    if (all.isEmpty()) return null
-    val primaryCurrency = all.firstOrNull {
-        it.currency.equals("CNY", ignoreCase = true) || it.currency.equals("RMB", ignoreCase = true)
-    }?.currency?.uppercase(java.util.Locale.US) ?: all.first().currency.uppercase(java.util.Locale.US)
-    val recharge = balance.recharge
-        .filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
-        .sumOf { it.balance.trim().toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null }
-    val bonus = balance.bonus
-        .filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
-        .sumOf { it.balance.trim().toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null }
-    return DshBalanceSnapshot(
-        currency = primaryCurrency,
-        total = recharge + bonus,
-        recharge = recharge,
-        bonus = bonus
-    )
+internal fun DshBackendService.preferredPricingCurrency(): String? {
+    val state = accountManager.state.value
+    if (!state.signedIn) return null
+    val balance = state.balance ?: return null
+    return (balance.recharge + balance.bonus).map {
+        when (it.currency.trim().uppercase(java.util.Locale.US)) {
+            "CNY", "RMB" -> "CNY"
+            "USD" -> "USD"
+            else -> return null
+        }
+    }.distinct().singleOrNull()
 }
 
-internal suspend fun DshBackendService.captureBeforeTurnBalance(sessionId: String): PendingTurnBalance? {
-    balanceTurnEpoch.incrementAndGet()
-    val account = accountManager.state.value
-    val model = _selectedModelId.value
-    // Account wallets do not price external API-key providers or overlapping account turns.
-    if (!account.signedIn || (':' in model && model.substringBefore(':') != "deepseek-account") ||
-        lastFollowRunning || balanceSettling.get() || pendingTurnBalance.get() != null ||
-        _conversations.value.any { it.id != sessionId && it.isRunning }) return null
-    // Use the existing snapshot without delaying normal sends. A missing snapshot must be
-    // obtained before prompting, never asynchronously after the turn has started.
-    val before = extractBalanceSnapshot(account.balance) ?: kotlinx.coroutines.withTimeoutOrNull(1_800L) {
-        extractBalanceSnapshot(accountManager.refreshBalanceOnly())
-    } ?: return null
-    if (_currentConversation.value?.id != sessionId || lastFollowRunning || balanceSettling.get()) return null
-    val previous = _messages.value.lastOrNull { it.role == MessageRole.ASSISTANT && !it.isStreaming }
-    val pending = PendingTurnBalance(sessionId, before, previous?.id, previous?.sequence, account.profile?.id)
-    return pending.takeIf { pendingTurnBalance.compareAndSet(null, it) }
-}
-
-internal fun DshBackendService.turnCostStorageKey(sessionId: String, msg: ChatMessage): String {
-    val turnKey = msg.nativeTurnId?.takeIf { it.isNotBlank() } ?: msg.id
-    return "$sessionId::$turnKey"
-}
-
-internal fun DshBackendService.loadTurnCost(storageKey: String): RecordedTurnCost? {
-    turnCostCache[storageKey]?.let { return it }
-    val raw = turnCostPrefs.getString(storageKey, null) ?: return null
-    val parts = raw.split('|', limit = 3)
-    if (parts.size < 3) return null
-    val parsed = RecordedTurnCost(
-        cost = parts[0].toDoubleOrNull(),
-        currency = parts[1].ifBlank { "CNY" },
-        detail = parts[2]
-    )
-    turnCostCache[storageKey] = parsed
-    return parsed
-}
-
-internal fun DshBackendService.saveTurnCost(storageKey: String, record: RecordedTurnCost) {
-    turnCostCache[storageKey] = record
-    val serialized = "${record.cost?.toString().orEmpty()}|${record.currency}|${record.detail}"
-    turnCostPrefs.edit().putString(storageKey, serialized).apply()
-}
-
-internal fun DshBackendService.formatBalanceValue(amount: Double, currency: String): String = when (currency.uppercase(java.util.Locale.US)) {
-    "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.4f", amount)
-    "USD" -> String.format(java.util.Locale.US, "$%.4f", amount)
-    else -> String.format(java.util.Locale.US, "%.4f %s", amount, currency.uppercase(java.util.Locale.US))
-}
-
-internal fun DshBackendService.enrichMessagesWithTurnCosts(sessionId: String, messages: List<ChatMessage>): List<ChatMessage> {
+internal fun DshBackendService.enrichMessagesWithTurnCosts(messages: List<ChatMessage>): List<ChatMessage> {
     if (messages.isEmpty()) return messages
+    val currency = preferredPricingCurrency() ?: return messages
+    val language = context.resources.configuration.locales[0].language
     var changed = false
     val enriched = messages.map { msg ->
         if (msg.role != MessageRole.ASSISTANT) return@map msg
-        val record = loadTurnCost(turnCostStorageKey(sessionId, msg)) ?: return@map msg
-        val baseUsage = msg.tokenUsage ?: ai.antigem.domain.model.TokenUsage()
-        if (baseUsage.costUsd == record.cost && baseUsage.costCurrency == record.currency && baseUsage.costDetail == record.detail) {
-            return@map msg
-        }
+        val baseUsage = msg.tokenUsage ?: return@map msg
+        if (baseUsage.costUsd != null || baseUsage.isEstimated) return@map msg
+        val modelId = msg.modelId?.takeIf { it.isNotBlank() }
+            ?: baseUsage.model?.takeIf { it.isNotBlank() }
+            ?: return@map msg
+        val estimate = DeepSeekTokenPricing.estimateCost(
+            modelId = modelId,
+            usage = baseUsage,
+            timestampMs = baseUsage.updatedAtMs,
+            currency = currency,
+            language = language
+        ) ?: return@map msg
         changed = true
         msg.copy(
             tokenUsage = baseUsage.copy(
-                costUsd = record.cost,
-                costCurrency = record.currency,
-                costDetail = record.detail
+                costUsd = estimate.cost,
+                costCurrency = estimate.currency,
+                costDetail = estimate.detail
             )
         )
     }
     return if (changed) enriched else messages
 }
 
-internal suspend fun DshBackendService.settleTurnBalanceCost(
-    sessionId: String,
-    lastAssistant: ChatMessage?,
-    pending: PendingTurnBalance?,
-    settlementEpoch: Long
-) {
-    var after = extractBalanceSnapshot(accountManager.refreshBalanceOnly())
-    val before = pending?.before ?: return
-    if (after == null || lastAssistant == null) return
-    if (pending.accountId != null && pending.accountId != accountManager.state.value.profile?.id) return
-    if (lastAssistant.modelId?.let { ':' in it && it.substringBefore(':') != "deepseek-account" } == true) return
-    if (!after.currency.equals(before.currency, ignoreCase = true)) return
-
-    var delta = before.total - after.total
-    val hasTokens = (lastAssistant.tokenUsage?.totalTokens ?: 0) > 0
-    if (delta <= 0.000001 && hasTokens) {
-        delay(1_200L)
-        extractBalanceSnapshot(accountManager.refreshBalanceOnly())?.let { refreshed ->
-            if (refreshed.currency.equals(before.currency, ignoreCase = true)) {
-                after = refreshed
-                delta = before.total - refreshed.total
-            }
-        }
-    }
-    val finalAfter = after ?: return
-    // A second turn or another active DSH session makes the wallet delta ambiguous.
-    if (balanceTurnEpoch.get() != settlementEpoch || lastFollowRunning || _conversations.value.any { it.id != sessionId && it.isRunning }) return
-    if (pending.accountId != null && pending.accountId != accountManager.state.value.profile?.id) return
-    val beforeText = formatBalanceValue(before.total, before.currency)
-    val afterText = formatBalanceValue(finalAfter.total, finalAfter.currency)
-    val record = when {
-        finalAfter.total > before.total + 0.00005 -> RecordedTurnCost(
-            cost = null,
-            currency = finalAfter.currency,
-            detail = "余额已变动 ($beforeText → $afterText)"
-        )
-        delta > 0.00001 -> RecordedTurnCost(
-            cost = delta,
-            currency = finalAfter.currency,
-            detail = "$beforeText → $afterText"
-        )
-        else -> return
-    }
-    saveTurnCost(turnCostStorageKey(sessionId, lastAssistant), record)
-    if (_currentConversation.value?.id == sessionId) {
-        val updated = enrichMessagesWithTurnCosts(sessionId, _messages.value)
-        _messages.value = updated
-        updateTelemetry(sessionId, updated)
+internal fun DshBackendService.refreshAccountBalanceIfDue() {
+    if (!accountManager.state.value.signedIn) return
+    val now = System.currentTimeMillis()
+    val last = lastBalanceRefreshAtMs.get()
+    if (now - last < 30_000L) return
+    if (!lastBalanceRefreshAtMs.compareAndSet(last, now)) return
+    scope.launch {
+        runCatching { accountManager.refreshBalanceOnly() }
     }
 }
 
@@ -525,7 +422,7 @@ internal fun DshBackendService.hydrateHistoricalImages(
                 hydratedImagePaths[key] = outFile.absolutePath
                 kotlinx.coroutines.withContext(transcriptWorker) {
                     if (rpc === client && activeTranscript === transcript && _currentConversation.value?.id == sessionId) {
-                        _messages.value = enrichMessagesWithTurnCosts(sessionId, transcript.toChatMessages())
+                        _messages.value = enrichMessagesWithTurnCosts(transcript.toChatMessages())
                     }
                 }
             } catch (e: CancellationException) {

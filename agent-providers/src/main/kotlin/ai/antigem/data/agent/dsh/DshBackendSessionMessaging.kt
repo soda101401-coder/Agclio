@@ -336,7 +336,7 @@ internal suspend fun DshBackendService.loadSessionMessagesImpl(sessionId: String
     } finally {
         handle.cancel()
     }
-    return enrichMessagesWithTurnCosts(sessionId, transcript.toChatMessages())
+    return enrichMessagesWithTurnCosts(transcript.toChatMessages())
 }
 
 internal fun DshBackendService.resetForNewChatImpl() {
@@ -344,7 +344,6 @@ internal fun DshBackendService.resetForNewChatImpl() {
     followJob = null
     activeTranscript = null
     pendingWorkspaceCwd = null
-    pendingTurnBalance.set(null)
     pendingOptimisticMessage = null
     _currentConversation.value = null
     _error.value = null
@@ -400,7 +399,6 @@ internal suspend fun DshBackendService.sendMessageImpl(
 ): Result<String> = withRpc { client ->
     _error.value = null
     val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
-    val balanceCapture = captureBeforeTurnBalance(sessionId)
     if (images.isNotEmpty()) {
         val queue = pendingLocalSentImages.getOrPut(sessionId) { ArrayDeque() }
         synchronized(queue) { queue.addLast(images) }
@@ -417,7 +415,6 @@ internal suspend fun DshBackendService.sendMessageImpl(
         if (images.isNotEmpty()) {
             pendingLocalSentImages[sessionId]?.let { q -> synchronized(q) { if (q.isNotEmpty()) q.removeLast() } }
         }
-        if (balanceCapture != null) pendingTurnBalance.compareAndSet(balanceCapture, null)
         throw e
     }
     val now = System.currentTimeMillis()
@@ -593,13 +590,7 @@ internal suspend fun DshBackendService.regenerateMessageImpl(messageId: String):
     if (forkedId.isBlank()) throw IllegalStateException("DSH 分叉会话失败")
     refreshCatalogAndSessions()
     selectSession(forkedId)
-    val balanceCapture = captureBeforeTurnBalance(forkedId)
-    try {
-        client.prompt(sessionId = forkedId, text = userMsg.content)
-    } catch (e: Exception) {
-        if (balanceCapture != null) pendingTurnBalance.compareAndSet(balanceCapture, null)
-        throw e
-    }
+    client.prompt(sessionId = forkedId, text = userMsg.content)
     _isStreaming.value = true
     _runState.value = AgentRunSnapshot(phase = AgentRunPhase.WAITING_MODEL)
 }.onFailure { e ->
