@@ -472,4 +472,22 @@ class AcpChatControlsTest {
     )
 
     private fun objectOf(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
+
+    @Test
+    fun largeModeOptionSetMovesToMoreSettingsInsteadOfQuickPanel() {
+        val mapped = state("""{"configOptions":[
+            {"id":"mode","category":"mode","name":"Permission","currentValue":"ask","options":[
+                {"value":"ask","name":"Always Ask"},
+                {"value":"edit","name":"Accept Edits"},
+                {"value":"plan","name":"Plan"},
+                {"value":"auto","name":"Auto"},
+                {"value":"dont_ask","name":"Don't Ask"},
+                {"value":"bypass","name":"Bypass Permissions"},
+                {"value":"full","name":"Full Access"}
+            ]}
+        ]}""").mapControls(true)
+        val control = mapped.controls.options.single()
+        assertEquals(AgentControlPlacement.MORE, control.placement)
+        assertEquals(7, control.choices.size)
+    }
 }

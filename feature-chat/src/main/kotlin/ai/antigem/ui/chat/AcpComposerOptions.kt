@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,10 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** Only synthetic booleans and confirmed semantics use application labels.
- * A mode called Ask, Code or Architect is not necessarily a permission preset. */
+/** Only synthetic booleans and fully localized, collision-free option sets use application labels.
+ * Avoid half-translated mixed-language rows (e.g. "高 | On (default)" or "Always Ask | 计划 | Auto"). */
 internal fun acpControlText(context: Context, control: AgentControl): AgentControl {
     val quick = control.placement == AgentControlPlacement.QUICK
     if (control.type == AgentControlType.TOGGLE) {
@@ -47,17 +50,21 @@ internal fun acpControlText(context: Context, control: AgentControl): AgentContr
             choice.copy(label = context.getString(if (choice.id == "true") R.string.agclio_composer_on else R.string.agclio_ui_off))
         })
     }
-    if (!quick && control.id != "session/set_mode") return control
     val display = AgentControlText.localize(context, control)
+    val allChoicesLocalized = control.choices.isNotEmpty() &&
+        control.choices.all { choice ->
+            AgentControlText.choiceRes(control, choice) != null || choice.label.any { it.code > 127 }
+        } &&
+        display.choices.map { it.displayLabel }.distinct().size == control.choices.size
     return when (control.semantic) {
-        AgentControlCategory.MODE -> control.copy(
-            label = display.label,
-            choices = control.choices.mapIndexed { index, choice ->
-                if (choice.label.lowercase() in setOf("plan", "build", "default")) display.choices[index] else choice
-            },
+        AgentControlCategory.MODE, AgentControlCategory.PERMISSION -> control.copy(
+            label = if (quick || control.id == "session/set_mode") display.label else control.label,
+            choices = if (allChoicesLocalized) display.choices else control.choices,
         )
-        AgentControlCategory.REASONING, AgentControlCategory.SPEED ->
-            if (display.choices.map { it.displayLabel }.distinct().size == control.choices.size) display else control
+        AgentControlCategory.REASONING, AgentControlCategory.SPEED -> control.copy(
+            label = if (quick) display.label else control.label,
+            choices = if (allChoicesLocalized) display.choices else control.choices,
+        )
         else -> control
     }
 }
@@ -111,6 +118,7 @@ internal fun ComposerOptionPages(
 private fun AcpSessionOption(group: ComposerOptionGroup) {
     val selected = group.options.firstOrNull { it.selected }
     val toggle = group.type.canRenderSwitch(selected?.id, group.options.map { it.id })
+    val useVerticalList = !toggle && (group.options.size > 4 || group.options.any { it.label.length > 14 })
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -119,8 +127,53 @@ private fun AcpSessionOption(group: ComposerOptionGroup) {
             Text(group.title, Modifier.weight(1f), style = AgclioDesign.typography.rowTitle)
             if (toggle) ControlSelector(group.options, Modifier, booleanToggle = true)
         }
-        if (!toggle) ControlSelector(group.options, Modifier.fillMaxWidth())
+        when {
+            toggle -> Unit
+            useVerticalList -> Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                group.options.forEach { option ->
+                    DsActionItem(
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = option.label,
+                                    style = AgclioDesign.typography.rowTitle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (option.description.isNotBlank()) {
+                                    Text(
+                                        text = option.description,
+                                        style = AgclioDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        },
+                        trailingIcon = if (option.selected) {
+                            {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else null,
+                        selected = option.selected,
+                        onClick = { if (!option.selected) option.onSelect() }
+                    )
+                }
+            }
+            else -> ControlSelector(group.options, Modifier.fillMaxWidth())
+        }
         if (selected == null) DsSectionFooter(text = stringResource(R.string.acp_composer_unconfirmed))
-        selected?.description?.takeIf { it.isNotBlank() }?.let { DsSectionFooter(text = it) }
+        if (!useVerticalList) {
+            selected?.description?.takeIf { it.isNotBlank() }?.let { DsSectionFooter(text = it) }
+        }
     }
 }

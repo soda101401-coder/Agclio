@@ -60,12 +60,13 @@ object AgentControlText {
         else -> null
     }
 
-    internal fun choiceRes(control: AgentControl, choice: AgentControlChoice): Int? {
+    fun choiceRes(control: AgentControl, choice: AgentControlChoice): Int? {
         choice.permissionKind?.let { permissionRes(it) }?.let { return it }
         val label = normalized(choice.label)
         if (control.semantic == AgentControlCategory.REASONING) return when (label) {
             "默认", "default" -> R.string.claude_ui_kit_effort_default
-            "none", "off" -> R.string.agclio_ui_off
+            "on", "on (default)" -> R.string.agclio_composer_on
+            "none", "off", "off (default)" -> R.string.agclio_ui_off
             "minimal" -> R.string.agent_control_minimal
             "low" -> R.string.claude_ui_kit_effort_low
             "medium", "med" -> R.string.claude_ui_kit_effort_medium

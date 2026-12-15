@@ -134,7 +134,8 @@ internal fun AcpChatBackend.SessionState.mapControls(
             declared == "thought_level" || declared == "model_config" || declared == "speed" -> true
             else -> agyThought
         }
-        val quick = eligible && selected != null && category != null && prominent.add(category)
+        val compactQuick = isToggle || items.size in 2..4
+        val quick = eligible && compactQuick && selected != null && category != null && prominent.add(category)
         AgentControl(id, option.string("name")?.ifBlank { id } ?: id, selected, items,
             category = category,
             placement = if (quick) AgentControlPlacement.QUICK else AgentControlPlacement.MORE,
@@ -149,7 +150,7 @@ internal fun AcpChatBackend.SessionState.mapControls(
             if (choices.isNotEmpty()) {
                 val current = modes.string("currentModeId")?.takeIf { value -> choices.any { it.id == value } }
                 controls += AgentControl(LEGACY_MODE, "Mode", current, choices, category = "mode",
-                    placement = if (current != null) AgentControlPlacement.QUICK else AgentControlPlacement.MORE)
+                    placement = if (current != null && choices.size in 2..4) AgentControlPlacement.QUICK else AgentControlPlacement.MORE)
             }
         }
     }
