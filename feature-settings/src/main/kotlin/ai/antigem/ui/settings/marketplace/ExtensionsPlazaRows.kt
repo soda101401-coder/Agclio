@@ -15,11 +15,11 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionGroup
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
@@ -27,11 +27,11 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -102,53 +102,66 @@ internal fun UnifiedMcpPresetRow(
     onConfirmKeyInstall: (String) -> Unit,
     onCloseDrawer: () -> Unit,
     onConfigure: () -> Unit,
-    onInspect: () -> Unit
+    onOpenDetail: (() -> Unit)? = null
 ) {
     var apiKey by remember(preset.id, prefilledKey) { mutableStateOf(prefilledKey) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onInspect)
+            .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            PlazaBrandIcon(brandHint = "${preset.id} ${preset.name}", fallbackKind = "mcp")
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    Text(
+                        text = preset.name,
+                        style = AgclioDesign.typography.rowTitle,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PlazaItemAction(installed, onConfigure, onInstallClick, busy, drawerOpen)
+                }
+
                 Text(
-                    text = preset.name,
-                    style = AgclioDesign.typography.rowTitle,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    text = preset.description,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-            PlazaItemAction(installed, onConfigure, onInstallClick, busy, drawerOpen)
-        }
 
-        Text(
-            text = preset.description,
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-        ) {
-            DsStatusPill(label = stringResource(R.string.ext_plaza_type_mcp), tone = DsStatusTone.NEUTRAL)
-            DsStatusPill(label = if (preset.region == McpPlazaRegion.CN) "国内" else "海外", tone = DsStatusTone.NEUTRAL)
-            when (preset.authType) {
-                McpPlazaAuthType.NONE -> DsStatusPill(stringResource(R.string.ext_plaza_badge_no_key), DsStatusTone.SUCCESS, lifecycleDot = true)
-                McpPlazaAuthType.API_KEY_HEADER, McpPlazaAuthType.API_KEY_QUERY -> DsStatusPill(stringResource(R.string.ext_plaza_badge_api_key), DsStatusTone.WARNING, lifecycleDot = true)
-                McpPlazaAuthType.OAUTH -> DsStatusPill(stringResource(R.string.ext_plaza_badge_oauth), DsStatusTone.NEUTRAL, lifecycleDot = true)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
+                    DsStatusPill(
+                        label = stringResource(if (preset.region == McpPlazaRegion.CN) R.string.ext_plaza_region_cn else R.string.ext_plaza_region_global),
+                        tone = DsStatusTone.NEUTRAL
+                    )
+                    when (preset.authType) {
+                        McpPlazaAuthType.NONE -> DsStatusPill(stringResource(R.string.ext_plaza_badge_no_key), DsStatusTone.SUCCESS, lifecycleDot = true)
+                        McpPlazaAuthType.API_KEY_HEADER, McpPlazaAuthType.API_KEY_QUERY -> DsStatusPill(stringResource(R.string.ext_plaza_badge_api_key), DsStatusTone.WARNING, lifecycleDot = true)
+                        McpPlazaAuthType.OAUTH -> DsStatusPill(stringResource(R.string.ext_plaza_badge_oauth), DsStatusTone.NEUTRAL, lifecycleDot = true)
+                    }
+                }
             }
         }
 
@@ -192,7 +205,7 @@ internal fun OnlineRegistryRow(
     onInstallDirect: () -> Unit,
     onInstallWithInputs: (customUrl: String?, headers: Map<String, String>) -> Unit,
     onConfigure: () -> Unit,
-    onInspect: () -> Unit
+    onOpenDetail: (() -> Unit)? = null
 ) {
     val firstRemote = entry.remotes.firstOrNull { it.type.lowercase() in setOf("streamable-http", "http") } ?: entry.remotes.firstOrNull()
     val requiredHeaders = firstRemote?.requiredHeaders.orEmpty()
@@ -203,45 +216,65 @@ internal fun OnlineRegistryRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onInspect)
+            .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Text(
-                text = entry.title.ifBlank { entry.name },
-                style = AgclioDesign.typography.rowTitle,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+            PlazaBrandIcon(
+                brandHint = "${entry.source} ${entry.name} ${entry.title}",
+                fallbackKind = "mcp"
             )
-            if (!installed && firstRemote != null && firstRemote.type.lowercase() !in setOf("http", "streamable-http")) {
-                DsStatusPill(stringResource(R.string.ext_plaza_transport), DsStatusTone.NEUTRAL)
-            } else {
-                PlazaItemAction(installed, onConfigure, if (needsDrawer) onToggleDrawer else onInstallDirect, busy, drawerOpen)
-            }
-        }
-        if (entry.description.isNotBlank()) {
-            Text(
-                text = entry.description,
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-            DsStatusPill(stringResource(R.string.ext_plaza_type_mcp), DsStatusTone.NEUTRAL)
-            if (entry.isHostedPersonal) {
-                DsStatusPill(stringResource(R.string.ext_plaza_badge_hosted_personal), DsStatusTone.WARNING, lifecycleDot = true)
-            } else if (firstRemote != null) {
-                DsStatusPill(firstRemote.type, DsStatusTone.NEUTRAL)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    Text(
+                        text = entry.title.ifBlank { entry.name },
+                        style = AgclioDesign.typography.rowTitle,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!installed && firstRemote != null && firstRemote.type.lowercase() !in setOf("http", "streamable-http")) {
+                        DsStatusPill(stringResource(R.string.ext_plaza_transport), DsStatusTone.NEUTRAL)
+                    } else {
+                        PlazaItemAction(installed, onConfigure, if (needsDrawer) onToggleDrawer else onInstallDirect, busy, drawerOpen)
+                    }
+                }
+                if (entry.description.isNotBlank()) {
+                    Text(
+                        text = entry.description,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
+                    if (entry.isHostedPersonal) {
+                        DsStatusPill(stringResource(R.string.ext_plaza_badge_hosted_personal), DsStatusTone.WARNING, lifecycleDot = true)
+                    } else if (firstRemote != null) {
+                        DsStatusPill(firstRemote.type, DsStatusTone.NEUTRAL)
+                    }
+                    if (entry.version.isNotBlank()) {
+                        DsStatusPill("v${entry.version}", DsStatusTone.NEUTRAL)
+                    }
+                }
             }
         }
 
@@ -286,31 +319,42 @@ internal fun OnlineRegistryRow(
 @Composable
 internal fun UnifiedSkillRepoRow(
     repo: SkillsPlazaRepoPreset,
-    onInstall: () -> Unit
+    onInstall: () -> Unit,
+    onOpenDetail: (() -> Unit)? = null
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        PlazaBrandIcon(brandHint = "${repo.id} ${repo.repo} ${repo.title}", fallbackKind = "skills")
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(repo.title, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(repo.repo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(repo.title, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(repo.repo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                DsButton(stringResource(R.string.ext_plaza_skills_install_action), onInstall, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
             }
-            DsButton(stringResource(R.string.ext_plaza_skills_install_action), onInstall, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
-        }
-        Text(repo.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-            DsStatusPill(stringResource(R.string.ext_plaza_type_skill), DsStatusTone.NEUTRAL)
-            DsStatusPill(if (repo.category == SkillsPlazaCategory.CN_DEV) "中文精选" else "官方精选", DsStatusTone.NEUTRAL)
-            if (repo.skillCountHint > 0) {
-                DsStatusPill(stringResource(R.string.ext_plaza_skills_repo_skills_count, repo.skillCountHint), DsStatusTone.NEUTRAL, numeric = true)
+            Text(repo.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                DsStatusPill(
+                    stringResource(if (repo.category == SkillsPlazaCategory.CN_DEV) R.string.ext_plaza_skills_filter_cn else R.string.ext_plaza_skills_filter_official),
+                    DsStatusTone.NEUTRAL
+                )
+                if (repo.skillCountHint > 0) {
+                    DsStatusPill(stringResource(R.string.ext_plaza_skills_repo_skills_count, repo.skillCountHint), DsStatusTone.NEUTRAL, numeric = true)
+                }
             }
         }
     }
@@ -322,25 +366,34 @@ internal fun TrendingSkillRow(
     item: SkillsDirectoryItem,
     installed: Boolean,
     onInstall: () -> Unit,
-    onConfigure: () -> Unit
+    onConfigure: () -> Unit,
+    onOpenDetail: (() -> Unit)? = null
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(item.name.ifBlank { item.skillId }, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(item.sourceRepo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        PlazaBrandIcon(brandHint = "trending skills.sh ${item.sourceRepo}", fallbackKind = "skills")
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(item.name.ifBlank { item.skillId }, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.sourceRepo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                PlazaItemAction(installed, onConfigure, onInstall)
             }
-            PlazaItemAction(installed, onConfigure, onInstall)
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-            DsStatusPill(stringResource(R.string.ext_plaza_type_skill), DsStatusTone.NEUTRAL)
-            if (item.installs > 0L) {
-                DsStatusPill(stringResource(R.string.ext_plaza_skills_installs_count, formatCompactCount(item.installs)), DsStatusTone.NEUTRAL, numeric = true)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                DsStatusPill(stringResource(R.string.ext_plaza_skills_filter_trending), DsStatusTone.NEUTRAL)
+                if (item.installs > 0L) {
+                    DsStatusPill(stringResource(R.string.ext_plaza_skills_installs_count, formatCompactCount(item.installs)), DsStatusTone.NEUTRAL, numeric = true)
+                }
             }
         }
     }
@@ -353,50 +406,53 @@ internal fun UnifiedPluginSourceRow(
     availableTargets: List<AgentKind>,
     isBusy: (AgentKind) -> Boolean,
     onAddSource: (AgentKind) -> Unit,
-    onInspect: () -> Unit
+    onOpenRepo: () -> Unit,
+    onOpenDetail: (() -> Unit)? = null
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onInspect)
+            .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(preset.name, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(preset.repo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            availableTargets.singleOrNull()?.let { target ->
-                DsButton(
-                    text = stringResource(R.string.ext_plaza_skills_install_action),
-                    onClick = { onAddSource(target) },
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    loading = isBusy(target)
-                )
-            }
-        }
-        Text(preset.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-            DsStatusPill(stringResource(R.string.ext_plaza_type_plugin), DsStatusTone.NEUTRAL)
-            preset.targetAgents.forEach { DsStatusPill(plazaAgentLabel(it), DsStatusTone.NEUTRAL) }
-        }
-        if (availableTargets.size > 1) {
-            DsActionGroup(
-                actions = availableTargets.map { target ->
-                    DsAction(
-                        label = "${stringResource(R.string.ext_plaza_plugins_add_source)} (${plazaAgentLabel(target)})",
-                        onClick = { onAddSource(target) },
-                        kind = DsButtonKind.SECONDARY,
-                        loading = isBusy(target)
+        PlazaBrandIcon(brandHint = "${preset.id} ${preset.repo} ${preset.name}", fallbackKind = "plugin")
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(preset.name, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(preset.repo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (availableTargets.size <= 1) {
+                    val target = availableTargets.singleOrNull()
+                    DsButton(
+                        text = stringResource(if (target == null) R.string.ext_plaza_action_open_docs else R.string.ext_plaza_skills_install_action),
+                        onClick = { if (target == null) onOpenRepo() else onAddSource(target) },
+                        kind = if (target == null) DsButtonKind.TEXT else DsButtonKind.SECONDARY,
+                        size = DsButtonSize.COMPACT,
+                        loading = target != null && isBusy(target)
                     )
-                },
-                size = DsButtonSize.COMPACT,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = AgclioDesign.spacing.xs)
-            )
+                }
+            }
+            Text(preset.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                preset.targetAgents.forEach { DsStatusPill(plazaAgentLabel(it), DsStatusTone.NEUTRAL) }
+                if (availableTargets.size > 1) {
+                    availableTargets.forEach { target ->
+                        DsButton(
+                            text = "${stringResource(R.string.ext_plaza_plugins_add_source)} (${plazaAgentLabel(target)})",
+                            onClick = { onAddSource(target) },
+                            kind = DsButtonKind.SECONDARY,
+                            size = DsButtonSize.COMPACT,
+                            loading = isBusy(target)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -407,33 +463,45 @@ internal fun UnifiedNativePluginRow(
     item: UnifiedPluginItem,
     busy: Boolean,
     onInstall: () -> Unit,
-    onConfigure: () -> Unit
+    onConfigure: () -> Unit,
+    onOpenDetail: (() -> Unit)? = null
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Text(item.displayName.ifBlank { item.name }, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            PlazaItemAction(item.installed || !item.canInstall, onConfigure, onInstall, busy)
-        }
-        if (item.description.isNotBlank()) {
-            Text(item.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-            DsStatusPill(stringResource(R.string.ext_plaza_type_plugin), DsStatusTone.NEUTRAL)
-            if (item.installed) {
-                val state = when (item.enabled) {
-                    true -> R.string.ext_plaza_enabled
-                    false -> R.string.ext_plaza_disabled
-                    null -> R.string.ext_plaza_skills_installed_badge
-                }
-                DsStatusPill(stringResource(state), DsStatusTone.NEUTRAL)
+        PlazaBrandIcon(
+            brandHint = "${item.targetAgent.name} ${item.name} ${item.displayName}",
+            fallbackKind = "plugin",
+            logoUrl = item.logoUrl
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                Text(item.displayName.ifBlank { item.name }, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                PlazaItemAction(item.installed || !item.canInstall, onConfigure, onInstall, busy)
             }
-            DsStatusPill(plazaAgentLabel(item.targetAgent), DsStatusTone.NEUTRAL)
-            if (item.sourceLabel.isNotBlank()) DsStatusPill(item.sourceLabel, DsStatusTone.NEUTRAL)
+            if (item.description.isNotBlank()) {
+                Text(item.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                if (item.installed) {
+                    val state = when (item.enabled) {
+                        true -> R.string.ext_plaza_enabled
+                        false -> R.string.ext_plaza_disabled
+                        null -> R.string.ext_plaza_skills_installed_badge
+                    }
+                    DsStatusPill(stringResource(state), DsStatusTone.SUCCESS, lifecycleDot = item.enabled == true)
+                }
+                DsStatusPill(plazaAgentLabel(item.targetAgent), DsStatusTone.NEUTRAL)
+                if (item.sourceLabel.isNotBlank()) DsStatusPill(item.sourceLabel, DsStatusTone.NEUTRAL)
+            }
         }
     }
 }
@@ -444,41 +512,36 @@ internal fun OpenCodeNpmRow(
     item: OpenCodeNpmPluginItem,
     onInstall: (() -> Unit)?,
     onCopy: () -> Unit,
-    onInspect: () -> Unit
+    onOpenDetail: (() -> Unit)? = null
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onInspect)
+            .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Text(item.packageName, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (onInstall != null) {
-                DsButton(
-                    text = stringResource(R.string.agclio_opencode_native_plugin_install),
-                    onClick = onInstall,
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT
-                )
-            } else {
-                DsButton(
-                    text = "npm",
-                    onClick = onCopy,
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    leadingIcon = DsRoundedIcons.Copy
-                )
+        PlazaBrandIcon(brandHint = "opencode npm ${item.packageName}", fallbackKind = "plugin")
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                Text(item.packageName, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (onInstall != null) {
+                    DsButton(stringResource(R.string.agclio_opencode_native_plugin_install), onInstall, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
+                } else {
+                    DsButton("npm", onCopy, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT, leadingIcon = DsRoundedIcons.Copy)
+                }
             }
-        }
-        if (item.description.isNotBlank()) {
-            Text(item.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-            DsStatusPill(stringResource(R.string.ext_plaza_type_plugin), DsStatusTone.NEUTRAL)
-            DsStatusPill("npm", DsStatusTone.NEUTRAL)
-            if (item.version.isNotBlank()) DsStatusPill("v${item.version}", DsStatusTone.NEUTRAL, numeric = true)
+            if (item.description.isNotBlank()) {
+                Text(item.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                DsStatusPill("OpenCode npm", DsStatusTone.NEUTRAL)
+                if (item.version.isNotBlank()) DsStatusPill("v${item.version}", DsStatusTone.NEUTRAL)
+            }
         }
     }
 }

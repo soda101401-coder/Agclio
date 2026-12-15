@@ -8,160 +8,123 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsKeyValueCard
 import ai.antigem.ui.designsystem.DsKeyValueItem
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 
-internal data class PlazaDetailBadge(
-    val label: String,
-    val tone: DsStatusTone = DsStatusTone.NEUTRAL,
-    val lifecycleDot: Boolean = false
-)
-
-internal data class PlazaItemDetailRequest(
+internal data class PlazaItemDetailSpec(
     val title: String,
-    val subtitle: String = "",
-    val description: String = "",
-    val badges: List<PlazaDetailBadge> = emptyList(),
+    val subtitle: String,
+    val description: String,
+    val brandHint: String,
+    val fallbackKind: String,
+    val logoUrl: String? = null,
     val metadata: List<DsKeyValueItem> = emptyList(),
     val docsUrl: String? = null,
-    val secondaryActionLabel: String? = null,
-    val secondaryActionIcon: ImageVector? = null,
-    val onSecondaryAction: (() -> Unit)? = null,
-    val primaryActionLabel: String? = null,
-    val primaryActionKind: DsButtonKind = DsButtonKind.PRIMARY,
-    val onPrimaryAction: (() -> Unit)? = null
+    val primaryLabel: String,
+    val primaryBusy: Boolean = false,
+    val onPrimaryClick: () -> Unit,
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * Adaptive bottom detail sheet for any Shared Extensions plaza item.
+ * Consolidates metadata and the external Docs link off the list card per V1 UI standards.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlazaItemDetailBottomSheet(
-    request: PlazaItemDetailRequest,
-    onDismiss: () -> Unit
+    spec: PlazaItemDetailSpec,
+    onOpenDocs: (String) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val docsUrl = request.docsUrl?.trim()?.takeIf { it.isNotEmpty() }
-
-    val actions = buildList {
-        if (docsUrl != null) {
-            add(
-                DsAction(
-                    label = stringResource(R.string.ext_plaza_detail_view_docs),
-                    onClick = { openExternalUrl(context, docsUrl) },
-                    kind = DsButtonKind.SECONDARY,
-                    leadingIcon = DsRoundedIcons.External
-                )
-            )
-        }
-        if (request.secondaryActionLabel != null && request.onSecondaryAction != null) {
-            add(
-                DsAction(
-                    label = request.secondaryActionLabel,
-                    onClick = request.onSecondaryAction,
-                    kind = DsButtonKind.SECONDARY,
-                    leadingIcon = request.secondaryActionIcon
-                )
-            )
-        }
-        if (request.primaryActionLabel != null && request.onPrimaryAction != null) {
-            add(
-                DsAction(
-                    label = request.primaryActionLabel,
-                    onClick = {
-                        onDismiss()
-                        request.onPrimaryAction.invoke()
-                    },
-                    kind = request.primaryActionKind
-                )
-            )
-        }
-    }
-
-    DsBottomSheet(onDismiss = onDismiss) {
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
+    ) {
         DsSheetScrollColumn(
-            modifier = Modifier.weight(1f, fill = false),
             contentPadding = PaddingValues(
-                horizontal = AgclioDesign.spacing.xl,
+                horizontal = AgclioDesign.spacing.lg,
                 vertical = AgclioDesign.spacing.md
             ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-                Text(
-                    text = request.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            ) {
+                PlazaBrandIcon(
+                    brandHint = spec.brandHint,
+                    fallbackKind = spec.fallbackKind,
+                    logoUrl = spec.logoUrl,
+                    size = AgclioDesign.sizes.touchTarget
                 )
-                if (request.subtitle.isNotBlank()) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = request.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = spec.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                }
-            }
-
-            if (request.badges.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    request.badges.forEach { badge ->
-                        DsStatusPill(
-                            label = badge.label,
-                            tone = badge.tone,
-                            lifecycleDot = badge.lifecycleDot
+                    if (spec.subtitle.isNotBlank()) {
+                        Text(
+                            text = spec.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            if (request.description.isNotBlank()) {
+            if (spec.description.isNotBlank()) {
                 Text(
-                    text = request.description,
+                    text = spec.description,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            if (request.metadata.isNotEmpty()) {
-                DsKeyValueCard(
-                    rows = request.metadata,
-                    modifier = Modifier.fillMaxWidth()
+            if (spec.metadata.isNotEmpty()) {
+                DsKeyValueCard(rows = spec.metadata)
+            }
+
+            val actions = buildList {
+                spec.docsUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                    add(
+                        DsAction(
+                            label = stringResource(R.string.ext_plaza_detail_open_docs),
+                            onClick = { onOpenDocs(url) },
+                            kind = DsButtonKind.SECONDARY
+                        )
+                    )
+                }
+                add(
+                    DsAction(
+                        label = spec.primaryLabel,
+                        onClick = spec.onPrimaryClick,
+                        kind = DsButtonKind.PRIMARY,
+                        loading = spec.primaryBusy,
+                        enabled = !spec.primaryBusy
+                    )
                 )
             }
-        }
-
-        if (actions.isNotEmpty()) {
-            DsActionGroup(
-                actions = actions,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = AgclioDesign.spacing.xl,
-                        end = AgclioDesign.spacing.xl,
-                        top = AgclioDesign.spacing.sm,
-                        bottom = AgclioDesign.spacing.lg
-                    )
-            )
+            DsActionGroup(actions = actions)
         }
     }
 }
