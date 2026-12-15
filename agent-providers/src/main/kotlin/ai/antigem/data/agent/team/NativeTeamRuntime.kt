@@ -186,7 +186,22 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     override suspend fun listProfiles(providerFilter: AgentKind?): List<TeamMemberProfile> = emptyList()
     override suspend fun forSession(sessionId: String, provider: AgentKind?): List<TeamMemberProfile> {
         val binding = rootFor(sessionId)?.binding?.takeIf { it.live() } ?: return emptyList()
-        return providers.filter { provider == null || provider in it.kinds }.flatMap { it.profiles(binding, provider) }
+        val live = providers.filter { provider == null || provider in it.kinds }.flatMap { it.profiles(binding, provider) }
+        if (live.isEmpty() || !binding.live()) return emptyList()
+        val managed = try {
+            AgentTeamRepository.forProfile(binding.profile, app).listProfiles(provider)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (rootFor(sessionId)?.binding !== binding || !binding.live()) return emptyList()
+        // Only offer roles backed by the same verified session adapter. Never shadow a native profile.
+        return live + managed.filter { role ->
+            live.none { it.id == role.id } && live.any {
+                it.available && it.agentKind == role.agentKind && (role.modelId.isBlank() || it.modelId == role.modelId)
+            }
+        }
     }
 
     override suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession {

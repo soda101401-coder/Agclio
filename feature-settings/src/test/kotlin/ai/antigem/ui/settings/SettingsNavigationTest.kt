@@ -14,6 +14,7 @@ class SettingsNavigationTest {
             SettingsSection.DATA_PROTECTION to SettingsSection.MAIN,
             SettingsSection.STORAGE_MANAGEMENT to SettingsSection.MAIN,
             SettingsSection.AGENT_MEMORY to SettingsSection.MAIN,
+            SettingsSection.AGENT_TEAM to SettingsSection.MAIN,
             SettingsSection.AGENT_HISTORY to SettingsSection.MAIN,
             SettingsSection.SHARED_TOOLS to SettingsSection.MAIN,
             SettingsSection.GLOBAL_CONTEXT to SettingsSection.MAIN,

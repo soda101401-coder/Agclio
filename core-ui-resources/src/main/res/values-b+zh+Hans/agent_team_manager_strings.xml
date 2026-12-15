@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings section & navigation -->
+    <string name="settings_section_agent_team_title">Agent 团队</string>
+    <string name="settings_section_agent_team_subtitle">管理本机 AGY 团队岗位</string>
+
+    <!-- Top bar & overview -->
+    <string name="agent_team_action_create_role">新建岗位</string>
+    <string name="agent_team_action_sync_disk">从磁盘同步</string>
+    <string name="agent_team_overview_title">团队岗位同步</string>
+    <string name="agent_team_overview_active_count">已启用 %1$d / 共 %2$d 个岗位</string>
+    <string name="agent_team_overview_last_synced">上次同步 %1$s</string>
+    <string name="agent_team_overview_never_synced">尚未同步</string>
+    <string name="agent_team_sync_footer">岗位需手动启用；外部修改职责文件后须重新确认。</string>
+
+    <!-- Role list -->
+    <string name="agent_team_roles_section_title">岗位列表</string>
+    <string name="agent_team_roles_section_subtitle">点按岗位编辑职责。</string>
+    <string name="agent_team_role_default_model">默认模型</string>
+    <string name="agent_team_role_empty_title">暂无团队岗位</string>
+    <string name="agent_team_role_empty_subtitle">创建一个新岗位并编写独立的 Markdown 岗位职责文档。</string>
+
+    <!-- Role detail & Markdown editor -->
+    <string name="agent_team_editor_new_title">新建岗位</string>
+    <string name="agent_team_editor_edit_title">编辑岗位</string>
+    <string name="agent_team_editor_save">保存</string>
+    <string name="agent_team_editor_metadata_section">岗位信息</string>
+    <string name="agent_team_editor_name_label">岗位名称</string>
+    <string name="agent_team_editor_name_placeholder">例如：安全审计专家</string>
+    <string name="agent_team_editor_id_label">岗位标识 (Slug)</string>
+    <string name="agent_team_editor_id_placeholder">例如：security-auditor</string>
+    <string name="agent_team_editor_id_supporting">保存为 %1$s</string>
+    <string name="agent_team_editor_id_invalid">请使用小写字母、数字或连字符。</string>
+    <string name="agent_team_editor_id_locked">创建后岗位标识保持固定，以确保独立 .md 文件路径稳定。</string>
+    <string name="agent_team_editor_provider_label">执行代理</string>
+    <string name="agent_team_editor_model_label">指定模型（可选）</string>
+    <string name="agent_team_editor_model_placeholder">留空则使用所选代理的默认模型</string>
+    <string name="agent_team_editor_summary_label">一句话简介</string>
+    <string name="agent_team_editor_summary_placeholder">用一句话描述岗位职责</string>
+    <string name="agent_team_editor_enabled_title">启用岗位</string>
+    <string name="agent_team_editor_enabled_subtitle">允许本机组队使用这些职责</string>
+    <string name="agent_team_editor_markdown_section">岗位职责 (.md)</string>
+    <string name="agent_team_editor_markdown_placeholder"># 岗位名称&#10;&#10;## 核心职责&#10;- ...</string>
+    <string name="agent_team_editor_insert_template">插入模板</string>
+    <string name="agent_team_editor_stats">%1$d 行 · %2$d 字符</string>
+
+    <!-- Actions, confirmations & feedback -->
+    <string name="agent_team_delete_role">删除自定义岗位</string>
+    <string name="agent_team_delete_role_detail">移除岗位及其独立 .md 文件</string>
+    <string name="agent_team_delete_confirm_title">删除“%1$s”？</string>
+    <string name="agent_team_delete_confirm_message">将移除该岗位并从磁盘永久删除 %1$s。</string>
+    <string name="agent_team_reset_role">恢复内置默认</string>
+    <string name="agent_team_reset_role_detail">还原默认岗位配置与 .md 内容</string>
+    <string name="agent_team_reset_confirm_title">恢复“%1$s”？</string>
+    <string name="agent_team_reset_confirm_message">对 %1$s 的自定义修改将被内置默认模板覆盖。</string>
+    <string name="agent_team_confirm_delete">删除</string>
+    <string name="agent_team_confirm_reset">恢复</string>
+    <string name="agent_team_confirm_cancel">取消</string>
+    <string name="agent_team_feedback_synced">已从磁盘同步 %1$d 个岗位。</string>
+    <string name="agent_team_feedback_created">已创建岗位“%1$s”（%2$s）。</string>
+    <string name="agent_team_feedback_saved">已保存“%1$s”并同步 %2$s。</string>
+    <string name="agent_team_feedback_deleted">已删除岗位“%1$s”。</string>
+    <string name="agent_team_feedback_reset">已将“%1$s”恢复为内置默认。</string>
+    <string name="agent_team_feedback_error">操作失败，请检查岗位标识与文件。</string>
+</resources>

@@ -298,6 +298,27 @@ async fn standard_mcp_methods_notifications_and_errors() {
             "cancel_agent"
         ]
     );
+    let tools = list_body["result"]["tools"].as_array().unwrap();
+    let ann = |name: &str| {
+        tools
+            .iter()
+            .find(|t| t["name"] == name)
+            .and_then(|t| t.get("annotations"))
+            .unwrap()
+    };
+    assert_eq!(ann("list_profiles")["readOnlyHint"], true);
+    assert_eq!(ann("list_profiles")["destructiveHint"], false);
+    assert_eq!(ann("list_profiles")["idempotentHint"], true);
+    assert_eq!(ann("list_profiles")["openWorldHint"], false);
+    assert_eq!(ann("get_agent_status")["readOnlyHint"], true);
+    assert_eq!(ann("get_agent_status")["destructiveHint"], false);
+    assert_eq!(ann("create_child_agent")["readOnlyHint"], false);
+    assert_eq!(ann("create_child_agent")["destructiveHint"], true);
+    assert_eq!(ann("send_to_agent")["readOnlyHint"], false);
+    assert_eq!(ann("send_to_agent")["destructiveHint"], true);
+    assert_eq!(ann("cancel_agent")["readOnlyHint"], false);
+    assert_eq!(ann("cancel_agent")["destructiveHint"], true);
+    assert_eq!(ann("cancel_agent")["idempotentHint"], true);
 
     // Unknown tool -> CallToolResult with isError: true
     let (_, unknown_tool) = response_json(

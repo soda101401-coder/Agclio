@@ -539,6 +539,12 @@ fn mcp_memory_tools_schema(read_only: bool) -> Value {
             {
                 "name": "memory_search",
                 "description": "Find preferences, decisions or rules by keyword. Returns ids for memory_read.",
+                "annotations": {
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -551,6 +557,12 @@ fn mcp_memory_tools_schema(read_only: bool) -> Value {
             {
                 "name": "memory_read",
                 "description": "Read a Markdown memory by id. Omit both line numbers for full text, or supply both (1-based, inclusive body lines; max 64 lines and 4096 characters).",
+                "annotations": {
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -568,6 +580,12 @@ fn mcp_memory_tools_schema(read_only: bool) -> Value {
             tools.push(json!({
                 "name": "memory_save",
                 "description": "Save a durable preference or project rule. Supply the existing id to update.",
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false,
+                    "openWorldHint": false
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -584,6 +602,12 @@ fn mcp_memory_tools_schema(read_only: bool) -> Value {
             tools.push(json!({
                 "name": "memory_delete",
                 "description": "Delete a shared memory by its exact id.",
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -729,6 +753,15 @@ mod tests {
         let tools = schema["tools"].as_array().unwrap();
         let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
         assert_eq!(names, vec!["memory_search", "memory_read", "memory_save", "memory_delete"]);
+        assert_eq!(tools[0]["annotations"]["readOnlyHint"], true);
+        assert_eq!(tools[0]["annotations"]["destructiveHint"], false);
+        assert_eq!(tools[0]["annotations"]["openWorldHint"], false);
+        assert_eq!(tools[1]["annotations"]["readOnlyHint"], true);
+        assert_eq!(tools[1]["annotations"]["destructiveHint"], false);
+        assert_eq!(tools[2]["annotations"]["readOnlyHint"], false);
+        assert_eq!(tools[2]["annotations"]["destructiveHint"], true);
+        assert_eq!(tools[3]["annotations"]["readOnlyHint"], false);
+        assert_eq!(tools[3]["annotations"]["destructiveHint"], true);
     }
 
     #[test]

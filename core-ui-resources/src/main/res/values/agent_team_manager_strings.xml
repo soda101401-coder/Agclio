@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings section & navigation -->
+    <string name="settings_section_agent_team_title">Agent Team</string>
+    <string name="settings_section_agent_team_subtitle">Manage local AGY team roles</string>
+
+    <!-- Top bar & overview -->
+    <string name="agent_team_action_create_role">New role</string>
+    <string name="agent_team_action_sync_disk">Sync from disk</string>
+    <string name="agent_team_overview_title">Team Role Sync</string>
+    <string name="agent_team_overview_active_count">%1$d active · %2$d total</string>
+    <string name="agent_team_overview_last_synced">Last synced %1$s</string>
+    <string name="agent_team_overview_never_synced">Not synced yet</string>
+    <string name="agent_team_sync_footer">Enable roles explicitly. Editing their files externally turns them off pending review.</string>
+
+    <!-- Role list -->
+    <string name="agent_team_roles_section_title">Team Roles</string>
+    <string name="agent_team_roles_section_subtitle">Tap a role to edit its instructions.</string>
+    <string name="agent_team_role_default_model">Default model</string>
+    <string name="agent_team_role_empty_title">No team roles yet</string>
+    <string name="agent_team_role_empty_subtitle">Create your first role with an independent Markdown job description.</string>
+
+    <!-- Role detail & Markdown editor -->
+    <string name="agent_team_editor_new_title">New Team Role</string>
+    <string name="agent_team_editor_edit_title">Edit Role</string>
+    <string name="agent_team_editor_save">Save</string>
+    <string name="agent_team_editor_metadata_section">Role Profile</string>
+    <string name="agent_team_editor_name_label">Role name</string>
+    <string name="agent_team_editor_name_placeholder">e.g. Security Auditor</string>
+    <string name="agent_team_editor_id_label">Role ID (slug)</string>
+    <string name="agent_team_editor_id_placeholder">e.g. security-auditor</string>
+    <string name="agent_team_editor_id_supporting">Saved as %1$s</string>
+    <string name="agent_team_editor_id_invalid">Use lowercase letters, digits, or hyphens.</string>
+    <string name="agent_team_editor_id_locked">Role ID is fixed after creation to preserve its .md file path.</string>
+    <string name="agent_team_editor_provider_label">Agent provider</string>
+    <string name="agent_team_editor_model_label">Model override (optional)</string>
+    <string name="agent_team_editor_model_placeholder">Leave blank to use the provider default</string>
+    <string name="agent_team_editor_summary_label">Short summary</string>
+    <string name="agent_team_editor_summary_placeholder">Describe this role in one sentence</string>
+    <string name="agent_team_editor_enabled_title">Role enabled</string>
+    <string name="agent_team_editor_enabled_subtitle">Allow local delegation with these instructions</string>
+    <string name="agent_team_editor_markdown_section">Job Description (.md)</string>
+    <string name="agent_team_editor_markdown_placeholder"># Role Title&#10;&#10;## Core Responsibilities&#10;- ...</string>
+    <string name="agent_team_editor_insert_template">Template</string>
+    <string name="agent_team_editor_stats">%1$d lines · %2$d chars</string>
+
+    <!-- Actions, confirmations & feedback -->
+    <string name="agent_team_delete_role">Delete custom role</string>
+    <string name="agent_team_delete_role_detail">Removes the role and its .md file</string>
+    <string name="agent_team_delete_confirm_title">Delete "%1$s"?</string>
+    <string name="agent_team_delete_confirm_message">This removes the role entry and permanently deletes %1$s from disk.</string>
+    <string name="agent_team_reset_role">Reset built-in role</string>
+    <string name="agent_team_reset_role_detail">Restores default metadata and .md content</string>
+    <string name="agent_team_reset_confirm_title">Reset "%1$s"?</string>
+    <string name="agent_team_reset_confirm_message">Your custom edits to %1$s will be replaced with the built-in template.</string>
+    <string name="agent_team_confirm_delete">Delete</string>
+    <string name="agent_team_confirm_reset">Reset</string>
+    <string name="agent_team_confirm_cancel">Cancel</string>
+    <string name="agent_team_feedback_synced">Synced %1$d roles from disk.</string>
+    <string name="agent_team_feedback_created">Created role "%1$s" (%2$s).</string>
+    <string name="agent_team_feedback_saved">Saved "%1$s" and synced %2$s.</string>
+    <string name="agent_team_feedback_deleted">Deleted role "%1$s".</string>
+    <string name="agent_team_feedback_reset">Reset "%1$s" to built-in default.</string>
+    <string name="agent_team_feedback_error">Could not save or load this role. Check the role ID and file.</string>
+</resources>

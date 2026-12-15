@@ -381,6 +381,14 @@ private fun MainSettingsMenu(
                 manageSummary
             ) { onNavigate(SettingsSection.AGENTS) }
         )
+        add(
+            SettingsRowItem(
+                DsRoundedIcons.Agent,
+                c.accentTeal,
+                resources.getString(SettingsSection.AGENT_TEAM.titleRes),
+                resources.getString(R.string.settings_section_agent_team_subtitle)
+            ) { onNavigate(SettingsSection.AGENT_TEAM) }
+        )
     }
 
     val headerHeight = LocalPageHeaderHeight.current

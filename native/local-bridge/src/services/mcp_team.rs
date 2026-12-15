@@ -199,6 +199,12 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
     let mut tools = vec![json!({
         "name": "list_profiles",
         "description": "List available agent profiles configured for team orchestration.",
+        "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -218,6 +224,12 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
         tools.push(json!({
             "name": "create_child_agent",
             "description": "Spawn a new child agent session from a profile with an initial task.",
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": false,
+                "openWorldHint": true
+            },
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -250,6 +262,12 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
     tools.push(json!({
         "name": "send_to_agent",
         "description": "Send a message or follow-up instruction to an existing team agent session.",
+        "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": true
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -274,6 +292,12 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
     tools.push(json!({
         "name": "get_agent_status",
         "description": "Retrieve the status and summary of a team agent, or the full team tree when agent_id is omitted.",
+        "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -288,6 +312,12 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
     tools.push(json!({
         "name": "cancel_agent",
         "description": "Cancel a running team agent session.",
+        "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": false
+        },
         "inputSchema": {
             "type": "object",
             "properties": {

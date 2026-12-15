@@ -22,6 +22,7 @@ data class TeamMemberProfile(
     val modelId: String,
     val roleDescription: String = "",
     val available: Boolean = true,
+    val roleInstructions: String = "",
 )
 
 enum class TeamSessionStatus {
@@ -328,7 +329,11 @@ class TeamOrchestrator(
                 return@withLock TeamToolResult(ok = false, text = "Profile is unavailable: $profileId")
             }
 
-            val finalPrompt = if (readOnly) rawPrompt + READ_ONLY_PROMPT_SUFFIX else rawPrompt
+            val rolePrefix = profile.roleInstructions.trim().takeIf { it.isNotEmpty() }?.let { instructions ->
+                "[Role Instructions (${profile.displayName} / ${profile.id})]\n$instructions\n\n[Delegated Task]\n"
+            }.orEmpty()
+            val basePrompt = rolePrefix + rawPrompt
+            val finalPrompt = if (readOnly) basePrompt + READ_ONLY_PROMPT_SUFFIX else basePrompt
             val title = requestedTitle.ifBlank { profile.displayName }
             val spawned = driver.spawnChild(
                 TeamChildSpawnRequest(
@@ -599,6 +604,7 @@ class TeamOrchestrator(
         put("model_id", modelId)
         put("role_description", roleDescription)
         put("available", available)
+        if (roleInstructions.isNotBlank()) put("has_role_instructions", true)
     }
 
     private fun TeamSessionNode.toJson(): JsonObject = buildJsonObject {
