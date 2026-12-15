@@ -1,21 +1,6 @@
 name: CI Verification
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '**/src/main/**'
-      - '**/src/release/**'
-      - '**/*.gradle'
-      - '**/*.gradle.kts'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - 'gradlew'
-      - 'compose-stability.conf'
-      - 'version.json'
-      - 'scripts/verify-proot-bundle.py'
-      - '.github/workflows/ci-verify.yml'
-      - '!**/*.md'
   workflow_dispatch:
     inputs:
       profile:
@@ -36,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agclio-ci-verify-${{ github.ref }}${{ github.event_name == 'push' && '-auto-release' || '' }}
+  group: agclio-ci-verify-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -73,7 +58,7 @@ jobs:
 
       - name: Compile all Release sources
         id: compile
-        if: ${{ github.event_name == 'push' || contains(fromJSON('["normal","release-compile"]'), inputs.profile || 'normal') }}
+        if: ${{ contains(fromJSON('["normal","release-compile"]'), inputs.profile || 'normal') }}
         run: |
           ./gradlew --continue --parallel --max-workers=2 --console=plain \
             compileReleaseKotlin compileReleaseJavaWithJavac compileKotlin compileJava
