@@ -47,7 +47,7 @@
     <string name="settings_section_codex_subtitle">Codex 专属账号、额度、权限、MCP、原生记忆与 CLI</string>
     <string name="settings_section_dsh_title">"DeepSeek Harness"</string>
     <string name="settings_section_dsh_subtitle">DeepSeek 官方账号登录、本地引擎、模型与技能</string>
-    <string name="settings_section_agents_title">智能体管理与 ACP</string>
+    <string name="settings_section_agents_title">智能体管理</string>
     <string name="settings_section_agents_subtitle">统一启停智能体、切换原生/ACP 模式及管理自定义 ACP</string>
     <string name="settings_section_global_context_title">"全局上下文"</string>
     <string name="settings_section_global_context_subtitle">应用消息前缀与用户级 CLI 全局指令（不含项目级指令）</string>

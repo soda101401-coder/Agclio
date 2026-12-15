@@ -107,7 +107,7 @@ enum class SettingsSection(
     /** One DeepSeek DSH page (which one: the dialog's dshPage). */
     DSH_PAGE("DeepSeek DSH", "DeepSeek official OAuth sign-in, local engine, models & skills", R.string.settings_section_dsh_title, R.string.settings_section_dsh_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
-    AGENTS("Agents & ACP", "Enable or disable agents and configure ACP runtime modes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
+    AGENTS("Agent Management", "Enable or disable agents and configure ACP runtime modes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     GLOBAL_CONTEXT("Global context", "App message prefixes and user-level CLI global instructions (excludes project files)", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
     AGENT_MEMORY("Agent memory", "Built-in Memory MCP, native agent memory, knowledge distribution & shared memories", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Preserved legacy chats", "View, edit or remove preserved legacy chat copies (separate from native sessions)", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),

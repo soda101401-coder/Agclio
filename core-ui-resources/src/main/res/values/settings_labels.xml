@@ -47,7 +47,7 @@
     <string name="settings_section_codex_subtitle">Codex account, limits, permissions, MCP, native memory &amp; CLI</string>
     <string name="settings_section_dsh_title">"DeepSeek Harness"</string>
     <string name="settings_section_dsh_subtitle">DeepSeek official OAuth sign-in, local engine, models &amp; skills</string>
-    <string name="settings_section_agents_title">Agents &amp; ACP</string>
+    <string name="settings_section_agents_title">Agent Management</string>
     <string name="settings_section_agents_subtitle">Enable or disable agents, switch Native/ACP modes and manage custom ACP</string>
     <string name="settings_section_global_context_title">"Global context"</string>
     <string name="settings_section_global_context_subtitle">App message prefixes and user-level CLI global instructions (excludes project files)</string>
