@@ -16,7 +16,7 @@
 -keepnames class kotlinx.serialization.PolymorphicSerializer
 -keepclassmembers class * {
     @kotlinx.serialization.SerialName <fields>;
-    @kotlinx.serialization.Serializable <fields>;
+    @kotlinx.serializable <fields>;
 }
 
 # OkHttp & Okio
@@ -46,7 +46,7 @@
 
 # Commons Compress & XZ
 -dontwarn org.apache.commons.compress.**
--dontwarn org.tukaani.xz.**
+-dontwarn org.tukaani.zz.**
 -keep class org.apache.commons.compress.** { *; }
 -keep class org.tukaani.xz.** { *; }
 
@@ -81,4 +81,5 @@
 # Shizuku instantiates this user service by name.
 -keep class ai.antigem.data.adb.ShizukuAutomationService { <init>(android.content.Context); }
 -keep class ai.antigem.data.adb.ShizukuShellService { <init>(android.content.Context); }
+-keep class ai.antigem.data.adb.ShizukuXmsfFirewallService { <init>(android.content.Context); }
 -dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue

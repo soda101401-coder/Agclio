@@ -16,6 +16,7 @@ import android.text.Spanned
 import android.text.format.DateUtils
 import android.util.Log
 import ai.antigem.core.resources.R
+import ai.antigem.data.adb.ShizukuHyperIslandBypass
 import ai.antigem.core.resources.AppleChatPalette
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
@@ -99,6 +100,7 @@ internal object AgentLiveUpdateNotification {
     )
 
     private var lastCount = -1
+    private var lastPostedWithShizukuBypass = false
     private var lastSummaryKey: String? = null
     private var generation: String? = null
     private var postedGeneration: String? = null
@@ -164,7 +166,14 @@ internal object AgentLiveUpdateNotification {
                 postedGeneration = null
                 dismissed = false
                 startedAt = 0L
-                if (previousCount != 0 || lastSummaryKey != "") manager.cancel(NOTIFICATION_ID)
+                if (previousCount != 0 || lastSummaryKey != "") {
+                    if (lastPostedWithShizukuBypass && ShizukuHyperIslandBypass.isReady()) {
+                        ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(app) { manager.cancel(NOTIFICATION_ID) }
+                    } else {
+                        manager.cancel(NOTIFICATION_ID)
+                    }
+                }
+                lastPostedWithShizukuBypass = false
                 lastSummaryKey = ""
                 return
             }
@@ -185,7 +194,10 @@ internal object AgentLiveUpdateNotification {
             // Check OEM capability on existing state events, not on an added polling timer.
             val island = ChatCompletionMonitor.island.value
             val xiaomiCustom = island && ChatCompletionMonitor.xiaomiCustomIsland.value
-            val focus = if (xiaomiCustom && fixedCard) layout.focusPresentation() else null
+            val shizukuBypassReady = ShizukuHyperIslandBypass.isReady()
+            val focus = if (xiaomiCustom && fixedCard) {
+                layout.focusPresentation(shizukuBypassAvailable = shizukuBypassReady)
+            } else null
             val useXiaomiFocus = focus?.allowed == true
             val useNativePromoted = shouldRequestNativePromotion(
                 islandEnabled = island,
@@ -285,7 +297,15 @@ internal object AgentLiveUpdateNotification {
                 }.onFailure { Log.w(TAG, "Focus payload unavailable; native notification retained", it) }
                     .getOrDefault(false)
             } else true
-            manager.notify(NOTIFICATION_ID, notification)
+            if (focus?.usedShizukuBypass == true && focusReady) {
+                lastPostedWithShizukuBypass = true
+                ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(app) {
+                    manager.notify(NOTIFICATION_ID, notification)
+                }
+            } else {
+                lastPostedWithShizukuBypass = false
+                manager.notify(NOTIFICATION_ID, notification)
+            }
             postedGeneration = token
             // Never suppress a retry after a failed post or local DIY construction.
             lastSummaryKey = if (focusReady) summaryKey else null
@@ -335,7 +355,8 @@ internal object AgentLiveUpdateNotification {
             val island = ChatCompletionMonitor.island.value
             val xiaomiCustom = island && ChatCompletionMonitor.xiaomiCustomIsland.value
             val finLayout = AgentLiveUpdateLayout(app)
-            val focus = if (xiaomiCustom) finLayout.focusPresentation() else null
+            val shizukuBypassReady = ShizukuHyperIslandBypass.isReady()
+            val focus = if (xiaomiCustom) finLayout.focusPresentation(shizukuBypassAvailable = shizukuBypassReady) else null
             val useXiaomiFocus = focus?.allowed == true
             val useNativePromoted = shouldRequestNativePromotion(
                 islandEnabled = island,
@@ -384,7 +405,15 @@ internal object AgentLiveUpdateNotification {
                     )
                 }.onFailure { Log.w(TAG, "Finished focus payload skipped", it) }
             }
-            manager.notify(NOTIFICATION_ID, notification)
+            val needsShizukuDispatch = (focus?.usedShizukuBypass == true || lastPostedWithShizukuBypass) && shizukuBypassReady
+            lastPostedWithShizukuBypass = false
+            if (needsShizukuDispatch) {
+                ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(app) {
+                    manager.notify(NOTIFICATION_ID, notification)
+                }
+            } else {
+                manager.notify(NOTIFICATION_ID, notification)
+            }
         }.onFailure { Log.w(TAG, "Could not show finished agent notification", it) }
     }
 
@@ -442,20 +471,14 @@ internal object AgentLiveUpdateNotification {
             if (contentText.isNotBlank()) builder.setStyle(Notification.BigTextStyle().bigText(contentText))
             return
         }
-        val isXiaomi = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
-            Build.BRAND.equals("Redmi", ignoreCase = true)
         val total = snap.totalSteps?.takeIf { it > 0 }
         if (total != null && !snap.phase.needsAttention) {
             val done = snap.completedSteps.coerceIn(0, total)
-            if (island && !isXiaomi && Build.VERSION.SDK_INT >= 36) {
+            if (island && Build.VERSION.SDK_INT >= 36) {
                 applyPromotedProgressStyle(builder, snap.phase, done, total)
             } else {
                 builder.setProgress(total, done, false)
             }
-            return
-        }
-        if (!snap.phase.needsAttention) {
-            builder.setProgress(0, 0, true)
         }
     }
 
