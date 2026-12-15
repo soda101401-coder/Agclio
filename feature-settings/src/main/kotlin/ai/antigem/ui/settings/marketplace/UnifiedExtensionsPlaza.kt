@@ -553,18 +553,18 @@ internal fun UnifiedExtensionsPlaza(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                DsPresetChip(stringResource(R.string.ext_plaza_type_mcp), activeType == PlazaExtensionType.MCP) {
+                DsPresetChip(stringResource(R.string.ext_plaza_type_mcp), activeType == PlazaExtensionType.MCP, onClick = {
                     activeType = PlazaExtensionType.MCP
                     sourceMenuOpen = false
-                }
-                DsPresetChip(stringResource(R.string.ext_plaza_type_skill), activeType == PlazaExtensionType.SKILLS) {
+                })
+                DsPresetChip(stringResource(R.string.ext_plaza_type_skill), activeType == PlazaExtensionType.SKILLS, onClick = {
                     activeType = PlazaExtensionType.SKILLS
                     sourceMenuOpen = false
-                }
-                DsPresetChip(stringResource(R.string.ext_plaza_type_plugin), activeType == PlazaExtensionType.PLUGINS) {
+                })
+                DsPresetChip(stringResource(R.string.ext_plaza_type_plugin), activeType == PlazaExtensionType.PLUGINS, onClick = {
                     activeType = PlazaExtensionType.PLUGINS
                     sourceMenuOpen = false
-                }
+                })
             }
 
             Box {
