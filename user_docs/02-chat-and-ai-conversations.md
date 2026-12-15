@@ -20,7 +20,7 @@ When you are on the Chat screen, you will see:
    - **Model Selector**: Displays the currently selected model. Tapping it opens the Model Selector bottom sheet with live quotas and thinking effort levels.
    - **DeepSeek Harness**: When the host locks the current chat’s agent preset, the model panel displays it as read-only. Permission controls are separate.
    - **Minimize to Bubble**: Tap the bubble icon in the top bar to shrink Agclio into a floating Android overlay window (`FloatingChatActivity`), letting you chat while using other apps.
-   - **Chat Telemetry & Tokens**: Tap the info / telemetry icon to view token usage, latency, and context window limits.
+   - **Chat Telemetry & Tokens**: Pull down the top Agent capsule to check context, compact it when available, or open Usage details. Expand Diagnostics for server logs. Swipe up on the handle, tap outside, or press Back to close. Swipe the capsule sideways to switch Agents.
 2. **System Status Banners**:
    - **Antigravity Disconnected**: Displays at the top if the connection to the AGY Hub is lost, alongside an automatic reconnection indicator (*"Connecting to Antigravity..."*).
    - **Account Verification Required**: Displays if your account session needs re-authentication.

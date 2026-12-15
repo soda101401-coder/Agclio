@@ -112,7 +112,7 @@ internal fun ChatScreenScaffold(
     val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
     val reduced = AgclioDesign.reducedMotion
     var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
-    val contextHudState = remember { TopBarContextHudState() }
+    val contextHudState = remember(currentConv?.id, newChatAgent, isTopBarVisible) { TopBarContextHudState() }
     val smoothTopCapsuleDragPx by animateFloatAsState(
         targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,
         animationSpec = AppMotion.Springs.snappy(topCapsuleDragPx != 0f || reduced),

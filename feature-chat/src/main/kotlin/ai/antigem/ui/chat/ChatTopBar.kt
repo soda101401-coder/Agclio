@@ -120,7 +120,6 @@ internal fun ChatTopBar(
     var showAgentDropdown by remember { mutableStateOf(false) }
     var showWorkspaceDropdown by remember { mutableStateOf(false) }
     var centerCapsuleExpanded by remember { mutableStateOf(false) }
-    val hudT = (contextHudState?.progress?.value ?: 0f).coerceIn(0f, 1f)
     val isCenterMenuExpanded = showAgentDropdown || showWorkspaceDropdown || centerCapsuleExpanded
     val menuSideAlpha by animateFloatAsState(
         targetValue = if (isCenterMenuExpanded) 0.54f else 1f,
@@ -132,12 +131,20 @@ internal fun ChatTopBar(
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "topbar_side_chrome_scale",
     )
-    val hudSideAlpha = (1f - hudT * 2.2f).coerceIn(0f, 1f)
-    val hudSideScale = 1f - 0.28f * (hudT * 1.6f).coerceIn(0f, 1f)
-    val sideChromeAlpha = menuSideAlpha * hudSideAlpha
-    val sideChromeScale = menuSideScale * hudSideScale
-    val sideShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() } * hudT
-    val capsuleVisualAlpha = if (hudT > 0.004f) 0f else 1f
+    // Do not recompose the top bar or republish session data on every pointer sample.
+    fun androidx.compose.ui.graphics.GraphicsLayerScope.sideChrome(direction: Float) {
+        val t = contextHudState?.pull?.progress ?: 0f
+        alpha = menuSideAlpha * (1f - t * 2.2f).coerceIn(0f, 1f)
+        if (!reducedMotion) {
+            scaleX = menuSideScale * (1f - 0.28f * (t * 1.6f).coerceIn(0f, 1f))
+            scaleY = scaleX
+            translationX = direction * 14.dp.toPx() * t
+        } else {
+            scaleX = 1f
+            scaleY = 1f
+            translationX = 0f
+        }
+    }
     DsWorkspaceTopBar(
         expandedHeight = 60.dp,
         title = {
@@ -272,7 +279,12 @@ internal fun ChatTopBar(
             }
 
             // A stable shared anchor for every session-statistics entry and the unified gesture-swipe capsule.
-            Box(Modifier.fillMaxWidth().graphicsLayer { alpha = capsuleVisualAlpha }, contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().graphicsLayer {
+                    alpha = if ((contextHudState?.pull?.progress ?: 0f) > 0f) 0f else 1f
+                },
+                contentAlignment = Alignment.Center
+            ) {
                 ChatTopBarGestureSwipeCapsule(
                     currentConv = currentConv,
                     isPaseoChat = isPaseoChat,
@@ -382,12 +394,7 @@ internal fun ChatTopBar(
                     },
                     modifier = Modifier
                         .padding(start = 12.dp, end = 6.dp)
-                        .graphicsLayer {
-                            alpha = sideChromeAlpha
-                            scaleX = sideChromeScale
-                            scaleY = sideChromeScale
-                            translationX = -sideShiftPx
-                        },
+                        .graphicsLayer { sideChrome(-1f) },
                     containerColor = topControlBase,
                     border = topControlBorder,
                     shadowElevation = topControlShadow,
@@ -401,12 +408,7 @@ internal fun ChatTopBar(
             Row(
                 modifier = Modifier
                     .padding(end = 12.dp)
-                    .graphicsLayer {
-                        alpha = sideChromeAlpha
-                        scaleX = sideChromeScale
-                        scaleY = sideChromeScale
-                        translationX = sideShiftPx
-                    },
+                    .graphicsLayer { sideChrome(1f) },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {

@@ -66,7 +66,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.layout.onSizeChanged
+import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -250,11 +250,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
                 shadowElevation = topControlShadow,
                 backdropBase = topControlBase,
                 modifier = Modifier
-                    .onSizeChanged { size ->
-                        if (contextHudState != null && size.width > 0) {
-                            contextHudState.collapsedWidthDp = with(density) { size.width.toDp() }
-                        }
-                    }
+                    .dsReportButtonAnchor { bounds -> contextHudState?.pull?.anchor = bounds }
                     .graphicsLayer {
                         translationX = displayOffsetPx * 0.42f + nudgeOffsetPx.value
                         val s = if (isDragging) 1.035f else 1f

@@ -20,4 +20,5 @@
     <string name="agclio_capsule_hud_diff">View diff</string>
     <string name="agclio_capsule_hud_terminal">Local terminal</string>
     <string name="agclio_capsule_hud_telemetry">Usage details</string>
+    <string name="agclio_capsule_hud_diagnostics">Diagnostics</string>
 </resources>
