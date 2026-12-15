@@ -22,6 +22,7 @@ import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.LocalFileLinkHandler
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
@@ -62,6 +63,7 @@ internal fun ChatLocalTeamStatus(
     rootId: String,
     showToast: (String, ChatToastType?) -> Unit,
 ) {
+    val openConversation = LocalFileLinkHandler.current.onOpenConversation
     val team = viewModel.codexBackend.localTeam
     val sessions by team.sessions.collectAsStateWithLifecycle()
     val unconfirmedWakeRoots by team.unconfirmedWakeRoots.collectAsStateWithLifecycle()
@@ -128,7 +130,7 @@ internal fun ChatLocalTeamStatus(
                 showChevron = true,
                 onClick = {
                     if (viewModel.store.currentConversation.value?.id == rootId) {
-                        viewModel.selectConversation(child.sessionId)
+                        openConversation(child.sessionId)
                     }
                 },
                 trailing = cancelAction,
