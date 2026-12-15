@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Crimson Iris · 桌宠动效</title>
+<style>
+*{box-sizing:border-box}
+body{--bg:#f5f5f2;--ink:#212526;--muted:#616a6b;--surface:white;--line:#dcdedb;--accent:#107960;--wash:#e0f5ed;margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
+body.dark{--bg:#17181c;--ink:#f7f8fa;--muted:#c4c8cb;--surface:#303238;--line:#44474f;--accent:#72e1c5;--wash:#183a32;color-scheme:dark}
+main{max-width:850px;padding:22px 16px 32px;margin:auto}
+header,nav,footer,.bar,.tools{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font:600 28px Georgia,serif;letter-spacing:-1.3px;margin:0}
+h1:before{content:'';display:inline-block;border-radius:100%;height:18px;width:18px;border:2px solid #39171a;background:radial-gradient(#261417 0 16%,#d8665f 18% 31%,#541f26 33% 42%,#f0927e 45% 55%,#842c33 57%);margin-right:8px}
+button,select{color:inherit;border-radius:30px;border:1px solid var(--line);padding:9px 13px;font:inherit;background:var(--surface);cursor:pointer;touch-action:manipulation}
+button:focus-visible,select:focus-visible{outline:3px solid var(--accent)}
+button:active{transform:scale(.98)}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--wash)}
+.stage{position:relative;margin:0 auto 21px;padding-top:64px;max-width:480px}
+.bar{padding:10px 11px 10px 16px;background:var(--surface);border:1px solid var(--line);border-radius:40px;height:50px;box-shadow:0 4px 12px #00000006;color:var(--muted)}
+.bar b{background:#107960;border-radius:50%;width:30px;height:30px;text-align:center;font:21px/30px system-ui;color:white}
+#pet{position:absolute;right:46px;top:10px;width:68px;height:68px;border:0;padding:0;background:none}
+canvas{width:100%;display:block;aspect-ratio:1}
+nav{margin-bottom:12px;flex-wrap:wrap}
+.tools{gap:5px}
+#play{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.card{border-radius:18px;padding:0 6px 14px;min-width:0;text-align:center}
+.card[aria-pressed=true]{background:var(--surface);box-shadow:0 0 0 1px var(--accent)}
+.card span{font-size:15px;font-weight:600}
+small,footer{color:var(--muted);font-size:12px}
+small{display:block;font:11px ui-monospace,monospace;margin-top:5px}
+footer{margin-top:16px;line-height:1.6;flex-wrap:wrap}
+@media(max-width:520px){main{padding:16px 12px}section{gap:6px}.card{padding:0 0 10px;border-radius:13px}.tools{gap:4px}button,select{font-size:13px;padding:8px 10px}h1{font-size:25px}small{font-size:10px}}
+</style>
+<main>
+<header><h1>Crimson Iris</h1><button id="theme" aria-pressed="false">深色背景</button></header>
+<div class="stage">
+  <div class="bar"><span id="status">加载中…</span><b aria-hidden="true">↑</b></div>
+  <button id="pet" aria-label="戳一下桌宠"><canvas width="256" height="256"></canvas></button>
+</div>
+<nav>
+  <div class="tools"><button id="play">暂停</button><button id="step">逐帧</button>
+  <select id="speed" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option></select></div>
+  <button id="pace" aria-pressed="true">自然节奏</button>
+</nav>
+<section aria-label="点击切换状态"></section>
+<footer><span>点卡片切换状态，戳输入栏上的她试试。</span><span id="info"></span></footer>
+</main>
+<script>
+const states = /*STATES*/[];
+const sources = /*IMAGES*/[];
+const names = ['待机','思考','工作','报错','完成','惊讶'];
+const get = id => document.getElementById(id);
+const cards = states.map((s, i) => {
+  const el=document.createElement('button');
+  el.className='card';
+  el.innerHTML='<canvas width="256" height="256"></canvas><span>'+names[i]+'</span><small>'+s.id+'</small>';
+  el.onclick=()=>select(i);
+  document.querySelector('section').appendChild(el);
+  return el;
+});
+const images = sources.map(src => {const img=new Image();img.src=src;return img});
+let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let natural=true, ready=false, chosen=0, time=0, since=0, tap=null, manual=0;
+let last=performance.now(), timer=0;
+const pet=get('pet').querySelector('canvas');
+function paint(canvas,i,index){
+  const key=i+'-'+index;
+  if(canvas.dataset.key===key)return;
+  const ctx=canvas.getContext('2d'),w=states[i].frameWidth;
+  ctx.clearRect(0,0,256,256);
+  ctx.drawImage(images[i],index*w,0,w,w,0,0,256,256);
+  canvas.dataset.key=key;
+}
+function indexAt(s,ms){
+  const tick=Math.floor(ms*s.fps/1000);
+  return natural ? s.ticks[tick%s.ticks.length] : tick%s.frameCount;
+}
+function render(){
+  clearTimeout(timer);
+  if(!ready || document.hidden)return;
+  const now=performance.now();
+  if(playing)time+=Math.max(0,now-last)*Number(get('speed').value);
+  last=now;
+  if(tap!==null && time-tap>=600)tap=null;
+  const active=tap===null?chosen:5;
+  get('play').textContent=playing?'暂停':'播放';
+  cards.forEach((el,i)=>{
+    const local=i===chosen?time-since:time;
+    paint(el.querySelector('canvas'),i,manual===null?indexAt(states[i],local):manual);
+  });
+  const state=states[active];
+  const n=manual===null?indexAt(state,time-(tap===null?since:tap)):manual;
+  paint(pet,active,n);
+  get('status').textContent=names[active]+' · '+state.id;
+  get('info').textContent='68 px  /  '+state.fps+' fps  /  '+(n+1)+' of 6';
+  if(playing){
+    const offsets=[time,time-since];
+    if(tap!==null)offsets.push(time-tap);
+    const next=Math.min(...offsets.flatMap(t=>[100-t%100,125-t%125]));
+    timer=setTimeout(render,Math.max(1,Math.ceil(next/Number(get('speed').value))));
+  }
+}
+function select(i){
+  chosen=i; since=time; tap=null; manual=playing?null:0;
+  cards.forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)));
+  render();
+}
+get('play').onclick=()=>{
+  playing=!playing;last=performance.now();
+  if(playing && manual!==null){time=0;since=0;tap=null;manual=null}
+  render();
+};
+get('step').onclick=()=>{
+  const current=manual===null ? indexAt(states[chosen],time-since) : manual;
+  playing=false;tap=null;manual=(current+1)%6;render();
+};
+get('speed').onchange=render;
+get('pace').onclick=()=>{
+  natural=!natural;
+  get('pace').setAttribute('aria-pressed',String(natural));
+  get('pace').textContent=natural?'自然节奏':'等速循环';
+  render();
+};
+get('theme').onclick=()=>get('theme').setAttribute('aria-pressed',String(document.body.classList.toggle('dark')));
+get('pet').onclick=()=>{if(playing){tap=time;render()}else{select(5)}};
+document.addEventListener('visibilitychange',()=>{last=performance.now();render()});
+Promise.all(images.map(img=>img.decode())).then(()=>{
+  ready=true;last=performance.now();select(0);
+}).catch(()=>{get('status').textContent='图片解码失败，请用系统浏览器打开'});
+</script>
+</html>
