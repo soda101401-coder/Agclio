@@ -277,7 +277,7 @@ fun OpenCodeSettingsScreen(
                     }
                     errorText?.let {
                         Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xs)) {
-                            DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+                            ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_connect), it)
                         }
                     }
                     if (showRestart) {

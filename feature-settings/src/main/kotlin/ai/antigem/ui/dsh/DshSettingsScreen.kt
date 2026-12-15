@@ -319,7 +319,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                     val tailLogs = runtimeStatus.recentLogs.takeLast(6)
                     if (tailLogs.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
-                        AgentSettingsDetails(stringResource(R.string.agclio_dsh_native_startup_log), DsRoundedIcons.Terminal) {
+                        AgentSettingsDetails(stringResource(R.string.cli_panel_job_details), DsRoundedIcons.Terminal) {
                             SelectionContainer {
                                 Text(
                                     text = tailLogs.joinToString("\n"),
@@ -439,7 +439,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
             }
             if (!errorText.isNullOrBlank() && !engineBusy) {
                 Spacer(Modifier.height(12.dp))
-                DsHintBanner(text = errorText, tone = DsStatusTone.DANGER)
+                ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_account), errorText)
             }
         }
 
@@ -698,23 +698,12 @@ private fun DshServerPage(backend: DshChatBackend) {
                 } else {
                     DsLoadingRow(label = stringResource(R.string.agclio_dsh_native_starting))
                 }
-                if (installing) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        runtimeStatus.recentLogs.lastOrNull()
-                            ?: stringResource(R.string.component_transfer_waiting_packages),
-                        style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
 
             val err = runtimeStatus.error ?: serviceError
             if (!err.isNullOrBlank() && !busy) {
                 Spacer(Modifier.height(10.dp))
-                DsHintBanner(text = err, tone = DsStatusTone.DANGER)
+                ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_service), err)
             }
         }
 
@@ -974,8 +963,7 @@ private fun DshServerPage(backend: DshChatBackend) {
         // 4. Recent Logs (collapsed by default to keep the settings page scannable)
         if (runtimeStatus.recentLogs.isNotEmpty()) {
             AgentSettingsDetails(
-                title = stringResource(R.string.agclio_dsh_native_recent_logs),
-                subtitle = pluralStringResource(R.plurals.agclio_dsh_native_log_count, runtimeStatus.recentLogs.size, runtimeStatus.recentLogs.size),
+                title = stringResource(R.string.cli_panel_service_detail),
                 icon = DsRoundedIcons.Terminal
             ) {
                 SelectionContainer {

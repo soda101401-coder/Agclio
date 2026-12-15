@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.domain.model.Conversation
@@ -16,13 +18,14 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
+    val res = LocalResources.current
     val conversation by backend.currentConversation.collectAsState()
     val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null && !it.paseo }
     if (active == null) {
         DsEmptyState(
             icon = DsRoundedIcons.Security,
-            title = "先打开一个 Codex 对话",
-            subtitle = "权限按当前会话生效，打开任意 Codex 会话后即可在这里调整。",
+            title = res.getString(R.string.codex_preset_open),
+            subtitle = res.getString(R.string.codex_preset_open_hint),
             kind = DsEmptyStateKind.INLINE
         )
         return
@@ -32,6 +35,7 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
 
 @Composable
 private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversation) {
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
     val mode by backend.permissionMode.collectAsState()
     val selected = CodexPreferences.nativeProfileId(mode)
@@ -40,11 +44,13 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
     var legacyModes by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var failureDetail by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<CodexChatBackend.NativePermissionProfile?>(null) }
     var reviewRequired by remember { mutableStateOf(backend.nativePermissionNeedsReview()) }
     suspend fun reload() {
         busy = true
         failure = null
+        failureDetail = null
         try {
             backend.nativePolicy().onSuccess {
                 profiles = it.profiles
@@ -52,8 +58,8 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                 legacyModes = if (it.profiles != null) emptyList() else
                     backend.resolvePermissionCatalog(it, mode, reviewRequired)
                         ?.options.orEmpty().filter { option -> option.supported }.map { option -> option.id }
-                if (it.profiles == null && legacyModes.isEmpty()) failure = "暂未读取到可用的权限选项"
-            }.onFailure { profiles = null; legacyModes = emptyList(); failure = it.message ?: "无法读取权限配置" }
+                if (it.profiles == null && legacyModes.isEmpty()) failure = res.getString(R.string.codex_preset_not_ready)
+            }.onFailure { profiles = null; legacyModes = emptyList(); failureDetail = it.message; failure = res.getString(R.string.codex_preset_read_error) }
         } finally { busy = false }
     }
     LaunchedEffect(backend, active.id, active.workingDirectory) { profiles = null; legacyModes = emptyList(); reload() }
@@ -66,15 +72,15 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("操作权限", style = AgclioDesign.typography.rowTitle)
+                Text(res.getString(R.string.codex_preset_title), style = AgclioDesign.typography.rowTitle)
                 val statusSummary = when {
                     actual != null -> listOfNotNull(
-                        actual.profileId?.let { "当前生效：${codexNativeProfileLabel(it)}" },
-                        actual.approvalPolicy?.let { codexApprovalPolicyLabel(it) },
-                        actual.sandboxType?.let { codexSandboxTypeLabel(it) }
-                    ).joinToString(" · ").ifBlank { "当前会话已应用所选权限" }
-                    selected != null -> "已选「${codexNativeProfileLabel(selected)}」，发送下一条消息时生效"
-                    else -> "控制 Codex 在当前会话中读写文件和运行命令的权限"
+                        actual.profileId?.let { res.getString(R.string.codex_preset_active, res.codexNativeProfileLabel(it)) },
+                        actual.approvalPolicy?.let { res.codexApprovalPolicyLabel(it) },
+                        actual.sandboxType?.let { res.codexSandboxTypeLabel(it) }
+                    ).joinToString(" · ").ifBlank { res.getString(R.string.codex_preset_applied) }
+                    selected != null -> res.getString(R.string.codex_preset_selected, res.codexNativeProfileLabel(selected))
+                    else -> res.getString(R.string.codex_preset_hint)
                 }
                 Text(
                     statusSummary,
@@ -84,24 +90,24 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
             }
         }
 
-        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        failure?.let { ai.antigem.ui.settings.CliIssueSummary(it, failureDetail) }
 
         if (needsReview && selected != null) {
             DsHintBanner(
-                text = "当前选择的「${codexNativeProfileLabel(selected)}」需要重新点击确认后才会生效。",
+                text = res.getString(R.string.codex_preset_confirm_again, res.codexNativeProfileLabel(selected)),
                 tone = DsStatusTone.WARNING
             )
         } else if (selected != null && actual?.profileId != null && actual.profileId != selected) {
             DsHintBanner(
-                text = "已切换为「${codexNativeProfileLabel(selected)}」，将在发送下一条消息时生效。",
+                text = res.getString(R.string.codex_preset_changed, res.codexNativeProfileLabel(selected)),
                 tone = DsStatusTone.NEUTRAL
             )
         }
 
         if (disallowedProfiles.isNotEmpty()) {
-            val restrictedNames = disallowedProfiles.joinToString("、") { codexNativeProfileLabel(it.id) }
+            val restrictedNames = disallowedProfiles.joinToString(" · ") { res.codexNativeProfileLabel(it.id) }
             DsHintBanner(
-                text = "受当前项目或宿主策略限制，以下权限档位不可切换：$restrictedNames",
+                text = res.getString(R.string.codex_preset_restricted, restrictedNames),
                 tone = DsStatusTone.WARNING
             )
         }
@@ -119,8 +125,8 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                 if (index == 0) {
                     val isInherit = mode == "inherit"
                     DsSettingsRow(
-                        title = "跟随 Codex 默认设置",
-                        subtitle = "使用 Codex 本身的默认权限，不在此会话单独覆盖",
+                        title = res.getString(R.string.codex_preset_follow),
+                        subtitle = res.getString(R.string.codex_preset_follow_hint),
                         showChevron = false,
                         enabled = !busy,
                         trailing = { if (isInherit) DsSelectionCheck() },
@@ -133,11 +139,11 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                     val isSelected = selected == profile.id && !needsReview
                     val isPendingConfirm = selected == profile.id && needsReview
                     DsSettingsRow(
-                        title = codexNativeProfileLabel(profile.id),
-                        subtitle = codexNativeProfileDescription(profile.id, profile.description),
+                        title = res.codexNativeProfileLabel(profile.id),
+                        subtitle = res.codexNativeProfileDescription(profile.id, profile.description),
                         showChevron = false,
                         enabled = !busy && profile.allowed,
-                        trailingText = if (isPendingConfirm) "待确认" else null,
+                        trailingText = if (isPendingConfirm) res.getString(R.string.codex_preset_pending) else null,
                         trailing = if (isSelected) { { DsSelectionCheck() } } else null,
                         onClick = { pending = profile }
                     )
@@ -146,20 +152,20 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
         } else if (!busy && profiles?.isEmpty() == true) {
             DsEmptyState(
                 icon = DsRoundedIcons.Security,
-                title = "没有可用的权限选项",
+                title = res.getString(R.string.codex_preset_empty),
                 kind = DsEmptyStateKind.INLINE
             )
         }
     }
 
     pending?.let { profile ->
-        val label = codexNativeProfileLabel(profile.id)
-        val desc = codexNativeProfileDescription(profile.id, profile.description)
+        val label = res.codexNativeProfileLabel(profile.id)
+        val desc = res.codexNativeProfileDescription(profile.id, profile.description)
         DsConfirmDialog(
-            title = "切换为「$label」",
-            message = "$desc\n\n切换后将在下一条消息生效。",
-            confirmLabel = "确认切换",
-            dismissLabel = "取消",
+            title = res.getString(R.string.codex_preset_change_to, label),
+            message = res.getString(R.string.codex_preset_change_hint, desc),
+            confirmLabel = res.getString(R.string.codex_preset_confirm),
+            dismissLabel = res.getString(android.R.string.cancel),
             confirmEnabled = !busy,
             onDismiss = { pending = null },
             onConfirm = {
@@ -172,7 +178,7 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                             backend.setNativePermissionProfile(profile.id, expectedConversationId = active.id)
                                 .onSuccess { reviewRequired = false }
                                 .onFailure {
-                                    failure = it.message ?: "无法切换权限模式"
+                                    failureDetail = it.message; failure = res.getString(R.string.codex_preset_change_error)
                                     reviewRequired = backend.nativePermissionNeedsReview()
                                 }
                         } finally { busy = false }

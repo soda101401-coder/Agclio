@@ -352,7 +352,7 @@ fun CodexSettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     val failure = (hostStatus as? LocalServerStatus.Error)?.message.takeIf { managedLocal }
                         ?: status?.error
-                    failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    failure?.let { ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_connect), it) }
                     if (managedLocal && hostStatus !is LocalServerStatus.Running) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_start),
@@ -536,7 +536,7 @@ fun CodexSettingsScreen(
                     })
                 ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex", local = nativeJob)
                 status?.error?.takeIf { state != CodexState.READY }?.let {
-                    DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+                    ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_connect), it)
                 }
             }
             AgentCliPath(status?.binary, popup = true)
@@ -650,7 +650,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
         if (busy && skills.isEmpty() && error == null) {
             DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading))
         }
-        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        error?.let { ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_skills), it) }
         if (!busy && error == null && skills.isEmpty()) {
             DsEmptyState(
                 icon = DsRoundedIcons.Skills,

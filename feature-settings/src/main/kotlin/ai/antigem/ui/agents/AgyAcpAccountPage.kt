@@ -232,9 +232,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
         installJob?.let { job ->
             if (!job.running && job.exitCode != 0 && job.exitCode != 130) {
-                val summary = job.log.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.lastOrNull()
-                    ?.take(160) ?: stringResource(R.string.agclio_agy_account_install_error)
-                DsHintBanner(text = stringResource(R.string.agclio_agy_account_install_error_detail, summary), tone = DsStatusTone.DANGER)
+                ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.agclio_agy_account_install_error), job.log)
             }
         }
         if (busy) {
@@ -260,7 +258,10 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 )
             }
         }
-        (failure ?: account?.verificationError)?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        (failure ?: account?.verificationError)?.let {
+            if (it == account?.verificationError) ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.agclio_agy_account_unconfirmed), it)
+            else DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+        }
         val canBrowser = account?.offersGoogleLogin == true && runtime.supportsStdio
         val canEnterprise = account?.offersEnterpriseLogin == true && runtime.supportsStdio
         val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&

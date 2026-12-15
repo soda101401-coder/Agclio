@@ -161,8 +161,8 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(auth.email ?: stringResource(R.string.claude_settings_screen_signed_in), style = AgclioDesign.typography.rowTitle)
-                    Hint(listOfNotNull(auth.subscriptionType?.let { "套餐：${it.replaceFirstChar { c -> c.uppercase() }}" },
-                        auth.authMethod?.let { "通过 $it" }).joinToString(" · "))
+                    Hint(listOfNotNull(auth.subscriptionType?.let { stringResource(R.string.cli_panel_plan, it.replaceFirstChar { c -> c.uppercase() }) },
+                        auth.authMethod?.let { stringResource(R.string.cli_panel_method, it) }).joinToString(" · "))
                 }
             }
         } else {
@@ -188,13 +188,13 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                     Hint(
                         when {
                             usageRefreshing -> stringResource(R.string.claude_settings_screen_updating)
-                            usageUpdatedAt > 0 -> "更新于 " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(usageUpdatedAt))
+                            usageUpdatedAt > 0 -> stringResource(R.string.cli_panel_updated, java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(usageUpdatedAt)))
                             else -> ""
                         }
                     )
                 }
             }
-            usageError?.let { DsHintBanner(text = stringResource(R.string.claude_settings_screen_could_not_update, it.toString()), tone = DsStatusTone.DANGER) }
+            usageError?.let { ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_usage), it.toString()) }
             val u = usage ?: return@SettingsContentCard
             val rl = u.rate_limits
             if (rl == null || !u.rate_limits_available) {
@@ -245,7 +245,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
         DsDangerRow(
             label = stringResource(R.string.accounts_ui_sign_out),
             icon = DsRoundedIcons.Logout,
-            detail = "需确认",
+            detail = stringResource(R.string.cli_panel_confirm),
             enabled = !busy,
             onClick = { confirmLogout = true },
         )
@@ -253,7 +253,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     if (confirmLogout) {
         DsConfirmDialog(
             title = stringResource(R.string.accounts_ui_sign_out),
-            message = "退出后需要重新登录 Claude 账号才能继续使用官方服务。",
+            message = stringResource(R.string.cli_panel_signout),
             confirmLabel = stringResource(R.string.accounts_ui_sign_out),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -326,11 +326,11 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
     }.collectAsState()
     if (!AuthPreferences.currentRemoteMode) {
         SettingsSection(
-            footer = "默认关闭（避免 PRoot/容器环境下 bubblewrap 报错）；开启后允许本地 Claude 使用原生沙盒，新建或重连会话生效"
+            footer = stringResource(R.string.cli_panel_claude_sandbox_hint)
         ) {
             ai.antigem.ui.designsystem.DsSettingsGroup(1) {
                 DsSettingsRow(
-                    title = "本地终端沙箱",
+                    title = stringResource(R.string.agclio_codex_settings_terminal_sandbox),
                     onClick = {
                     ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
                         context,
@@ -362,7 +362,7 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
         val sandboxSubtitle = when {
             sandbox == null -> stringResource(R.string.claude_settings_screen_checking_whether_the_sandbox_can_run_on)
             sandbox?.available == true -> stringResource(R.string.claude_settings_screen_run_claude_s_shell_commands_in_an)
-            else -> stringResource(R.string.claude_settings_screen_not_available_here_auto_mode_already_asks, (sandbox?.reason ?: "原因未知").toString())
+            else -> stringResource(R.string.claude_settings_screen_not_available_here_auto_mode_already_asks, (sandbox?.reason ?: stringResource(R.string.cli_panel_reason_unknown)).toString())
         }
         DsSettingsGroup(1) {
             DsSettingsRow(
@@ -397,7 +397,7 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
-            ai.antigem.ui.settings.SettingsSegments(listOf("allow" to "允许", "ask" to "询问", "deny" to "拒绝"), behavior, { behavior = it })
+            ai.antigem.ui.settings.SettingsSegments(listOf("allow" to stringResource(R.string.settings_dialog_allow), "ask" to stringResource(R.string.settings_dialog_ask), "deny" to stringResource(R.string.settings_dialog_deny)), behavior, { behavior = it })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 DsButton(
                     text = stringResource(R.string.browser_screen_add),

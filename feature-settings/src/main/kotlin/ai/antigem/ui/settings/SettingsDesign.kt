@@ -778,9 +778,9 @@ internal fun ComponentUpdateActions(
         ) { res ->
             Column(Modifier.fillMaxWidth()) {
                 res?.exceptionOrNull()?.let {
-                    val message = if (it is ComponentTargetChangedException) stringResource(R.string.agclio_settings_component_target_changed)
-                        else stringResource(R.string.agclio_component_check_failed, it.message.orEmpty())
-                    DsHintBanner(text = message, tone = DsStatusTone.DANGER)
+                    if (it is ComponentTargetChangedException) {
+                        DsHintBanner(text = stringResource(R.string.agclio_settings_component_target_changed), tone = DsStatusTone.DANGER)
+                    } else CliIssueSummary(stringResource(R.string.cli_panel_check_failed), it.message)
                 }
                 res?.getOrNull()?.let { latest ->
                     val comparison = installedVersion?.let {
@@ -905,6 +905,21 @@ internal fun AgentCliUpdateAction(
         }, onUpdate = onUpdate)
 }
 
+/** Keep technical output off the action path without discarding the original detail. */
+@Composable
+internal fun CliIssueSummary(summary: String, detail: String?) {
+    val title = stringResource(R.string.cli_panel_details)
+    val hasDetail = !detail.isNullOrBlank() && detail != summary
+    var open by remember(summary, detail) { mutableStateOf(false) }
+    DsHintBanner(
+        text = summary, tone = DsStatusTone.DANGER,
+        actionLabel = title.takeIf { hasDetail }, onAction = { open = true }
+    )
+    if (open && hasDetail) SettingsFormDialog(title = title, onDismiss = { open = false }) {
+        DsTextLogPanel(text = detail.orEmpty())
+    }
+}
+
 /** CLI presentation only; native jobs own execution and log state. */
 @Composable
 internal fun managedCliVersion(agent: String, runtimeId: String, inventoryRevision: Long): String? {
@@ -923,7 +938,6 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
     val action = local?.kind ?: kind ?: if (active) "install" else return
     val result = if (local != null) local.exitCode else exitCode
     val output = local?.log ?: log
-    var expanded by remember(action) { mutableStateOf(false) }
     val title = stringResource(if (action == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
     Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm)) {
         DsMorphingContent(
@@ -947,8 +961,8 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
                     val status = when (result) {
                         0 -> stringResource(R.string.agclio_cli_complete, title)
                         null -> stringResource(R.string.agclio_cli_finished, title)
-                        130 -> if (local != null) stringResource(R.string.agclio_settings_cli_cancelled) else stringResource(R.string.main_ui_finished_exit, result.toString())
-                        else -> stringResource(R.string.main_ui_finished_exit, result.toString())
+                        130 -> if (local != null) stringResource(R.string.agclio_settings_cli_cancelled) else stringResource(R.string.cli_panel_job_failed, title)
+                        else -> stringResource(R.string.cli_panel_job_failed, title)
                     }
                     if (result != null && result != 0 && !(local != null && result == 130)) DsHintBanner(text = status, tone = DsStatusTone.DANGER)
                     else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
@@ -958,10 +972,11 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
                 }
             }
         }
-        DsExpandableContent(expanded = output.isNotBlank()) {
-            DsDisclosureHeader(stringResource(R.string.agclio_cli_log), expanded, { expanded = !expanded }, compact = true)
-            DsExpandableContent(expanded) {
-                DsTextLogPanel(text = output)
+        val failed = !active && result != null && result != 0 && !(local != null && result == 130)
+        if (output.isNotBlank() || failed) {
+            AgentSettingsDetails(stringResource(R.string.cli_panel_job_details), DsRoundedIcons.Terminal, standalone = false) {
+                if (failed) Text(stringResource(R.string.main_ui_finished_exit, result.toString()))
+                if (output.isNotBlank()) DsTextLogPanel(text = output)
             }
         }
     }

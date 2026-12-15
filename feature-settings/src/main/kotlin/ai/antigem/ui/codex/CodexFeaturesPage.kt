@@ -1,5 +1,9 @@
 package ai.antigem.ui.codex
 import ai.antigem.ui.settings.SettingsPageBody
+import ai.antigem.ui.settings.AgentSettingsDetails
+import ai.antigem.core.resources.R
+import android.content.res.Resources
+import androidx.compose.ui.platform.LocalResources
 
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexContextSettings
@@ -24,7 +28,10 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String = backend.mcpSettingsTarget()) {
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
+    var failureDetail by remember { mutableStateOf<String?>(null) }
+    var contextDetail by remember { mutableStateOf<String?>(null) }
     var features by remember { mutableStateOf<List<CodexChatBackend.NativeFeature>?>(null) }
     var policy by remember { mutableStateOf<CodexChatBackend.NativePolicy?>(null) }
     var contextSettings by remember { mutableStateOf<CodexContextSettings?>(null) }
@@ -38,35 +45,42 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
     var pending by remember { mutableStateOf<CodexChatBackend.NativeFeature?>(null) }
     suspend fun reload() = operation.run {
+        failureDetail = null
         notice = null
         noticeTone = DsStatusTone.DANGER
         backend.nativeFeatures(settingsTarget = settingsTarget).onSuccess { features = it }.onFailure {
             features = null
-            notice = it.message ?: "无法读取功能开关"
+            failureDetail = it.message
+            notice = res.getString(R.string.codex_fx_read_failed)
         }
         backend.nativePolicy(settingsTarget = settingsTarget).onSuccess { policy = it }.onFailure {
             policy = null
-            notice = listOfNotNull(notice, it.message).joinToString("\n")
+            failureDetail = listOfNotNull(failureDetail, it.message).joinToString("\n")
+            if (notice == null) notice = res.getString(R.string.codex_fx_policy_failed)
         }
         backend.readContextSettings(settingsTarget = settingsTarget).onSuccess { loaded ->
             contextSettings = loaded
             contextWindowInput = loaded.modelContextWindow?.toString().orEmpty()
             autoCompactInput = loaded.autoCompactTokenLimit?.toString().orEmpty()
+        }.onFailure {
+            contextDetail = it.message
+            contextMessageTone = DsStatusTone.DANGER
+            contextMessage = res.getString(R.string.codex_fx_context_failed)
         }
     }
     LaunchedEffect(backend) { reload() }
     SettingsPageBody {
         SettingsSection(
-            title = "上下文容量与自动压缩",
-            footer = "对应 Codex config.toml 的 model_context_window 与 model_auto_compact_token_limit，留空表示使用模型默认值。"
+            title = res.getString(R.string.codex_fx_context),
+            footer = res.getString(R.string.codex_fx_defaults)
         ) {
             SettingsContentCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DsTextField(
                         value = contextWindowInput,
                         onValueChange = { contextWindowInput = it.filter(Char::isDigit); contextMessage = null },
-                        label = "上下文容量上限（tokens，留空为默认）",
-                        placeholder = "例如 1000000",
+                        label = res.getString(R.string.codex_fx_limit),
+                        placeholder = res.getString(R.string.codex_fx_example_context),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -74,7 +88,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf("默认" to "", "200K" to "200000", "400K" to "400000", "1M" to "1000000").forEach { (label, raw) ->
+                        listOf(res.getString(R.string.codex_fx_default) to "", "200K" to "200000", "400K" to "400000", "1M" to "1000000").forEach { (label, raw) ->
                             DsButton(
                                 text = label,
                                 kind = if (contextWindowInput == raw) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
@@ -87,8 +101,8 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                     DsTextField(
                         value = autoCompactInput,
                         onValueChange = { autoCompactInput = it.filter(Char::isDigit); contextMessage = null },
-                        label = "自动压缩阈值（tokens，留空为默认约 90%）",
-                        placeholder = "例如 900000",
+                        label = res.getString(R.string.codex_fx_compact),
+                        placeholder = res.getString(R.string.codex_fx_example_compact),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -96,7 +110,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf("默认" to "", "150K" to "150000", "300K" to "300000", "800K" to "800000").forEach { (label, raw) ->
+                        listOf(res.getString(R.string.codex_fx_default) to "", "150K" to "150000", "300K" to "300000", "800K" to "800000").forEach { (label, raw) ->
                             DsButton(
                                 text = label,
                                 kind = if (autoCompactInput == raw) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
@@ -108,8 +122,8 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                     }
                     contextMessage?.let { DsHintBanner(text = it, tone = contextMessageTone) }
                     DsActionPair(
-                        secondaryLabel = "恢复默认",
-                        primaryLabel = "保存配置",
+                        secondaryLabel = res.getString(R.string.codex_fx_reset),
+                        primaryLabel = res.getString(R.string.codex_fx_save),
                         secondaryEnabled = !busy && (contextWindowInput.isNotEmpty() || autoCompactInput.isNotEmpty() ||
                             contextSettings?.modelContextWindow != null || contextSettings?.autoCompactTokenLimit != null),
                         primaryEnabled = !busy,
@@ -121,12 +135,14 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                                             contextSettings = saved
                                             contextWindowInput = ""
                                             autoCompactInput = ""
+                                            contextDetail = null
                                             contextMessageTone = DsStatusTone.SUCCESS
-                                            contextMessage = "已恢复为模型默认值"
+                                            contextMessage = res.getString(R.string.codex_fx_reset_ok)
                                         }
                                         .onFailure { err ->
                                             contextMessageTone = DsStatusTone.DANGER
-                                            contextMessage = err.message ?: "重置失败"
+                                            contextDetail = err.message
+                                            contextMessage = res.getString(R.string.codex_fx_reset_failed)
                                         }
                                 }
                             }
@@ -141,12 +157,14 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                                             contextSettings = saved
                                             contextWindowInput = saved.modelContextWindow?.toString().orEmpty()
                                             autoCompactInput = saved.autoCompactTokenLimit?.toString().orEmpty()
+                                            contextDetail = null
                                             contextMessageTone = DsStatusTone.SUCCESS
-                                            contextMessage = "已写入 Codex config.toml 并生效"
+                                            contextMessage = res.getString(R.string.codex_fx_save_ok)
                                         }
                                         .onFailure { err ->
                                             contextMessageTone = DsStatusTone.DANGER
-                                            contextMessage = err.message ?: "保存失败"
+                                            contextDetail = err.message
+                                            contextMessage = res.getString(R.string.codex_fx_save_failed)
                                         }
                                 }
                             }
@@ -157,22 +175,18 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
         }
         val betaFeatures = features.orEmpty().filter { it.stage == "beta" }
         SettingsSection(
-            title = "实验功能",
-            footer = if (betaFeatures.isNotEmpty()) "更改对新会话生效。" else null
+            title = res.getString(R.string.codex_fx_experiments),
+            footer = if (betaFeatures.isNotEmpty()) res.getString(R.string.codex_fx_hint) else null
         ) {
             notice?.let { DsHintBanner(text = it, tone = noticeTone) }
             if (betaFeatures.isNotEmpty()) {
                 DsSettingsGroup(count = betaFeatures.size) { idx ->
                     val feature = betaFeatures[idx]
                     val required = policy?.featureRequirements?.get(feature.name)
-                    val statusNote = "默认${if (feature.defaultEnabled) "开启" else "关闭"}" +
-                        if (required != null) " · 受策略锁定" else ""
-                    val subtitle = listOfNotNull(
-                        feature.description.takeIf { it.isNotBlank() },
-                        statusNote
-                    ).joinToString(" · ")
+                    val defaultState = res.getString(if (feature.defaultEnabled) R.string.codex_fx_default_on else R.string.codex_fx_default_off)
+                    val subtitle = if (required != null) res.getString(R.string.codex_fx_locked, defaultState) else defaultState
                     DsSettingsRow(
-                        title = feature.title.ifBlank { feature.name },
+                        title = res.featureTitle(feature),
                         subtitle = subtitle,
                         enabled = !busy && required == null,
                         onClick = { pending = feature },
@@ -185,63 +199,133 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                         }
                     )
                 }
-            } else if (!busy) {
+            } else if (!busy && features != null) {
                 SettingsContentCard {
-                    DsEmptyState(icon = DsRoundedIcons.Settings, title = "此版本未公开可配置的实验功能", kind = DsEmptyStateKind.INLINE)
+                    DsEmptyState(icon = DsRoundedIcons.Settings, title = res.getString(R.string.codex_fx_none), kind = DsEmptyStateKind.INLINE)
                 }
             }
         }
-        var showPolicy by remember { mutableStateOf(false) }
-        DsGroupedCard {
-            DsSettingsRow(
-                title = "查看生效策略详情",
-                expanded = showPolicy,
-                onClick = { showPolicy = !showPolicy }
-            )
-            DsExpandableContent(expanded = showPolicy) {
-                DsHairlineDivider()
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    policy?.let { snapshot ->
-                        snapshot.restrictions.forEach { (key, value) ->
-                            Text(key, style = AgclioDesign.typography.rowTitle)
-                            Text(value, style = AgclioDesign.typography.rowSubtitle)
-                        }
-                        snapshot.profiles?.forEach { profile ->
-                            Text(codexNativeProfileLabel(profile.id) + if (profile.allowed) " · 可用" else " · 受限制", style = AgclioDesign.typography.rowTitle)
-                            Text(codexNativeProfileDescription(profile.id, profile.description), style = AgclioDesign.typography.rowSubtitle)
-                        }
-                        snapshot.diagnostics.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
-                        if (snapshot.restrictions.isEmpty() && snapshot.profiles?.isEmpty() == true && snapshot.diagnostics.isEmpty())
-                            Text("未发现额外限制", style = AgclioDesign.typography.rowSubtitle)
-                    }
+        AgentSettingsDetails(res.getString(R.string.codex_fx_help), DsRoundedIcons.Settings) {
+            Text(res.getString(R.string.codex_fx_context_detail), style = AgclioDesign.typography.rowSubtitle)
+            betaFeatures.forEach { feature ->
+                Text(res.featureTitle(feature), style = AgclioDesign.typography.rowTitle)
+                Text(res.featureHelp(feature), style = AgclioDesign.typography.rowSubtitle)
+                Text("features.${feature.name}", style = AgclioDesign.typography.codeInline)
+            }
+            Text(res.getString(R.string.codex_fx_policy), style = AgclioDesign.typography.rowTitle)
+            policy?.let { snapshot ->
+                snapshot.restrictions.forEach { (key, value) ->
+                    Text(res.policyTitle(key), style = AgclioDesign.typography.rowTitle)
+                    Text(res.policyValue(key, value), style = AgclioDesign.typography.rowSubtitle)
                 }
+                snapshot.profiles?.forEach { profile ->
+                    val state = if (profile.allowed) R.string.codex_fx_available else R.string.codex_fx_restricted
+                    Text(res.codexNativeProfileLabel(profile.id) + " · " + res.getString(state), style = AgclioDesign.typography.rowTitle)
+                    Text(res.codexNativeProfileDescription(profile.id, profile.description), style = AgclioDesign.typography.rowSubtitle)
+                }
+                if (snapshot.restrictions.isEmpty() && snapshot.profiles?.isEmpty() == true && snapshot.diagnostics.isEmpty()) {
+                    Text(res.getString(R.string.codex_fx_no_policy), style = AgclioDesign.typography.rowSubtitle)
+                }
+            }
+            val diagnostics = listOfNotNull(contextDetail, failureDetail) + policy?.diagnostics.orEmpty()
+            if (diagnostics.any { it.isNotBlank() }) {
+                Text(res.getString(R.string.cli_panel_details), style = AgclioDesign.typography.rowTitle)
+                DsTextLogPanel(text = diagnostics.joinToString("\n"))
             }
         }
     }
     pending?.let { feature ->
-        DsConfirmDialog(title = feature.title, message = "将修改 Codex 用户配置，并重新读取实际生效的状态。",
-            confirmLabel = if (feature.enabled) "停用" else "启用", dismissLabel = "取消",
+        DsConfirmDialog(title = res.featureTitle(feature), message = res.featureHelp(feature) + "\n\n" + res.getString(R.string.codex_fx_confirm),
+            confirmLabel = if (feature.enabled) res.getString(R.string.codex_fx_disable) else res.getString(R.string.codex_fx_enable), dismissLabel = res.getString(android.R.string.cancel),
             confirmEnabled = !busy, onDismiss = { pending = null }, onConfirm = {
                 pending = null
                 scope.launch {
                     operation.run {
+                    failureDetail = null
                     notice = null
                     noticeTone = DsStatusTone.DANGER
                     backend.setNativeFeature(feature.name, !feature.enabled, settingsTarget).onSuccess {
                         features = it.features
                         if (it.overridden) {
                             noticeTone = DsStatusTone.WARNING
-                            notice = "已保存，但受到更高优先级配置覆盖。"
+                            notice = res.getString(R.string.codex_fx_overridden)
                         }
                     }.onFailure {
-                        notice = (it.message ?: "写入失败") + "；请刷新确认实际状态后重试。"
+                        failureDetail = it.message
+                        notice = res.getString(R.string.codex_fx_apply_failed)
                         features = null
                     }
                     }
                 }
             })
+    }
+}
+
+// Match stable keys only. The CLI remains authoritative for availability, policy and state.
+private fun featureText(name: String): Pair<Int, Int>? = when (name) {
+    "analytics_plan_history" -> R.string.codex_fx_title_analytics_plan_history to R.string.codex_fx_help_analytics_plan_history
+    "login_shell_package_path" -> R.string.codex_fx_title_login_shell_package_path to R.string.codex_fx_help_login_shell_package_path
+    "network_proxy" -> R.string.codex_fx_title_network_proxy to R.string.codex_fx_help_network_proxy
+    "respect_system_proxy" -> R.string.codex_fx_title_respect_system_proxy to R.string.codex_fx_help_respect_system_proxy
+    "prevent_idle_sleep" -> R.string.codex_fx_title_prevent_idle_sleep to R.string.codex_fx_help_prevent_idle_sleep
+    "terminal_resize_reflow" -> R.string.codex_fx_title_terminal_resize_reflow to R.string.codex_fx_help_terminal_resize_reflow
+    "memories" -> R.string.codex_fx_title_memories to R.string.codex_fx_help_memories
+    "external_migration" -> R.string.codex_fx_title_external_migration to R.string.codex_fx_help_external_migration
+    "goals" -> R.string.codex_fx_title_goals to R.string.codex_fx_help_goals
+    "daemon_auto_start" -> R.string.codex_fx_title_daemon_auto_start to R.string.codex_fx_help_daemon_auto_start
+    "fast_mode" -> R.string.codex_fx_title_fast_mode to R.string.codex_fx_help_fast_mode
+    "ultrafast_mode" -> R.string.codex_fx_title_ultrafast_mode to R.string.codex_fx_help_ultrafast_mode
+    "multi_agent" -> R.string.codex_fx_title_multi_agent to R.string.codex_fx_help_multi_agent
+    "apps" -> R.string.codex_fx_title_apps to R.string.codex_fx_help_apps
+    "shell_snapshot" -> R.string.codex_fx_title_shell_snapshot to R.string.codex_fx_help_shell_snapshot
+    "unified_exec" -> R.string.codex_fx_title_unified_exec to R.string.codex_fx_help_unified_exec
+    "hooks" -> R.string.codex_fx_title_hooks to R.string.codex_fx_help_hooks
+    "plugins" -> R.string.codex_fx_title_plugins to R.string.codex_fx_help_plugins
+    else -> null
+}
+
+private fun Resources.featureTitle(feature: CodexChatBackend.NativeFeature): String =
+    featureText(feature.name)?.let { getString(it.first) }
+        ?: feature.title.ifBlank { feature.name }
+
+private fun Resources.featureHelp(feature: CodexChatBackend.NativeFeature): String =
+    featureText(feature.name)?.let { getString(it.second) }
+        ?: listOf(getString(R.string.codex_fx_unknown), feature.description)
+            .filter { it.isNotBlank() }.joinToString("\n")
+
+private fun Resources.policyTitle(key: String): String = when (key) {
+    "allowedApprovalPolicies" -> getString(R.string.codex_fx_policy_allowed_approval_policies)
+    "allowedSandboxModes" -> getString(R.string.codex_fx_policy_allowed_sandbox_modes)
+    "allowedPermissionProfiles" -> getString(R.string.codex_fx_policy_allowed_permission_profiles)
+    "defaultPermissions" -> getString(R.string.codex_fx_policy_default_permissions)
+    "allowManagedHooksOnly" -> getString(R.string.codex_fx_policy_allow_managed_hooks_only)
+    "allowRemoteControl" -> getString(R.string.codex_fx_policy_allow_remote_control)
+    "allowLoginShell" -> getString(R.string.codex_fx_policy_allow_login_shell)
+    "allowedWebSearchModes" -> getString(R.string.codex_fx_policy_allowed_web_search_modes)
+    "allowBrowserAndComputerUse" -> getString(R.string.codex_fx_policy_allow_browser_and_computer_use)
+    else -> key
+}
+
+private fun Resources.policyValue(key: String, raw: String): String {
+    fun translated(value: String) = when (key) {
+        "allowedApprovalPolicies" -> codexApprovalPolicyLabel(value)
+        "allowedSandboxModes" -> codexSandboxTypeLabel(value)
+        "allowedPermissionProfiles", "defaultPermissions" -> codexNativeProfileLabel(value)
+        "allowedWebSearchModes" -> when (value) {
+            "disabled" -> getString(R.string.codex_fx_disable)
+            "cached" -> getString(R.string.codex_fx_cached)
+            "live" -> getString(R.string.codex_fx_live)
+            else -> value
+        }
+        else -> value
+    }
+    return when (raw) {
+        "true" -> getString(R.string.codex_fx_yes)
+        "false" -> getString(R.string.codex_fx_no)
+        else -> if (raw.startsWith("[")) {
+            val entries = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return raw
+            if (entries.length() == 0) getString(R.string.codex_fx_no_entries)
+            else (0 until entries.length()).joinToString(" · ") { translated(entries.optString(it)) }
+        } else translated(raw.removeSurrounding("\""))
     }
 }

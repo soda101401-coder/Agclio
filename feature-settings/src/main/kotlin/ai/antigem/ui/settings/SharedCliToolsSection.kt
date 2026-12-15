@@ -170,7 +170,7 @@ internal fun CliRepositoryImportSection(
 
     DsSectionHeader("Agent CLI · ${environments.firstOrNull { it.id == runtime.id }?.title ?: runtime.id}")
     cliInventoryResult?.exceptionOrNull()?.let {
-        DsHintBanner(text = it.message ?: resources.getString(R.string.agclio_shared_tool_ui_cli_read_failed), tone = DsStatusTone.DANGER)
+        CliIssueSummary(resources.getString(R.string.agclio_shared_tool_ui_cli_read_failed), it.message)
     }
 
     DsSettingsGroup(SharedTools.cliTools.size, containerColor = cardBg) { index ->
@@ -204,12 +204,12 @@ internal fun CliRepositoryImportSection(
                 resources.getString(R.string.agclio_shared_tool_ui_download_fraction, (cliFraction * 100).toInt(), Formatter.formatFileSize(context, downloaded), Formatter.formatFileSize(context, total))
             running && downloaded != null ->
                 resources.getString(R.string.agclio_shared_tool_ui_downloaded, Formatter.formatFileSize(context, downloaded))
-            dshInstalling -> dshStatus.recentLogs.lastOrNull()?.take(60) ?: resources.getString(R.string.agclio_shared_tool_ui_npm_installing)
+            dshInstalling -> resources.getString(R.string.agclio_shared_tool_ui_installing)
             running -> if (job?.kind == "install") resources.getString(R.string.agclio_shared_tool_ui_installing) else resources.getString(R.string.agclio_shared_tool_ui_updating)
-            isDsh && !dshInstallError.isNullOrBlank() -> resources.getString(R.string.agclio_shared_tool_ui_install_failed_detail, dshInstallError.orEmpty())
+            isDsh && !dshInstallError.isNullOrBlank() -> resources.getString(R.string.agclio_shared_tool_ui_install_failed)
             installed?.installed == true && !installed.compatible -> resources.getString(R.string.agclio_shared_tool_ui_version_incompatible, installedLabel)
             isChecking -> resources.getString(R.string.agclio_shared_tool_ui_checking_version, installedLabel)
-            checkResult?.isFailure == true -> resources.getString(R.string.agclio_shared_tool_ui_failed_version_detail, installedLabel, checkResult.exceptionOrNull()?.message.orEmpty())
+            checkResult?.isFailure == true -> installedLabel + " · " + resources.getString(R.string.cli_panel_check_failed)
             comparison == null && latest != null -> stringResource(R.string.agclio_component_version_unknown, latest)
             hasUpdate -> "$installedLabel → $latest"
             comparison == 0 -> resources.getString(R.string.agclio_shared_tool_ui_latest_version, installedLabel)
@@ -277,6 +277,10 @@ internal fun CliRepositoryImportSection(
                     total = total,
                     processingLabel = if (extracting) stringResource(R.string.component_transfer_unpacking) else null
                 )
+            } else if ((isDsh && !dshInstallError.isNullOrBlank()) || checkResult?.isFailure == true && !isChecking) {
+                androidx.compose.foundation.layout.Box(modifier = statusModifier) {
+                    CliIssueSummary(subtitle, dshInstallError?.takeIf { isDsh } ?: checkResult?.exceptionOrNull()?.message)
+                }
             } else {
                 Text(
                     text = subtitle,
