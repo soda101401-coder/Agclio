@@ -100,7 +100,7 @@ internal class ChatDraftStore {
         }
     }
 
-    /** Completes a submitted message without discarding edits made during asynchronous sending. */
+    /** [submittedText] is the original editor snapshot before trimming the wire payload. */
     fun finishSubmission(conversationId: String, submittedText: String, liveDraft: TextFieldValue?): Boolean {
         val counter = versionCounter(conversationId)
         synchronized(counter) {
@@ -118,7 +118,7 @@ internal class ChatDraftStore {
         val counter = versionCounter(conversationId)
         synchronized(counter) {
             val current = liveDraft ?: get(conversationId)
-            val recovered = if (text.isBlank() || current.text == text) current
+            val recovered = if (text.isBlank() || current.text.trim() == text.trim()) current
                 else if (current.text.isBlank()) TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
                 else TextFieldValue(text + "\n\n" + current.text,
                     androidx.compose.ui.text.TextRange(text.length + 2 + current.text.length))

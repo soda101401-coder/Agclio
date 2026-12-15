@@ -103,6 +103,32 @@ class ChatInputContractTest {
     }
 
     @Test
+    fun submittedDraftClearsOriginalWhitespaceButPreservesLaterEdits() {
+        val store = ChatDraftStore()
+        val raw = "  hello world \n"
+        val editor = TextFieldValue(raw, TextRange(raw.length))
+        store.save("new", editor)
+        assertTrue(store.finishSubmission("new", raw, editor))
+        assertEquals("", store.get("new").text)
+
+        val edited = TextFieldValue(raw + "\n")
+        assertFalse(store.finishSubmission("new", raw, edited))
+        assertEquals(edited, store.get("new"))
+        assertEquals(edited, store.restoreFailedSubmission("new", raw.trim(), edited))
+    }
+
+    @Test
+    fun submittedNewDraftDoesNotEraseAnIdenticalDraftInAnotherChat() {
+        val store = ChatDraftStore()
+        val draft = TextFieldValue("first message ")
+        store.save("new", draft)
+        store.save("other", draft)
+        assertFalse(store.finishSubmission("new", draft.text, null))
+        assertEquals("", store.get("new").text)
+        assertEquals(draft, store.get("other"))
+    }
+
+    @Test
     fun submittedDraftDoesNotEraseNewerOffscreenDraft() {
         val store = ChatDraftStore()
         store.save("origin", TextFieldValue("next draft"))

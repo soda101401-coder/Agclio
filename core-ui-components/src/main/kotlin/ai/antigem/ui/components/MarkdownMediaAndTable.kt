@@ -106,6 +106,25 @@ fun MarkdownImageView(
         var isImageLoading by remember(resolvedUrl) { mutableStateOf(resolvedUrl.isNotBlank()) }
         var isImageError by remember(resolvedUrl) { mutableStateOf(false) }
 
+        val imageRequest = remember(context, resolvedUrl) {
+            if (resolvedUrl.isBlank()) null
+            else ImageRequest.Builder(context)
+                .data(resolvedUrl)
+                .crossfade(false)
+                .setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Agclio/1.0")
+                .decoderFactory(SvgDecoder.Factory())
+                .listener(
+                    onStart = { isImageLoading = true; isImageError = false },
+                    onSuccess = { _, _ -> isImageLoading = false; isImageError = false },
+                    onError = { _, res ->
+                        isImageLoading = false
+                        isImageError = true
+                        android.util.Log.e("MarkdownImageView", "Failed to load image $resolvedUrl: ${res.throwable.message}")
+                    }
+                )
+                .build()
+        }
+
         Surface(
             modifier = Modifier
                 .clip(RoundedCornerShape(AgclioDesign.radii.md))
@@ -125,26 +144,14 @@ fun MarkdownImageView(
                     .fillMaxWidth()
                     .heightIn(min = 120.dp, max = 340.dp)
             ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(resolvedUrl)
-                        .crossfade(true)
-                        .setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Agclio/1.0")
-                        .decoderFactory(SvgDecoder.Factory())
-                        .listener(
-                            onStart = { isImageLoading = true; isImageError = false },
-                            onSuccess = { _, _ -> isImageLoading = false; isImageError = false },
-                            onError = { _, res ->
-                                isImageLoading = false
-                                isImageError = true
-                                android.util.Log.e("MarkdownImageView", "Failed to load image $resolvedUrl: ${res.throwable.message}")
-                            }
-                        )
-                        .build(),
-                    contentDescription = image.alt,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (imageRequest != null) {
+                    AsyncImage(
+                        model = imageRequest,
+                        contentDescription = image.alt,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 if (sourceResult == null || isImageLoading) {
                     DsActivityIndicator(
@@ -154,7 +161,7 @@ fun MarkdownImageView(
                     )
                 }
 
-                if (sourceResult?.isFailure == true || isImageError) {
+                if (sourceResult != null && (imageRequest == null || isImageError)) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(16.dp)

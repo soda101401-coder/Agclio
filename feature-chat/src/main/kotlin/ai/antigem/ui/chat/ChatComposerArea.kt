@@ -440,11 +440,14 @@ internal fun ChatComposerArea(
                 return@ChatInputBar
             }
             val originKey = activeConversationKey
+            // The bar trims the wire payload. Compare against the exact editor snapshot,
+            // not a second trim that could swallow edits made while uploads are pending.
+            val submittedDraft = inputState.text.toString()
             if (appCmd != null) {
                 val ok = runCatching { handleClaudeCommand(appCmd) }.isSuccess
                 if (ok) {
                     viewModel.clearDraft(originKey)
-                    if (latestConversationKey == originKey && inputState.text.toString() == text) {
+                    if (latestConversationKey == originKey && inputState.text.toString() == submittedDraft) {
                         inputState.clearText()
                     }
                 }
@@ -467,7 +470,7 @@ internal fun ChatComposerArea(
                     callbacks.onUserSentMessage()
                     val liveDraft = if (latestConversationKey == originKey)
                         androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
-                    if (viewModel.finishSubmittedDraft(originKey, text, liveDraft)) inputState.clearText()
+                    if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft)) inputState.clearText()
                 }
             }
         },

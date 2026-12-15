@@ -533,21 +533,32 @@ internal fun rememberChatLinkHandlers(
         }
     }
     val gitLinkScope = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
-    val fileLinkHandler = remember(scope, fileLinkOpener, fileConnection, currentConv?.acpProvider, conversations, currentConv?.id, currentConv?.isCloud, linkWorkspace, linkRuntimeId, localFileLinks, activeIdeProject?.path, commitWorkspace, cloudCommitBaseUrl, gitLinkScope, listState, feedSize, isAtBottom) {
+    val latestConversations by rememberUpdatedState(conversations)
+    val latestSaveCurrentScroll by rememberUpdatedState(saveCurrentScroll)
+    val latestBackStack by rememberUpdatedState(conversationBackStack)
+    val latestUriHandler by rememberUpdatedState(currentUriHandler)
+    val latestOnNavigateToIde by rememberUpdatedState(onNavigateToIde)
+    val latestOnShowFileDetails by rememberUpdatedState(onShowFileDetails)
+    // Keep the resolver stable on scroll/stream updates, but invalidate on ownership changes.
+    val fileLinkHandler = remember(
+        scope, viewModel, fileLinkOpener, fileConnection, owner, currentConv?.acpProvider,
+        currentConv?.isCloud, currentConv?.paseo, localFileLinks, remoteFiles, commitWorkspace,
+        cloudCommitBaseUrl, gitLinkScope, drawerState,
+    ) {
         FileLinkHandler(
             previewWorkspace = if (localFileLinks) linkWorkspace else null,
             resolveMediaPath = if (localFileLinks) { raw -> resolveFileReference(parseChatSourceReference(raw)) } else null,
             onOpenCommit = when {
                 currentConv?.isCloud == true -> cloudCommitBaseUrl?.let { repoBase ->
                     { hash: String ->
-                        runCatching { currentUriHandler.openUri("$repoBase/commit/$hash") }
+                        runCatching { latestUriHandler.openUri("$repoBase/commit/$hash") }
                             .onFailure { AppToastHelper.showToast("无法打开云端提交链接", ChatToastType.ERROR) }
                     }
                 }
                 commitWorkspace != null -> { hash: String ->
                     if (gitLinkScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
                         IdeDaemonManager.requestCommitReference(commitWorkspace, hash)
-                        onNavigateToIde()
+                        latestOnNavigateToIde()
                     } else AppToastHelper.showToast("Git 连接或运行环境已变化，请重新打开引用。", ChatToastType.ERROR)
                 }
                 else -> null
@@ -557,7 +568,7 @@ internal fun rememberChatLinkHandlers(
                     if (rawUrl.startsWith("content://", true)) {
                         openDocument(Uri.parse(rawUrl), "")
                     } else if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true)) {
-                        currentUriHandler.openUri(rawUrl)
+                        latestUriHandler.openUri(rawUrl)
                     } else {
                         withChatFile(rawUrl) { path, reference -> fileLinkOpener.open(path, reference.line, reference.column) }
                     }
@@ -569,7 +580,7 @@ internal fun rememberChatLinkHandlers(
                 withChatFile(rawUrl, directory) { path, ref -> fileLinkOpener.open(path, ref.line, ref.column) }
             },
             onOpenWith = { rawUrl -> withChatFile(rawUrl) { path, _ -> fileLinkOpener.openWith(path) } },
-            onShowDetails = { rawUrl -> withChatFile(rawUrl) { path, _ -> onShowFileDetails(path) } },
+            onShowDetails = { rawUrl -> withChatFile(rawUrl) { path, _ -> latestOnShowFileDetails(path) } },
             onOpenAgentDiff = { eventId, entry ->
                 if (entry.diffPreview.isNotBlank()) {
                     scope.launch {
@@ -578,18 +589,18 @@ internal fun rememberChatLinkHandlers(
                         }.getOrNull()?.takeIf { it.isNotBlank() } ?: entry.path
                         IdeDaemonManager.openDiffTab(resolvedPath, entry.diffPreview, isStaged = false,
                             agentEventId = "${currentConv?.id.orEmpty()}:$eventId")
-                        onNavigateToIde()
+                        latestOnNavigateToIde()
                     }
                 }
             },
             onOpenConversation = { convId ->
                 val cleanId = convId.trim()
-                val target = conversations.find { it.id.equals(cleanId, ignoreCase = true) }
+                val target = latestConversations.find { it.id.equals(cleanId, ignoreCase = true) }
                 if (target != null) {
                     val currentId = currentConv?.id
                     if (!currentId.isNullOrBlank() && !currentId.equals(target.id, ignoreCase = true)) {
-                        saveCurrentScroll()
-                        conversationBackStack.add(currentId)
+                        latestSaveCurrentScroll()
+                        latestBackStack.add(currentId)
                     }
                     viewModel.selectConversation(target.id)
                     if (drawerState.isOpen) scope.launch { drawerState.close() }
