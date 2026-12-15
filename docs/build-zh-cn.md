@@ -6,6 +6,8 @@
 
 推送 `main` 不会自动编译。补丁可先合入主线，需验编时再手动运行 CI Verification；手动签名、出包和发布流程不变。
 
+App 内「组件与工具」提供给手机项目使用的是 Android SDK 37.1；编译 Agclio 自身时，宿主与 GitHub Actions CI 使用的仍是 Android SDK 37.2，两者独立。
+
 - **只编译**：用 [CI Verification](../.github/workflows/ci-verify.yml) 的 `release-compile`，检查 Release Kotlin/Java 和 JVM 模块，不打包、不签名、不更新下载页。本机复用这组 Gradle 任务；只查单模块才用模块任务。需要回归选 `normal`，只查 Rust 用 `cargo xtask rust-validate`，涉及 Android 原生目标再加 `--ndk "$ANDROID_NDK_HOME"`。
 - **只出包**：直接跑一次 `signed-fast`（本机 `release-fast`），它已带 Release 编译，不先另跑一轮全量编译。明确要求先编译再出包时，用同一工作区、Gradle User Home、JDK/SDK 和打包对应的原生输入及构建参数，保留已有输出。
 
