@@ -1,0 +1,18 @@
+<resources>
+    <string name="external_mcp_title">Super XiaoAi · Local MCP</string>
+    <string name="external_mcp_pair">Pair with Agclio for 10 minutes</string>
+    <string name="external_mcp_failed">Could not start the listener. Try again.</string>
+    <string name="external_mcp_starting">Starting local service…</string>
+    <string name="external_mcp_handshake">Received authenticated initialization. Tool calls are not confirmed.</string>
+    <string name="external_mcp_listening">Listening. Local HTTP support in XiaoAi is unverified.</string>
+    <string name="external_mcp_off">Loopback only. Stops when disabled or the app process exits.</string>
+    <string name="external_mcp_url">Copy server URL</string>
+    <string name="external_mcp_token">Copy Auth Token</string>
+    <string name="external_mcp_token_hint">Includes Bearer. Paste only in a trusted client.</string>
+    <string name="external_mcp_check">Allow exact alarm permission check</string>
+    <string name="external_mcp_check_hint">Returns only permission status. Cannot read or run saved tasks.</string>
+    <string name="external_mcp_rotate">Rotate token</string>
+    <string name="external_mcp_rotate_hint">Revokes the previous token and clears access.</string>
+    <string name="external_mcp_notifications">Allow notification permission check</string>
+    <string name="external_mcp_battery">Allow battery exemption check</string>
+</resources>

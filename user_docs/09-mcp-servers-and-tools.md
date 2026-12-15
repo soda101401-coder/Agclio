@@ -4,6 +4,12 @@ Agclio features deep integration with the open-source **Model Context Protocol (
 
 ---
 
+### Local pairing test / 超级小爱本机连接测试
+
+In Local automations, enable temporary pairing. Add Agclio in a trusted MCP client, copy the server URL and paste the complete Auth Token (including Bearer). Call agclio_status and look for ready. A received initialization is not proof of a successful tool call. This is read-only; it cannot run saved tasks. Refresh the client tool list after changing access. Pair again after 10 minutes or when the app process exits.
+
+在本机自动化开启临时连接，给可信客户端添加名为 Agclio 的 MCP 服务，复制服务器 URL 和完整 Auth Token（含 Bearer）。在小爱专家模式调用 agclio_status，返回 ready 才表示工具可用。可逐项允许检查本应用的精确闹钟、通知和电池优化豁免状态；变更后刷新工具列表。不能执行已保存任务。10 分钟后、关闭或进程退出后需重新配对。小爱能否直接访问手机回环 HTTP 尚待真机验证，若客户端要求公网 HTTPS，不要转发此端口。
+
 ## 💡 1. What is an MCP Server?
 
 Large Language Models on their own can only generate text based on training data. An **MCP Server** acts as a bridge between the AI model and external tools:

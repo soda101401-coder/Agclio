@@ -176,6 +176,8 @@ internal fun LocalAutomationsScreen(cardBg: Color) {
             modifier = Modifier.fillMaxWidth()
         )
 
+        ExternalMcpSettings(cardBg)
+
         // 3. Scheduled Tasks List
         DsSectionHeader(
             title = stringResource(R.string.local_automations_tasks_title),
