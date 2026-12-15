@@ -80,9 +80,8 @@ M17–M20 的尺寸与周期见[反馈与加载](feedback.md#反馈加载折叠�
 
 ### 页面级预测返回
 
-- 前景不透明并跟手缩放、位移；底页不动，裁剪按设备四角。停手不自动推进，反向可撤销；系统决定确认/取消，旧手势不得影响新手势。
-- 支持多风格切换（`BackTransitionStyle`：`IOS_PARALLAX` 视差滑出、`RECEDE_CARD` 微缩退让、`VERTICAL_SHEET` 下拉收起，由 `BackTransitionStylePrefs` 持久化），手势曲线与落位统一使用 `AppMotion` 的 `predictiveBackProgress`/`Scale`/`TranslationX`/`PreviewOffset` 及 `predictiveBackSettle`/`Cancel`。
-- 常驻页面共享 `rememberAppPredictiveBackProgress`。Navigation 3 设置子页由框架处理确认和复位，不另播退出；聊天与 IDE 侧栏保留原生预测返回。减少动效时禁用缩放/位移。
+- 常驻全屏页、设置根页和全屏聊天历史共享 `rememberAppPredictiveBackProgress`；前景随手势横移并绕中心等比缩放（1→0.965，不额外下移），历史按抽屉起始侧退出。全屏手势复用 `AppMotion.PageBackCurve`，松手速度由 `PageBackMotion` 统一映射；取消沿用 `AppMotion.Springs.predictiveBackCancel`，系统确认后仅退出一次，旧手势不得影响新手势。
+- 设置子页仍由 Navigation 3 决定确认和复位；普通侧栏拖动与 IDE 侧栏保留原生交互。减少动效时禁用预测缩放和位移，卡片、图片预览与浮层保留专用转场。
 - 只测量参与预览的页面，读取绘制状态避免逐帧重组。
 
 ### 公共动效覆盖

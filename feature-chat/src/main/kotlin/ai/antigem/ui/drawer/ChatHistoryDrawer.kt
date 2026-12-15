@@ -25,12 +25,12 @@ import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
+import ai.antigem.navigation.appPredictiveBackForeground
+import ai.antigem.navigation.rememberAppPredictiveBackProgress
 import androidx.activity.compose.BackHandler
 import ai.antigem.ui.designsystem.DsOverlayVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -39,7 +39,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,15 +83,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -103,107 +97,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
-internal const val PINNED_GROUP = "\u0000pinned"
-internal const val NO_WORKSPACE_GROUP = "\u0000no_workspace"
-private const val HISTORY_PREVIEW_LIMIT = 3
-private const val DETAIL_ENTRY_ROWS = 6
-
-internal fun historyWorkspaceKey(conv: Conversation, pinnedIds: Set<String>): String = when {
-    conv.id in pinnedIds -> PINNED_GROUP
-    conv.cloudProjectId != null -> "cloud:${conv.cloudProjectId}"
-    conv.paseoWorkspaceId != null -> "paseo:${conv.paseoWorkspaceId}"
-    conv.workspaceUri.isNotBlank() -> "path:" + conv.workspaceUri.removePrefix("file://")
-        .trimEnd('/').ifBlank { "/" }
-    else -> NO_WORKSPACE_GROUP
-}
-
-internal fun historyWorkspaceLabel(key: String, conv: Conversation): String {
-    val path = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-    return when (key) {
-        PINNED_GROUP, NO_WORKSPACE_GROUP -> key
-        "path:/" -> "/"
-        else -> path.substringAfterLast('/').ifBlank { key.substringAfter(':') }
-    }
-}
-
-internal fun historyWorkspaceDescription(key: String, conv: Conversation): String {
-    val path = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-    return if (key.startsWith("path:")) key.removePrefix("path:")
-        else listOf(path.takeIf { it.isNotBlank() }, key).filterNotNull().joinToString(" · ")
-}
-
-/** Pinned chats remain a separate section; workspaces and their root chats are newest first. */
-internal fun historyOrderedGroups(
-    chats: List<Conversation>, pinnedIds: Set<String>
-): Map<String, List<Conversation>> = chats
-    .sortedWith(compareByDescending<Conversation> { it.updatedAt }.thenBy { it.id })
-    .groupBy { historyWorkspaceKey(it, pinnedIds) }
-    .entries.sortedWith(compareByDescending<Map.Entry<String, List<Conversation>>> { it.key == PINNED_GROUP }
-        .thenByDescending { it.value.first().updatedAt }.thenBy { it.key })
-    .associate { it.key to it.value }
-
-internal fun historyDefaultGroup(keys: Collection<String>): String? =
-    keys.firstOrNull { it != PINNED_GROUP } ?: keys.firstOrNull()
-
-internal fun <T> historyStableOrder(previous: List<T>, current: List<T>): List<T> {
-    if (previous.isEmpty() || current.isEmpty()) return current
-    val available = current.toSet()
-    val existing = previous.filter { it in available }
-    val seen = existing.toSet()
-    return existing + current.filterNot { it in seen }
-}
-
-internal fun historyAncestorIds(conversations: List<Conversation>, selectedId: String?): List<String> {
-    val byId = conversations.associateBy { it.id }
-    val ancestors = mutableListOf<String>()
-    val visited = mutableSetOf<String>()
-    if (selectedId != null) visited.add(selectedId)
-    var parent = selectedId?.let { byId[it]?.parentConversationId }
-    while (parent != null && visited.add(parent)) {
-        val conversation = byId[parent] ?: break
-        ancestors.add(parent)
-        parent = conversation.parentConversationId
-    }
-    return ancestors
-}
-
-internal fun historyPreviewChats(chats: List<Conversation>, selectedRootId: String?, showAll: Boolean): List<Conversation> {
-    if (showAll) return chats
-    if (chats.size <= HISTORY_PREVIEW_LIMIT) return chats
-    val recent = chats.take(HISTORY_PREVIEW_LIMIT)
-    return recent + listOfNotNull(chats.drop(HISTORY_PREVIEW_LIMIT).firstOrNull { it.id == selectedRootId })
-}
-
-internal data class VisibleChatTreeItem(
-    val conv: Conversation,
-    val depth: Int,
-    val subagents: List<Conversation>,
-    val isExpanded: Boolean
-)
-
-internal fun buildVisibleChatTree(
-    rootChats: List<Conversation>,
-    subagentsByParent: Map<String, List<Conversation>>,
-    expandedParentIds: Set<String>,
-    depth: Int = 0
-): List<VisibleChatTreeItem> {
-    val result = mutableListOf<VisibleChatTreeItem>()
-    val visited = HashSet<String>()
-    fun append(chats: List<Conversation>, level: Int) {
-        if (level > 32) return
-        for (conv in chats) {
-            if (!visited.add(conv.id)) continue
-            val children = subagentsByParent[conv.id].orEmpty()
-            val isExpanded = conv.id in expandedParentIds
-            result.add(VisibleChatTreeItem(conv, level, children, isExpanded))
-            if (isExpanded && children.isNotEmpty()) append(children, level + 1)
-        }
-    }
-    append(rootChats, depth)
-    return result
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -408,7 +301,7 @@ fun ChatHistoryDrawer(
         mutableIntStateOf(0)
     }
     val detailProgress = remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
-        Animatable(0f)
+        HistoryDetailMotion()
     }
     val drawerCoroutineScope = rememberCoroutineScope()
     LaunchedEffect(currentConversationId, selectedAncestors) {
@@ -479,36 +372,14 @@ fun ChatHistoryDrawer(
         if (isOpen && listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
     }
     val reducedMotionForTransition = AgclioDesign.reducedMotion
-    LaunchedEffect(workspaceHistory) {
+    LaunchedEffect(workspaceHistory, detailProgress, reducedMotionForTransition) {
         val target = workspaceHistory
         if (target != null) {
+            if (renderedWorkspaceHistory != target) detailEnterGeneration++
             renderedWorkspaceHistory = target
-            detailEnterGeneration += 1
-            if (reducedMotionForTransition) {
-                detailProgress.snapTo(1f)
-            } else {
-                detailProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(
-                        durationMillis = AppMotion.Durations.EMPHASIZED,
-                        easing = AppMotion.Easings.PagePush
-                    )
-                )
-            }
+            detailProgress.show(reducedMotionForTransition)
         } else if (renderedWorkspaceHistory != null) {
-            if (detailProgress.value > 0.001f) {
-                if (reducedMotionForTransition) {
-                    detailProgress.snapTo(0f)
-                } else {
-                    detailProgress.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(
-                            durationMillis = AppMotion.Durations.EMPHASIZED,
-                            easing = AppMotion.Easings.PagePush
-                        )
-                    )
-                }
-            }
+            detailProgress.hide(reducedMotionForTransition)
             renderedWorkspaceHistory = null
         }
     }
@@ -544,14 +415,20 @@ fun ChatHistoryDrawer(
     BackHandler(enabled = isOpen && !searchActive && teamsOnly) {
         if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
     }
-    BackHandler(enabled = isOpen && !searchActive && !teamsOnly && workspaceHistory != null) {
+    fun finishDetail() {
+        renderedWorkspaceHistory = null
         workspaceHistory = null
+        detailProgress.reset()
     }
+    val detailBack = rememberAppPredictiveBackProgress(
+        enabled = isOpen && drawerState.isOpen && !searchActive && !teamsOnly && workspaceHistory != null,
+        holdOffscreenAfterCommit = true,
+        routeKey = workspaceHistory?.first,
+    ) { finishDetail() }
     val colors = MaterialTheme.colorScheme
     val canvas = dsGroupedCanvasColor()
     val card = dsGroupedCardColor()
     ModalDrawerSheet(
-        drawerState = drawerState,
         modifier = modifier.fillMaxWidth(),
         drawerShape = RectangleShape,
         drawerContainerColor = canvas,
@@ -610,12 +487,9 @@ fun ChatHistoryDrawer(
                         else -> "content"
                     }
                     val drawerSourceModifier = Modifier.fillMaxSize().dsMaterialSource(isOpen)
-                    var drawerWidthPx by remember { mutableIntStateOf(0) }
-                    val systemEdgeGuardPx = remember(density) { with(density) { 24.dp.toPx() } }
-                    val swipePopVelocityPx = remember(density) { with(density) { 720.dp.toPx() } }
                     DsClearMaterialBackdrop {
                     Box(
-                        modifier = drawerSourceModifier.onSizeChanged { drawerWidthPx = it.width }
+                        modifier = drawerSourceModifier
                     ) {
                         LazyColumn(
                             state = listState,
@@ -623,10 +497,10 @@ fun ChatHistoryDrawer(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    val p = detailProgress.value
-                                    if (p > 0.001f && !reducedMotion) {
-                                        translationX = -0.28f * p * size.width
-                                    }
+                                    val scale = if (reducedMotion) 1f else
+                                        detailProgress.backgroundScale(detailBack.foregroundTravel)
+                                    scaleX = scale
+                                    scaleY = scale
                                 }
                                 .padding(horizontal = 16.dp)
                         ) {
@@ -832,13 +706,6 @@ fun ChatHistoryDrawer(
 
                         val activeDetail = renderedWorkspaceHistory
                         if (activeDetail != null && groupByWorkspace && !teamsOnly) {
-                            if (detailProgress.value > 0.001f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.10f * detailProgress.value))
-                                )
-                            }
                             val detailListState = remember(activeDetail.first) { LazyListState() }
                             val detailChats = grouped[activeDetail.first].orEmpty()
                             val detailTree = remember(detailChats, subagentsByParent, visibleExpandedParents) {
@@ -849,98 +716,9 @@ fun ChatHistoryDrawer(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer {
-                                        translationX = if (reducedMotion) 0f else (1f - detailProgress.value) * size.width
-                                    }
+                                    .appPredictiveBackForeground(detailBack)
+                                    .historyDetailSlide(detailProgress, detailBack, reducedMotion) { finishDetail() }
                                     .background(canvas)
-                                    .drawWithContent {
-                                        drawContent()
-                                        val p = detailProgress.value
-                                        if (p in 0.005f..0.995f) {
-                                            drawLine(
-                                                color = colors.outlineVariant.copy(alpha = 0.48f),
-                                                start = Offset(0f, 0f),
-                                                end = Offset(0f, size.height),
-                                                strokeWidth = 1.dp.toPx()
-                                            )
-                                        }
-                                    }
-                                    .pointerInput(activeDetail.first, drawerWidthPx, systemEdgeGuardPx, swipePopVelocityPx, reducedMotion) {
-                                        val velocityTracker = VelocityTracker()
-                                        var trackingBack = false
-                                        var dragPx = 0f
-                                        detectHorizontalDragGestures(
-                                            onDragStart = { startOffset ->
-                                                velocityTracker.resetTracking()
-                                                trackingBack = startOffset.x >= systemEdgeGuardPx && drawerWidthPx > 0
-                                                dragPx = 0f
-                                            },
-                                            onHorizontalDrag = { change, dragAmount ->
-                                                if (!trackingBack) return@detectHorizontalDragGestures
-                                                if (dragAmount > 0f || dragPx > 0f) {
-                                                    change.consume()
-                                                    dragPx = (dragPx + dragAmount).coerceAtLeast(0f)
-                                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                                    if (!reducedMotion) {
-                                                        val width = drawerWidthPx.toFloat().coerceAtLeast(1f)
-                                                        val nextProgress = (1f - dragPx / width).coerceIn(0f, 1f)
-                                                        drawerCoroutineScope.launch {
-                                                            detailProgress.snapTo(nextProgress)
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                if (!trackingBack || dragPx <= 0f) {
-                                                    trackingBack = false
-                                                    dragPx = 0f
-                                                    return@detectHorizontalDragGestures
-                                                }
-                                                val width = drawerWidthPx.toFloat().coerceAtLeast(1f)
-                                                val velocityX = velocityTracker.calculateVelocity().x
-                                                val shouldPop = dragPx > width * 0.32f || velocityX > swipePopVelocityPx
-                                                trackingBack = false
-                                                dragPx = 0f
-                                                drawerCoroutineScope.launch {
-                                                    if (shouldPop) {
-                                                        if (reducedMotion) {
-                                                            detailProgress.snapTo(0f)
-                                                        } else {
-                                                            val remainingMs = (AppMotion.Durations.EMPHASIZED * detailProgress.value)
-                                                                .toInt()
-                                                                .coerceIn(AppMotion.Durations.MICRO, AppMotion.Durations.EMPHASIZED)
-                                                            detailProgress.animateTo(
-                                                                targetValue = 0f,
-                                                                animationSpec = tween(
-                                                                    durationMillis = remainingMs,
-                                                                    easing = AppMotion.Easings.PagePush
-                                                                )
-                                                            )
-                                                        }
-                                                        workspaceHistory = null
-                                                        renderedWorkspaceHistory = null
-                                                    } else if (!reducedMotion) {
-                                                        detailProgress.animateTo(
-                                                            targetValue = 1f,
-                                                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                if (!reducedMotion && trackingBack && dragPx > 0f) {
-                                                    drawerCoroutineScope.launch {
-                                                        detailProgress.animateTo(
-                                                            targetValue = 1f,
-                                                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
-                                                        )
-                                                    }
-                                                }
-                                                trackingBack = false
-                                                dragPx = 0f
-                                            }
-                                        )
-                                    }
                             ) {
                                 LazyColumn(
                                     state = detailListState,
@@ -1152,41 +930,3 @@ class ClaudeDrawerActions(
     val moveOpenCode: ((String) -> Unit)? = null,
     val markUnread: ((String) -> Unit)? = null
 )
-
-/** Own the opening stagger at page level, so reordering or recycling rows never restarts it. */
-@Composable
-private fun rememberDetailRowMotion(
-    enterKey: String,
-    rows: List<VisibleChatTreeItem>,
-    reducedMotion: Boolean
-): Map<String, Modifier> {
-    val progressById = remember(enterKey) {
-        rows.take(DETAIL_ENTRY_ROWS).associate { it.conv.id to Animatable(if (reducedMotion) 1f else 0f) }
-    }
-    LaunchedEffect(enterKey, reducedMotion) {
-        progressById.values.forEachIndexed { index, progress ->
-            if (reducedMotion) {
-                progress.snapTo(1f)
-            } else if (progress.value < 1f) {
-                launch {
-                    progress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = AppMotion.Durations.FAST,
-                            delayMillis = index * (AppMotion.Durations.MICRO / DETAIL_ENTRY_ROWS),
-                            easing = AppMotion.Easings.PagePush
-                        )
-                    )
-                }
-            }
-        }
-    }
-    return remember(progressById, reducedMotion) {
-        if (reducedMotion) emptyMap() else progressById.mapValues { (_, progress) ->
-            Modifier.graphicsLayer {
-                alpha = progress.value
-                translationY = (1f - progress.value) * 8.dp.toPx()
-            }
-        }
-    }
-}

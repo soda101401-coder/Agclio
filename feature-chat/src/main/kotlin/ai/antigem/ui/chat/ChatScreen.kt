@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -526,7 +525,7 @@ fun ChatScreen(
             AgyHubTerminalsSheet(reviewConversationId) { nativeTerminalsOpen = false }
         }
         Box(modifier = Modifier.fillMaxSize()) {
-            ModalNavigationDrawer(
+            ChatHistoryNavigationDrawer(
                 drawerState = drawerState,
                 gesturesEnabled = isVisible && dialogs.settingsRequest == null,
                 drawerContent = {

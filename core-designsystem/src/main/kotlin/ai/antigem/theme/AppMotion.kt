@@ -371,6 +371,13 @@ object AppMotion {
     const val PredictiveBackVerticalResponseDp = 110
     const val PredictiveBackMaxVelocity = 1.6f
 
+    // Full-page M11 only. Do not change independent cards, sheets or image previews.
+    const val PageBackMinScale = 0.965f
+    val PageBackCurve: Easing = Easing { raw ->
+        val p = raw.coerceIn(0f, 1f)
+        p + 0.40f * (predictiveBackProgress(p) - p)
+    }
+
     fun predictiveBackProgress(progress: Float): Float =
         Easings.PredictiveBackScale.transform(progress.coerceIn(0f, 1f))
 
@@ -539,14 +546,14 @@ object AppMotion {
             direction: Int = 1
         ): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            // Plan C GPU-lightweight pop: fast 160ms pure horizontal exit without 0.90x card shrink,
-            // paired with RECEDE_CARD's subtle background scale-in (0.965f -> 1f).
-            val backCurve = Easings.PagePush
+            // Navigation 3 owns the gesture; use the same planar scale and curve as retained pages.
+            val backCurve = PageBackCurve
             val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.FAST, easing = backCurve)
             val floatSpec = tween<Float>(Durations.FAST, easing = backCurve)
             return ContentTransform(
-                targetContentEnter = scaleIn(floatSpec, initialScale = 0.965f),
-                initialContentExit = slideOutHorizontally(offsetSpec) { it * direction },
+                targetContentEnter = scaleIn(floatSpec, initialScale = PageBackMinScale),
+                initialContentExit = slideOutHorizontally(offsetSpec) { it * direction } +
+                    scaleOut(floatSpec, targetScale = PageBackMinScale, transformOrigin = TransformOrigin.Center),
                 targetContentZIndex = -1f
             )
         }
