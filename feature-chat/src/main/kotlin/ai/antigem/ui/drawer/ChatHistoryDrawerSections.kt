@@ -33,12 +33,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -51,7 +49,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -70,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -889,40 +887,17 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "ws_open_all_icon_shift"
     )
-    val rimCount = when {
-        chatCount >= 3 -> 2
-        chatCount == 2 -> 1
-        else -> 0
-    }
-    val cardCorner = boundedWorkspaceCardCorner(AgclioDesign.radii.cardGroup, AgclioDesign.radii.cardGroup)
     val headerInteraction = remember { MutableInteractionSource() }
-    val firstRimHeight by animateDpAsState(
-        targetValue = if (!isOpenGroup && rimCount >= 1) 5.dp else 0.dp,
-        animationSpec = AppMotion.Springs.gentle(reducedMotion),
-        label = "ws_depth_rim_1_height",
-    )
-    val secondRimHeight by animateDpAsState(
-        targetValue = if (!isOpenGroup && rimCount >= 2) 5.dp else 0.dp,
-        animationSpec = AppMotion.Springs.gentle(reducedMotion),
-        label = "ws_depth_rim_2_height",
-    )
-    val rimAlpha by animateFloatAsState(
-        targetValue = if (!isOpenGroup && rimCount > 0) 1f else 0f,
-        animationSpec = AppMotion.Springs.gentle(reducedMotion),
-        label = "ws_depth_rim_alpha",
-    )
-    Column(
+    WorkspaceCardDeck(
+        chatCount = chatCount,
+        isOpenGroup = isOpenGroup,
+        card = card,
+        colors = colors,
+        headerInteraction = headerInteraction,
         modifier = dsObjectItemMotion()
             .fillMaxWidth()
             .padding(top = 6.dp)
             .graphicsLayer { alpha = commitAlpha },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(cardCorner))
-            .background(card)
     ) {
     Box(
         modifier = Modifier
@@ -1221,17 +1196,21 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         enter = AppMotion.Transitions.expand(reducedMotion),
         exit = AppMotion.Transitions.collapse(reducedMotion),
     ) {
+        val unfold = transition
         Column(modifier = Modifier.fillMaxWidth()) {
             DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
             groupTree.forEachIndexed { idx, item ->
-                val last = !hasMore && idx == groupTree.lastIndex
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AgclioDesign.spacing.sm)
-                        .padding(top = if (idx == 0) 4.dp else 1.dp, bottom = if (last) 6.dp else 0.dp)
-                ) {
-                    historyRow(item)
+                key(item.conv.id) {
+                    val last = !hasMore && idx == groupTree.lastIndex
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.sm)
+                            .padding(top = if (idx == 0) 4.dp else 1.dp, bottom = if (last) 6.dp else 0.dp)
+                            .workspaceDeckRowMotion(unfold, idx)
+                    ) {
+                        historyRow(item)
+                    }
                 }
             }
             if (hasMore) {
@@ -1262,47 +1241,6 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                 }
             }
         }
-    }
-    }
-    if (firstRimHeight > 0.5.dp && rimAlpha > 0.02f) {
-        val rim1Shape = RoundedCornerShape(
-            bottomStart = (AgclioDesign.radii.cardGroup - 2.dp).coerceAtLeast(4.dp),
-            bottomEnd = (AgclioDesign.radii.cardGroup - 2.dp).coerceAtLeast(4.dp),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp)
-                .height(firstRimHeight)
-                .graphicsLayer { alpha = rimAlpha }
-                .clip(rim1Shape)
-                .background(colors.surfaceContainerHigh.copy(alpha = 0.78f))
-                .border(
-                    width = AgclioDesign.borders.hairline,
-                    color = colors.outlineVariant.copy(alpha = 0.42f),
-                    shape = rim1Shape,
-                )
-        )
-    }
-    if (secondRimHeight > 0.5.dp && rimAlpha > 0.02f) {
-        val rim2Shape = RoundedCornerShape(
-            bottomStart = (AgclioDesign.radii.cardGroup - 4.dp).coerceAtLeast(3.dp),
-            bottomEnd = (AgclioDesign.radii.cardGroup - 4.dp).coerceAtLeast(3.dp),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .height(secondRimHeight)
-                .graphicsLayer { alpha = rimAlpha * 0.85f }
-                .clip(rim2Shape)
-                .background(colors.surfaceContainerHighest.copy(alpha = 0.56f))
-                .border(
-                    width = AgclioDesign.borders.hairline,
-                    color = colors.outlineVariant.copy(alpha = 0.28f),
-                    shape = rim2Shape,
-                )
-        )
     }
     }
 }
