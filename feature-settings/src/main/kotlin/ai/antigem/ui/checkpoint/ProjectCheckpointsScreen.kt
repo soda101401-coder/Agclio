@@ -208,7 +208,12 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                 val visibleErrors = listOfNotNull(settingsError, projectsError.takeIf { managing })
                 if (visibleErrors.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    visibleErrors.forEach { Notice(DsRoundedIcons.Warning, AppColors.danger, it) }
+                    visibleErrors.distinct().forEach { Notice(DsRoundedIcons.Warning, AppColors.danger, it) }
+                    DsButton(
+                        text = stringResource(R.string.browser_screen_reload),
+                        onClick = { refresh++ },
+                        kind = DsButtonKind.TEXT
+                    )
                 }
 
                 if (!managing && s != null) {
@@ -461,8 +466,12 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
     var items by remember { mutableStateOf<List<CheckpointSummary>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<CheckpointSummary?>(null) }
-    LaunchedEffect(project.path, changes) {
-        ProjectCheckpoints.history(project.path, storage = storage).fold({ items = it; error = null }, { items = null; error = it.message ?: "无法读取检查点历史" })
+    var refresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(storage, project.path, changes, refresh) {
+        error = null
+        val result = ProjectCheckpoints.history(project.path, storage = storage)
+        ensureActive()
+        result.fold({ items = it }, { items = null; error = it.message ?: "无法读取检查点历史" })
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     DsPageFrame(
@@ -489,7 +498,14 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
             }
         } else if (error != null && list == null) {
             Column(Modifier.fillMaxSize().padding(top = headerHeight)) {
-                Box(Modifier.padding(16.dp)) { Notice(DsRoundedIcons.Warning, AppColors.danger, error!!) }
+                Column(Modifier.padding(16.dp)) {
+                    Notice(DsRoundedIcons.Warning, AppColors.danger, error!!)
+                    DsButton(
+                        text = stringResource(R.string.browser_screen_reload),
+                        onClick = { refresh++ },
+                        kind = DsButtonKind.TEXT
+                    )
+                }
             }
         } else if (list != null && list.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(top = headerHeight)) {

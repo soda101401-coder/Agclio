@@ -53,26 +53,35 @@ internal fun RustPublicServices.memoryScopeImpl(runtimeId: String? = null): Stri
     val runtime = context?.let {
         if (runtimeId == null) RuntimeEnvironments.current(it) else RuntimeEnvironments.byId(it, runtimeId)
     }
+    val scope = localPersistenceScope(context, runtime, endpoint)
+    return if (runtimeId == null) scope else "session:$scope"
+}
+
+private fun RustPublicServices.localPersistenceScope(
+    context: Context?,
+    runtime: RuntimeEnvironment?,
+    endpoint: String,
+): String {
     val rust = context != null && runtime != null && localServicesAvailable(context, runtime)
     val identity = if (rust && context != null && runtime != null)
         runCatching { persistenceHomeIdentity(context, runtime) }.getOrDefault("unavailable")
     else ""
-    val scope = "local:$endpoint:${runtime?.id.orEmpty()}:$rust:$identity"
-    return if (runtimeId == null) scope else "session:$scope"
+    return "local:$endpoint:${runtime?.id.orEmpty()}:$rust:$identity"
 }
 
 // A settings page remains selection-bound. A session request instead carries
 // the exact runtime and HOME identity captured by its caller.
 private fun RustPublicServices.persistenceRuntime(context: Context, scope: String): RuntimeEnvironment? {
-    if (!scope.startsWith("session:")) return RuntimeEnvironments.current(context)
-        .takeIf { scope == memoryScope() }
     if (AuthPreferences.isRemoteEndpoint()) return null
-    val prefix = "session:local:" + AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + ":"
-    if (!scope.startsWith(prefix)) return null
+    val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+    if (!scope.startsWith("session:")) return RuntimeEnvironments.current(context)
+        .takeIf { scope == localPersistenceScope(context, it, endpoint) }
+    val prefix = "session:local:$endpoint:"
+    if (!scope.startsWith(prefix) || scope.endsWith(":unavailable")) return null
     val id = scope.removePrefix(prefix).substringBeforeLast(':').substringBeforeLast(':').substringBeforeLast(':')
     val runtime = RuntimeEnvironments.byId(context, id) ?: return null
     return runtime.takeIf { localServicesAvailable(context, it) &&
-        scope == memoryScope(it.id) && !scope.endsWith(":unavailable") }
+        scope == "session:${localPersistenceScope(context, it, endpoint)}" }
 }
 
 internal fun RustPublicServices.sharedMemoryScopeImpl(): String {
@@ -216,10 +225,14 @@ internal fun RustPublicServices.memoryRoute(
     checkpoint: Boolean = false,
 ): Request? {
     if (!checkpoint) return sharedMemoryRoute(context, request, tag)
-    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储环境已切换，请重新打开页面。")
-    if (AuthPreferences.isRemoteEndpoint()) return null
+    if (AuthPreferences.isRemoteEndpoint()) {
+        if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储环境已切换，请重新打开页面。")
+        return null
+    }
+    // Bind validation to the very runtime we will use. Do not resolve the currently
+    // selected runtime again between validation and acquiring the persistence lease.
     val runtime = persistenceRuntime(context, tag.scope)
-        ?: throw IOException("历史存储所属运行环境不可用。")
+        ?: throw IOException("历史存储环境已切换或暂未就绪，请重试。")
     if (!localServicesAvailable(context, runtime))
         throw IOException("当前运行环境或 Rust 持久化服务不可用，请检查本地运行服务。")
     val distro = RuntimeEnvironments.independentDistro(runtime)
