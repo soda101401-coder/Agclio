@@ -76,6 +76,7 @@ private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
         running = runningBool
     }
     if (!running) terminalPhase = AgentRunPhase.IDLE
+    invalidateDurableProjection()
 }
 
 private fun DshTranscript.applyContextPressureProjection(obj: JsonObject?) {
@@ -194,6 +195,9 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
             }
         }
     }
+    if (!fromSnapshot) {
+        invalidateDurableProjection()
+    }
 }
 
 private fun DshTranscript.applyInboxSplice(data: JsonObject) {
@@ -246,8 +250,9 @@ private fun DshTranscript.applyAssistantStream(frame: JsonObject) {
             if (!running) {
                 turnStartedAtMs = frameTime
                 terminalPhase = AgentRunPhase.IDLE
+                running = true
+                invalidateDurableProjection()
             }
-            running = true
             clearDraft()
             draftAttemptId = attemptId
             if (attemptId != null) attemptStartTimes.putIfAbsent(attemptId, frameTime)
@@ -264,8 +269,9 @@ private fun DshTranscript.applyAssistantStream(frame: JsonObject) {
     if (!running) {
         turnStartedAtMs = frameTime
         terminalPhase = AgentRunPhase.IDLE
+        running = true
+        invalidateDurableProjection()
     }
-    running = true
     if (attemptId != null && attemptId != draftAttemptId) {
         clearDraft()
         draftAttemptId = attemptId
@@ -306,10 +312,14 @@ private fun DshTranscript.applyAssistantChunk(chunk: JsonObject) {
 }
 
 internal fun DshTranscript.markInterruptedImpl() {
+    val wasRunning = running
     running = false
     compacting = false
     terminalPhase = AgentRunPhase.INTERRUPTED
     clearDraft()
+    if (wasRunning) {
+        invalidateDurableProjection()
+    }
 }
 
 internal fun DshTranscript.runSnapshotImpl(

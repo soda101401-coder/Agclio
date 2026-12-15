@@ -21,19 +21,81 @@ import kotlinx.serialization.json.buildJsonObject
 // ChatMessage projection, workflow/subagent blocks, attachments, tools, usage, todos, and action cards.
 
 internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
+    val cached = resolveDurableProjectionCache()
+    lastCompletedTurnAssistantId = cached.lastCompletedTurnAssistantId
+
+    val hasDraft = draftText.isNotEmpty() || draftReasoning.isNotEmpty() || draftToolCalls.isNotEmpty()
+    val workflowBlocks = cached.workflowBlocks
+    val result = ArrayList<ChatMessage>(cached.messages.size + 1)
+    result.addAll(cached.messages)
+
+    if (hasDraft) {
+        val liveTools = draftToolCalls.values.map { td ->
+            val argsText = td.args.toString()
+            ToolCall(
+                id = td.callId,
+                name = formatToolName(td.name),
+                toolType = classifyToolType(td.name),
+                command = argsText,
+                status = "RUNNING",
+                output = "",
+                inputRaw = argsText
+            )
+        }
+        val draftMessage = ChatMessage(
+            id = "dsh-draft-${draftAttemptId ?: "live"}",
+            conversationId = conversationId,
+            role = MessageRole.ASSISTANT,
+            content = stripActionCardFences(draftText.toString(), "draft", 0).first,
+            thoughtText = draftReasoning.toString().takeIf { it.isNotBlank() },
+            toolCalls = liveTools,
+            structuredBlocks = workflowBlocks,
+            isStreaming = true
+        )
+        result += wrapAssistantStructuredBlocks(draftMessage)
+    } else if (workflowBlocks.isNotEmpty()) {
+        val lastAssistantIdx = findLatestAssistantIndex(result, cached.turnStartIndex)
+        if (lastAssistantIdx >= 0) {
+            val existing = result[lastAssistantIdx]
+            result[lastAssistantIdx] = existing.copy(
+                structuredBlocks = existing.structuredBlocks + workflowBlocks
+            )
+        } else {
+            result += wrapAssistantStructuredBlocks(
+                ChatMessage(
+                    id = "dsh-wf-summary",
+                    conversationId = conversationId,
+                    role = MessageRole.ASSISTANT,
+                    content = "",
+                    structuredBlocks = workflowBlocks,
+                    createdAt = System.currentTimeMillis(),
+                    sequence = cursorSeq.coerceAtLeast(0)
+                )
+            )
+        }
+    }
+    return result
+}
+
+private fun DshTranscript.resolveDurableProjectionCache(): DurableProjectionCache {
+    val existing = durableProjectionCache
+    if (existing != null &&
+        existing.revision == durableProjectionRevision &&
+        existing.running == running &&
+        existing.unresolvedImageIds.none { !resolveCachedImagePath(it).isNullOrBlank() }
+    ) {
+        return existing
+    }
+    return buildDurableProjectionCache().also { durableProjectionCache = it }
+}
+
+private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache {
+    durableProjectionBuildCount += 1
     val result = ArrayList<ChatMessage>(durableEvents.size + 1)
-    lastCompletedTurnAssistantId = null
+    var completedTurnAssistantId: String? = null
     var turnStartIndex: Int? = null
     var turnStartTime: Long? = null
-    fun latestAssistantIndex(): Int {
-        val start = turnStartIndex ?: 0
-        for (index in result.lastIndex downTo start) {
-            val message = result[index]
-            if (message.role == MessageRole.ASSISTANT) return index
-            if (message.role == MessageRole.USER && !message.isSupplement) break
-        }
-        return -1
-    }
+    val unresolvedImageIds = ArrayList<String>()
     val toolResults = HashMap<String, Pair<String, Boolean>>() // callId -> (output, ok)
 
     for (event in durableEvents.values) {
@@ -55,7 +117,7 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
         val ts = nativeTime ?: System.currentTimeMillis()
         when (type) {
             "turn/start" -> {
-                lastCompletedTurnAssistantId = null
+                completedTurnAssistantId = null
                 turnStartIndex = result.size
                 turnStartTime = nativeTime
             }
@@ -67,6 +129,11 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
                 val (text, refAttachments) = ai.antigem.data.files.AttachedFiles.extract(rawText, "dsh-u-$seq")
                 val attachments = extractAttachments(parts, seq) + refAttachments
                 if (text.isBlank() && attachments.isEmpty()) continue
+                for (att in attachments) {
+                    if (att.isImage && att.localUri.isNullOrBlank()) {
+                        unresolvedImageIds += att.id
+                    }
+                }
                 result += ChatMessage(
                     id = "dsh-u-$seq",
                     conversationId = conversationId,
@@ -120,7 +187,7 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
                         it.role == MessageRole.ASSISTANT && (it.content.isNotBlank() || it.structuredBlocks.isNotEmpty())
                     }
                     if (finalIndex >= startIndex) {
-                        lastCompletedTurnAssistantId = result[finalIndex].id
+                        completedTurnAssistantId = result[finalIndex].id
                         if (startTime != null && nativeTime != null && nativeTime > startTime) {
                             result[finalIndex] = result[finalIndex].copy(responseDurationMs = nativeTime - startTime)
                         }
@@ -206,7 +273,7 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
                     )
                 }
                 if (files.isNotEmpty()) {
-                    val lastAssistantIdx = latestAssistantIndex()
+                    val lastAssistantIdx = findLatestAssistantIndex(result, turnStartIndex)
                     if (lastAssistantIdx >= 0) {
                         val existing = result[lastAssistantIdx]
                         result[lastAssistantIdx] = existing.copy(
@@ -233,7 +300,7 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
                     ts = ts,
                     steps = steps
                 )
-                val lastAssistantIdx = latestAssistantIndex()
+                val lastAssistantIdx = findLatestAssistantIndex(result, turnStartIndex)
                 if (lastAssistantIdx >= 0) {
                     val existing = result[lastAssistantIdx]
                     result[lastAssistantIdx] = existing.copy(
@@ -278,7 +345,7 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
             ts = System.currentTimeMillis(),
             steps = snapshotTodos
         )
-        val lastAssistantIdx = latestAssistantIndex()
+        val lastAssistantIdx = findLatestAssistantIndex(result, turnStartIndex)
         if (lastAssistantIdx >= 0) {
             val existing = result[lastAssistantIdx]
             result[lastAssistantIdx] = existing.copy(
@@ -291,77 +358,23 @@ internal fun DshTranscript.toChatMessagesImpl(): List<ChatMessage> {
         }
     }
 
-    if (draftText.isNotEmpty() || draftReasoning.isNotEmpty() || draftToolCalls.isNotEmpty()) {
-        val liveTools = draftToolCalls.values.map { td ->
-            val argsText = td.args.toString()
-            ToolCall(
-                id = td.callId,
-                name = formatToolName(td.name),
-                toolType = classifyToolType(td.name),
-                command = argsText,
-                status = "RUNNING",
-                output = "",
-                inputRaw = argsText
-            )
-        }
-        result += ChatMessage(
-            id = "dsh-draft-${draftAttemptId ?: "live"}",
-            conversationId = conversationId,
-            role = MessageRole.ASSISTANT,
-            content = stripActionCardFences(draftText.toString(), "draft", 0).first,
-            thoughtText = draftReasoning.toString().takeIf { it.isNotBlank() },
-            toolCalls = liveTools,
-            isStreaming = true
-        )
-    }
     val workflowBlocks = buildWorkflowBlocks()
-    if (workflowBlocks.isNotEmpty()) {
-        val lastAssistantIdx = latestAssistantIndex()
-        if (lastAssistantIdx >= 0) {
-            val existing = result[lastAssistantIdx]
-            result[lastAssistantIdx] = existing.copy(
-                structuredBlocks = existing.structuredBlocks + workflowBlocks
-            )
-        } else {
-            result += ChatMessage(
-                id = "dsh-wf-summary",
-                conversationId = conversationId,
-                role = MessageRole.ASSISTANT,
-                content = "",
-                structuredBlocks = workflowBlocks,
-                createdAt = System.currentTimeMillis(),
-                sequence = cursorSeq.coerceAtLeast(0)
-            )
-        }
-    }
+
     // The renderer consumes structured blocks exclusively once a plan, artifact
     // or child activity is present. Project the other parts of that same message too.
     for (index in result.indices) {
-        val message = result[index]
-        if (message.role != MessageRole.ASSISTANT) continue
-        val sequence = message.sequence ?: 0
-        val time = message.createdAt
-        val state = if (message.isStreaming) ExecutionState.RUNNING else ExecutionState.SUCCESS
-        val blocks = buildList<StructuredBlock> {
-            message.thoughtText?.takeIf { it.isNotBlank() }?.let {
-                add(StructuredBlock.Thinking("${message.id}-thought", sequence, time, state,
-                    text = it, isStreaming = message.isStreaming))
-            }
-            if (message.content.isNotBlank()) {
-                add(StructuredBlock.Text("${message.id}-text", sequence, time, state,
-                    markdown = message.content, isIntermediate = message.toolCalls.isNotEmpty(),
-                    isStreaming = message.isStreaming))
-            }
-            for (tool in message.toolCalls) {
-                if (message.structuredBlocks.any { it is StructuredBlock.SubagentActivity && it.id == tool.id }) continue
-                add(StructuredBlock.ToolExecution(tool.id, sequence, time,
-                    ExecutionState.fromLegacyStatus(tool.status), toolCallId = tool.id, toolCall = tool))
-            }
-            addAll(message.structuredBlocks)
-        }
-        result[index] = message.copy(structuredBlocks = blocks)
+        result[index] = wrapAssistantStructuredBlocks(result[index])
     }
-    return result
+
+    return DurableProjectionCache(
+        revision = durableProjectionRevision,
+        running = running,
+        messages = result,
+        lastCompletedTurnAssistantId = completedTurnAssistantId,
+        turnStartIndex = turnStartIndex,
+        workflowBlocks = workflowBlocks,
+        unresolvedImageIds = unresolvedImageIds
+    )
 }
 
 private fun DshTranscript.buildWorkflowBlocks(): List<StructuredBlock.SubagentActivity> {
@@ -660,6 +673,7 @@ internal fun DshTranscript.activeActionCardsImpl(): List<DshActionCard> =
 internal fun DshTranscript.applyActionCardsProjection(obj: JsonObject?) {
     actionCardProposals.clear()
     actionCardDecisions.clear()
+    invalidateDurableProjection()
     if (obj == null) return
     (obj["decisions"] as? JsonObject)?.entries?.forEach { (cardId, el) ->
         val phase = (el as? JsonObject)?.str("phase")

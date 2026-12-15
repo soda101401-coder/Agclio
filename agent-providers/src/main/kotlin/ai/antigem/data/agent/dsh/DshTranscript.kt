@@ -6,6 +6,7 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextCompactionRecord
 import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.QueuedMessage
+import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.protocol.dsh.DshActionCard
 import ai.antigem.protocol.dsh.DshAgentTeamState
 import ai.antigem.protocol.dsh.DshGoalState
@@ -68,7 +69,25 @@ class DshTranscript(
         val args: StringBuilder = StringBuilder()
     )
 
+    internal data class DurableProjectionCache(
+        val revision: Long,
+        val running: Boolean,
+        val messages: List<ChatMessage>,
+        val lastCompletedTurnAssistantId: String?,
+        val turnStartIndex: Int?,
+        val workflowBlocks: List<StructuredBlock.SubagentActivity>,
+        val unresolvedImageIds: List<String>
+    )
+
+    internal var durableProjectionRevision: Long = 0L
+    internal var durableProjectionCache: DurableProjectionCache? = null
+    internal var durableProjectionBuildCount: Int = 0
     internal var lastCompletedTurnAssistantId: String? = null
+
+    internal fun invalidateDurableProjection() {
+        durableProjectionRevision += 1L
+        durableProjectionCache = null
+    }
 
     val isRunning: Boolean get() = running
 

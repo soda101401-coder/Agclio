@@ -6,7 +6,9 @@ import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.protocol.dsh.DshProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -389,5 +391,186 @@ class DshTranscriptTest {
                 isCompactingOverride = true
             ).phase
         )
+    }
+
+    @Test
+    fun streamingDraftDeltasReuseDurableProjectionCacheAndMatchFullProjection() {
+        val snapshotFrame = DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot",
+          "projections":{"values":{"running":true}},
+          "events":[
+            {"seq":1,"type":"turn/start","time":1000},
+            {"seq":2,"type":"user/message","time":1010,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"第一步"}]}},
+            {"seq":3,"type":"assistant/message","time":1200,"data":{"content":[
+              {"type":"reasoning","text":"先分析"},
+              {"type":"text","text":"已完成"},
+              {"type":"tool-call","callId":"c1","name":"read_file","arguments":"{\"path\":\"a.kt\"}"}
+            ]}},
+            {"seq":4,"type":"tool/result","time":1300,"data":{"callId":"c1","parts":[{"type":"text","text":"file-ok"}]}},
+            {"seq":5,"type":"turn/end","time":1500},
+            {"seq":6,"type":"turn/start","time":2000},
+            {"seq":7,"type":"user/message","time":2010,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"第二步"}]}}
+          ]
+        }""")
+        val deltas = listOf(
+            DshProtocol.json.parseToJsonElement("""{"type":"assistant-stream","attemptId":"att-1","chunk":{"type":"reasoning-delta","delta":"思考中"}}"""),
+            DshProtocol.json.parseToJsonElement("""{"type":"assistant-stream","attemptId":"att-1","chunk":{"type":"text-delta","delta":"正在"}}"""),
+            DshProtocol.json.parseToJsonElement("""{"type":"assistant-stream","attemptId":"att-1","chunk":{"type":"text-delta","delta":"输出"}}"""),
+            DshProtocol.json.parseToJsonElement("""{"type":"assistant-stream","attemptId":"att-1","chunk":{"type":"tool-call-delta","callId":"c2","name":"bash","argumentsDelta":"{\"cmd\":\"pwd\"}"}}""")
+        )
+
+        val transcript = DshTranscript("cache-stream")
+        transcript.applyFollowFrame(snapshotFrame)
+        val initial = transcript.toChatMessages()
+        assertEquals(3, initial.size)
+        assertEquals(1, transcript.durableProjectionBuildCount)
+        val initialRev = transcript.durableProjectionRevision
+
+        var prevList = initial
+        for (delta in deltas) {
+            transcript.applyFollowFrame(delta)
+            val current = transcript.toChatMessages()
+            assertEquals(1, transcript.durableProjectionBuildCount)
+            assertEquals(initialRev, transcript.durableProjectionRevision)
+            assertNotSame(prevList, current)
+            assertEquals(4, current.size)
+            for (i in 0 until 3) {
+                assertSame(initial[i], current[i])
+            }
+            prevList = current
+        }
+
+        val fresh = DshTranscript("cache-stream")
+        fresh.applyFollowFrame(snapshotFrame)
+        deltas.forEach(fresh::applyFollowFrame)
+        val expected = fresh.toChatMessages()
+
+        assertEquals(expected.size, prevList.size)
+        assertEquals(expected.dropLast(1), prevList.dropLast(1))
+        assertEquals(fresh.lastCompletedTurnAssistantId, transcript.lastCompletedTurnAssistantId)
+
+        val expectedDraft = expected.last()
+        val actualDraft = prevList.last()
+        assertEquals(
+            expectedDraft.copy(createdAt = 0L, structuredBlocks = emptyList()),
+            actualDraft.copy(createdAt = 0L, structuredBlocks = emptyList())
+        )
+        assertEquals(expectedDraft.structuredBlocks.size, actualDraft.structuredBlocks.size)
+        assertEquals(
+            expectedDraft.structuredBlocks.filterIsInstance<StructuredBlock.Thinking>().single().text,
+            actualDraft.structuredBlocks.filterIsInstance<StructuredBlock.Thinking>().single().text
+        )
+        assertEquals(
+            expectedDraft.structuredBlocks.filterIsInstance<StructuredBlock.Text>().single().markdown,
+            actualDraft.structuredBlocks.filterIsInstance<StructuredBlock.Text>().single().markdown
+        )
+        assertEquals(
+            expectedDraft.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>().single().toolCall,
+            actualDraft.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>().single().toolCall
+        )
+    }
+
+    @Test
+    fun durableEventAndSnapshotInvalidateProjectionCache() {
+        val snapshot1 = DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot",
+          "events":[
+            {"seq":1,"type":"turn/start","time":1000},
+            {"seq":2,"type":"user/message","time":1010,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"问"}]}},
+            {"seq":3,"type":"assistant/message","time":1400,"data":{"content":[{"type":"text","text":"答"}]}}
+          ]
+        }""")
+        val turnEndEvent = DshProtocol.json.parseToJsonElement("""{"type":"event","event":{"seq":4,"type":"turn/end","time":1600}}""")
+        val snapshot2 = DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot",
+          "events":[
+            {"seq":10,"type":"user/message","time":5000,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"新快照"}]}}
+          ]
+        }""")
+
+        val transcript = DshTranscript("cache-invalidate")
+        transcript.applyFollowFrame(snapshot1)
+        val beforeEnd = transcript.toChatMessages()
+        assertEquals(1, transcript.durableProjectionBuildCount)
+        assertEquals(2, beforeEnd.size)
+        assertNull(transcript.lastCompletedTurnAssistantId)
+
+        // Repeated read without durable mutation reuses cache.
+        assertEquals(beforeEnd, transcript.toChatMessages())
+        assertEquals(1, transcript.durableProjectionBuildCount)
+        val revBeforeEvent = transcript.durableProjectionRevision
+
+        // New durable event invalidates cache and updates projection + lastCompletedTurnAssistantId.
+        transcript.applyFollowFrame(turnEndEvent)
+        assertTrue(transcript.durableProjectionRevision > revBeforeEvent)
+        val afterEnd = transcript.toChatMessages()
+        assertEquals(2, transcript.durableProjectionBuildCount)
+        assertEquals("dsh-a-3", transcript.lastCompletedTurnAssistantId)
+        assertEquals(600L, afterEnd[1].replyDurationMs)
+
+        val freshAfterEnd = DshTranscript("cache-invalidate")
+        freshAfterEnd.applyFollowFrame(snapshot1)
+        freshAfterEnd.applyFollowFrame(turnEndEvent)
+        assertEquals(freshAfterEnd.toChatMessages(), afterEnd)
+        assertEquals(freshAfterEnd.lastCompletedTurnAssistantId, transcript.lastCompletedTurnAssistantId)
+
+        // Replacement snapshot invalidates cache and replaces durable prefix immediately.
+        val revBeforeSnapshot2 = transcript.durableProjectionRevision
+        transcript.applyFollowFrame(snapshot2)
+        assertTrue(transcript.durableProjectionRevision > revBeforeSnapshot2)
+        val afterSnapshot2 = transcript.toChatMessages()
+        assertEquals(3, transcript.durableProjectionBuildCount)
+        assertNull(transcript.lastCompletedTurnAssistantId)
+        assertEquals(1, afterSnapshot2.size)
+        assertEquals("新快照", afterSnapshot2[0].content)
+
+        val freshAfterSnapshot2 = DshTranscript("cache-invalidate")
+        freshAfterSnapshot2.applyFollowFrame(snapshot2)
+        assertEquals(freshAfterSnapshot2.toChatMessages(), afterSnapshot2)
+    }
+
+    @Test
+    fun cachedDurableProjectionRefreshesWhenUnresolvedImageHydrates() {
+        var cachedPath: String? = null
+        val transcript = DshTranscript(
+            conversationId = "cache-img",
+            resolveCachedImagePath = { attId -> if (attId == "sha256:lazy1") cachedPath else null }
+        )
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot",
+          "events":[
+            {
+              "seq":1,
+              "type":"user/message",
+              "time":1000,
+              "data":{
+                "source":{"kind":"user"},
+                "content":[
+                  {"type":"text","text":"看图"},
+                  {"type":"image","attachment":{"attachmentId":"sha256:lazy1","name":"pic.png","mediaType":"image/png","bytes":512}}
+                ]
+              }
+            }
+          ]
+        }"""))
+
+        val unhydrated = transcript.toChatMessages()
+        assertEquals(1, transcript.durableProjectionBuildCount)
+        assertNull(unhydrated[0].attachments[0].localUri)
+
+        // Still unresolved: cache is reused.
+        assertEquals(unhydrated, transcript.toChatMessages())
+        assertEquals(1, transcript.durableProjectionBuildCount)
+
+        // Once hydrated, cache refreshes automatically and resolves localUri/path.
+        cachedPath = "/tmp/cache/lazy1.png"
+        val hydrated = transcript.toChatMessages()
+        assertEquals(2, transcript.durableProjectionBuildCount)
+        assertEquals("/tmp/cache/lazy1.png", hydrated[0].attachments[0].path)
+        assertEquals("file:///tmp/cache/lazy1.png", hydrated[0].attachments[0].localUri)
+
+        // Subsequent reads reuse the hydrated cache.
+        assertEquals(hydrated, transcript.toChatMessages())
+        assertEquals(2, transcript.durableProjectionBuildCount)
     }
 }
