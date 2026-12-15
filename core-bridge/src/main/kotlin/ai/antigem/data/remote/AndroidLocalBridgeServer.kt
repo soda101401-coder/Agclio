@@ -477,7 +477,9 @@ class AndroidLocalBridgeServer private constructor() {
             if (id != null) put("id", id)
         }
 
-        if (endpoint == McpEndpoint.ANDROID && method != "ping") {
+        // Let a connected client discover the tools before Accessibility is ready.
+        // Calls still take the original readiness, authorization and approval path.
+        if (endpoint == McpEndpoint.ANDROID && method !in setOf("ping", "initialize", "tools/list")) {
             ai.antigem.data.automation.AndroidAutomation.notReadyMessage(appContext!!)?.let { return jsonRpcError(id, -32001, it) }
         }
 
