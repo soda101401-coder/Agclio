@@ -110,15 +110,30 @@ object IdeApiClient {
         set(value) { AuthPreferences.currentBridgeHttpUrl = value }
 
     val okHttpClient: OkHttpClient get() = ai.antigem.data.remote.BridgeHttpClient.client
-    private val client: OkHttpClient by lazy {
-        okHttpClient.newBuilder().apply {
-            interceptors().add(0, okhttp3.Interceptor { chain ->
-                chain.proceed(chain.request().newBuilder()
-                    .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java,
-                        ai.antigem.data.local.RustPublicServices.IdeRequest).build())
-            })
-        }.build()
-    }
+    private var cachedClientBase: OkHttpClient? = null
+    private var cachedClient: OkHttpClient? = null
+    private val client: OkHttpClient
+        get() {
+            val base = okHttpClient
+            return synchronized(this) {
+                val recheck = cachedClient
+                if (recheck != null && cachedClientBase === base) return@synchronized recheck
+                base.newBuilder().apply {
+                    if (!AuthPreferences.isRemoteEndpoint()) {
+                        connectionPool(ai.antigem.data.local.SharedHttpClient.loopbackConnectionPool)
+                    }
+                    retryOnConnectionFailure(false)
+                    interceptors().add(0, okhttp3.Interceptor { chain ->
+                        chain.proceed(chain.request().newBuilder()
+                            .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java,
+                                ai.antigem.data.local.RustPublicServices.IdeRequest).build())
+                    })
+                }.build().also {
+                    cachedClientBase = base
+                    cachedClient = it
+                }
+            }
+        }
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 

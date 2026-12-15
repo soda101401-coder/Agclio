@@ -327,9 +327,25 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
             startServer(app, forceRestart = false)
             return@launch
         }
-        val healthy = runCatching { host.healthyVersion() != null }.getOrDefault(false)
+        var healthy = false
+        if (host.isAlive) {
+            for (attempt in 1..3) {
+                if (!host.isAlive) break
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching { host.healthyVersion() != null }.getOrDefault(false)
+                }
+                if (ok) {
+                    healthy = true
+                    break
+                }
+                Log.w(TAG, "[ServerManager] Rust host foreground health probe attempt $attempt/3 failed (alive=${host.isAlive})")
+                if (attempt < 3 && host.isAlive) {
+                    delay(attempt * 600L)
+                }
+            }
+        }
         if (!healthy) {
-            Log.w(TAG, "[ServerManager] Rust host unresponsive on foreground resume; restarting")
+            Log.w(TAG, "[ServerManager] Rust host unresponsive after foreground probes (alive=${host.isAlive}); restarting")
             startRustHost(app, restart = true)
             return@launch
         }
@@ -440,40 +456,25 @@ private fun LocalServerManager.scheduleNetworkRefresh(app: Context) {
 }
 
 /**
- * Restarts currently active local model daemons (AGY, Codex, OpenCode, DSH) when the
- * Android host switches network/proxy/VPN environments so child processes pick up fresh
- * proxy and DNS settings instead of hanging on stale launch-time environment variables.
+ * Evicts stale sockets and reconciles dead local services when the Android host switches
+ * network/proxy/VPN environments, without killing live loopback daemons mid-turn.
  */
 private fun LocalServerManager.refreshLocalServicesForNetworkChange(app: Context) {
     if (AuthPreferences.isRemoteEndpoint() || rustHostPaused || activeJob?.isActive == true) return
-    val host = activeRustHost() ?: return
-    val targets = projectedRecoveryTargets(host)
-    val dshRuntimes = targets.dsh.toMutableSet()
-    val selectedRuntime = RuntimeEnvironments.current(app)
-    if (selectedRuntime.isInstalled && selectedRuntime.supportsStdio &&
-        (selectedRuntime is RuntimeEnvironment.Termux || selectedRuntime is RuntimeEnvironment.IndependentLinux) &&
-        DshLocalRuntime.isAgentEnabled(app) && !DshLocalRuntime.usesRemoteEndpoint(app) &&
-        !DshLocalRuntime.wasExplicitlyStopped()
-    ) {
-        val phase = DshLocalRuntime.status.value.phase
-        if (phase == DshLocalRuntime.Phase.ERROR || phase == DshLocalRuntime.Phase.STOPPED) {
-            dshRuntimes.add(selectedRuntime.id)
-        }
+    RustLocalBridge.evictIdleConnections()
+    RuntimeBridgeHooks.evictHttpConnections()
+    val host = activeRustHost()
+    if (host == null) {
+        Log.i(TAG, "[ServerManager] Network environment changed and Rust host is not running; starting host")
+        startServer(app, forceRestart = false)
+        return
     }
-    val runtimeIds = targets.hubs + targets.codex + targets.openCode + dshRuntimes
-    if (runtimeIds.isEmpty()) return
-    for (id in runtimeIds) {
-        val runtime = RuntimeEnvironments.byId(app, id) ?: continue
-        val services = buildSet {
-            if (id in targets.hubs) add(RuntimeExecutionAgent.AGY)
-            if (id in targets.codex) add(RuntimeExecutionAgent.CODEX)
-            if (id in targets.openCode) add(RuntimeExecutionAgent.OPENCODE)
-            if (id in dshRuntimes) add(RuntimeExecutionAgent.DSH)
-        }
-        if (services.isEmpty()) continue
-        Log.i(TAG, "[ServerManager] Network environment changed; restarting active local services in $id: $services")
-        startEnabledLocalServices(app, runtime, restart = true, services = services, selectedOnly = false)
+    if (!host.isAlive) {
+        Log.w(TAG, "[ServerManager] Network environment changed and Rust host exited; restarting")
+        startRustHost(app, restart = true)
+        return
     }
+    reconcileDeadLocalDaemons(app)
 }
 
 /** Start the shared host and prepare enabled CLI launches concurrently.

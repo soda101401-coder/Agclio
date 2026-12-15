@@ -207,7 +207,15 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             runCatching { ai.antigem.ui.components.CodeBlockCache.trimMemory() }
             runCatching { ai.antigem.ui.components.MarkdownTextCache.trimMemory() }
             runCatching { ai.antigem.ui.components.trimNativeMathCache() }
-            ai.antigem.data.local.LocalAgentLifecycleSignal.notifyTrimMemory(level)
+            // Android 14+ dispatches TRIM_MEMORY_BACKGROUND immediately upon backgrounding.
+            // Only trim caches on routine background transitions; evict idle local daemons only
+            // under severe memory pressure when no agent turn, pending approval, or OpenCode PTY is live.
+            val isSevereMemoryPressure =
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+                    level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+            if (isSevereMemoryPressure && !ai.antigem.data.local.RuntimeBindingInventory.isEvictionProtected()) {
+                ai.antigem.data.local.LocalAgentLifecycleSignal.notifyTrimMemory(level)
+            }
             applicationScope.launch {
                 runCatching { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext) }
             }

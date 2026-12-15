@@ -155,6 +155,15 @@ class DshConnection(
         }
     }
 
+    private val wsClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .pingInterval(30, TimeUnit.SECONDS)
+            .build()
+    }
+
     /** Opens an authenticated WebSocket to `/api/remote.mux`. */
     fun openMuxWebSocket(listener: WebSocketListener): WebSocket {
         val wsUrl = when {
@@ -163,7 +172,7 @@ class DshConnection(
             else -> throw IllegalArgumentException("Unsupported DSH baseUrl: $baseUrl")
         }
         val req = baseRequestBuilder(wsUrl).build()
-        return httpClient.newWebSocket(req, listener)
+        return wsClient.newWebSocket(req, listener)
     }
 
     private fun baseRequestBuilder(url: String): Request.Builder {

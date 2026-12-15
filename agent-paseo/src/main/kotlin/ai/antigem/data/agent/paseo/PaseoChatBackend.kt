@@ -200,7 +200,9 @@ class PaseoChatBackend(
     internal val timelineReplicas = ConcurrentHashMap<String, TimelineReplica>()
     internal val dirtyTimelines = ConcurrentHashMap.newKeySet<String>()
     internal val timelinePublications = Channel<Unit>(Channel.CONFLATED)
-    internal var reconnecting = false
+    @Volatile internal var reconnecting = false
+    @Volatile private var closed = false
+    private var reconnectJob: Job? = null
     internal val syncMutex = Mutex()
     internal val coreMutex = Mutex()
     internal val orchestrationMutex = Mutex()
@@ -282,21 +284,30 @@ class PaseoChatBackend(
             _startupError.value = reason
             _startupPhase.value = PaseoStartupPhase.FAILED
             _error.value = reason
-            if (!reconnecting) {
+            if (!reconnecting && !closed) {
                 reconnecting = true
-                scope.launch {
+                reconnectJob?.cancel()
+                reconnectJob = scope.launch {
                     var waitMs = 1_000L
-                    repeat(5) {
-                        if (!reconnecting) return@launch
-                        kotlinx.coroutines.delay(waitMs)
-                        syncAgents()
-                        if (_error.value == null) {
-                            reconnecting = false
-                            return@launch
+                    try {
+                        while (reconnecting && !closed) {
+                            kotlinx.coroutines.delay(waitMs)
+                            if (!reconnecting || closed) break
+                            try {
+                                syncAgents()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                // Keep retrying with capped backoff while backend is active.
+                            }
+                            if (client.connected || _error.value == null) {
+                                break
+                            }
+                            waitMs = (waitMs * 2).coerceAtMost(30_000L)
                         }
-                        waitMs = (waitMs * 2).coerceAtMost(30_000L)
+                    } finally {
+                        reconnecting = false
                     }
-                    reconnecting = false
                 }
             }
         }
@@ -562,7 +573,13 @@ class PaseoChatBackend(
         }
     }
 
-    fun close() = client.close()
+    fun close() {
+        closed = true
+        reconnecting = false
+        reconnectJob?.cancel()
+        reconnectJob = null
+        client.close()
+    }
 
     private companion object {
         const val MAX_INACTIVE_TIMELINE_REPLICAS = 5

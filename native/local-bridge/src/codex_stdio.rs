@@ -27,7 +27,13 @@ use tokio::{
 
 const MAX_LINE: usize = 64 * 1024 * 1024;
 const EVENT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_EVENTS: usize = 512;
+const EVENT_BROADCAST_CAPACITY: usize = 512;
 const EVENT_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+const STDIN_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
+const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
+const STOP_REAP_TIMEOUT: Duration = Duration::from_secs(15);
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 fn next_generation() -> u64 {
@@ -47,7 +53,7 @@ pub(crate) struct Codex {
     events: broadcast::Sender<Utf8Bytes>,
     binding: Arc<Binding>,
     generation: u64,
-    subscription_gate: Arc<Mutex<()>>,
+    subscription_gates: Arc<std::sync::Mutex<BTreeMap<String, Arc<Mutex<()>>>>>,
     stop_requested: watch::Sender<bool>,
     reaped: watch::Receiver<bool>,
 }
@@ -314,7 +320,7 @@ impl Codex {
             std::path::Path::new(core), std::path::Path::new(&plan.cwd), &launch, record.as_deref()
         ).await?;
 
-        let (events, _) = broadcast::channel(512);
+        let (events, _) = broadcast::channel(EVENT_BROADCAST_CAPACITY);
         let (reaped_tx, reaped) = watch::channel(false);
         let server = Self {
             inner: Arc::new(Mutex::new(Session {
@@ -333,7 +339,7 @@ impl Codex {
                 local_sandbox_enabled: plan.env.get("AGCLIO_LOCAL_CLI_SANDBOX").is_some_and(|v| v == "1"),
             }),
             generation: next_generation(),
-            subscription_gate: Arc::new(Mutex::new(())),
+            subscription_gates: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
             stop_requested: shutdown.clone(),
             reaped,
         };
@@ -349,6 +355,7 @@ impl Codex {
                     result = bounded.read_until(b'\n', &mut line) => result,
                 };
                 match read {
+                    Ok(n) if n > 0 && n <= MAX_LINE && line.iter().all(u8::is_ascii_whitespace) => continue,
                     Ok(1..=MAX_LINE) => {
                         match serde_json::from_slice::<Value>(&line) {
                             Ok(value) if value.is_object() => receiver.receive(value).await,
@@ -413,14 +420,14 @@ impl Codex {
     pub(crate) async fn stop(&self) -> io::Result<()> {
         self.stop_requested.send_replace(true);
         let mut reaped = self.reaped.clone();
-        timeout(Duration::from_secs(5), reaped.wait_for(|done| *done))
+        timeout(STOP_REAP_TIMEOUT, reaped.wait_for(|done| *done))
             .await.map_err(|_| io::Error::other("Codex process did not exit"))?
             .map_err(|_| io::Error::other("Codex process supervisor lost"))?;
         Ok(())
     }
 
     async fn write(&self, value: &Value) -> io::Result<()> {
-        self.write_until(value, Instant::now() + Duration::from_secs(10)).await
+        self.write_until(value, Instant::now() + STDIN_WRITE_TIMEOUT).await
     }
 
     async fn write_until(&self, value: &Value, deadline: Instant) -> io::Result<()> {
@@ -469,7 +476,7 @@ impl Codex {
         } else {
             json!({"id": id, "method": method, "params": params})
         };
-        let write_deadline = deadline.min(Instant::now() + Duration::from_secs(10));
+        let write_deadline = deadline.min(Instant::now() + STDIN_WRITE_TIMEOUT);
         let result = match self.write_until(&request, write_deadline).await {
             Ok(()) => match timeout_at(deadline, rx).await {
                 Ok(Ok(reply)) => match reply.get("error") {
@@ -517,12 +524,18 @@ impl Codex {
         let subscribe = needs_subscription(method)
             || (method == "thread/goal/set" && params["status"].as_str() == Some("active"));
         if changes_subscription(method) || subscribe {
-            let Ok(gate) = timeout_at(deadline, self.subscription_gate.lock()).await else {
-                return not_dispatched("Codex subscription admission timed out");
+            let per_thread_gate = thread_id(&params).map(|id| self.thread_gate(id));
+            let gate = if let Some(ref mutex) = per_thread_gate {
+                let Ok(guard) = timeout_at(deadline, mutex.lock()).await else {
+                    return not_dispatched("Codex subscription admission timed out");
+                };
+                if *self.stop_requested.borrow() || Instant::now() >= deadline {
+                    return not_dispatched("Codex subscription is stopping or deadline expired");
+                }
+                Some(guard)
+            } else {
+                None
             };
-            if *self.stop_requested.borrow() || Instant::now() >= deadline {
-                return not_dispatched("Codex subscription is stopping or deadline expired");
-            }
             if subscribe {
                 if let Some(id) = thread_id(&params) {
                     let subscribed = self.inner.lock().await.subscribed.contains(id);
@@ -552,6 +565,7 @@ impl Codex {
             if result["success"] == true {
                 track_subscription(&mut *self.inner.lock().await, method, &params, &result["result"]);
             }
+            drop(gate);
             return result;
         }
         self.call(method, params, deadline.saturating_duration_since(Instant::now())).await
@@ -604,12 +618,14 @@ impl Codex {
                     | "execCommandApproval"
             );
             if !supported {
+                let reply_frame = json!({"id": id, "error": {
+                    "code": -32601, "message": "Unsupported Codex request",
+                }});
                 drop(session);
-                let _ = self
-                    .write(&json!({"id": id, "error": {
-                        "code": -32601, "message": "Unsupported Codex request",
-                    }}))
-                    .await;
+                let sender = self.clone();
+                tokio::spawn(async move {
+                    let _ = sender.write(&reply_frame).await;
+                });
                 return;
             }
             let key = format!("r{}-{seq}", self.generation);
@@ -641,7 +657,7 @@ impl Codex {
         let frame: Utf8Bytes = frame.to_string().into();
         session.event_bytes += frame.len();
         session.events.push_back((seq, frame.clone()));
-        while session.events.len() > 512 || session.event_bytes > EVENT_BYTES {
+        while session.events.len() > 1 && (session.events.len() > MAX_EVENTS || session.event_bytes > EVENT_BYTES) {
             if let Some((_, old)) = session.events.pop_front() {
                 session.event_bytes -= old.len();
             }
@@ -659,6 +675,14 @@ impl Codex {
         }})
         .to_string()
         .into()
+    }
+
+    fn thread_gate(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut gates = self.subscription_gates.lock().unwrap_or_else(|e| e.into_inner());
+        if gates.len() > 256 {
+            gates.retain(|_, gate| Arc::strong_count(gate) > 1);
+        }
+        gates.entry(id.to_owned()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
     }
 
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
@@ -818,7 +842,7 @@ async fn websocket(
     let since = query
         .get("since")
         .and_then(|since| since.parse::<u64>().ok());
-    upgrade.max_message_size(16 * 1024 * 1024).on_upgrade(move |mut socket| async move {
+    upgrade.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE).on_upgrade(move |mut socket| async move {
         let (mut live, frames) = {
             let session = codex.inner.lock().await;
             let live = codex.events.subscribe();
@@ -834,6 +858,9 @@ async fn websocket(
             if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame))).await, Ok(Ok(()))) { return; }
         }
         if !codex.running.load(Ordering::Acquire) { return; }
+        let mut ping = tokio::time::interval(WS_PING_INTERVAL);
+        ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ping.tick().await;
         loop {
             tokio::select! {
                 incoming = socket.recv() => match incoming {
@@ -844,6 +871,9 @@ async fn websocket(
                     let Ok(frame) = frame else { return; };
                     if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame))).await, Ok(Ok(()))) { return; }
                     if !codex.running.load(Ordering::Acquire) { return; }
+                }
+                _ = ping.tick() => {
+                    if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Ping(Bytes::new()))).await, Ok(Ok(()))) { return; }
                 }
             }
         }
@@ -949,7 +979,7 @@ mod subscription_tests {
                 local_sandbox_enabled: false,
             }),
             generation: next_generation(),
-            subscription_gate: Arc::new(Mutex::new(())),
+            subscription_gates: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
             stop_requested,
             reaped,
         }
@@ -998,7 +1028,7 @@ mod subscription_tests {
         first.receive(json!({
             "method": "account/login/completed", "params": completion.clone()
         })).await;
-        for _ in 0..129 {
+        for _ in 0..(MAX_EVENTS + 1) {
             first.receive(json!({"method": "account/updated", "params": {}})).await;
         }
 

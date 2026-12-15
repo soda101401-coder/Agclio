@@ -60,6 +60,9 @@ struct GuestBinding {
 }
 
 const GUEST_IMAGE: &str = "/root/.agclio/agy-hub-preview/agy-hub";
+const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
+const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -413,7 +416,7 @@ async fn watch_hub(State(host): State<Host>, Query(query): Query<WatchQuery>, ws
     if *host.shutdown.borrow() {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    ws.on_upgrade(move |socket| serve_watch(host, query.generation, socket))
+    ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE).on_upgrade(move |socket| serve_watch(host, query.generation, socket))
 }
 
 #[derive(Clone)]
@@ -460,16 +463,22 @@ async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
     if let Some(mut snapshots) = host.observe(generation).await {
         let latest = snapshots.borrow_and_update().clone();
         if let Some(message) = latest {
-            if sender.send(Message::Text(message.to_string().into())).await.is_err() { return; }
+            if !matches!(tokio::time::timeout(WS_SEND_TIMEOUT, sender.send(Message::Text(message.to_string().into()))).await, Ok(Ok(()))) { return; }
         }
+        let mut ping = tokio::time::interval(WS_PING_INTERVAL);
+        ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ping.tick().await;
         loop {
             tokio::select! {
                 result = snapshots.changed() => {
                     if result.is_err() { break; }
                     let latest = snapshots.borrow_and_update().clone();
                     if let Some(message) = latest {
-                        if sender.send(Message::Text(message.to_string().into())).await.is_err() { return; }
+                        if !matches!(tokio::time::timeout(WS_SEND_TIMEOUT, sender.send(Message::Text(message.to_string().into()))).await, Ok(Ok(()))) { return; }
                     }
+                }
+                _ = ping.tick() => {
+                    if !matches!(tokio::time::timeout(WS_SEND_TIMEOUT, sender.send(Message::Ping(axum::body::Bytes::new()))).await, Ok(Ok(()))) { return; }
                 }
                 message = receiver.next() => {
                     if matches!(message, None | Some(Ok(Message::Close(_))) | Some(Err(_))) { return; }
@@ -477,7 +486,7 @@ async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
             }
         }
     }
-    let _ = sender.send(Message::Close(None)).await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), sender.send(Message::Close(None))).await;
 }
 
 // The shared native observation owns startup and loss-of-readiness decisions.
@@ -785,13 +794,13 @@ struct AuthQuery {
 // An initially unknown identity must not be mistaken for an account change.
 async fn manage_auth(State(host): State<Host>, Query(query): Query<AuthQuery>, ws: WebSocketUpgrade) -> Response {
     if *host.shutdown.borrow() { return StatusCode::SERVICE_UNAVAILABLE.into_response(); }
-    ws.on_upgrade(move |mut socket| async move {
+    ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE).on_upgrade(move |mut socket| async move {
         let result = host.run_auth(query, &mut socket).await;
         let body = match result {
             Ok(value) => json!({"type":"result","success":true,"generation":query.generation,"response":value}),
             Err(error) => json!({"type":"result","success":false,"generation":query.generation,"error":error}),
         };
-        let _ = tokio::time::timeout(Duration::from_secs(2), async {
+        let _ = tokio::time::timeout(WS_SEND_TIMEOUT, async {
             socket.send(Message::Text(body.to_string().into())).await?;
             socket.send(Message::Close(None)).await
         }).await;
@@ -834,6 +843,9 @@ impl Host {
         };
         tokio::pin!(url);
         let mut url_sent = false;
+        let mut ping = tokio::time::interval(WS_PING_INTERVAL);
+        ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ping.tick().await;
         loop {
             tokio::select! {
                 result = &mut rpc => {
@@ -845,9 +857,13 @@ impl Host {
                     url_sent = true;
                     if let Ok(Some(url)) = message {
                         let body = json!({"type":"url","generation":generation,"url":url});
-                        if !matches!(tokio::time::timeout(Duration::from_secs(2),
+                        if !matches!(tokio::time::timeout(WS_SEND_TIMEOUT,
                             socket.send(Message::Text(body.to_string().into()))).await, Ok(Ok(()))) { break; }
                     }
+                }
+                _ = ping.tick() => {
+                    if !matches!(tokio::time::timeout(WS_SEND_TIMEOUT,
+                        socket.send(Message::Ping(axum::body::Bytes::new()))).await, Ok(Ok(()))) { break; }
                 }
                 _ = async { let _ = completion.wait_for(Option::is_some).await; } => return Err("Hub stopped during authentication"),
                 _ = async { let _ = stop.wait_for(|stopping| *stopping).await; } => return Err("Hub stopped during authentication"),

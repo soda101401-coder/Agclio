@@ -41,6 +41,7 @@ pub(crate) fn loopback_client() -> Result<Client, reqwest::Error> {
         .redirect(Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(Duration::from_secs(5))
+        .pool_idle_timeout(Duration::from_secs(12))
         .build()
 }
 
@@ -73,13 +74,27 @@ pub(crate) async fn relay(
     ] {
         parts.headers.remove(name);
     }
+    let is_idempotent_empty = body.is_end_stream()
+        && matches!(
+            parts.method,
+            axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+        );
     let outbound = authenticate(client.request(parts.method, target).headers(parts.headers));
     let outbound = if body.is_end_stream() {
         outbound
     } else {
         outbound.body(reqwest::Body::wrap_stream(body.into_data_stream()))
     };
-    Ok(stream_response(outbound.send().await?))
+    let built = outbound.build()?;
+    let retry_copy = if is_idempotent_empty { built.try_clone() } else { None };
+    let response = match client.execute(built).await {
+        Ok(resp) => resp,
+        Err(err) if retry_copy.is_some() && (err.is_connect() || err.is_request()) => {
+            client.execute(retry_copy.expect("checked retry_copy")).await?
+        }
+        Err(err) => return Err(err),
+    };
+    Ok(stream_response(response))
 }
 
 pub(crate) fn stream_response(response: reqwest::Response) -> Response {

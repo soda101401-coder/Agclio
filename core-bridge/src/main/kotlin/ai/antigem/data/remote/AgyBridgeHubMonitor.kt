@@ -5,9 +5,12 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService.HubUpgradeRejected
 import ai.antigem.data.remote.AgyBridgeService.RemoteHubBinding
 import ai.antigem.data.remote.core.AgyCsrfManager
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -262,7 +265,10 @@ internal fun AgyBridgeService.hubSocketMessages(request: Request, selected: () -
     val socket = boundWsClient.newWebSocket(request, object : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
             try {
-                trySend(JSONObject(text))
+                val result = trySend(JSONObject(text))
+                if (result.isFailure && !isClosedForSend) {
+                    Log.w(AgyBridgeService.TAG, "hubSocketMessages buffer full; snapshot dropped")
+                }
             } catch (failure: org.json.JSONException) {
                 close(failure)
             }
@@ -290,7 +296,7 @@ internal fun AgyBridgeService.hubSocketMessages(request: Request, selected: () -
         selection.cancel()
         socket.cancel()
     }
-}
+}.buffer(256, BufferOverflow.DROP_OLDEST)
 
 private fun AgyBridgeService.legacyHubSocket(wsUrl: String): Flow<AgyHubStatus> = callbackFlow {
     val request = Request.Builder().url(wsUrl).build()
@@ -331,7 +337,9 @@ private fun AgyBridgeService.legacyHubSocket(wsUrl: String): Flow<AgyHubStatus> 
                         val statusObj = AgyHubStatus(status = st, port = p, csrfToken = csrf, error = err, logs = logsList)
                         if (!LocalServerManager.ownsAgyHub()) {
                             updateHubStatus(statusObj)
-                            trySend(statusObj)
+                            if (trySend(statusObj).isFailure && !isClosedForSend) {
+                                Log.w(AgyBridgeService.TAG, "legacyHubSocket buffer full; status event dropped")
+                            }
                         }
                     }
                 }
@@ -344,7 +352,9 @@ private fun AgyBridgeService.legacyHubSocket(wsUrl: String): Flow<AgyHubStatus> 
             if (!LocalServerManager.ownsAgyHub()) {
                 val stopped = AgyHubStatus(status = "stopped")
                 updateHubStatus(stopped)
-                trySend(stopped)
+                if (trySend(stopped).isFailure && !isClosedForSend) {
+                    Log.w(AgyBridgeService.TAG, "legacyHubSocket buffer full; failure stop event dropped")
+                }
             }
             close(t)
         }
@@ -355,7 +365,9 @@ private fun AgyBridgeService.legacyHubSocket(wsUrl: String): Flow<AgyHubStatus> 
             if (!LocalServerManager.ownsAgyHub()) {
                 val stopped = AgyHubStatus(status = "stopped")
                 updateHubStatus(stopped)
-                trySend(stopped)
+                if (trySend(stopped).isFailure && !isClosedForSend) {
+                    Log.w(AgyBridgeService.TAG, "legacyHubSocket buffer full; close stop event dropped")
+                }
             }
             close()
         }
@@ -368,4 +380,4 @@ private fun AgyBridgeService.legacyHubSocket(wsUrl: String): Flow<AgyHubStatus> 
         _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
         if (!LocalServerManager.ownsAgyHub()) updateHubStatus(AgyHubStatus(status = "stopped"))
     }
-}.flowOn(Dispatchers.IO)
+}.buffer(256, BufferOverflow.DROP_OLDEST).flowOn(Dispatchers.IO)

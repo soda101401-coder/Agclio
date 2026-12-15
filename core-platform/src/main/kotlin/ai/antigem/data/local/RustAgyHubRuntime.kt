@@ -99,7 +99,7 @@ internal object RustAgyHubRuntime {
         fun probe(includeAccountIdentity: Boolean): JSONObject =
             session.agyHubRequest(plan.runtime.id, "probe", generation, includeAccountIdentity).also { plan.observe(it) }
         fun observations() = callbackFlow<JSONObject> {
-            val socket = RustLocalBridge.healthClient.newWebSocket(
+            val socket = RustLocalBridge.localWsClient.newWebSocket(
                 session.agyHubWatchRequest(plan.runtime.id, generation),
                 object : okhttp3.WebSocketListener() {
                     override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {

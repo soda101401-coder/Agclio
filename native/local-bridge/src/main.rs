@@ -148,8 +148,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     run_bridge(args)
 }
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get().clamp(4, 8))
+        .unwrap_or(4);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
+        .enable_all()
+        .build()?;
+    runtime.block_on(run_bridge_async(args))
+}
+
+async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     if args.first().map(String::as_str) == Some("paseo-config") {
         match services::paseo_config::run(&args[1..]) {
             Ok(true) => return Ok(()),
@@ -640,7 +650,7 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         async { if let Some(host) = acp_cleanup { host.wait_idle().await?; } Ok::<(), io::Error>(()) },
         async {
             if let Some(cleanup) = remote_opencode_cleanup {
-                match tokio::time::timeout(Duration::from_secs(12), cleanup).await {
+                match tokio::time::timeout(Duration::from_secs(15), cleanup).await {
                     Ok(Ok(Ok(()))) => {},
                     _ => return Err(io::Error::other("Remote OpenCode cleanup not confirmed")),
                 }
@@ -649,7 +659,7 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         },
         async {
             if let Some(cleanup) = remote_claude_cleanup {
-                match tokio::time::timeout(Duration::from_secs(12), cleanup).await {
+                match tokio::time::timeout(Duration::from_secs(15), cleanup).await {
                     Ok(Ok(Ok(()))) => {},
                     _ => return Err(io::Error::other("Remote Claude cleanup not confirmed")),
                 }
@@ -658,7 +668,7 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         },
         async {
             if let Some(cleanup) = agy_hub_cleanup {
-                match tokio::time::timeout(Duration::from_secs(6), cleanup).await {
+                match tokio::time::timeout(Duration::from_secs(15), cleanup).await {
                     Ok(Ok(Ok(()))) => {},
                     _ => return Err(io::Error::other("AGY Hub cleanup not confirmed")),
                 }

@@ -95,6 +95,13 @@ private fun evictAgyHubPool(key: AgyHubPoolKey) {
     evicted?.evictAll()
 }
 
+internal fun evictAllAgyHubPools() {
+    val pools = synchronized(agyHubPoolLock) {
+        agyHubPools.values.map { it.second }
+    }
+    pools.forEach { it.evictAll() }
+}
+
 private class BoundAgyHub(
     val client: LanguageServerServiceClient,
     val localBinding: LocalServerManager.AgyHubRpcBinding?,
@@ -186,7 +193,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     val builder = AgyOkHttpClient.client.newBuilder()
         .protocols(if (hub.isHttps) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
             else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
-        .pingInterval(if (AuthPreferences.isLoopbackHost(hub.host)) 0 else 25, TimeUnit.SECONDS)
+        .pingInterval(30, TimeUnit.SECONDS)
         .callTimeout(seconds, TimeUnit.SECONDS)
     if (rustOwned || remoteOwned) builder.proxy(java.net.Proxy.NO_PROXY)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)

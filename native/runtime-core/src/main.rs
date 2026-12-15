@@ -72,7 +72,7 @@ fn read_launch(parent: libc::pid_t) -> io::Result<Option<Launch>> {
     }
     let mut input = unsafe { std::fs::File::from_raw_fd(fd) };
     let mut header = [0; 4];
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(15);
     match read_startup(&mut input, &mut header, parent, deadline)? {
         0 => return Ok(None),
         4 => {}

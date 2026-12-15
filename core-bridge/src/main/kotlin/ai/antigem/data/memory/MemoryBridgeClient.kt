@@ -107,9 +107,27 @@ object MemoryBridgeClient {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val baseUrl get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/memory"
     private val client: OkHttpClient get() = BridgeHttpClient.client
-    private val syncClient: OkHttpClient by lazy {
-        BridgeHttpClient.client.newBuilder().writeTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-    }
+    private var cachedSyncBase: OkHttpClient? = null
+    private var cachedSyncClient: OkHttpClient? = null
+    private val syncClient: OkHttpClient
+        get() {
+            val base = BridgeHttpClient.client
+            return synchronized(this) {
+                val recheck = cachedSyncClient
+                if (recheck != null && cachedSyncBase === base) return@synchronized recheck
+                base.newBuilder().apply {
+                    if (!AuthPreferences.isRemoteEndpoint()) {
+                        connectionPool(ai.antigem.data.local.SharedHttpClient.loopbackConnectionPool)
+                    }
+                    retryOnConnectionFailure(false)
+                    writeTimeout(60, TimeUnit.SECONDS)
+                    readTimeout(60, TimeUnit.SECONDS)
+                }.build().also {
+                    cachedSyncBase = base
+                    cachedSyncClient = it
+                }
+            }
+        }
 
     private suspend fun call(request: Request, http: OkHttpClient = client): Result<JsonObject> = withContext(Dispatchers.IO) {
         runCatching {

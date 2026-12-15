@@ -26,7 +26,7 @@ fun RustPublicServices.localTeamEvents(host: RustLocalBridge.Session) = callback
     check(LocalServerManager.ownsRustHostProcess(host) && "mcp-team" in host.capabilities)
     val request = Request.Builder().url(host.baseUrl.trimEnd('/') + "/ws")
         .header(host.authHeaderName, "1").build()
-    val socket = RustLocalBridge.healthClient.newWebSocket(request, object : WebSocketListener() {
+    val socket = RustLocalBridge.localWsClient.newWebSocket(request, object : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
             val event = runCatching { JSONObject(text) }.getOrNull() ?: return
             if (event.optString("type") in setOf("connected", "team_mcp_request") && !trySend(event).isSuccess) {

@@ -38,6 +38,10 @@ use tokio::{
 
 const MAX_FRAME: usize = 64 * 1024 * 1024;
 const REPLAY_BUDGET: usize = 32 * 1024 * 1024;
+const STDIN_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
+const STOP_REAP_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_SESSIONS: usize = 8;
 const MAX_PENDING: usize = 256;
 const MAX_PROMPTS: usize = 16384;
@@ -404,6 +408,7 @@ impl Instance {
                     result = bounded.read_until(b'\n', &mut line) => result,
                 };
                 match result {
+                    Ok(n) if n > 0 && n <= MAX_FRAME && line.iter().all(u8::is_ascii_whitespace) => continue,
                     Ok(0) => break "stdout_closed",
                     Ok(n) if n <= MAX_FRAME && line.last() == Some(&b'\n') => {
                         match serde_json::from_slice::<Value>(&line) {
@@ -457,13 +462,13 @@ impl Instance {
         bytes.push(b'\n');
         if bytes.len() > MAX_FRAME { return Err(invalid("Claude input frame too large")); }
         // Serialize admission and pipe writes; do not hold Stream while writing.
-        let mut writer = timeout(Duration::from_secs(10), self.writer.lock()).await
+        let mut writer = timeout(STDIN_WRITE_TIMEOUT, self.writer.lock()).await
             .map_err(|_| invalid("Claude writer busy"))?;
         if *self.stop.borrow() { return Err(invalid("Claude transport stopping")); }
         let pipe = writer.as_mut().ok_or_else(|| invalid("Claude input closed"))?;
         self.stream.lock().await.admit(&frame)?;
         self.notify();
-        match timeout(Duration::from_secs(10), pipe.write_all(&bytes)).await {
+        match timeout(STDIN_WRITE_TIMEOUT, pipe.write_all(&bytes)).await {
             Ok(Ok(())) => {
                 if frame["type"]=="user" {
                     if let Some(path)=self.history.as_ref().and_then(|h|h.rewind_marker.as_ref()) {
@@ -510,7 +515,7 @@ impl Instance {
     async fn restart_idle(&self) -> io::Result<()> {
         // Writer lock prevents a new prompt from being admitted between the idle check and stop.
         {
-            let _writer = timeout(Duration::from_secs(10), self.writer.lock()).await
+            let _writer = timeout(STDIN_WRITE_TIMEOUT, self.writer.lock()).await
                 .map_err(|_| invalid("Claude writer busy"))?;
             let stream = self.stream.lock().await;
             if stream.pending_turns() != 0 || !stream.pending.is_empty() {
@@ -524,7 +529,7 @@ impl Instance {
     async fn stop(&self) -> io::Result<()> {
         self.stop.send_replace(true);
         let mut reaped = self.reaped.clone();
-        timeout(Duration::from_secs(5), reaped.wait_for(|v| *v)).await
+        timeout(STOP_REAP_TIMEOUT, reaped.wait_for(|v| *v)).await
             .map_err(|_| invalid("Claude process cleanup not confirmed"))?
             .map_err(|_| invalid("Claude supervisor lost"))?;
         Ok(())
@@ -735,8 +740,11 @@ async fn serve_socket(socket: WebSocket, instance: Instance, mut cursor:u64) {
             "state":s.bridge_state(instance.history_offset())})
     };
     let write = async {
-        timeout(Duration::from_secs(10), output.send(Message::Text(initial.to_string().into()))).await
+        timeout(WS_SEND_TIMEOUT, output.send(Message::Text(initial.to_string().into()))).await
             .ok().and_then(Result::ok)?;
+        let mut ping = tokio::time::interval(WS_PING_INTERVAL);
+        ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ping.tick().await;
         loop {
             let (frame, finished) = {
                 let s=instance.stream.lock().await;
@@ -755,11 +763,21 @@ async fn serve_socket(socket: WebSocket, instance: Instance, mut cursor:u64) {
                 } else { (None,false) }
             };
             if let Some(frame)=frame {
-                timeout(Duration::from_secs(10),output.send(Message::Text(frame.to_string().into()))).await
+                timeout(WS_SEND_TIMEOUT,output.send(Message::Text(frame.to_string().into()))).await
                     .ok().and_then(Result::ok)?;
                 if finished { return Some(()); }
                 cursor+=1;
-            } else if changed.changed().await.is_err() { return None; }
+            } else {
+                tokio::select! {
+                    res = changed.changed() => {
+                        if res.is_err() { return None; }
+                    }
+                    _ = ping.tick() => {
+                        timeout(WS_SEND_TIMEOUT, output.send(Message::Ping(axum::body::Bytes::new()))).await
+                            .ok().and_then(Result::ok)?;
+                    }
+                }
+            }
         }
     };
     let reader = instance.clone();
@@ -793,7 +811,7 @@ async fn serve_socket(socket: WebSocket, instance: Instance, mut cursor:u64) {
     let error = tokio::select! { _=write=>None, error=read=>error };
     if let Some(error)=error {
         let frame=json!({"type":"bridge_error","error":error});
-        let _=timeout(Duration::from_secs(10),output.send(Message::Text(frame.to_string().into()))).await;
+        let _=timeout(WS_SEND_TIMEOUT,output.send(Message::Text(frame.to_string().into()))).await;
     }
     let _=timeout(Duration::from_secs(2),output.send(Message::Close(None))).await;
 }

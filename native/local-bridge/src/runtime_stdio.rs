@@ -2,6 +2,10 @@
 use std::{io, path::Path as FsPath, process::Stdio, time::Duration};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt, BufReader}, process::{Child, ChildStdin, Command}, time::timeout};
 
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
+const TERMINATE_GRACE_TIMEOUT: Duration = Duration::from_secs(12);
+const TERMINATE_KILL_WAIT: Duration = Duration::from_secs(3);
+
 fn invalid(message: &'static str) -> io::Error { io::Error::other(message) }
 
 pub(crate) async fn terminate(child: &mut Child) -> io::Result<std::process::ExitStatus> {
@@ -10,7 +14,15 @@ pub(crate) async fn terminate(child: &mut Child) -> io::Result<std::process::Exi
         // Ask Runtime Core to clean up its owned process tree, not just the CLI.
         unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM); }
     }
-    child.wait().await
+    match timeout(TERMINATE_GRACE_TIMEOUT, child.wait()).await {
+        Ok(result) => result,
+        Err(_) => {
+            let _ = child.start_kill();
+            timeout(TERMINATE_KILL_WAIT, child.wait())
+                .await
+                .map_err(|_| invalid("Runtime Core process did not exit after SIGKILL"))?
+        }
+    }
 }
 
 pub(crate) async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
@@ -19,7 +31,7 @@ pub(crate) async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8],record:O
 
 pub(crate) async fn launch_runtime_admitted(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>,
     admit: impl FnOnce() -> io::Result<()>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
-    launch_runtime_with_admission(core, cwd, frame, record, Duration::from_secs(3), |_| admit()).await
+    launch_runtime_with_admission(core, cwd, frame, record, STARTUP_TIMEOUT, |_| admit()).await
 }
 
 // Hub captures the supervisor identity and releases its reserved port at
@@ -34,7 +46,7 @@ pub(crate) async fn launch_runtime_with_admission(core:&FsPath,cwd:&FsPath,frame
 // Codex already uses the host's stderr stream.
 pub(crate) async fn launch_runtime_inherited_stderr(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>)
     -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>)> {
-    let (child, input, reader, _) = launch_runtime_with_stderr(core, cwd, frame, record, Stdio::inherit(), Duration::from_secs(3), |_| Ok(())).await?;
+    let (child, input, reader, _) = launch_runtime_with_stderr(core, cwd, frame, record, Stdio::inherit(), STARTUP_TIMEOUT, |_| Ok(())).await?;
     Ok((child, input, reader))
 }
 
@@ -104,7 +116,7 @@ pub(crate) fn fresh_execution_record(id: &str) -> io::Result<std::path::PathBuf>
 /// Seal that record using Runtime Core's existing atomic cancellation receipt.
 pub(crate) async fn seal_unused_execution(core: &FsPath, id: &str) -> io::Result<()> {
     let record = scoped_execution_record(id)?;
-    let sealed = timeout(Duration::from_secs(3), Command::new(core)
+    let sealed = timeout(STARTUP_TIMEOUT, Command::new(core)
         .arg("session-seal-unstarted-v1").arg(&record).arg("stdio-v1")
         .env_clear().kill_on_drop(true).output()).await??;
     if sealed.status.success() { Ok(()) }
@@ -112,7 +124,7 @@ pub(crate) async fn seal_unused_execution(core: &FsPath, id: &str) -> io::Result
 }
 
 async fn execution_receipt(core: &FsPath, record: &FsPath) -> io::Result<serde_json::Value> {
-    let result = timeout(Duration::from_secs(3), Command::new(core)
+    let result = timeout(STARTUP_TIMEOUT, Command::new(core)
         .arg("session-status-v1").arg(record)
         .env_clear().kill_on_drop(true).output()).await??;
     if !result.status.success() || result.stdout.len() > 4096 { return Err(invalid("Execution receipt unavailable")); }

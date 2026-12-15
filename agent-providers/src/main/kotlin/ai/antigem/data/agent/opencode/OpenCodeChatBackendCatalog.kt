@@ -123,9 +123,9 @@ internal fun OpenCodeChatBackend.refreshModelCatalog(sessionId: String?, nativeU
                     val cachedNames = if (sameSettings) _providers.value.associate { it.id to it.name } else oldModels.associate { providerOf(it.id) to it.baseName }
                     val cachedDefault = if (sameSettings) defaultModelId else oldModels.firstOrNull { it.isDefault }?.id
                     // Auxiliary reads cannot gate the model catalogue or erase its last known metadata on failure.
-                    val integrations = async { kotlinx.coroutines.withTimeoutOrNull(5000L) { client.get("/integration", location).getOrNull() } }
-                    val providers = async { kotlinx.coroutines.withTimeoutOrNull(5000L) { client.get("/provider", location).getOrNull() } }
-                    val defaultResponse = async { kotlinx.coroutines.withTimeoutOrNull(5000L) { client.get("/model/default", location).getOrNull() } }
+                    val integrations = async { kotlinx.coroutines.withTimeoutOrNull(15_000L) { client.get("/integration", location).getOrNull() } }
+                    val providers = async { kotlinx.coroutines.withTimeoutOrNull(15_000L) { client.get("/provider", location).getOrNull() } }
+                    val defaultResponse = async { kotlinx.coroutines.withTimeoutOrNull(15_000L) { client.get("/model/default", location).getOrNull() } }
                     val modelResponse = async {
                         val first = client.get("/model", location)
                         // Cold plugin activation may initially return an empty catalogue. Events remain authoritative.
@@ -134,7 +134,7 @@ internal fun OpenCodeChatBackend.refreshModelCatalog(sessionId: String?, nativeU
                             client.get("/model", location)
                         } else first
                     }
-                    val agentsResponse = async { kotlinx.coroutines.withTimeoutOrNull(5000L) { client.get("/agent", location).getOrNull() } }
+                    val agentsResponse = async { kotlinx.coroutines.withTimeoutOrNull(15_000L) { client.get("/agent", location).getOrNull() } }
                     val result = modelResponse.await()
                     if (!current()) return@coroutineScope
                     result.onSuccess { res ->

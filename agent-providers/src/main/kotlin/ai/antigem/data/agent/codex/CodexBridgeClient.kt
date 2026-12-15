@@ -175,7 +175,7 @@ class CodexBridgeClient(
         suspend fun contains(binding: RustCodexRuntime.Binding): Boolean {
             return try {
                 val result = readOnBinding(binding, "thread/read",
-                    buildJsonObject { put("threadId", threadId) }, timeoutMs = 4_000)
+                    buildJsonObject { put("threadId", threadId) }, timeoutMs = 12_000)
                 RustCodexRuntime.isActiveBinding(app, binding) &&
                     result.obj().o("thread").str("id") == threadId
             } catch (cancelled: kotlinx.coroutines.CancellationException) {

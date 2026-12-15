@@ -72,7 +72,7 @@ object RustOpenCodeRuntime {
 
     /** Read the existing native owner without allocating a launch plan or ticket. */
     private fun nativeBinding(host: RustLocalBridge.Session, runtime: RuntimeEnvironment,
-        timeoutSeconds: Long = 2): Binding? {
+        timeoutSeconds: Long = 10): Binding? {
         val result = host.call("/api/local/opencode/binding",
             JSONObject().put("runtime_id", runtime.id), timeoutSeconds = timeoutSeconds)
         if (result.optBoolean("bound")) return projectBinding(runtime, host, result)

@@ -57,9 +57,14 @@ class ClaudeBridgeClient(
             }
         }
 
+    private class TerminalSessionException(message: String) : IllegalStateException(message)
+
     private fun remoteBinding(state: JSONObject, base: String, header: String): RemoteBinding {
-        check(state.optBoolean("success") && state.optBoolean("live") && !state.optBoolean("reaped")) {
-            state.optString("error", "Claude 远程进程未就绪")
+        if (!state.optBoolean("success")) {
+            error(state.optString("error", "Claude 远程进程未就绪"))
+        }
+        if (!state.optBoolean("live") || state.optBoolean("reaped") || (state.has("exists") && !state.optBoolean("exists"))) {
+            throw TerminalSessionException(state.optString("error", "Claude 远程进程未就绪"))
         }
         return RemoteBinding(base, header, state.getLong("generation"), state.getLong("bufferStartSeq"))
     }
@@ -565,9 +570,9 @@ class ClaudeBridgeClient(
                 val header = AuthPreferences.currentFramedHeader
                 val binding = remoteBinding(remoteState(sessionId), base, header)
                 val previous = remoteBindings[sessionId]
-                check(previous == null || since < 0 ||
-                    (previous.base == binding.base && previous.header == binding.header && previous.generation == binding.generation)) {
-                    "Claude 远程会话代际已切换，请重新加载历史。"
+                if (previous != null && since >= 0 &&
+                    !(previous.base == binding.base && previous.header == binding.header && previous.generation == binding.generation)) {
+                    throw TerminalSessionException("Claude 远程会话代际已切换，请重新加载历史。")
                 }
                 remoteBindings[sessionId] = binding
                 current = { binding.isCurrent() && managedRemote() && remoteBindings[sessionId]?.generation == binding.generation }
@@ -576,14 +581,22 @@ class ClaudeBridgeClient(
                     .addQueryParameter("since", (if (since < 0) binding.first else since).toString()).build()
                 connectSocket = { listener -> bridge.wsClient.newWebSocket(Request.Builder().url(target).build(), listener) }
             } else {
-                val binding = checkNotNull(RustClaudeRuntime.chatBinding(sessionId))
+                val binding = RustClaudeRuntime.chatBinding(sessionId)
+                    ?: throw TerminalSessionException("Claude 本地会话已结束")
                 current = binding::isCurrent
                 connectSocket = { listener -> binding.connect(since, listener) }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            trySend(ClaudeSocketEvent.Closed(failure.message, terminal = true))
+            val msg = failure.message.orEmpty()
+            val isTerminal = failure is TerminalSessionException ||
+                failure is ClaudeBridgeOutdatedException ||
+                msg.contains("HTTP 404") ||
+                msg.contains("HTTP 410") ||
+                msg.contains("HTTP 401") ||
+                msg.contains("HTTP 403")
+            trySend(ClaudeSocketEvent.Closed(failure.message, terminal = isTerminal))
             close()
             return@callbackFlow
         }
@@ -635,7 +648,7 @@ class ClaudeBridgeClient(
         val ws = try {
             connectSocket(listener)
         } catch (failure: Exception) {
-            trySend(ClaudeSocketEvent.Closed(failure.message, terminal = true))
+            trySend(ClaudeSocketEvent.Closed(failure.message, terminal = !current() || failure is TerminalSessionException))
             close()
             return@callbackFlow
         }

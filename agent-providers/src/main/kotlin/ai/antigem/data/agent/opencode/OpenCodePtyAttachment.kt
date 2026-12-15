@@ -38,7 +38,7 @@ internal class OpenCodePtyAttachment(
             consume(ExternalPtyEvent.Exited(initial.exitCode))
             return
         }
-        val frames = Channel<Frame>(32)
+        val frames = Channel<Frame>(128)
         val disconnected = AtomicBoolean(false)
         val listener = object : WebSocketListener() {
             private fun offer(ws: WebSocket, frame: Frame) {

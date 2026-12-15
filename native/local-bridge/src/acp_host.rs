@@ -25,6 +25,8 @@ use tokio::{
 
 const LAUNCH_LIMIT: usize = 256 * 1024;
 const MESSAGE_LIMIT: usize = 64 * 1024 * 1024;
+const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const READY_ACK: &str = "AGCLIO_ACP_READY";
 
 #[derive(Clone)]
@@ -250,7 +252,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
     };
 
     if !matches!(
-        timeout(Duration::from_secs(2), socket.send(Message::Text(READY_ACK.into()))).await, Ok(Ok(()))
+        timeout(WS_SEND_TIMEOUT, socket.send(Message::Text(READY_ACK.into()))).await, Ok(Ok(()))
     ) {
         host.set_phase(&execution_id, "stopping");
         drop(stdin);
@@ -280,6 +282,9 @@ async fn serve(host: Host, mut socket: WebSocket) {
             let mut stdout = stdout.lines();
             let mut stderr = BufReader::new(stderr).split(b'\n');
             let mut diagnostics_open = true;
+            let mut ping = tokio::time::interval(WS_PING_INTERVAL);
+            ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ping.tick().await;
             loop {
                 let message = tokio::select! {
                     line = stdout.next_line() => match line? {
@@ -290,8 +295,12 @@ async fn serve(host: Host, mut socket: WebSocket) {
                         Some(line) => Message::Binary(line.into()),
                         None => { diagnostics_open = false; continue; },
                     },
+                    _ = ping.tick() => Message::Ping(axum::body::Bytes::new()),
                 };
-                sender.send(message).await.map_err(io::Error::other)?;
+                timeout(WS_SEND_TIMEOUT, sender.send(message))
+                    .await
+                    .map_err(|_| io::Error::other("ACP WebSocket send timed out"))?
+                    .map_err(io::Error::other)?;
             }
             Ok::<(), io::Error>(())
         };

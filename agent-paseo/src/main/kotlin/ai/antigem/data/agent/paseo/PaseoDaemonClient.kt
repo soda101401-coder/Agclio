@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -28,7 +29,13 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         prefs.edit().putString("client_id", it).apply()
     }
     private val http: OkHttpClient by lazy {
-        SharedHttpClient.root.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+        SharedHttpClient.root.newBuilder()
+            .dispatcher(Dispatcher())
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .pingInterval(30, TimeUnit.SECONDS)
+            .build()
     }
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
     private val usageReports = ConcurrentHashMap<String, MutableList<JSONObject>>()
@@ -75,6 +82,7 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
             val redacted = connection.secret?.takeIf(String::isNotBlank)?.let { raw.replace(it, "[redacted]") } ?: raw
             return redacted.filterNot { it.isISOControl() }.take(512)
         }
+        var authRejected = false
         val request = Request.Builder().url(connection.endpoint).build()
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -107,9 +115,15 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
                     "hello.rejected" -> {
                         isConnected = false
                         val reason = diagnostic(root.optString("reason"))
+                        val lower = reason.lowercase()
+                        val isAuthError = "credential" in lower || "auth" in lower || "password" in lower || "token" in lower
+                        if (isAuthError) {
+                            authRejected = true
+                            if (configuredConnection === connection) configuredConnection = connection.copy(secret = null)
+                        }
                         val detail = when {
-                            "protocol" in reason.lowercase() || "version" in reason.lowercase() -> "Paseo 协议版本不兼容：$reason"
-                            "credential" in reason.lowercase() || "auth" in reason.lowercase() || "password" in reason.lowercase() -> "Paseo 本机凭据无效或 Daemon 已重启，请重新获取凭据（${reason.ifBlank { "auth rejected" }}）"
+                            "protocol" in lower || "version" in lower -> "Paseo 协议版本不兼容：$reason"
+                            isAuthError -> "Paseo 本机凭据无效或 Daemon 已重启，请重新获取凭据（${reason.ifBlank { "auth rejected" }}）"
                             else -> "Paseo 握手被拒绝：${reason.ifBlank { "未知原因" }}"
                         }
                         lastError = detail
@@ -176,7 +190,9 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
                     else -> "Paseo WebSocket 连接失败（HTTP ${httpCode ?: "无响应"}）：$cause"
                 }
                 hello.complete(false)
-                if (configuredConnection === connection) configuredConnection = connection.copy(secret = null)
+                if ((httpCode == 401 || httpCode == 403 || authRejected) && configuredConnection === connection) {
+                    configuredConnection = connection.copy(secret = null)
+                }
                 failPending(t)
                 onDisconnected?.invoke(lastError!!)
             }
@@ -188,7 +204,9 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
                 val detail = diagnostic(reason).ifBlank { "Paseo 连接已关闭" }
                 lastError = lastError?.let { "$it（WebSocket close=$code）" } ?: "$detail（WebSocket close=$code）"
                 hello.complete(false)
-                if (configuredConnection === connection) configuredConnection = connection.copy(secret = null)
+                if (authRejected && configuredConnection === connection) {
+                    configuredConnection = connection.copy(secret = null)
+                }
                 failPending(IllegalStateException(lastError!!))
                 onDisconnected?.invoke(lastError!!)
             }
@@ -431,7 +449,6 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         socket = null
         isConnected = false
         oldSocket?.close(1000, "Agclio closed")
-        http.dispatcher.cancelAll()
         failPending(IllegalStateException("Paseo client closed"))
     }
 

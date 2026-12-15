@@ -4,6 +4,9 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{self, Child, Command};
 use std::time::{Duration, Instant};
 
+const REAP_DEADLINE: Duration = Duration::from_secs(10);
+const KILL_ESCALATION_DELAY: Duration = Duration::from_secs(3);
+
 pub struct SupervisedChild {
     child: Child,
     pid: libc::pid_t,
@@ -116,7 +119,7 @@ impl SupervisedChild {
                 return Err(error);
             }
         }
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + REAP_DEADLINE;
         let mut attempt: u32 = 0;
         let status = loop {
             if let Some(status) = self.child.try_wait()? {
@@ -172,13 +175,19 @@ pub fn supervise_owned(
         unsafe { libc::_exit(status) };
     }
     let mut worker_fd = open_pidfd(worker);
-    let mut forwarded = false;
+    let mut forwarded_at: Option<Instant> = None;
+    let mut escalated = false;
     let mut status = 0;
     loop {
-        if !forwarded && crate::stopped(app_parent) {
+        if forwarded_at.is_none() && crate::stopped(app_parent) {
             // A live child or zombie pins this identity until our waitpid.
             unsafe { libc::kill(worker, libc::SIGTERM) };
-            forwarded = true;
+            forwarded_at = Some(Instant::now());
+        } else if !escalated
+            && forwarded_at.is_some_and(|at| at.elapsed() >= KILL_ESCALATION_DELAY)
+        {
+            unsafe { libc::kill(worker, libc::SIGKILL) };
+            escalated = true;
         }
         let result = unsafe { libc::waitpid(worker, &mut status, libc::WNOHANG) };
         if result == worker {
@@ -196,7 +205,7 @@ pub fn supervise_owned(
             wait_exit_hint(None)?;
         }
     }
-    reap_descendants(-1, Instant::now() + Duration::from_secs(1))?;
+    reap_descendants(-1, Instant::now() + REAP_DEADLINE)?;
     Ok(if libc::WIFEXITED(status) {
         libc::WEXITSTATUS(status)
     } else {

@@ -201,12 +201,46 @@ object ProjectCheckpoints {
 
     private val baseUrl get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/checkpoints"
     private val client: OkHttpClient get() = BridgeHttpClient.client
-    private val slowClient: OkHttpClient by lazy {
-        BridgeHttpClient.client.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
-    }
-    private val turnClient: OkHttpClient by lazy {
-        BridgeHttpClient.client.newBuilder().readTimeout(TURN_DEADLINE_MS + 2_000, TimeUnit.MILLISECONDS).build()
-    }
+    private var cachedSlowBase: OkHttpClient? = null
+    private var cachedSlowClient: OkHttpClient? = null
+    private val slowClient: OkHttpClient
+        get() {
+            val base = BridgeHttpClient.client
+            return synchronized(this) {
+                val recheck = cachedSlowClient
+                if (recheck != null && cachedSlowBase === base) return@synchronized recheck
+                base.newBuilder().apply {
+                    if (!AuthPreferences.isRemoteEndpoint()) {
+                        connectionPool(ai.antigem.data.local.SharedHttpClient.loopbackConnectionPool)
+                    }
+                    retryOnConnectionFailure(false)
+                    readTimeout(120, TimeUnit.SECONDS)
+                }.build().also {
+                    cachedSlowBase = base
+                    cachedSlowClient = it
+                }
+            }
+        }
+    private var cachedTurnBase: OkHttpClient? = null
+    private var cachedTurnClient: OkHttpClient? = null
+    private val turnClient: OkHttpClient
+        get() {
+            val base = BridgeHttpClient.client
+            return synchronized(this) {
+                val recheck = cachedTurnClient
+                if (recheck != null && cachedTurnBase === base) return@synchronized recheck
+                base.newBuilder().apply {
+                    if (!AuthPreferences.isRemoteEndpoint()) {
+                        connectionPool(ai.antigem.data.local.SharedHttpClient.loopbackConnectionPool)
+                    }
+                    retryOnConnectionFailure(false)
+                    readTimeout(TURN_DEADLINE_MS + 2_000, TimeUnit.MILLISECONDS)
+                }.build().also {
+                    cachedTurnBase = base
+                    cachedTurnClient = it
+                }
+            }
+        }
 
     private suspend fun call(request: Request, http: OkHttpClient = client): Result<JsonObject> = withContext(Dispatchers.IO) {
         runCatching {
@@ -228,7 +262,7 @@ object ProjectCheckpoints {
         }.onFailure { if (it is CancellationException) throw it }
     }
 
-    @Volatile private var cachedScope: String? = null
+    private var cachedScope: String? = null
 
     @Synchronized
     private fun scope(): String {

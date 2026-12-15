@@ -100,22 +100,39 @@ object GitApiClient {
         get() = AuthPreferences.currentBridgeHttpUrl
         set(value) { AuthPreferences.currentBridgeHttpUrl = value }
 
-    private val client: OkHttpClient by lazy {
-        ai.antigem.data.remote.BridgeHttpClient.client.newBuilder().apply {
-            interceptors().add(0, okhttp3.Interceptor { chain ->
-                val tagged = chain.request().newBuilder()
-                    .tag(ai.antigem.data.local.RustPublicServices.GitRequest::class.java,
-                        ai.antigem.data.local.RustPublicServices.GitRequest).build()
-                if (ai.antigem.data.local.RustPublicServices.active()) {
-                    val seconds = if (tagged.url.encodedPath in setOf("/api/git/push", "/api/git/pull")) 620 else 110
-                    chain.withReadTimeout(seconds, TimeUnit.SECONDS).proceed(tagged)
-                } else chain.proceed(tagged)
-            })
-        }.retryOnConnectionFailure(false).build()
-    }
+    private var cachedClientBase: OkHttpClient? = null
+    private var cachedClient: OkHttpClient? = null
+    private val client: OkHttpClient
+        get() {
+            val base = ai.antigem.data.remote.BridgeHttpClient.client
+            return synchronized(this) {
+                val recheck = cachedClient
+                if (recheck != null && cachedClientBase === base) return@synchronized recheck
+                base.newBuilder().apply {
+                    if (!AuthPreferences.isRemoteEndpoint()) {
+                        connectionPool(SharedHttpClient.loopbackConnectionPool)
+                    }
+                    retryOnConnectionFailure(false)
+                    interceptors().add(0, okhttp3.Interceptor { chain ->
+                        val tagged = chain.request().newBuilder()
+                            .tag(ai.antigem.data.local.RustPublicServices.GitRequest::class.java,
+                                ai.antigem.data.local.RustPublicServices.GitRequest).build()
+                        if (ai.antigem.data.local.RustPublicServices.active()) {
+                            val seconds = if (tagged.url.encodedPath in setOf("/api/git/push", "/api/git/pull")) 620 else 110
+                            chain.withReadTimeout(seconds, TimeUnit.SECONDS).proceed(tagged)
+                        } else chain.proceed(tagged)
+                    })
+                }.build().also {
+                    cachedClientBase = base
+                    cachedClient = it
+                }
+            }
+        }
 
     private val liveClient: OkHttpClient by lazy {
-        SharedHttpClient.root.newBuilder().connectTimeout(15, TimeUnit.SECONDS)
+        SharedHttpClient.root.newBuilder()
+            .connectionPool(SharedHttpClient.loopbackConnectionPool)
+            .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(620, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
             .addInterceptor { chain ->

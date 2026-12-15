@@ -64,21 +64,26 @@ data class AgyHubStatus(
 )
 
 class AgyBridgeService(
-    val client: OkHttpClient = BridgeHttpClient.agentClient
+    client: OkHttpClient? = null
 ) {
+    private val overrideClient = client
+    val client: OkHttpClient
+        get() = overrideClient ?: BridgeHttpClient.agentClient
+
     companion object {
         const val TAG = "AgyBridgeService"
         val instance by lazy { AgyBridgeService() }
     }
 
-    // Fast-failing client for health/status checks: 500ms on this phone, a network-grade budget for a remote server
-    // (a TLS handshake over mobile data cannot finish in 500ms and would make a healthy server look offline).
-    // Local and remote variants share one connection pool and switch dynamically with the active endpoint.
+    // Fast-failing client for health/status checks with Doze-tolerant loopback timeouts
+    // and a network-grade budget for remote servers.
     private val localFastClientDelegate = lazy {
         SharedHttpClient.root.newBuilder()
-            .connectTimeout(500, TimeUnit.MILLISECONDS)
-            .readTimeout(1000, TimeUnit.MILLISECONDS)
-            .writeTimeout(1000, TimeUnit.MILLISECONDS)
+            .connectionPool(SharedHttpClient.loopbackConnectionPool)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(8, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .addInterceptor { chain ->
                 val b = chain.request().newBuilder()
@@ -92,23 +97,28 @@ class AgyBridgeService(
 
     private val remoteFastClient: OkHttpClient by lazy {
         localFastClient.newBuilder()
-            .connectTimeout(8000, TimeUnit.MILLISECONDS)
-            .readTimeout(10000, TimeUnit.MILLISECONDS)
-            .writeTimeout(10000, TimeUnit.MILLISECONDS)
+            .connectionPool(SharedHttpClient.root.connectionPool)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
             .build()
     }
 
     val fastClient: OkHttpClient
         get() = if (AuthPreferences.isRemoteEndpoint()) remoteFastClient else localFastClient
 
-    // Dedicated WebSocket client for live bridge monitoring with 1s local / 10s remote connect timeout
-    // and a 15s heartbeat ping (loopback process exits deliver immediate TCP FIN/RST without 1s wakeups).
+    // Dedicated WebSocket client for live bridge monitoring with Doze-tolerant connect/write
+    // budgets and a 30s heartbeat ping.
     private val localWsClientDelegate = lazy {
         SharedHttpClient.root.newBuilder()
-            .connectTimeout(1000, TimeUnit.MILLISECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS)
-            .writeTimeout(3, TimeUnit.SECONDS)
-            .pingInterval(15, TimeUnit.SECONDS)
+            .connectionPool(SharedHttpClient.loopbackConnectionPool)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
+            .pingInterval(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .addInterceptor { chain ->
                 val b = chain.request().newBuilder()
@@ -122,8 +132,13 @@ class AgyBridgeService(
 
     private val remoteWsClient: OkHttpClient by lazy {
         localWsClient.newBuilder()
-            .connectTimeout(10000, TimeUnit.MILLISECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
+            .connectionPool(SharedHttpClient.root.connectionPool)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
+            .pingInterval(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
             .build()
     }
 
@@ -144,6 +159,8 @@ class AgyBridgeService(
     /** Drops idle keep-alive sockets after Android backgrounding or network switches. */
     fun evictIdleConnections() {
         BridgeHttpClient.evictIdleConnections()
+        SharedHttpClient.loopbackConnectionPool.evictAll()
+        ai.antigem.data.remote.services.evictAllAgyHubPools()
         client.connectionPool.evictAll()
         if (localFastClientDelegate.isInitialized()) {
             localFastClientDelegate.value.connectionPool.evictAll()

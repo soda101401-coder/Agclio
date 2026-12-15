@@ -88,19 +88,36 @@ object FileExplorerApi {
     private val OCTET = "application/octet-stream".toMediaType()
 
     private val base: String get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-    private val client: OkHttpClient by lazy {
-        ai.antigem.data.daemon.IdeApiClient.okHttpClient.newBuilder().apply {
-            interceptors().add(0, okhttp3.Interceptor { chain ->
-                chain.proceed(chain.request().newBuilder().tag(
-                    ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
-                    ai.antigem.data.local.RustPublicServices.ExplorerRequest).build())
-            })
-        }.build()
-    }
+    private var cachedClientBase: OkHttpClient? = null
+    private var cachedClient: OkHttpClient? = null
+    private val client: OkHttpClient
+        get() {
+            val baseClient = ai.antigem.data.daemon.IdeApiClient.okHttpClient
+            return synchronized(this) {
+                val recheck = cachedClient
+                if (recheck != null && cachedClientBase === baseClient) return@synchronized recheck
+                baseClient.newBuilder().apply {
+                    if (!AuthPreferences.isRemoteEndpoint()) {
+                        connectionPool(SharedHttpClient.loopbackConnectionPool)
+                    }
+                    retryOnConnectionFailure(false)
+                    interceptors().add(0, okhttp3.Interceptor { chain ->
+                        chain.proceed(chain.request().newBuilder().tag(
+                            ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
+                            ai.antigem.data.local.RustPublicServices.ExplorerRequest).build())
+                    })
+                }.build().also {
+                    cachedClientBase = baseClient
+                    cachedClient = it
+                }
+            }
+        }
 
-    /** For big uploads / downloads: auth header only, nothing that reads bodies into memory. */
-    val transferClient: OkHttpClient by lazy {
+    private fun buildTransferClient(local: Boolean): OkHttpClient =
         SharedHttpClient.root.newBuilder()
+            .apply {
+                if (local) connectionPool(SharedHttpClient.loopbackConnectionPool)
+            }
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.MINUTES)
             .writeTimeout(10, TimeUnit.MINUTES)
@@ -124,7 +141,13 @@ object FileExplorerApi {
                 chain.proceed(b.build())
             }
             .build()
-    }
+
+    private val localTransferClient: OkHttpClient by lazy { buildTransferClient(local = true) }
+    private val remoteTransferClient: OkHttpClient by lazy { buildTransferClient(local = false) }
+
+    /** For big uploads / downloads: auth header only, nothing that reads bodies into memory. */
+    val transferClient: OkHttpClient
+        get() = if (AuthPreferences.isRemoteEndpoint()) remoteTransferClient else localTransferClient
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 

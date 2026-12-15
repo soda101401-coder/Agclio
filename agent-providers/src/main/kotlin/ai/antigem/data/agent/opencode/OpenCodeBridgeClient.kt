@@ -576,7 +576,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             delay(backoff)
             backoff = (backoff * 2).coerceAtMost(15_000L)
         }
-    }.flowOn(Dispatchers.IO).buffer(0)
+    }.flowOn(Dispatchers.IO).buffer(512)
 
     // ---- bridge endpoints
 

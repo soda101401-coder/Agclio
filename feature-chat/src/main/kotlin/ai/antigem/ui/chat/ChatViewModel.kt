@@ -427,18 +427,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun Flow<List<Conversation>>.hasRunningChat(): Flow<Boolean> =
         map { conversations -> conversations.any { it.isRunning } }.distinctUntilChanged()
 
+    val hasAnyPendingApproval: StateFlow<Boolean> = combine(
+        agyBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
+        claudeBackend.pendingPermissions.map { it.isNotEmpty() }.distinctUntilChanged(),
+        openCodeBackend.pendingPermissions.map { it.isNotEmpty() }.distinctUntilChanged(),
+        openCodeBackend.pendingForms.map { it.isNotEmpty() }.distinctUntilChanged(),
+        openCodeBackend.childInteractions.map { list -> list.any { it.needsApproval || it.needsInput } }.distinctUntilChanged(),
+        codexBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
+        paseoBackend.permissions.map { it.isNotEmpty() }.distinctUntilChanged(),
+        acpBackend.sessions.map { sessions ->
+            sessions.values.any { it.approvals.isNotEmpty() || it.elicitations.isNotEmpty() }
+        }.distinctUntilChanged(),
+    ) { pending ->
+        pending.any { it }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val isAnyGenerationOrTaskActive: StateFlow<Boolean> = combine(
         agyBackend.isAnyGenerationOrTaskActive,
         claudeBackend.isCurrentChatActivelyRunning,
         openCodeBackend.isCurrentChatActivelyRunning,
         codexBackend.isCurrentChatActivelyRunning,
         dshBackend.isStreaming,
+        paseoBackend.isStreaming,
         dshBackend.conversations.hasRunningChat(),
         claudeBackend.conversations.hasRunningChat(),
         openCodeBackend.conversations.hasRunningChat(),
         codexBackend.conversations.hasRunningChat(),
         paseoBackend.conversations.hasRunningChat(),
         acpConversationSummaries.hasRunningChat(),
+        acpBackend.sessions.map { sessions -> sessions.values.any { it.busy || it.generating } }.distinctUntilChanged(),
     ) { active ->
         active.any { it }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -452,6 +469,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isCurrentChatBackgroundActive = routed({ if (it.kind == AgentKind.AGY) agyBackend.isCurrentChatBackgroundActive else flowOf(false) }, acpFallback = false, started = SharingStarted.WhileSubscribed(5_000))
     fun terminateInstance(conversationId: String) = terminateInstanceImpl(conversationId)
     fun retryConnections() = retryConnectionsImpl()
+    @Volatile internal var isAppInBackground: Boolean = false
+    @Volatile internal var networkInterruptedWhileBackgrounded: Boolean = false
+    fun onAppBackgrounded() = onAppBackgroundedImpl()
+    fun onAppReturnedFromBackground(awayMs: Long) = onAppReturnedFromBackgroundImpl(awayMs)
     fun onAppForegrounded() = onAppForegroundedImpl()
     fun canChangeWorkingDirectory(conversation: Conversation?): Boolean = canChangeWorkingDirectoryImpl(conversation)
     fun changeWorkingDirectory(conversationId: String, path: String): String? = changeWorkingDirectoryImpl(conversationId, path)
@@ -716,14 +737,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     internal val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            if (isAppInBackground && !_isNetworkConnectedState.value) {
+                networkInterruptedWhileBackgrounded = true
+            }
             _isNetworkConnectedState.value = true
         }
         override fun onLost(network: Network) {
+            if (isAppInBackground) {
+                networkInterruptedWhileBackgrounded = true
+            }
             _isNetworkConnectedState.value = isNetworkConnected()
         }
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
             val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (isAppInBackground && !hasInternet) {
+                networkInterruptedWhileBackgrounded = true
+            }
             _isNetworkConnectedState.value = hasInternet
         }
     }
@@ -777,6 +807,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun openFileInIdeDirectly(context: Context, uri: Uri) = openFileInIdeDirectlyImpl(context, uri)
     override fun onCleared() {
         super.onCleared()
+        ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork(false)
+        ai.antigem.data.local.RuntimeBindingInventory.setPendingApprovalsActive(false)
         try {
             val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.unregisterNetworkCallback(networkCallback)

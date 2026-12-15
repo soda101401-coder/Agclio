@@ -30,6 +30,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import ai.antigem.MainActivity
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalTerminalManager
+import ai.antigem.data.local.RuntimeBindingInventory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,9 +52,15 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var manualWakeLockRequested: Boolean = false
+    private var autoWakeSuppressed = false
+    private var activeAgentWork: Boolean = false
     private var currentSessionCount: Int = 0
     /** Run panel / IDE commands still running (they keep this service, and so the app, alive). */
     private var currentRunCount: Int = 0
+
+    private val shouldHoldWakeLock: Boolean
+        get() = manualWakeLockRequested || (activeAgentWork && !autoWakeSuppressed)
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -61,10 +68,16 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         private const val TAG = "AgclioService"
         private const val CHANNEL_ID = "antigem_termux_service_channel"
         private const val NOTIFICATION_ID = 1337
+        private const val WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
+        private const val WAKE_LOCK_RENEW_INTERVAL_MS = 45L * 60L * 1000L
 
         const val ACTION_WAKE_LOCK = "ai.antigem.service_wake_lock"
         const val ACTION_WAKE_UNLOCK = "ai.antigem.service_wake_unlock"
         const val ACTION_STOP_SERVICE = "ai.antigem.service_stop"
+
+        @Volatile
+        private var _isRunning: Boolean = false
+        val isRunning: Boolean get() = _isRunning
 
         fun start(context: Context) {
             val intent = Intent(context, AgclioService::class.java)
@@ -94,11 +107,16 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     override fun onCreate() {
         super.onCreate()
+        _isRunning = true
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
+        activeAgentWork = RuntimeBindingInventory.activeAgentWork.value
+        if (shouldHoldWakeLock) {
+            acquireWakeLocksInternal(userInitiated = false)
+        }
         runStartForeground()
         observeTerminalSessions()
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
@@ -132,8 +150,11 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        _isRunning = false
         serviceScope.cancel()
-        actionReleaseWakeLock()
+        manualWakeLockRequested = false
+        activeAgentWork = false
+        releaseWakeLocksInternal(showToast = false)
 
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
@@ -153,13 +174,21 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
             combine(
                 activeSessions,
-                ai.antigem.data.run.RunManager.runs
-            ) { sessions, runs ->
-                sessions to runs.count { it.status == ai.antigem.data.run.RunStatus.RUNNING }
-            }.collect { (sessions, running) ->
-                if (currentSessionCount == sessions && currentRunCount == running) return@collect
+                ai.antigem.data.run.RunManager.runs,
+                RuntimeBindingInventory.activeAgentWork
+            ) { sessions, runs, agentActive ->
+                Triple(sessions, runs.count { it.status == ai.antigem.data.run.RunStatus.RUNNING }, agentActive)
+            }.collect { (sessions, running, agentActive) ->
+                val workChanged = activeAgentWork != agentActive
+                val countsChanged = currentSessionCount != sessions || currentRunCount != running
+                if (!workChanged && !countsChanged) return@collect
                 currentSessionCount = sessions
                 currentRunCount = running
+                if (!agentActive) autoWakeSuppressed = false
+                activeAgentWork = agentActive
+                if (workChanged) {
+                    syncWakeLockState(userInitiated = false)
+                }
                 updateNotification()
             }
         }
@@ -237,53 +266,106 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private val wakeLockHandler = Handler(Looper.getMainLooper())
-    private val wakeLockExpiryRunnable = Runnable {
-        Log.d(TAG, "1-hour WakeLock timeout reached; releasing WifiLock and updating notification")
-        actionReleaseWakeLock()
+    private val wakeLockRenewalRunnable = object : Runnable {
+        @SuppressLint("WakelockTimeout")
+        override fun run() {
+            if (!shouldHoldWakeLock) {
+                Log.d(TAG, "WakeLock no longer needed at renewal checkpoint; releasing locks")
+                releaseWakeLocksInternal(showToast = false)
+                updateNotification()
+                return
+            }
+            try {
+                val existing = wakeLock
+                if (existing != null) {
+                    existing.acquire(WAKE_LOCK_TIMEOUT_MS)
+                } else {
+                    acquireWakeLocksInternal(userInitiated = false)
+                    return
+                }
+                if (wifiLock?.isHeld != true) {
+                    acquireWifiLockInternal()
+                }
+                Log.d(TAG, "Renewed partial WakeLock (activeAgentWork=$activeAgentWork, manual=$manualWakeLockRequested)")
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to renew WakeLock: ${e.message}")
+            }
+            wakeLockHandler.removeCallbacks(this)
+            wakeLockHandler.postDelayed(this, WAKE_LOCK_RENEW_INTERVAL_MS)
+        }
     }
 
-    @SuppressLint("WakelockTimeout")
-    private fun actionAcquireWakeLock() {
-        if (wakeLock?.isHeld == true) {
-            Log.d(TAG, "Ignoring acquiring WakeLocks since they are already held")
-            return
+    private fun syncWakeLockState(userInitiated: Boolean) {
+        if (shouldHoldWakeLock) {
+            acquireWakeLocksInternal(userInitiated = userInitiated)
+        } else {
+            releaseWakeLocksInternal(showToast = userInitiated)
         }
-        val timeoutMs = 60L * 60L * 1000L
+    }
 
+    private fun acquireWifiLockInternal() {
+        if (wifiLock?.isHeld == true) return
         try {
-            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "termux:service-wakelock").apply {
-                setReferenceCounted(false)
-                acquire(timeoutMs) // 1-hour maximum timeout
+            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
             }
-            Log.d(TAG, "Acquired partial WakeLock (1-hour timeout)")
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to acquire WakeLock: ${e.message}")
-        }
-
-        try {
-            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            wifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "termux").apply {
+            wifiLock = wifiManager.createWifiLock(mode, "agclio:service-wifilock").apply {
                 setReferenceCounted(false)
                 acquire()
             }
-            Log.d(TAG, "Acquired low-latency WifiLock (synced with 1-hour timeout)")
+            Log.d(TAG, "Acquired WifiLock (mode=$mode)")
         } catch (e: Exception) {
             Log.w(TAG, "Failed to acquire WifiLock: ${e.message}")
         }
+    }
 
-        wakeLockHandler.removeCallbacks(wakeLockExpiryRunnable)
-        wakeLockHandler.postDelayed(wakeLockExpiryRunnable, timeoutMs)
+    @SuppressLint("WakelockTimeout")
+    private fun acquireWakeLocksInternal(userInitiated: Boolean) {
+        val alreadyHeld = wakeLock?.isHeld == true
+        if (!alreadyHeld) {
+            try {
+                val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                if (powerManager != null) {
+                    wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "agclio:service-wakelock").apply {
+                        setReferenceCounted(false)
+                        acquire(WAKE_LOCK_TIMEOUT_MS)
+                    }
+                    Log.d(TAG, "Acquired partial WakeLock (activeAgentWork=$activeAgentWork, manual=$manualWakeLockRequested)")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to acquire WakeLock: ${e.message}")
+            }
+        } else {
+            // Refresh the safety timeout when transitioning between manual and automatic ownership.
+            try {
+                wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to refresh WakeLock timeout: ${e.message}")
+            }
+        }
 
-        requestDisableBatteryOptimizations(this)
-        updateNotification()
-        wakeLockHandler.post {
-            Toast.makeText(this@AgclioService, R.string.notification_wake_lock_activated, Toast.LENGTH_SHORT).show()
+        acquireWifiLockInternal()
+
+        wakeLockHandler.removeCallbacks(wakeLockRenewalRunnable)
+        wakeLockHandler.postDelayed(wakeLockRenewalRunnable, WAKE_LOCK_RENEW_INTERVAL_MS)
+
+        if (userInitiated) {
+            requestDisableBatteryOptimizations(this)
+            updateNotification()
+            if (!alreadyHeld) {
+                wakeLockHandler.post {
+                    Toast.makeText(this@AgclioService, R.string.notification_wake_lock_activated, Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
-    private fun actionReleaseWakeLock() {
-        wakeLockHandler.removeCallbacks(wakeLockExpiryRunnable)
+    private fun releaseWakeLocksInternal(showToast: Boolean) {
+        wakeLockHandler.removeCallbacks(wakeLockRenewalRunnable)
         if (wakeLock == null && wifiLock == null) {
             Log.d(TAG, "Ignoring releasing WakeLocks since none are already held")
             return
@@ -307,16 +389,35 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             Log.w(TAG, "Error releasing WifiLock: ${e.message}")
         }
 
-        updateNotification()
         Log.d(TAG, "WakeLocks released successfully")
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(this@AgclioService, R.string.notification_wake_lock_released, Toast.LENGTH_SHORT).show()
+        if (showToast) {
+            updateNotification()
+            wakeLockHandler.post {
+                Toast.makeText(this@AgclioService, R.string.notification_wake_lock_released, Toast.LENGTH_SHORT).show()
+            }
         }
+    }
+
+    private fun actionAcquireWakeLock() {
+        autoWakeSuppressed = false
+        manualWakeLockRequested = true
+        syncWakeLockState(userInitiated = true)
+    }
+
+    private fun actionReleaseWakeLock() {
+        // Respect explicit release until this batch of active work has finished.
+        autoWakeSuppressed = activeAgentWork
+        manualWakeLockRequested = false
+        syncWakeLockState(userInitiated = true)
+        updateNotification()
     }
 
     private fun actionStopService() {
         Log.d(TAG, "actionStopService: Force-killing all background processes and stopping service")
-        actionReleaseWakeLock()
+        _isRunning = false
+        manualWakeLockRequested = false
+        activeAgentWork = false
+        releaseWakeLocksInternal(showToast = false)
         // Existing Termux/UI exit controls only the old process-owned work.
         // Service-owned commands have their own explicit stop actions.
         try {

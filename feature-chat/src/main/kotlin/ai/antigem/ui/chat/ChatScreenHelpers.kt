@@ -662,8 +662,23 @@ internal fun ChatScreenGlobalEffects(
         }
     }
     DisposableEffect(lifecycleOwner) {
+        var lastBackgroundedAtMs = 0L
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.onAppForegrounded()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    lastBackgroundedAtMs = android.os.SystemClock.elapsedRealtime()
+                    viewModel.onAppBackgrounded()
+                }
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    val backgroundedAt = lastBackgroundedAtMs
+                    if (backgroundedAt > 0L) {
+                        lastBackgroundedAtMs = 0L
+                        val awayMs = android.os.SystemClock.elapsedRealtime() - backgroundedAt
+                        viewModel.onAppReturnedFromBackground(awayMs)
+                    }
+                }
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

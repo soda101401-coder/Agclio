@@ -259,7 +259,7 @@ internal fun AgyChatBackend.startImpl() {
         while (currentCoroutineContext().isActive) {
             if (!ai.antigem.data.local.LocalServerManager.ownsAgyHub()) checkBridgeHealth()
             if (agyBridgeService.hubStatus.value.status != "starting") {
-                if (_isServerOnline.value == true && syncJob?.isActive != true) {
+                if ((_isServerOnline.value == true || agyBridgeService.hubStatus.value.status == "online") && syncJob?.isActive != true) {
                     android.util.Log.d("ChatViewModel", "Periodic check: reconnecting hub streams...")
                     syncAgyConversations(force = false)
                 }
@@ -386,13 +386,17 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
     syncJob?.cancel()
     syncJob = backendScope.launch {
         _isConversationsLoading.value = true
+        var eofBackoffMs = 1_000L
+        var errorBackoffMs = 2_000L
         while (currentCoroutineContext().isActive) {
             try {
                 val hubUrl = AuthPreferences.currentHubUrl
                 val origin = queueOrigin()
                 val runtime = hubRuntimeId()
                 var lastProjectPaths: Set<String>? = null
+                val streamStartedAt = android.os.SystemClock.elapsedRealtime()
                 agyHubClient.subscribeToSummaries(hubUrl).collect { update ->
+                    errorBackoffMs = 2_000L
                     if (queueOrigin() != origin) return@collect
                     val activeId = _currentConversation.value?.id
                     // the cloud chats' list (syncCloudConversations) writes the same list: one at a time
@@ -476,13 +480,19 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                         checkAgyAuthStatus(userInitiated = false)
                     }
                 }
+                // Clean stream EOF: back off before re-subscribing instead of tight-looping.
+                if (android.os.SystemClock.elapsedRealtime() - streamStartedAt >= 5_000L) {
+                    eofBackoffMs = 1_000L
+                }
+                delay(eofBackoffMs)
+                eofBackoffMs = (eofBackoffMs * 2).coerceAtMost(15_000L)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) {
                     break
                 }
                 android.util.Log.e("ChatViewModel", "subscribeToSummaries failed: ${e.message}")
                 _isServerOnline.value = false
-                clearHubRunningState()
+                // Do not clobber active turn running state on transient sync errors.
                 val rawErr = e.message ?: "Connection failed"
                 val helpfulMsg = if (rawErr.contains("Connect", ignoreCase = true) || rawErr.contains("Failed to connect", ignoreCase = true)) {
                     "Cannot connect to Antigravity Hub (${AuthPreferences.currentHubUrl}). Make sure 'agy --hub' is running."
@@ -498,7 +508,8 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                 } else {
                     _isConversationsLoading.value = false
                 }
-                delay(20_000) // Auto-retry conversation sync every 20 seconds while offline
+                delay(errorBackoffMs)
+                errorBackoffMs = (errorBackoffMs * 2).coerceAtMost(20_000L)
             }
         }
     }

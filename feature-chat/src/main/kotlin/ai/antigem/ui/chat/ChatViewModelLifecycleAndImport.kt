@@ -143,7 +143,24 @@ internal fun ChatViewModel.retryConnectionsImpl() {
     }
 }
 
-internal fun ChatViewModel.onAppForegroundedImpl() {
+private const val FOREGROUND_RECONCILE_MIN_AWAY_MS = 3_000L
+
+internal fun ChatViewModel.onAppBackgroundedImpl() {
+    isAppInBackground = true
+    if (!isNetworkConnectedState.value) {
+        networkInterruptedWhileBackgrounded = true
+    }
+}
+
+internal fun ChatViewModel.onAppReturnedFromBackgroundImpl(awayMs: Long) {
+    isAppInBackground = false
+    val networkInterrupted = networkInterruptedWhileBackgrounded || !isNetworkConnectedState.value
+    networkInterruptedWhileBackgrounded = false
+    if (awayMs < FOREGROUND_RECONCILE_MIN_AWAY_MS && !networkInterrupted) return
+    onAppForegroundedImpl(forceReconnect = networkInterrupted)
+}
+
+internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false) {
     if (isAgyEnabled) agyBackend.onAppForegrounded()
     paseoBackend.refreshIfInUse()
     if (isClaudeEnabled) {
@@ -154,8 +171,18 @@ internal fun ChatViewModel.onAppForegroundedImpl() {
         else if (System.currentTimeMillis() - claudeAccount.usageUpdatedAt.value > 30 * 60_000L)
             claudeAccount.refreshUsage(force = true, recheckSignIn = true)
     }
-    if (isOpenCodeEnabled) openCodeBackend.onAppForegrounded()
-    if (isCodexEnabled) codexBackend.onAppForegrounded()
+    if (isOpenCodeEnabled) {
+        val openCodeHealthyLiveStream = !forceReconnect &&
+            openCodeBackend.state.value == ai.antigem.data.agent.opencode.OpenCodeState.READY &&
+            (openCodeBackend.isCurrentChatActivelyRunning.value || openCodeBackend.conversations.value.any { it.isRunning })
+        if (!openCodeHealthyLiveStream) openCodeBackend.onAppForegrounded()
+    }
+    if (isCodexEnabled) {
+        val codexHealthyLiveStream = !forceReconnect &&
+            codexBackend.state.value == ai.antigem.data.agent.codex.CodexState.READY &&
+            (codexBackend.isCurrentChatActivelyRunning.value || codexBackend.conversations.value.any { it.isRunning })
+        if (!codexHealthyLiveStream) codexBackend.onAppForegrounded()
+    }
     if (isDshEnabled) dshBackend.onAppForegrounded()
     store.currentConversation.value?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }
         ?.id?.let(acpBackend::ensureConnected)
@@ -396,32 +423,52 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
             }
         }
     }
-    // Lightweight single-active-window process pool: retire idle, non-focused local Agent daemons
-    // after an idle grace window (3 min) or immediately on Android memory-trim pressure.
+    // Keep process-wide agent activity and pending-approval flags synchronized for AgclioService
+    // wake locks and onTrimMemory eviction protection even while the chat UI is off-screen.
     viewModelScope.launch {
+        isAnyGenerationOrTaskActive.collect { active ->
+            ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork(active)
+        }
+    }
+    viewModelScope.launch {
+        hasAnyPendingApproval.collect { pending ->
+            ai.antigem.data.local.RuntimeBindingInventory.setPendingApprovalsActive(pending)
+        }
+    }
+    // Lightweight single-active-window process pool: retire idle, non-focused local Agent daemons
+    // after an idle grace window (3 min) or on severe Android memory-trim pressure when genuinely idle.
+    viewModelScope.launch {
+        fun canEvictOpenCode(): Boolean =
+            backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.OPENCODE &&
+                openCodeBackend.conversations.value.none { it.isRunning } &&
+                !openCodeBackend.isCurrentChatActivelyRunning.value &&
+                openCodeBackend.pendingPermissions.value.isEmpty() &&
+                openCodeBackend.pendingForms.value.isEmpty() &&
+                openCodeBackend.childInteractions.value.none { it.needsApproval || it.needsInput } &&
+                !ai.antigem.data.local.RuntimeBindingInventory.hasActiveOpenCodePty() &&
+                acpBackend.sessions.value.values.none { session ->
+                    session.transcript.provider.id == "opencode" &&
+                        (session.busy || session.generating || session.approvals.isNotEmpty() || session.elicitations.isNotEmpty())
+                }
+
+        fun canEvictCodex(): Boolean =
+            backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.CODEX &&
+                codexBackend.conversations.value.none { it.isRunning } &&
+                !codexBackend.isCurrentChatActivelyRunning.value &&
+                codexBackend.pendingApprovals.value.isEmpty() &&
+                acpBackend.sessions.value.values.none { session ->
+                    session.transcript.provider.id == "codex" &&
+                        (session.busy || session.generating || session.approvals.isNotEmpty() || session.elicitations.isNotEmpty())
+                }
+
         suspend fun evictIdleBackgroundDaemons() {
             if (AuthPreferences.isRemoteEndpoint()) return
-            val activeAgent = backendRegistry.nativeAgentOf(store.currentConversation.value)
-            if (activeAgent != AgentKind.OPENCODE &&
-                openCodeBackend.conversations.value.none { it.isRunning } &&
-                !openCodeBackend.isCurrentChatActivelyRunning.value
-            ) {
-                ai.antigem.data.local.RustOpenCodeRuntime.stopIdle {
-                    backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.OPENCODE &&
-                        openCodeBackend.conversations.value.none { it.isRunning } &&
-                        !openCodeBackend.isCurrentChatActivelyRunning.value
-                }
+            if (canEvictOpenCode()) {
+                ai.antigem.data.local.RustOpenCodeRuntime.stopIdle { canEvictOpenCode() }
                 openCodeBackend.markInactiveIfIdle()
             }
-            if (activeAgent != AgentKind.CODEX &&
-                codexBackend.conversations.value.none { it.isRunning } &&
-                !codexBackend.isCurrentChatActivelyRunning.value
-            ) {
-                ai.antigem.data.local.RustCodexRuntime.stopIdle {
-                    backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.CODEX &&
-                        codexBackend.conversations.value.none { it.isRunning } &&
-                        !codexBackend.isCurrentChatActivelyRunning.value
-                }
+            if (canEvictCodex()) {
+                ai.antigem.data.local.RustCodexRuntime.stopIdle { canEvictCodex() }
                 codexBackend.markInactiveIfIdle()
             }
         }
@@ -438,8 +485,12 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
                 }
         }
         launch {
-            ai.antigem.data.local.LocalAgentLifecycleSignal.trimMemoryEvents.collect {
-                evictIdleBackgroundDaemons()
+            ai.antigem.data.local.LocalAgentLifecycleSignal.trimMemoryEvents.collect { level ->
+                val isSevere = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+                    level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                if (isSevere && !ai.antigem.data.local.RuntimeBindingInventory.isEvictionProtected()) {
+                    evictIdleBackgroundDaemons()
+                }
             }
         }
     }

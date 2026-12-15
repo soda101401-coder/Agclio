@@ -91,8 +91,23 @@ internal fun OpenCodeChatBackend.startImpl() {
                 foregroundReconnectRevision) { _, _, _, _, reconnectRev -> reconnectRev }.collect { reconnectRev ->
                 if (reconnectRev != handledReconnectRev) {
                     handledReconnectRev = reconnectRev
+                    // Keep healthy live SSE streams intact on foreground resume; only reconnect if disconnected or probe fails.
                     for (scope in jobs.keys.toList()) {
-                        jobs.remove(scope)?.cancel()
+                        val jobActive = jobs[scope]?.isActive == true
+                        val focusedHealthy = !ownsFocusedSession(scope) || connected
+                        val locationValid = try {
+                            client.verifyLocation(scope)
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                        val probeOk = jobActive && focusedHealthy && locationValid &&
+                            kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                                client.get("/session/active", scope).isSuccess
+                            } == true
+                        if (!probeOk) {
+                            jobs.remove(scope)?.cancel()
+                        }
                     }
                 }
                 val desired = client.activeLocations()

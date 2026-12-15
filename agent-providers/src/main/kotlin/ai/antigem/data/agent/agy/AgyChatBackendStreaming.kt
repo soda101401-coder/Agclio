@@ -106,7 +106,8 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
 
         Log.d("CHAT_OPEN_DEBUG", "🌊 [ChatViewModel.startPersistentStream] Starting loop for $conversationId on $hubUrl")
 
-        while (activeStreamConversationId == conversationId) {
+        var backoffMs = 1_000L
+        while (currentCoroutineContext().isActive && activeStreamConversationId == conversationId) {
             var rehydrateRequested = false
             var streamFailure: Exception? = null
             try {
@@ -173,6 +174,7 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                                 }
 
                                 lastFrameAtMs.set(android.os.SystemClock.elapsedRealtime())
+                                backoffMs = 1_000L
 
                                 val update = resp.update
                                 val statusStr = update?.status?.name ?: ""
@@ -253,41 +255,41 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                 if (isFirstChunk) {
                     if (activeStreamConversationId != conversationId) break
                     val isHubOnline = agyBridgeService.hubStatus.value.status == "online"
-                    Log.w("CHAT_OPEN_DEBUG", "⚠️ [ChatViewModel Stream Loop] Stream finished without delivering frames: isFirstChunk=true, isHubOnline=$isHubOnline")
+                    Log.w("CHAT_OPEN_DEBUG", "⚠️ [ChatViewModel Stream Loop] Stream finished without delivering frames: isFirstChunk=true, isHubOnline=$isHubOnline; reconnecting in ${backoffMs}ms")
                     withContext(Dispatchers.Main) {
+                        if (activeStreamConversationId != conversationId) return@withContext
                         _isLoadingConversation.value = false
-                        _isReconnecting.value = false
+                        _isReconnecting.value = true
                         val isKnownExisting = _conversations.value.any { it.id == conversationId && it.title != "New Chat" }
-                        if (activeStreamConversationId == conversationId) {
-                            if (isKnownExisting && _messages.value.isEmpty()) {
-                                _conversationError.value = "未收到 Antigravity 的任何消息。点按“重试”。"
-                                _isServerOnline.value = isHubOnline
-                            } else {
-                                _conversationError.value = null
-                            }
+                        if (isKnownExisting && _messages.value.isEmpty()) {
+                            _conversationError.value = "未收到 Antigravity 的任何消息，正在重连…"
+                            _isServerOnline.value = isHubOnline
+                        } else {
+                            _conversationError.value = null
                         }
                     }
-                    break
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                    continue
                 } else {
-                    // Normal disconnection after receiving data; clean up in-flight states and stop loop so banner stays stable
+                    // Transient EOF after receiving data: preserve active turn state and reconnect with capped backoff.
+                    Log.w("CHAT_OPEN_DEBUG", "🔄 [ChatViewModel Stream Loop] Stream EOF for $conversationId; reconnecting in ${backoffMs}ms")
                     withContext(Dispatchers.Main) {
-                        _isServerOnline.value = false
-                        _isReconnecting.value = false
-                        if (isPromptInFlight || _isStreaming.value) {
-                            isPromptInFlight = false
-                            _isStreaming.value = false
-                            trajectoryEngine.cancelRunning()
-                            markLastAssistantMessageDisconnected()
+                        if (activeStreamConversationId == conversationId) {
+                            _isReconnecting.value = true
                         }
                     }
-                    break
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                    isFirstChunk = true
+                    continue
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) {
                     break
                 }
                 Log.e("CHAT_OPEN_DEBUG", "❌ [ChatViewModel Stream Exception] convId=$conversationId: ${e.message}", e)
-                Log.w("ChatViewModel", "Persistent stream error ($conversationId): ${e.message}")
+                Log.w("ChatViewModel", "Persistent stream error ($conversationId): ${e.message}; reconnecting in ${backoffMs}ms")
                 val rawErr = e.localizedMessage ?: e.message ?: e.toString()
                 val helpfulMsg = if (rawErr.contains("Connect", ignoreCase = true) || rawErr.contains("Failed to connect", ignoreCase = true)) {
                     "Cannot connect to Antigravity. Make sure Antigravity is running and tap Retry."
@@ -296,20 +298,17 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                 }
 
                 withContext(Dispatchers.Main) {
+                    if (activeStreamConversationId != conversationId) return@withContext
                     _isServerOnline.value = false
-                    _isReconnecting.value = false
+                    _isReconnecting.value = true
                     _isLoadingConversation.value = false
                     if (_messages.value.isEmpty()) {
                         _conversationError.value = helpfulMsg
                     }
-                    if (isPromptInFlight || _isStreaming.value) {
-                        isPromptInFlight = false
-                        _isStreaming.value = false
-                        trajectoryEngine.cancelRunning()
-                        markLastAssistantMessageDisconnected()
-                    }
                 }
-                break
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                isFirstChunk = true
             }
         }
         // no live stream for this chat any more: its sidebar summary decides again

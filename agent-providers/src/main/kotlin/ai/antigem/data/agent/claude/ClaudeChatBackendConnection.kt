@@ -79,6 +79,8 @@ import ai.antigem.data.agent.claude.ClaudeChatBackend.Companion.TAG
 import ai.antigem.data.agent.claude.ClaudeChatBackend.Companion.providerOf
 import ai.antigem.data.agent.claude.ClaudeChatBackend.Companion.rawModel
 
+private val seqGapBackoffMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
 /** Loads the session list and model info and keeps the list fresh (Claude Code is enabled). */
 internal fun ClaudeChatBackend.startImpl() {
     if (loopJob?.isActive == true) return
@@ -341,15 +343,18 @@ internal fun ClaudeChatBackend.ensureConnected(id: String) {
     connect(id, if (lastSeq >= 0) lastSeq + 1 else -1)
 }
 
-internal fun ClaudeChatBackend.connect(id: String, since: Long) {
+internal fun ClaudeChatBackend.connect(id: String, since: Long, initialDelayMs: Long = 0L) {
     socketJob?.cancel()
     socketJob = backendScope.launch(worker) {
+        if (initialDelayMs > 0L) delay(initialDelayMs)
         var nextSince = since
+        var backoffMs = 1_500L
         while (isActive && attachedId == id) {
             var terminal = false
             client.connect(id, nextSince, spawnConfig()).collect { ev ->
                 when (ev) {
                     is ClaudeSocketEvent.Opened -> {
+                        backoffMs = 1_500L
                         socket = ev.socket
                         while (outbox.isNotEmpty()) {
                             if (!ev.socket.send(outbox.first())) break
@@ -370,7 +375,8 @@ internal fun ClaudeChatBackend.connect(id: String, since: Long) {
             }
             socket = null
             if (attachedId != id || terminal) break
-            delay(1500)
+            delay(backoffMs)
+            backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
             nextSince = if (lastSeq >= 0) lastSeq + 1 else -1
         }
     }
@@ -395,15 +401,21 @@ internal fun ClaudeChatBackend.handleFrame(frame: BridgeFrame) {
             val seq = frame.seq ?: return
             if (seq <= lastSeq) return
             if (lastSeq >= 0 && seq > lastSeq + 1) {
-                // frames were lost on the way: attach again from the first missing one (the bridge buffer
-                // still has it), otherwise e.g. a lost `result` leaves the turn running forever
-                Log.w(TAG, "missed frames ${lastSeq + 1}..${seq - 1}: re-attaching")
+                // frames were lost on the way: attach again from the first missing one with capped backoff
+                // so an evicted seq gap never spins in a tight zero-delay loop.
                 attachedId?.let { id ->
+                    val delayMs = synchronized(seqGapBackoffMs) {
+                        val next = seqGapBackoffMs[id]?.let { (it * 2).coerceAtMost(15_000L) } ?: 1_000L
+                        seqGapBackoffMs[id] = next
+                        next
+                    }
+                    Log.w(TAG, "missed frames ${lastSeq + 1}..${seq - 1}: re-attaching in ${delayMs}ms")
                     socket = null
-                    connect(id, lastSeq + 1)
+                    connect(id, lastSeq + 1, initialDelayMs = delayMs)
                 }
                 return
             }
+            attachedId?.let { synchronized(seqGapBackoffMs) { seqGapBackoffMs.remove(it) } }
             lastSeq = seq
             val data = frame.data
             val isReply = data?.get("type")?.jsonPrimitive?.contentOrNull == "control_response"
@@ -662,6 +674,7 @@ internal fun ClaudeChatBackend.detachLocked() {
     messagePublisher.cancel()
     outbox.clear()
     failReplies("chat closed")
+    attachedId?.let { synchronized(seqGapBackoffMs) { seqGapBackoffMs.remove(it) } }
     attachedId = null
     lastSeq = -1
     processLive = false

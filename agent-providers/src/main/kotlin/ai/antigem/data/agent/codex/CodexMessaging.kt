@@ -705,13 +705,24 @@ internal suspend fun CodexChatBackend.nativeThreadAccountImpl(threadId: String) 
     val runtimeId = nativeRuntimeId(threadId) ?: return null
     val offline = NativeThreadAccount(CodexState.OFFLINE, null, null)
     val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return offline
-    val response = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
-        timeoutMs = 3_000, binding = binding).getOrNull().obj() ?: return offline
+    val accountResult = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
+        timeoutMs = 12_000, binding = binding)
+    val response = accountResult.getOrNull().obj() ?: run {
+        val failure = accountResult.exceptionOrNull()
+        val isTransientTimeout = failure is java.net.SocketTimeoutException ||
+            failure is kotlinx.coroutines.TimeoutCancellationException ||
+            failure?.message.orEmpty().let { it.contains("timeout", ignoreCase = true) || it.contains("timed out", ignoreCase = true) }
+        if (isTransientTimeout && RustCodexRuntime.isActiveBinding(application, binding) && nativeRuntimeId(threadId) == runtimeId) {
+            return _focusedNativeAccount.value?.takeIf { it.first == threadId && it.second.state != CodexState.OFFLINE }?.second
+                ?: NativeThreadAccount(CodexState.CHECKING, null, null)
+        }
+        return offline
+    }
     val account = response.o("account")?.let {
         CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType"))
     }
     val limits = if (account != null) client.rpc("account/rateLimits/read",
-        timeoutMs = 3_000, binding = binding).getOrNull()?.obj()?.o("rateLimits")?.let { limitsOf(it) } else null
+        timeoutMs = 10_000, binding = binding).getOrNull()?.obj()?.o("rateLimits")?.let { limitsOf(it) } else null
     if (!RustCodexRuntime.isActiveBinding(application, binding) || nativeRuntimeId(threadId) != runtimeId) return offline
     return NativeThreadAccount(
         nativeAccountState(response),

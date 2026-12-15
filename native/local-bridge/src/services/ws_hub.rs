@@ -7,7 +7,12 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tokio::sync::{broadcast, mpsc};
+use std::time::Duration;
+use tokio::{sync::{broadcast, mpsc}, time::timeout};
+
+const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
+const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct WsHub {
@@ -16,7 +21,7 @@ pub struct WsHub {
 
 impl WsHub {
     pub fn new() -> Self {
-        let (tx, _) = broadcast::channel(512);
+        let (tx, _) = broadcast::channel(2048);
         Self { tx }
     }
 
@@ -29,7 +34,7 @@ impl WsHub {
 }
 
 pub async fn serve_ws(State(hub): State<WsHub>, ws: WebSocketUpgrade) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(hub, socket))
+    ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE).on_upgrade(move |socket| handle_socket(hub, socket))
 }
 
 async fn handle_socket(hub: WsHub, socket: WebSocket) {
@@ -43,24 +48,34 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
         "timestamp": crate::timestamp(),
     })
     .to_string();
-    let _ = sender.send(Message::Text(hello.into())).await;
+    if !matches!(timeout(WS_SEND_TIMEOUT, sender.send(Message::Text(hello.into()))).await, Ok(Ok(()))) {
+        return;
+    }
 
     let send = async move {
+        let mut ping = tokio::time::interval(WS_PING_INTERVAL);
+        ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ping.tick().await;
         loop {
             tokio::select! {
                 Some(direct) = direct_rx.recv() => {
-                    if sender.send(Message::Text(direct)).await.is_err() {
+                    if !matches!(timeout(WS_SEND_TIMEOUT, sender.send(Message::Text(direct))).await, Ok(Ok(()))) {
                         break;
                     }
                 }
                 event = rx.recv() => match event {
                     Ok(msg) => {
-                        if sender.send(Message::Text(msg)).await.is_err() {
+                        if !matches!(timeout(WS_SEND_TIMEOUT, sender.send(Message::Text(msg))).await, Ok(Ok(()))) {
                             break;
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(broadcast::error::RecvError::Closed) => break,
+                }
+                _ = ping.tick() => {
+                    if !matches!(timeout(WS_SEND_TIMEOUT, sender.send(Message::Ping(axum::body::Bytes::new()))).await, Ok(Ok(()))) {
+                        break;
+                    }
                 }
             }
         }

@@ -255,30 +255,44 @@ object RustLocalBridge {
     }
 
     private val hostClientDelegate = lazy {
-        SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
+        SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY)
+            .connectionPool(SharedHttpClient.loopbackConnectionPool)
+            .retryOnConnectionFailure(false)
             .followRedirects(false).followSslRedirects(false)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(65, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
             .callTimeout(65, TimeUnit.SECONDS).build()
     }
     private val hostClient by hostClientDelegate
 
     internal fun evictIdleConnections() {
-        if (hostClientDelegate.isInitialized()) {
-            hostClientDelegate.value.connectionPool.evictAll()
-        }
+        SharedHttpClient.loopbackConnectionPool.evictAll()
     }
 
-    // Health probes must not inherit the long app-server RPC timeout.
+    // Health probes must not inherit the long app-server RPC timeout,
+    // while still tolerating brief Android wake/Doze scheduling jitter.
     internal val healthClient by lazy {
-        hostClient.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
+        hostClient.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(6, TimeUnit.SECONDS)
+            .build()
     }
 
-    // Dedicated long-lived WebSocket client for local bridge sockets (e.g. ACP stdio relay).
-    internal val localWsClient by lazy {
-        SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
-            .followRedirects(false).followSslRedirects(false)
-            .connectTimeout(5, TimeUnit.SECONDS)
+    internal val localWsClient: OkHttpClient by lazy {
+        SharedHttpClient.root.newBuilder()
+            .proxy(Proxy.NO_PROXY)
+            .connectionPool(SharedHttpClient.loopbackConnectionPool)
+            .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .callTimeout(0, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
-            .pingInterval(30, TimeUnit.SECONDS).build()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .pingInterval(30, TimeUnit.SECONDS)
+            .build()
     }
 
     fun packaged(context: Context): Boolean = RustProcessRuntime.packaged(context) && executable(context).canExecute()
@@ -340,7 +354,7 @@ object RustLocalBridge {
             }, "rust-bridge-stderr").apply { isDaemon = true }.start()
             try {
                 val readyStartMs = SystemClock.elapsedRealtime()
-                val ready = readReady(handle.process, nonce, 5_000)
+                val ready = readReady(handle.process, nonce, 15_000)
                 val readyMs = SystemClock.elapsedRealtime() - readyStartMs
                 val totalMs = SystemClock.elapsedRealtime() - startMs
                 Log.i(TAG, "[RustHostTiming] spawnMs=$spawnMs readyMs=$readyMs totalMs=$totalMs port=${ready.getInt("port")}")

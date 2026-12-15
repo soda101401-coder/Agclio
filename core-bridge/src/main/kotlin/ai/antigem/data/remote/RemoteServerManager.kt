@@ -149,6 +149,7 @@ object RemoteServerManager {
         val t = target(ctx) ?: throw IllegalStateException("请在 设置 › 服务器 里填写 SSH 主机、用户名，以及密码或密钥")
         _ssh.value = SshState(false, "正在连接 ${t.user}@${t.host}:${t.port}…")
         val s = SshSessionFactory.open(t.host, t.port, t.user, t.password, connectTimeoutMs = 12_000, keepAliveMs = 20_000)
+        s.setServerAliveCountMax(6)
         control = s
         _ssh.value = SshState(true, "已连接 ${t.user}@${t.host}")
         AdbTunnel.onNewSession()

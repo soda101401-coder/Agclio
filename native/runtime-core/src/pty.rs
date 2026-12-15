@@ -8,8 +8,9 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const INPUT_LIMIT: usize = 16 * 1024;
+const INPUT_LIMIT: usize = 1024 * 1024;
 const POLL_MS: libc::c_int = 50;
+const IDLE_POLL_MS: libc::c_int = 1000;
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -235,7 +236,7 @@ fn relay(
     let mut exited = None;
     let exit_fd = child.open_exit_fd();
     loop {
-        if cancelled() {
+        if cancelled() || unsafe { libc::getppid() } == 1 {
             return Ok((Phase::Cancelled, 143));
         }
         if exited.is_none() && child.exited()? {
@@ -310,10 +311,10 @@ fn relay(
         } else if tty_size.is_some() || exit_fd.is_none() {
             POLL_MS
         } else {
-            -1
+            IDLE_POLL_MS
         };
         poll(&mut fields, timeout_ms)?;
-        if !pending_input.is_empty() && fields[0].revents & libc::POLLHUP != 0 {
+        if !pending_input.is_empty() && fields[0].revents & (libc::POLLHUP | libc::POLLERR) != 0 {
             return Ok((Phase::Cancelled, 143));
         }
         if exited.is_none() && pending_input.is_empty() && fields[0].revents != 0 {

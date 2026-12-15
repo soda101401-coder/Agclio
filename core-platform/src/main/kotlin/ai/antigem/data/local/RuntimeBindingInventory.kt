@@ -5,19 +5,21 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Android projection of a native owner. The existing startup gate serializes changes to its binding. */
-internal open class RuntimeBindingSlot<B : Any> {
-    val startup = RuntimeStartupGate()
-    val lock get() = startup.lock
-    @Volatile var binding: B? = null
+open class RuntimeBindingSlot<B : Any> internal constructor() {
+    internal val startup = RuntimeStartupGate()
+    internal val lock get() = startup.lock
+    @Volatile internal var binding: B? = null
 }
 
 /** Shared projection inventory; only the native host starts/stops CLI processes. */
-internal class RuntimeBindingInventory<B : Any, I : RuntimeBindingSlot<B>, H : Any>(
+class RuntimeBindingInventory<B : Any, I : RuntimeBindingSlot<B>, H : Any> internal constructor(
     private val create: () -> I,
     private val ownerOf: (B) -> H,
     private val ownerExited: (H) -> Boolean,
@@ -25,27 +27,28 @@ internal class RuntimeBindingInventory<B : Any, I : RuntimeBindingSlot<B>, H : A
     private val terminated: (B) -> Boolean,
 ) {
     private val slots = ConcurrentHashMap<String, I>()
+    private val stopAllLock = Mutex()
     private val revision = MutableStateFlow(0L)
-    val bindingRevision = revision.asStateFlow()
-    val values get() = slots.values
-    operator fun get(id: String): I? = slots[id]
-    fun instance(id: String): I = slots.computeIfAbsent(id) { create() }
-    fun changed() { revision.update { it + 1 } }
+    internal val bindingRevision = revision.asStateFlow()
+    internal val values get() = slots.values
+    internal operator fun get(id: String): I? = slots[id]
+    internal fun instance(id: String): I = slots.computeIfAbsent(id) { create() }
+    internal fun changed() { revision.update { it + 1 } }
 
-    fun setBinding(slot: I, binding: B?) {
+    internal fun setBinding(slot: I, binding: B?) {
         slot.binding = binding
         changed()
     }
 
-    fun invalidateOwner(slot: I, owner: H) {
+    internal fun invalidateOwner(slot: I, owner: H) {
         if (slot.binding?.let(ownerOf) === owner) setBinding(slot, null)
     }
 
-    fun recoveryRuntimeIds(owner: H?): Set<String> =
+    internal fun recoveryRuntimeIds(owner: H?): Set<String> =
         values.mapNotNull { it.binding }.filter { !terminated(it) && (owner == null || ownerOf(it) === owner) }
             .mapTo(mutableSetOf(), runtimeIdOf)
 
-    suspend fun retireHostBindings(owner: H?) = coroutineScope {
+    internal suspend fun retireHostBindings(owner: H?) = coroutineScope {
         values.toList().map { slot ->
             async {
                 slot.lock.withLock {
@@ -58,23 +61,44 @@ internal class RuntimeBindingInventory<B : Any, I : RuntimeBindingSlot<B>, H : A
         Unit
     }
 
-    suspend fun stopAll(shouldStop: () -> Boolean, cleanupHost: () -> H?, stop: (H) -> Unit) {
-        if (!shouldStop()) return
-        values.toList().forEach { it.lock.withLock {} }
-        if (!shouldStop()) return
-        val host = cleanupHost() ?: return
-        val previous = values.mapNotNull { slot ->
-            slot.binding?.takeIf { ownerOf(it) === host }?.let { slot to it }
+    private suspend fun <T> withAllSlotLocks(block: () -> T): T = stopAllLock.withLock {
+        val locked = ArrayList<I>()
+        try {
+            while (true) {
+                val missing = slots.entries
+                    .sortedBy { it.key }
+                    .map { it.value }
+                    .filter { slot -> locked.none { it === slot } }
+                if (missing.isEmpty()) break
+                for (slot in missing) {
+                    slot.lock.lock()
+                    locked.add(slot)
+                }
+            }
+            block()
+        } finally {
+            for (i in locked.lastIndex downTo 0) {
+                locked[i].lock.unlock()
+            }
         }
-        stop(host)
-        previous.forEach { (slot, binding) ->
-            slot.lock.withLock {
+    }
+
+    internal suspend fun stopAll(shouldStop: () -> Boolean, cleanupHost: () -> H?, stop: (H) -> Unit) {
+        if (!shouldStop()) return
+        withAllSlotLocks {
+            if (!shouldStop()) return@withAllSlotLocks
+            val host = cleanupHost() ?: return@withAllSlotLocks
+            val previous = values.mapNotNull { slot ->
+                slot.binding?.takeIf { ownerOf(it) === host }?.let { slot to it }
+            }
+            stop(host)
+            previous.forEach { (slot, binding) ->
                 if (slot.binding === binding) setBinding(slot, null)
             }
         }
     }
 
-    suspend fun stopOne(id: String, shouldStop: () -> Boolean, cleanupHost: () -> H?, stop: (H) -> Unit) {
+    internal suspend fun stopOne(id: String, shouldStop: () -> Boolean, cleanupHost: () -> H?, stop: (H) -> Unit) {
         val slot = instance(id)
         slot.lock.withLock {
             if (!shouldStop()) return@withLock
@@ -82,5 +106,41 @@ internal class RuntimeBindingInventory<B : Any, I : RuntimeBindingSlot<B>, H : A
             stop(host)
             invalidateOwner(slot, host)
         }
+    }
+
+    companion object {
+        private val _activeAgentWork = MutableStateFlow(false)
+        /** True while any foreground or background agent turn, stream, or pending approval is active. */
+        val activeAgentWork: StateFlow<Boolean> = _activeAgentWork.asStateFlow()
+
+        private val _pendingApprovalsActive = MutableStateFlow(false)
+        /** True while any agent backend has pending tool approvals, permissions, or interactive forms. */
+        val pendingApprovalsActive: StateFlow<Boolean> = _pendingApprovalsActive.asStateFlow()
+
+        private val _openCodePtyActive = MutableStateFlow(false)
+        /** True while an OpenCode native PTY session is explicitly marked active. */
+        val openCodePtyActive: StateFlow<Boolean> = _openCodePtyActive.asStateFlow()
+
+        fun setActiveAgentWork(active: Boolean) {
+            _activeAgentWork.value = active
+        }
+
+        fun setPendingApprovalsActive(active: Boolean) {
+            _pendingApprovalsActive.value = active
+        }
+
+        fun setOpenCodePtyActive(active: Boolean) {
+            _openCodePtyActive.value = active
+        }
+
+        /** True when an attached OpenCode native PTY (external non-hosted terminal transport) is live. */
+        fun hasActiveOpenCodePty(): Boolean =
+            _openCodePtyActive.value || LocalTerminalManager.sessions.value.any {
+                !it.isExited.value && it.externalEmulator && !it.serviceOwned
+            }
+
+        /** True whenever active agent turns, pending approvals, or live OpenCode PTYs must block daemon eviction. */
+        fun isEvictionProtected(): Boolean =
+            _activeAgentWork.value || _pendingApprovalsActive.value || hasActiveOpenCodePty()
     }
 }

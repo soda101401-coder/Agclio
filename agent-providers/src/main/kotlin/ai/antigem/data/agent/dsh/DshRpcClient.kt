@@ -38,7 +38,11 @@ import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.protocol.dsh.DshSkillInfo
 import ai.antigem.protocol.dsh.DshSlashCommand
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonElement
@@ -87,15 +91,22 @@ class DshRpcClient(
     ): Flow<T> = flow {
         var backoffMs = initialBackoffMs
         while (true) {
-            val handle = if (args != null) mux.openStream(endpoint, args) else mux.openStream(endpoint)
             var receivedFrame = false
             try {
+                val handle = if (args != null) mux.openStream(endpoint, args) else mux.openStream(endpoint)
                 handle.asFlow().collect { item ->
                     receivedFrame = true
                     backoffMs = initialBackoffMs
                     decode(item)?.let { emit(it) }
                 }
-            } catch (_: IOException) {
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                // Reconnect timeout: retry with bounded exponential backoff below.
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: IOException) {
+                if (mux.state.value == DshMuxClient.ConnectionState.UNAUTHORIZED ||
+                    mux.state.value == DshMuxClient.ConnectionState.CLOSED) throw failure
                 // Reconnect with bounded exponential backoff below.
             }
             delay(backoffMs)

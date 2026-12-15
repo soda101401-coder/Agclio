@@ -88,6 +88,7 @@ class DshMuxClient(
     private val _pendingWaterfalls = MutableStateFlow<Map<String, DshHostEvent.Waterfall>>(emptyMap())
     val pendingWaterfalls: StateFlow<Map<String, DshHostEvent.Waterfall>> = _pendingWaterfalls.asStateFlow()
 
+    private val socketLock = Any()
     private val activeSocket = AtomicReference<WebSocket?>(null)
     private val streams = ConcurrentHashMap<String, Channel<JsonElement>>()
     private val generationSeq = AtomicInteger(0)
@@ -113,11 +114,15 @@ class DshMuxClient(
 
     /** Opens a logical mux stream on the active ready generation. */
     suspend fun openStream(endpoint: String, args: JsonObject = buildJsonObject {}): StreamHandle {
-        awaitReady()
-        val socket = activeSocket.get() ?: throw IOException("DSH mux WebSocket not connected")
+        val generation = awaitReady()
         val streamId = UUID.randomUUID().toString()
         val channel = Channel<JsonElement>(capacity = Channel.UNLIMITED)
-        streams[streamId] = channel
+        val socket = synchronized(socketLock) {
+            if (closed || _generation.value !== generation) throw IOException("DSH mux generation changed")
+            val current = activeSocket.get() ?: throw IOException("DSH mux WebSocket not connected")
+            streams[streamId] = channel
+            current
+        }
 
         val frame = DshProtocol.encodeMuxOpen(streamId, endpoint, args)
         if (!socket.send(frame)) {
@@ -129,7 +134,7 @@ class DshMuxClient(
 
         return StreamHandle(streamId, channel) {
             if (streams.remove(streamId) != null) {
-                runCatching { activeSocket.get()?.send(DshProtocol.encodeMuxCancel(streamId)) }
+                runCatching { socket.send(DshProtocol.encodeMuxCancel(streamId)) }
             }
         }
     }
@@ -156,65 +161,82 @@ class DshMuxClient(
     }
 
     fun close() {
-        if (closed) return
-        closed = true
-        reconnectJob?.cancel()
-        _state.value = ConnectionState.CLOSED
-        _generation.value = null
+        val oldSocket = synchronized(socketLock) {
+            if (closed) return
+            closed = true
+            reconnectJob?.cancel()
+            _state.value = ConnectionState.CLOSED
+            _pendingWaterfalls.value = emptyMap()
+            _generation.value = null
+            activeSocket.getAndSet(null)
+        }
         val err = IOException("DshMuxClient closed")
         if (!readyDeferred.isCompleted) readyDeferred.completeExceptionally(err)
         failAllStreams(err)
-        activeSocket.getAndSet(null)?.close(1000, "closed")
+        oldSocket?.close(1000, "closed")
     }
 
-    @Synchronized
+    private fun isCurrentSocket(webSocket: WebSocket): Boolean = synchronized(socketLock) {
+        activeSocket.get() === webSocket
+    }
+
     private fun ensureConnecting() {
-        if (closed || activeSocket.get() != null || _state.value == ConnectionState.CONNECTING) return
-
-        _state.value = ConnectionState.CONNECTING
         val eventsId = UUID.randomUUID().toString()
-        if (readyDeferred.isCompleted) {
-            readyDeferred = CompletableDeferred()
+        synchronized(socketLock) {
+            if (closed || activeSocket.get() != null || _state.value == ConnectionState.CONNECTING ||
+                _state.value == ConnectionState.UNAUTHORIZED) return
+
+            _state.value = ConnectionState.CONNECTING
+            if (readyDeferred.isCompleted) {
+                readyDeferred = CompletableDeferred()
+            }
+
+            try {
+                val ws = connection.openMuxWebSocket(object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        if (!isCurrentSocket(webSocket)) {
+                            webSocket.close(1000, "superseded")
+                            return
+                        }
+                        val openEvents = DshProtocol.encodeMuxOpen(
+                            streamId = eventsId,
+                            endpoint = DshProtocol.HOST_EVENTS_ENDPOINT,
+                            args = buildJsonObject {}
+                        )
+                        if (!webSocket.send(openEvents)) {
+                            handleLinkLost(IOException("DSH events subscription failed"), false, webSocket)
+                        }
+                    }
+
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        if (!isCurrentSocket(webSocket)) return
+                        handleIncomingText(webSocket, text, eventsId)
+                    }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, reason)
+                    }
+
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        if (!isCurrentSocket(webSocket)) return
+                        handleLinkLost(IOException("DSH mux closed ($code): $reason"), unauthorized = false, expectedSocket = webSocket)
+                    }
+
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        if (!isCurrentSocket(webSocket)) return
+                        val unauthorized = response?.code == 401 || response?.code == 403
+                        handleLinkLost(t, unauthorized = unauthorized, expectedSocket = webSocket)
+                    }
+                })
+                activeSocket.set(ws)
+            } catch (t: Exception) {
+                _state.value = ConnectionState.IDLE
+                scheduleReconnect()
+            }
         }
-
-        val ws = connection.openMuxWebSocket(object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (activeSocket.get() !== webSocket) {
-                    webSocket.close(1000, "superseded")
-                    return
-                }
-                val openEvents = DshProtocol.encodeMuxOpen(
-                    streamId = eventsId,
-                    endpoint = DshProtocol.HOST_EVENTS_ENDPOINT,
-                    args = buildJsonObject {}
-                )
-                webSocket.send(openEvents)
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                if (activeSocket.get() !== webSocket) return
-                handleIncomingText(text, eventsId)
-            }
-
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                webSocket.close(code, reason)
-            }
-
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (activeSocket.get() !== webSocket) return
-                handleLinkLost(IOException("DSH mux closed ($code): $reason"), unauthorized = false)
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (activeSocket.get() !== webSocket) return
-                val unauthorized = response?.code == 401 || response?.code == 403
-                handleLinkLost(t, unauthorized = unauthorized)
-            }
-        })
-        activeSocket.set(ws)
     }
 
-    private fun handleIncomingText(text: String, expectedEventsId: String) {
+    private fun handleIncomingText(webSocket: WebSocket, text: String, expectedEventsId: String) {
         val frame = try {
             DshProtocol.decodeMuxFrame(text)
         } catch (e: Exception) {
@@ -224,11 +246,14 @@ class DshMuxClient(
 
         if (frame.streamId == expectedEventsId) {
             when (frame) {
-                is DshMuxFrame.Item -> handleHostEventItem(frame.value)
-                is DshMuxFrame.End -> handleLinkLost(IOException("Host \$events stream ended"), unauthorized = false)
+                is DshMuxFrame.Item -> synchronized(socketLock) {
+                    if (!closed && activeSocket.get() === webSocket) handleHostEventItem(frame.value)
+                }
+                is DshMuxFrame.End -> handleLinkLost(IOException("Host \$events stream ended"), unauthorized = false, expectedSocket = webSocket)
                 is DshMuxFrame.Error -> handleLinkLost(
                     DshRemoteException(frame.code, frame.message, frame.details),
-                    unauthorized = false
+                    unauthorized = false,
+                    expectedSocket = webSocket
                 )
             }
             return
@@ -272,23 +297,27 @@ class DshMuxClient(
         _hostEvents.tryEmit(event)
     }
 
-    private fun handleLinkLost(cause: Throwable, unauthorized: Boolean) {
-        activeSocket.set(null)
-        _generation.value = null
-        _pendingWaterfalls.value = emptyMap()
-        failAllStreams(IOException("DSH mux connection lost", cause))
-        if (closed) return
-
-        if (unauthorized) {
-            _state.value = ConnectionState.UNAUTHORIZED
-            if (!readyDeferred.isCompleted) {
+    private fun handleLinkLost(cause: Throwable, unauthorized: Boolean, expectedSocket: WebSocket) {
+        val failed = synchronized(socketLock) {
+            if (closed || activeSocket.get() !== expectedSocket) return
+            activeSocket.set(null)
+            _generation.value = null
+            _pendingWaterfalls.value = emptyMap()
+            val previous = streams.values.toList()
+            streams.clear()
+            if (readyDeferred.isCompleted) readyDeferred = CompletableDeferred()
+            if (unauthorized) {
+                _state.value = ConnectionState.UNAUTHORIZED
                 readyDeferred.completeExceptionally(DshConnection.HttpStatusException(401, "DSH 未鉴权"))
+            } else {
+                _state.value = ConnectionState.IDLE
+                scheduleReconnect()
             }
-            return
+            previous
         }
-
-        _state.value = ConnectionState.IDLE
-        scheduleReconnect()
+        expectedSocket.close(1000, "link lost")
+        val error = IOException("DSH mux connection lost", cause)
+        failed.forEach { it.close(error) }
     }
 
     private fun scheduleReconnect() {

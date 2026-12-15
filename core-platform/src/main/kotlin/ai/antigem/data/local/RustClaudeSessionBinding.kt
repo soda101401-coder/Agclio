@@ -2,11 +2,8 @@ package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
-import java.net.Proxy
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -64,14 +61,6 @@ class RustClaudeSessionBinding internal constructor(
             .url(host.baseUrl + "/api/local/claude/$id/socket?generation=$generation&since=$cursor")
             .header(host.authHeaderName, "1")
             .build()
-        return socketClient.newWebSocket(request, listener)
-    }
-
-    companion object {
-        private val socketClient by lazy {
-            SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
-                .followRedirects(false).followSslRedirects(false)
-                .readTimeout(0, TimeUnit.SECONDS).pingInterval(20, TimeUnit.SECONDS).build()
-        }
+        return RustLocalBridge.localWsClient.newWebSocket(request, listener)
     }
 }

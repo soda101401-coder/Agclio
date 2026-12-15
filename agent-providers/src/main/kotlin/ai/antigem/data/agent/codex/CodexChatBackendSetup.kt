@@ -152,9 +152,18 @@ internal fun CodexChatBackend.startImpl() {
                 val forceReconnect = reconnectRev != handledReconnectRev
                 if (forceReconnect) {
                     handledReconnectRev = reconnectRev
-                    // Drop potentially half-open/sleeping WebSockets while preserving each EventStream's lastSeq.
+                    // Preserve healthy, connected WebSockets on foreground resume; only tear down stale or unhealthy ones.
                     for (binding in jobs.keys.toList()) {
-                        jobs.remove(binding)?.cancel()
+                        val jobActive = jobs[binding]?.isActive == true
+                        val bindingValid = binding == null || RustCodexRuntime.isActiveBinding(application, binding)
+                        val defaultReady = !controlsDefault(binding) || _state.value == CodexState.READY
+                        val healthy = jobActive && bindingValid && defaultReady &&
+                            kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                                client.pendingRequests(binding).isSuccess
+                            } == true
+                        if (!healthy) {
+                            jobs.remove(binding)?.cancel()
+                        }
                     }
                 }
                 val selectedRemote = defaultAccountScope().takeIf { AuthPreferences.isRemoteEndpoint() }
