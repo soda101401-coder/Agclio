@@ -396,6 +396,19 @@ object DshLocalRuntime {
         onProgressLine: suspend (String) -> Unit = {}
     ): Result<String> = daemon.install(context, forceUpdate, onProgressLine)
 
+    const val DSH_EXDEV_PREVIEW_VERSION = DshExdevPreview.VERSION
+
+    fun supportsExdevPreview(context: Context, runtime: RuntimeEnvironment): Boolean =
+        DshExdevPreview.supported(context, runtime)
+
+    suspend fun stageExdevPreview(context: Context, runtime: RuntimeEnvironment): Result<String> =
+        DshExdevPreview.stage(context, runtime) { target ->
+            installViaSharedStore(context, target, true, emptyMap(), {}, exdevPreview = true)
+        }
+
+    suspend fun selectExdevPreview(context: Context, runtime: RuntimeEnvironment, enable: Boolean): Result<String> =
+        DshExdevPreview.select(context, runtime, enable, daemon)
+
     private const val DSH_LAUNCHER_SCRIPT =
         "#!/bin/sh\n" +
         "set -e\n" +
@@ -427,12 +440,13 @@ object DshLocalRuntime {
         forceUpdate: Boolean,
         baseEnv: Map<String, String>,
         onProgressLine: suspend (String) -> Unit,
+        exdevPreview: Boolean = false,
     ): Result<String>? {
         val app = context.applicationContext
         if (!SharedTools.supported(app)) return null
         val env = SharedTools.installedEnvironment(app, runtime.id) ?: return null
 
-        if (!forceUpdate) {
+        if (!forceUpdate && !exdevPreview) {
             onProgressLine("正在检查公共软件仓库中的 DSH 缓存…")
             val cached = SharedTools.importCliToEnvironment(app, "dsh", env, force = true)
             if (cached.success && !cached.executablePath.isNullOrBlank()) {
@@ -459,8 +473,17 @@ object DshLocalRuntime {
         return try {
             val publishedVersion = RuntimeEnvironments.withUse(runtime) {
                 Files.createDirectories(hostStageDir.toPath())
+                if (exdevPreview) {
+                    Files.writeString(File(hostStageDir, "package.json").toPath(),
+                        """{"name":"agclio-dsh-exdev-preview","version":"0.0.0","private":true}""",
+                        java.nio.file.StandardOpenOption.CREATE_NEW)
+                }
                 val hasExplicitRegistry = installEnv.keys.any { it.equals("npm_config_registry", ignoreCase = true) }
-                val registries: List<String?> = if (hasExplicitRegistry) listOf(null) else LinuxImageSources.npmRegistries()
+                val registries: List<String?> = when {
+                    exdevPreview -> listOf("https://registry.npmjs.org")
+                    hasExplicitRegistry -> listOf(null)
+                    else -> LinuxImageSources.npmRegistries()
+                }
                 var lastFailure: String? = null
                 var installedOk = false
                 for ((idx, registry) in registries.withIndex()) {
@@ -484,7 +507,16 @@ object DshLocalRuntime {
                         add("--fetch-retries=3")
                         add("--fetch-retry-mintimeout=2000")
                         add("--fetch-retry-maxtimeout=10000")
-                        add("$NPM_PACKAGE@latest")
+                        if (exdevPreview) {
+                            add("--ignore-scripts")
+                            add("--save-exact")
+                            add("--strict-ssl=true")
+                            add("--include=optional")
+                            add("--userconfig=$guestStagePath/.agclio-qa-user-npmrc")
+                            add("--globalconfig=$guestStagePath/.agclio-qa-global-npmrc")
+                        }
+                        val version = if (exdevPreview) DshExdevPreview.UPSTREAM else "latest"
+                        add("$NPM_PACKAGE@$version")
                     }
                     val result = runtime.executeArgvLive(
                         argv = argv,
@@ -511,14 +543,24 @@ object DshLocalRuntime {
                 val detectedVersion = runCatching {
                     JSONObject(pkgFile.readText(Charsets.UTF_8)).optString("version").takeIf { it.isNotBlank() }
                 }.getOrNull()
+                if (exdevPreview) {
+                    check(detectedVersion == DshExdevPreview.UPSTREAM) { "Wrong DSH preview version" }
+                    DshExdevPreview.patchStage(app, hostStageDir)
+                }
                 val binDir = File(hostStageDir, "bin")
                 Files.createDirectories(binDir.toPath())
                 val launcher = File(binDir, "dsh")
                 launcher.writeText(DSH_LAUNCHER_SCRIPT, Charsets.UTF_8)
                 check(launcher.setExecutable(true, true)) { "无法设置 dsh 启动脚本可执行权限" }
+                if (exdevPreview) DshExdevPreview.verifyStage(app, runtime, guestStagePath, hostStageDir)
                 onProgressLine("下载完成（${detectedVersion ?: "unknown"}），正在归档到公共软件仓库…")
-                SharedTools.captureDshPackageToStore(app, env, hostStageDir, detectedVersion, activate = true)
+                SharedTools.captureDshPackageToStore(
+                    app, env, hostStageDir,
+                    if (exdevPreview) DSH_EXDEV_PREVIEW_VERSION else detectedVersion,
+                    activate = !exdevPreview,
+                )
             }
+            if (exdevPreview) return Result.success(publishedVersion)
             onProgressLine("已写入公共软件仓库（$publishedVersion），正在导入到 ${env.title}…")
             val imported = SharedTools.importCliToEnvironment(app, "dsh", env, requestedVersion = publishedVersion, force = true)
             if (!imported.success || imported.executablePath.isNullOrBlank()) {
@@ -534,6 +576,7 @@ object DshLocalRuntime {
             deleteTreeNoFollow(hostStageDir)
         }
     }
+
 
     /**
      * Ensures the Rust-hosted `dsh web` daemon is running on loopback for the current runtime

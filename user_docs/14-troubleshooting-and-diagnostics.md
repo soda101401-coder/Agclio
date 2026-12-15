@@ -59,6 +59,12 @@ Before troubleshooting, check the status indicators across the app:
 
 ---
 
+### ❌ Symptom: DSH reports `EXDEV` while creating a session under Burrow.
+
+On independent glibc Linux, open the DSH row under **Agent CLI**, then expand **DSH session write test**. **Prepare test version** downloads the pinned official distribution, checks temporary files on the device’s shared storage, and keeps the official version selected. If this check fails, the test package is not published.
+
+To try a successfully prepared package, stop local DSH, use a separate test profile, and explicitly choose **Use test version**. This affects only the current Linux environment and never starts DSH automatically. **Restore previous version** returns to the previously installed managed package without downloading it again. The trial covers new local session publication only; it does not repair old logs or affect remote DSH.
+
 ## 🔄 5. App Updates & Update Failures
 
 ### ❌ Symptom: An update is available, but the download fails or the installer errors.

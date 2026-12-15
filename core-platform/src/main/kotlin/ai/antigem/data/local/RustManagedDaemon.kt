@@ -237,6 +237,27 @@ internal class RustManagedDaemon(
         publishState(updated)
     }
 
+    /** Keeps app-owned starts and installations serialized during an explicit stopped-runtime switch. */
+    internal suspend fun <T> withStoppedBinarySelection(context: Context, runtimeId: String, change: suspend () -> T): T =
+        lifecycleMutex.withLock {
+            withContext(Dispatchers.IO) {
+                check(currentSupportedRuntime(context)?.id == runtimeId) { "Runtime changed; no version was selected" }
+                check(currentBinding(runtimeId) == null) { "Stop the local DSH service before switching versions" }
+                LocalServerManager.activeRustHost()?.let { host ->
+                    val status = host.call(
+                        "${spec.apiPrefix}/status", JSONObject().put("runtime_id", runtimeId),
+                        timeoutSeconds = spec.statusTimeoutSeconds,
+                    )
+                    check(!status.getBoolean("running")) { "Stop the local DSH service before switching versions" }
+                }
+                try {
+                    change()
+                } finally {
+                    binaryCache.remove(runtimeId)
+                }
+            }
+        }
+
     /** Installs or updates [Spec.npmPackage] inside the active supported runtime. */
     suspend fun install(
         context: Context,

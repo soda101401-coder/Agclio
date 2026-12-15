@@ -436,6 +436,7 @@ fn read_dsh_package_version(package_root: &Path) -> Option<String> {
 }
 
 fn capture_dsh(store: &Store, request: CaptureRequest) -> io::Result<String> {
+    use super::store::dsh_preview;
     let source = request.source.canonicalize()?;
     let source_dir = if source.is_dir()
         && source.join("node_modules/@deepseek-ai/dsh/package.json").is_file()
@@ -456,6 +457,7 @@ fn capture_dsh(store: &Store, request: CaptureRequest) -> io::Result<String> {
     let target = request.target
         .filter(|t| is_valid_segment(t))
         .unwrap_or_else(|| super::store::TOOL_TARGET.to_owned());
+    let preview = dsh_preview::check_capture(&source_dir, &target, request.version.as_deref(), request.activate)?;
     let work = ToolWorkspace::open_wait(store, "dsh")?;
     if !request.activate {
         if let Some(version) = retained_import(store, "dsh", &bin) {
@@ -471,10 +473,11 @@ fn capture_dsh(store: &Store, request: CaptureRequest) -> io::Result<String> {
             return Err(invalid("Incomplete DSH package"));
         }
         let digest = package_digest(&package)?;
-        let requested_version = request.version
+        let requested_version = if preview { Some(dsh_preview::VERSION.to_owned()) } else { request.version }
             .filter(|v| is_valid_segment(v))
             .or_else(|| read_dsh_package_version(&package))
             .unwrap_or_else(|| format!("local-{}", &digest[..10]));
+        if !preview && requested_version == dsh_preview::VERSION { return Err(invalid("DSH preview requires its marker")); }
         let mut key = Key { name: "dsh".into(), target: target.clone(), version: requested_version };
         let mut dest = store.release_dir(&key)?;
         if dest.symlink_metadata().is_ok() {
@@ -488,6 +491,9 @@ fn capture_dsh(store: &Store, request: CaptureRequest) -> io::Result<String> {
                     let _ = store.prune_other_versions(&key);
                 }
                 return Ok(key.version);
+            }
+            if preview {
+                return Err(invalid("DSH preview cache differs; refusing an implicit default version"));
             }
             key.version = format!("local-{}", &digest[..10]);
             dest = store.release_dir(&key)?;
@@ -750,6 +756,10 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
             .strip_prefix(&request.home).map_err(io::Error::other)?.to_path_buf(),
     })
 }
+
+#[cfg(test)]
+#[path = "dsh_preview_import_tests.rs"]
+mod dsh_preview_import_tests;
 
 #[cfg(test)]
 mod tests {
