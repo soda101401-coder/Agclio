@@ -1,6 +1,7 @@
 package ai.antigem.ui.codex
 import ai.antigem.ui.settings.SettingsPageBody
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
@@ -17,12 +18,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun CodexHooksPage(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     var inventory by remember(backend) { mutableStateOf<CodexChatBackend.NativeHooks?>(null) }
     val pageOperation = rememberSettingsOperation(backend)
     val busy by pageOperation.busy
@@ -33,13 +37,13 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
         error = null
         backend.nativeHooks().onSuccess { inventory = it }.onFailure {
             inventory = null
-            error = it.message ?: "无法读取原生 Hooks"
+            error = it.message ?: resources.getString(R.string.codex_hooks_load_failed)
         }
     }
     fun mutate(action: suspend () -> Result<Unit>) {
         scope.launch {
             pageOperation.run {
-                action().onSuccess { reload() }.onFailure { error = it.message ?: "修改失败" }
+                action().onSuccess { reload() }.onFailure { error = it.message ?: resources.getString(R.string.codex_hooks_update_failed) }
             }
         }
     }
@@ -49,41 +53,41 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
             inventory?.diagnostics?.isNotEmpty() == true ||
             (!busy && inventory?.hooks?.isEmpty() == true)
         SettingsSection(
-            footer = "修改后的 Hook 需重新信任后才会生效。"
+            footer = stringResource(R.string.codex_hooks_footer)
         ) {
             if (hasStatusCard) {
                 SettingsContentCard {
                     error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                     inventory?.diagnostics?.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
                     if (!busy && inventory?.hooks?.isEmpty() == true) {
-                        DsEmptyState(icon = DsRoundedIcons.Code, title = "当前工作区未配置 Hooks", kind = DsEmptyStateKind.INLINE)
+                        DsEmptyState(icon = DsRoundedIcons.Code, title = stringResource(R.string.codex_hooks_empty), kind = DsEmptyStateKind.INLINE)
                     }
                 }
             }
             inventory?.hooks?.forEach { hook ->
             SettingsContentCard {
                 Text(when (hook.event) {
-                    "PreToolUse" -> "工具执行前（PreToolUse）"
-                    "PostToolUse" -> "工具执行后（PostToolUse）"
-                    "SessionStart" -> "会话开始（SessionStart）"
-                    "Stop" -> "任务结束（Stop）"
-                    "PreInvocation" -> "模型调用前（PreInvocation）"
-                    "PostInvocation" -> "模型调用后（PostInvocation）"
+                    "PreToolUse" -> stringResource(R.string.codex_hooks_before_tool)
+                    "PostToolUse" -> stringResource(R.string.codex_hooks_after_tool)
+                    "SessionStart" -> stringResource(R.string.codex_hooks_session_start)
+                    "Stop" -> stringResource(R.string.codex_hooks_turn_end)
+                    "PreInvocation" -> stringResource(R.string.codex_hooks_before_model)
+                    "PostInvocation" -> stringResource(R.string.codex_hooks_after_model)
                     else -> hook.event
                 }, style = AgclioDesign.typography.rowTitle)
                 Text(listOf(hook.source, hook.handlerType, when (hook.trustStatus) {
-                    "trusted" -> "已信任"
-                    "managed" -> "受管理"
-                    "modified" -> "已修改，待审核"
-                    "untrusted" -> "待审核"
+                    "trusted" -> stringResource(R.string.codex_hooks_trusted)
+                    "managed" -> stringResource(R.string.codex_hooks_managed)
+                    "modified" -> stringResource(R.string.codex_hooks_modified)
+                    "untrusted" -> stringResource(R.string.codex_hooks_untrusted)
                     else -> hook.trustStatus
                 }).filter { it.isNotBlank() }.joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(hook.sourcePath, style = AgclioDesign.typography.rowSubtitle)
                         if (hook.cwd.isNotBlank()) Text(hook.cwd, style = AgclioDesign.typography.rowSubtitle)
-                        hook.matcher?.let { Text("匹配：$it", style = AgclioDesign.typography.rowSubtitle) }
-                        hook.timeoutSec?.let { Text("超时：$it 秒", style = AgclioDesign.typography.rowSubtitle) }
+                        hook.matcher?.let { Text(stringResource(R.string.codex_hooks_match, it), style = AgclioDesign.typography.rowSubtitle) }
+                        hook.timeoutSec?.let { Text(stringResource(R.string.codex_hooks_timeout, it), style = AgclioDesign.typography.rowSubtitle) }
                         hook.handler?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
@@ -91,7 +95,7 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
                 val mutable = !hook.managed && !hook.currentHash.isNullOrBlank()
                 val canReview = mutable && hook.source != "plugin" && hook.handlerType == "command" &&
                     !hook.handler.isNullOrBlank() && hook.trustStatus in setOf("untrusted", "modified")
-                val toggleLabel = when (enabled) { true -> "停用"; false -> "启用"; null -> "状态未知" }
+                val toggleLabel = when (enabled) { true -> stringResource(R.string.agclio_codex_settings_disable); false -> stringResource(R.string.agclio_codex_settings_enable); null -> stringResource(R.string.codex_hooks_unknown) }
                 if (canReview) {
                     DsJoinedActionPair(
                         first = DsAction(
@@ -100,7 +104,7 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
                             onClick = { if (enabled != null) mutate { backend.setNativeHookEnabled(hook, !enabled) } }
                         ),
                         second = DsAction(
-                            label = "审核",
+                            label = stringResource(R.string.codex_hooks_review),
                             enabled = !busy,
                             onClick = { review = hook }
                         ),
@@ -117,15 +121,15 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
                 }
                 if (hook.trustStatus in setOf("untrusted", "modified") &&
                     (hook.source == "plugin" || hook.handlerType != "command")) {
-                    Text("此类型需要在官方 TUI 中审核完整内容。", style = AgclioDesign.typography.rowSubtitle)
+                    Text(stringResource(R.string.codex_hooks_review_in_tui), style = AgclioDesign.typography.rowSubtitle)
                 }
             }
             }
         }
     }
     review?.let { hook ->
-        DsConfirmDialog(title = "信任此 Hook", confirmLabel = "信任当前版本", dismissLabel = "取消",
-            message = "确认后 Codex 可在对应生命周期执行此命令。仅信任当前定义的哈希。",
+        DsConfirmDialog(title = stringResource(R.string.codex_hooks_trust_title), confirmLabel = stringResource(R.string.codex_hooks_trust_confirm), dismissLabel = stringResource(android.R.string.cancel),
+            message = stringResource(R.string.codex_hooks_trust_message),
             confirmEnabled = !busy, onConfirm = {
                 review = null
                 mutate { backend.trustNativeHook(hook) }

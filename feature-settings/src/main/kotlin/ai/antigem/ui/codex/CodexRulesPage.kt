@@ -1,6 +1,7 @@
 package ai.antigem.ui.codex
 import ai.antigem.ui.settings.SettingsPageBody
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
@@ -16,11 +17,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun CodexRulesPage(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     var inventory by remember(backend) { mutableStateOf<CodexChatBackend.NativeRuleInventory?>(null) }
     var selected by remember(backend) { mutableStateOf<CodexChatBackend.NativeRuleFile?>(null) }
     var content by remember(backend) { mutableStateOf<String?>(null) }
@@ -38,7 +42,7 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
         content = null
         result = null
         backend.nativeRuleFiles().onSuccess { inventory = it }
-            .onFailure { inventory = null; error = it.message ?: "规则发现失败" }
+            .onFailure { inventory = null; error = it.message ?: resources.getString(R.string.codex_rules_load_failed) }
     }
     LaunchedEffect(backend) { pageOperation.run { error = null; refresh() } }
     SettingsPageBody {
@@ -49,14 +53,14 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
             snapshot?.diagnostics?.isNotEmpty() == true ||
             (!busy && snapshot?.files?.isEmpty() == true)
         SettingsSection(
-            footer = "查看本地 Codex 规则文件（只读）。"
+            footer = stringResource(R.string.codex_rules_footer)
         ) {
             if (hasStatusCard) {
                 SettingsContentCard {
                     error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                     snapshot?.let { current ->
-                        if (current.truncated) Text("达到目录或规则文件查询上限，结果可能不完整。", style = AgclioDesign.typography.rowSubtitle)
-                        if (!busy && current.files.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = "未发现可查看的规则文件。", kind = DsEmptyStateKind.INLINE)
+                        if (current.truncated) Text(stringResource(R.string.codex_rules_truncated), style = AgclioDesign.typography.rowSubtitle)
+                        if (!busy && current.files.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.codex_rules_empty), kind = DsEmptyStateKind.INLINE)
                         current.diagnostics.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
                     }
                 }
@@ -67,9 +71,9 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
                     ai.antigem.ui.designsystem.DsSettingsRow(
                         title = file.path.substringAfterLast('/'),
                         subtitle = when (file.layer.lowercase()) {
-                            "user" -> "用户规则"
-                            "project" -> "项目规则"
-                            "managed" -> "管理策略"
+                            "user" -> stringResource(R.string.codex_rules_user)
+                            "project" -> stringResource(R.string.codex_rules_project)
+                            "managed" -> stringResource(R.string.codex_rules_managed)
                             else -> file.layer
                         } + " · " + file.path,
                         showChevron = true,
@@ -78,7 +82,7 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
                             operation {
                                 selected = file; content = null; result = null
                                 backend.nativeRuleText(file).onSuccess { content = it }
-                                    .onFailure { error = it.message ?: "无法读取规则文件" }
+                                    .onFailure { error = it.message ?: resources.getString(R.string.codex_rules_read_failed) }
                             }
                         }
                     )
@@ -90,22 +94,22 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
                 Text(file.path, style = AgclioDesign.typography.rowTitle)
                 content?.let { value -> SelectionContainer { Text(value) } }
                 DsTextField(value = arguments, onValueChange = { arguments = it; result = null },
-                    label = "命令参数（每行一个参数）", placeholder = "git\nstatus",
+                    label = stringResource(R.string.codex_rules_arguments), placeholder = "git\nstatus",
                     singleLine = false, minLines = 3, enabled = !busy)
-                DsButton(text = "官方规则校验", kind = DsButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth(),
+                DsButton(text = stringResource(R.string.codex_rules_evaluate), kind = DsButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth(),
                     enabled = !busy && content != null &&
                     arguments.lineSequence().any { it.isNotBlank() }, onClick = { operation {
                         result = null
                         val snapshot = content ?: return@operation
                         backend.evaluateNativeRule(file, snapshot, arguments.lines().filter { it.isNotEmpty() })
-                            .onSuccess { result = it }.onFailure { error = it.message ?: "校验失败" }
+                            .onSuccess { result = it }.onFailure { error = it.message ?: resources.getString(R.string.codex_rules_check_failed) }
                     } })
                 result?.let {
                     Text(when (it.decision) {
-                        "allow" -> "规则匹配：允许"
-                        "prompt" -> "规则匹配：需审批"
-                        "forbidden" -> "规则匹配：禁止"
-                        null -> "没有匹配规则"
+                        "allow" -> stringResource(R.string.codex_rules_allow)
+                        "prompt" -> stringResource(R.string.codex_rules_prompt)
+                        "forbidden" -> stringResource(R.string.codex_rules_forbidden)
+                        null -> stringResource(R.string.codex_rules_no_match)
                         else -> it.decision.orEmpty()
                     }, style = AgclioDesign.typography.rowTitle)
                     SelectionContainer { Text(it.matches, style = AgclioDesign.typography.rowSubtitle) }
