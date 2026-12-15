@@ -114,6 +114,7 @@ enum class SettingsSection(
     GITHUB("GitHub", "Sign in with the GitHub CLI, your repositories and git credentials", R.string.settings_section_github_title, R.string.settings_section_github_subtitle),
     ADB_CONNECT("ADB & Shizuku", "Run Android shell commands from Linux or connect ADB", R.string.settings_section_adb_connect_title, R.string.settings_section_adb_connect_subtitle),
     ANDROID_AUTOMATION("Android Automation", "Let AI agents see and control this phone", R.string.settings_section_android_automation_title, R.string.settings_section_android_automation_subtitle),
+    LOCAL_AUTOMATIONS("Local Automations", "On-device scheduled agent tasks without cloud servers", R.string.settings_section_local_automations_title, R.string.settings_section_local_automations_subtitle),
     ABOUT("About", "App version, updates & repository", R.string.settings_section_about_title, R.string.settings_section_about_subtitle);
 
     /** Where Back goes from this section. */
@@ -691,6 +692,8 @@ fun SettingsDialog(
                             onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT },
                             onOpenSharedMcp = { currentSection = SettingsSection.EXTENSIONS }
                         )
+
+                        SettingsSection.LOCAL_AUTOMATIONS -> LocalAutomationsScreen(cardBg = cardBg)
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
                     }

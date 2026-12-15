@@ -130,6 +130,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         ai.antigem.data.remote.DataUiBridge.stopForegroundService = { ctx ->
             ai.antigem.data.service.AgclioService.stop(ctx)
         }
+        ai.antigem.data.automation.LocalAutomationHooks.wake = LocalAutomationWorker.Companion::enqueue
         ai.antigem.ui.components.CodeBlockHooks.commandRunDialog = { cmd, onDismiss ->
             ai.antigem.ui.components.ChatCommandRunDialog(command = cmd, onDismiss = onDismiss)
         }
@@ -158,6 +159,9 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         // in parallel with MainActivity creation and first-frame rendering.
         applicationScope.launch {
             runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(applicationContext) }
+            runStartupStep("LocalAutomationScheduler") {
+                ai.antigem.data.automation.LocalAutomationScheduler.initialize(applicationContext)
+            }
             runStartupStep("NativeTeamEvents") { ai.antigem.data.agent.team.NativeTeamRuntime.get(this@AgclioApplication) }
             runStartupStep("LocalServerManagerPrewarm") {
                 ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)

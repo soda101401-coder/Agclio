@@ -344,6 +344,7 @@ private fun MainSettingsMenu(
             listOfNotNull(
                 row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal),
                 githubRow,
+                deviceTools.localAutomations,
                 deviceTools.automation,
                 deviceTools.adb
             ),
@@ -471,7 +472,11 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
 }
 
 /** The ADB Connect and Android Automation rows of the main settings page, with their live state. */
-internal class DeviceToolRows(val adb: SettingsRowItem, val automation: SettingsRowItem)
+internal class DeviceToolRows(
+    val adb: SettingsRowItem,
+    val automation: SettingsRowItem,
+    val localAutomations: SettingsRowItem
+)
 
 @Composable
 internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): DeviceToolRows {
@@ -494,6 +499,8 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
             delay(1000)
         }
     }
+    val automationTasks by ai.antigem.data.automation.LocalAutomationScheduler.tasks.collectAsState()
+    val enabledAutomations = automationTasks.count { it.enabled }
     val c = ai.antigem.theme.AppColors
     return DeviceToolRows(
         adb = SettingsRowItem(
@@ -509,6 +516,11 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
         automation = SettingsRowItem(
             DsRoundedIcons.Touch, c.accentAlt, stringResource(SettingsSection.ANDROID_AUTOMATION.titleRes),
             if (automationAllowed) stringResource(R.string.app_permissions_dialog_allowed) else stringResource(R.string.settings_off), if (automationAllowed) QuotaGreen else null
-        ) { onNavigate(SettingsSection.ANDROID_AUTOMATION) }
+        ) { onNavigate(SettingsSection.ANDROID_AUTOMATION) },
+        localAutomations = SettingsRowItem(
+            DsRoundedIcons.Clock, c.info, stringResource(SettingsSection.LOCAL_AUTOMATIONS.titleRes),
+            if (enabledAutomations > 0) "$enabledAutomations" else null,
+            if (enabledAutomations > 0) QuotaGreen else null
+        ) { onNavigate(SettingsSection.LOCAL_AUTOMATIONS) }
     )
 }

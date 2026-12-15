@@ -13,6 +13,7 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 | **Terminal** | Font, cursor, colors and [SSH terminal sessions](05-terminal-and-shell.md). |
 | **GitHub** | [CLI sign-in, repositories and Git identity](08-github-integration.md). |
 | **ADB & Shizuku / Android Automation** | [Use Shizuku from Linux](05-terminal-and-shell.md#run-android-commands-with-shizuku), connect ADB or authorize accessibility separately. For manual pairing, distinguish the pairing port from the connection port. |
+| **Local Automations** | Schedule a local CLI task. Android may delay wake-ups. Each run is limited to eight minutes. Verify the selected directory and account before saving. If credentials rotate, edit and save again. An interrupted run is paused for review: stopping cannot undo external changes. |
 | **Data & Security** | Backups, project checkpoints, preserved legacy chats, storage cleanup and data protection. |
 | **About** | Version, updates and repository. |
 
