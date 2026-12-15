@@ -59,7 +59,8 @@ class ChatRunNotification(private val app: Application) {
         val model: String?,
         val phase: RunNotificationPhase,
         val tools: Int?,
-        val task: String?
+        val task: String?,
+        val locales: android.os.LocaleList
     )
 
     fun update(conversation: Conversation, details: RunNotificationDetails?) {
@@ -100,16 +101,18 @@ class ChatRunNotification(private val app: Application) {
             model = detail?.model ?: conversation.modelId.takeIf(String::isNotBlank) ?: conversation.paseoProvider,
             phase = phase,
             tools = detail?.toolCalls,
-            task = conversation.title.takeIf { it.isNotBlank() && it != "New Chat" }?.take(160)
+            task = conversation.title.takeIf { it.isNotBlank() && it != "New Chat" }?.take(160),
+            locales = app.resources.configuration.locales
         )
     }
 
     @SuppressLint("MissingPermission")
     private fun post(id: String, run: Run, content: NotificationContent): Boolean {
         if (!manager.areNotificationsEnabled()) return false
-        if (manager.getNotificationChannel(CHANNEL) == null) {
+        val channelName = app.getString(R.string.run_notification_channel)
+        if (manager.getNotificationChannel(CHANNEL)?.name?.toString() != channelName) {
             manager.createNotificationChannel(NotificationChannel(
-                CHANNEL, app.getString(R.string.run_notification_channel), NotificationManager.IMPORTANCE_LOW
+                CHANNEL, channelName, NotificationManager.IMPORTANCE_LOW
             ))
         }
         if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false

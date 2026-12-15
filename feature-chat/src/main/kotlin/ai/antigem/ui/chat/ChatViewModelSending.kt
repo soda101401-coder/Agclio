@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.promptFacts
@@ -80,7 +81,7 @@ internal fun ChatViewModel.sendMessageImpl(
     onOutcome: ((SendMessageResult) -> Unit)? = null
 ): SendMessageResult {
     if (nativeTerminalOpen) {
-        agentUiHooks.onErrorMessage("请先结束原生终端交接，再发送消息。")
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_terminal))
         return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
     }
     val origin = currentSendOrigin()
@@ -99,7 +100,7 @@ internal fun ChatViewModel.sendMessageImpl(
         val now = currentSendOrigin()
         if (attachmentFocus() != focus || nativeTerminalOpen || !origin.snapshot().matchesDestination(now.snapshot())) {
             ai.antigem.ui.components.AppToastHelper.showToast(
-                "会话、运行环境、附件或终端状态已变化，已取消自动发送，请确认后重新发送。",
+                getApplication<Application>().getString(R.string.chat_send_changed),
                 ai.antigem.ui.components.ChatToastType.INFO
             )
             onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
@@ -151,7 +152,7 @@ private fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResult
                 (value.securityScope != ai.antigem.data.agent.AgentControlScope.SESSION &&
                     key.binding.scope == sendBackend?.confirmedChatOptionsScope())
         }) {
-        agentUiHooks.onErrorMessage("权限正在确认，请确认完成后重新发送。")
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_permission))
         return SendMessageResult.REJECTED
     }
     return null
@@ -211,7 +212,7 @@ internal fun ChatViewModel.sendNow(
             }
             if (onUndelivered != null) onUndelivered(failedId, content)
             else restoreFailedDraft(failedId, content, null)
-            agentUiHooks.onErrorMessage("消息未发送，原内容已恢复到草稿。")
+            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_draft))
         }
     }
     if (origin.acpProvider != null) {
@@ -219,7 +220,7 @@ internal fun ChatViewModel.sendNow(
         val record = acpBackend.sessions.value[id]
         if (record?.transcript?.provider?.id != origin.acpProvider ||
             store.currentConversation.value?.acpProvider != origin.acpProvider) {
-            agentUiHooks.onErrorMessage("ACP 会话归属已变化或记录不可用，请重新打开该会话。")
+            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_owner))
             return SendMessageResult.REJECTED
         }
         // The advertised native command owns its arguments; only APP
@@ -241,7 +242,7 @@ internal fun ChatViewModel.sendNow(
     if (origin.paseo) {
         val conv = store.currentConversation.value
         if (conv?.id?.startsWith("paseo-draft:") == true && conv.modelId.isBlank()) {
-            agentUiHooks.onErrorMessage("请先选择当前 Paseo 服务支持的模型。")
+            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_paseo_model))
             return SendMessageResult.REJECTED
         }
         val hasEarlier = messages.value.any { it.role == MessageRole.USER }
@@ -279,7 +280,7 @@ internal fun ChatViewModel.sendNow(
     val refs = ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments)
     val targetRuntime = origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) }
     if (origin.localRuntimeId != null && targetRuntime == null) {
-        agentUiHooks.onErrorMessage("无法确认会话所属运行环境，请重新打开会话。")
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_runtime))
         return SendMessageResult.REJECTED
     }
     // The shared project tree is mounted in both Termux and independent Linux.
@@ -313,7 +314,11 @@ internal fun ChatViewModel.sendNow(
             ai.antigem.data.agent.agy.AgyPromptExpansion.expand(content, agyCommands)
         else PromptExpansion.expand(content, nativeCommands)
     }.getOrElse {
-        agentUiHooks.onErrorMessage(it.message ?: "无法展开提示词。")
+        ai.antigem.ui.components.AppToastHelper.showNotice(
+            message = getApplication<Application>().getString(R.string.chat_send_expand),
+            type = ai.antigem.ui.components.ChatToastType.ERROR,
+            detail = it.message
+        )
         return SendMessageResult.REJECTED
     }
     val expanded = if (wireRefs.isEmpty()) typed
@@ -504,8 +509,8 @@ internal fun ChatViewModel.rememberCopies(
 internal fun ChatViewModel.retryMessageImpl(target: ChatMessage) {
     val conversation = store.currentConversation.value?.takeIf { it.id == target.conversationId } ?: return
     when (backendRegistry.ownerOf(conversation)) {
-        AgentBackendRegistry.Owner.ACP -> agentUiHooks.onErrorMessage("ACP 会话暂不支持重新生成。")
-        AgentBackendRegistry.Owner.PASEO -> ai.antigem.ui.components.AppToastHelper.showToast("请在 Paseo Agent 会话中继续发送消息。", ai.antigem.ui.components.ChatToastType.INFO)
+        AgentBackendRegistry.Owner.ACP -> agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_retry))
+        AgentBackendRegistry.Owner.PASEO -> ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.chat_send_paseo_continue), ai.antigem.ui.components.ChatToastType.INFO)
         AgentBackendRegistry.Owner.NATIVE -> when (nativeAgentForMessage(target.id)) {
             AgentKind.CLAUDE -> claudeBackend.regenerate(target.id)
             AgentKind.OPENCODE -> openCodeBackend.regenerate(target.id)
@@ -523,11 +528,11 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
     val conversation = store.currentConversation.value?.takeIf { it.id == targetMsg.conversationId } ?: return
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> {
-            agentUiHooks.onErrorMessage("ACP 会话暂不支持回退已发送消息。")
+            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_revert))
             return
         }
         AgentBackendRegistry.Owner.PASEO -> {
-            ai.antigem.ui.components.AppToastHelper.showToast("Paseo 时间线消息不能由 Agclio 本地回退。", ai.antigem.ui.components.ChatToastType.INFO)
+            ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.chat_send_paseo_revert), ai.antigem.ui.components.ChatToastType.INFO)
             return
         }
         AgentBackendRegistry.Owner.NATIVE -> Unit
@@ -555,7 +560,7 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
                             val ids = direct.map { it.id }.toSet()
                             _attachments.update { current -> current.filterNot { it.id in ids } + ready }
                             if (ready.size != direct.size)
-                                agentUiHooks.onErrorMessage("部分历史附件已不可读取，请重新选择。")
+                                agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_unavailable))
                         }
                     }
                 }

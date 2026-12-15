@@ -92,11 +92,11 @@ internal fun ChatComposerAgentBanners(
         childInteractions.forEach { request ->
             DsHintBanner(
                 text = request.title + " · " + listOfNotNull(
-                    "等待审批".takeIf { request.needsApproval },
-                    "等待回复".takeIf { request.needsInput }
+                    stringResource(R.string.agclio_execution_state_waiting_approval).takeIf { request.needsApproval },
+                    stringResource(R.string.agclio_execution_state_waiting_input).takeIf { request.needsInput }
                 ).joinToString(" / "),
                 tone = DsStatusTone.WARNING,
-                actionLabel = "打开子 Agent",
+                actionLabel = stringResource(R.string.composer_open_child),
                 onAction = { viewModel.selectConversation(request.sessionId) },
                 modifier = Modifier.padding(
                     horizontal = AgclioDesign.spacing.md,

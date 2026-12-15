@@ -74,7 +74,7 @@ internal fun CodexChatBackend.nativePermissionNeedsReviewImpl(): Boolean {
 internal fun CodexChatBackend.permissionScopeError(conv: Conversation, mode: String) : String? {
     if (mode == "inherit") return null
     val matches = runCatching { sessionPermissionChoices[conv.id] == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
-    return if (matches) null else "原生权限配置需要在当前会话和工作区重新选择。请打开 Codex 权限设置。"
+    return if (matches) null else application.getString(R.string.composer_codex_scope)
 }
 
 internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<List<AgentControl>> {
@@ -89,7 +89,7 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
             true -> "plan"
             false, null -> if (choices.any { it.id == "build" }) "build" else choices.firstOrNull()?.id
         }
-        AgentControl("mode", "模式", selectedModeId,
+        AgentControl("mode", application.getString(R.string.agent_control_mode), selectedModeId,
             choices,
             category = "mode")
     }
@@ -98,7 +98,7 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
         val advertised = CodexPersistentModeOptions(choices)
         val descriptions = modelEffortDescriptions[modelId].orEmpty()
         val resolvedEffort = advertised.regularEffort(selected, prefs.effort.value, modelDefaultEffort[modelId])
-        AgentControl("reasoning", "推理", resolvedEffort, advertised.regularEfforts.map { e ->
+        AgentControl("reasoning", application.getString(R.string.agent_control_reasoning), resolvedEffort, advertised.regularEfforts.map { e ->
             AgentControlChoice(e, when {
                 e.equals("medium", true) -> "Med"
                 e.equals("xhigh", true) -> "XHigh"
@@ -135,7 +135,7 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
                         catalog?.options?.firstOrNull { it.selected && shortcuts.none { s -> s.id == it.id } }
                     } else null
                     val displayedChoices = buildList {
-                        add(AgentControlChoice("inherit", "默认"))
+                        add(AgentControlChoice("inherit", application.getString(R.string.quick_permission_default)))
                         shortcuts.forEach { option ->
                             add(AgentControlChoice(option.id, option.id, permissionKind = option.kind))
                         }
@@ -151,7 +151,7 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
                     }
                     AgentControl(
                         optionId,
-                        "下一轮权限",
+                        application.getString(R.string.composer_next_permissions),
                         selectedPermissionId,
                         displayedChoices,
                         category = "permission",
@@ -201,7 +201,7 @@ internal fun CodexChatBackend.selectChatOptionImpl(conversationId: String?, mode
         "permission-profile" -> if (choiceId == "inherit") setPermissionMode(choiceId, conversationId)
             else if (conversationId != null) backendScope.launch {
                 setNativePermissionProfile(choiceId, conversationId).onFailure {
-                    _toasts.tryEmit(it.message ?: "权限切换失败")
+                    _toasts.tryEmit(it.message ?: application.getString(R.string.composer_codex_switch_failed))
                 }
             }
     }
@@ -225,7 +225,7 @@ internal fun CodexChatBackend.selectConfirmedChatOptionImpl(conversationId: Stri
         try {
             val result = setNativePermissionProfile(choiceId, conversationId)
             accepted = result.isSuccess
-            result.onFailure { _toasts.tryEmit(it.message ?: "权限切换失败") }
+            result.onFailure { _toasts.tryEmit(it.message ?: application.getString(R.string.composer_codex_switch_failed)) }
         } finally {
             onComplete(accepted)
         }
@@ -233,12 +233,14 @@ internal fun CodexChatBackend.selectConfirmedChatOptionImpl(conversationId: Stri
 }
 
 internal fun CodexChatBackend.effortDisplayLabel(effort: String) : String = when (effort.lowercase()) {
-    "none", "off" -> "关闭"
-    "minimal" -> "极低"
-    "low" -> "低"
-    "medium" -> "中"
-    "high" -> "高"
-    "xhigh", "max" -> "极高"
+    "none", "off" -> application.getString(R.string.agclio_ui_off)
+    "minimal" -> application.getString(R.string.agent_control_minimal)
+    "low" -> application.getString(R.string.claude_ui_kit_effort_low)
+    "medium" -> application.getString(R.string.claude_ui_kit_effort_medium)
+    "high" -> application.getString(R.string.claude_ui_kit_effort_high)
+    "xhigh" -> application.getString(R.string.claude_ui_kit_effort_xhigh)
+    "max" -> application.getString(R.string.claude_ui_kit_effort_max)
+    "ultra" -> application.getString(R.string.composer_effort_ultra)
     else -> effort
 }
 
@@ -258,7 +260,7 @@ internal fun CodexChatBackend.selectModelImpl(modelId: String) {
     val activeEffort = _effort.value
     if (previousEffort.isNotBlank() && !isCodexPersistentEffort(previousEffort) && supportedEfforts.isNotEmpty() && previousEffort !in supportedEfforts && activeEffort.isNotBlank() && activeEffort != previousEffort) {
         _toasts.tryEmit(
-            "当前模型不支持「${effortDisplayLabel(previousEffort)}」推理档位，已切换为「${effortDisplayLabel(activeEffort)}」"
+            application.getString(R.string.composer_effort_changed, effortDisplayLabel(previousEffort), effortDisplayLabel(activeEffort))
         )
     }
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
@@ -272,7 +274,7 @@ internal fun CodexChatBackend.publishNativeServiceTiers(catalog: Map<String, Lis
     val options = catalog[choice.modelId]
     if (serviceTierOptions(options).none { it.id == choice.tierId }) {
         if (_nativeServiceTierChoice.compareAndSet(choice, null))
-            _toasts.tryEmit("原服务档位已不可用，后续轮次跟随会话设置。")
+            _toasts.tryEmit(application.getString(R.string.composer_codex_tier_unavailable))
     }
 }
 
@@ -408,24 +410,24 @@ internal fun CodexChatBackend.setPermissionModeImpl(mode: String, expectedConver
 }
 
 internal suspend fun CodexChatBackend.setNativePermissionProfileImpl(id: String, expectedConversationId: String?) : Result<Unit> = runCatching {
-    check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
+    check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { application.getString(R.string.composer_codex_queue) }
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
-        ?: error("请先打开 Codex 会话。")
-    check(expectedConversationId == null || conv.id == expectedConversationId) { "当前会话已切换，请重新选择权限。" }
+        ?: error(application.getString(R.string.composer_codex_open))
+    check(expectedConversationId == null || conv.id == expectedConversationId) { application.getString(R.string.composer_codex_moved) }
     val selectionRevision = permissionSelectionRevision.incrementAndGet()
     val validation = conv.id to selectionRevision
     validatingPermission = validation
     try {
         val binding = client.captureLocalBinding(conv.id.takeIf { it in created })
         val scope = permissionScope(conv)
-        if (binding != null) check(scope.generation == binding.generation) { "Codex 服务已切换。" }
+        if (binding != null) check(scope.generation == binding.generation) { application.getString(R.string.composer_codex_service) }
         val profile = nativePolicy(binding).getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
-            ?: error("当前服务或工作区未允许此权限配置。")
+            ?: error(application.getString(R.string.composer_codex_blocked))
         val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
-            ?: error("当前会话已切换。")
-        check(permissionScope(current) == scope) { "当前会话、工作区或服务已切换，请重新选择。" }
-        check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
-        check(permissionSelectionRevision.get() == selectionRevision) { "已有更新的权限选择。" }
+            ?: error(application.getString(R.string.composer_codex_changed))
+        check(permissionScope(current) == scope) { application.getString(R.string.composer_codex_mismatch) }
+        check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { application.getString(R.string.composer_codex_queue) }
+        check(permissionSelectionRevision.get() == selectionRevision) { application.getString(R.string.composer_codex_newer) }
         val mode = CodexPreferences.nativeMode(profile.id)
         sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, scope)
         prefs.setPermissionMode(mode)

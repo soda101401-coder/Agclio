@@ -657,7 +657,7 @@ fun ChatInputBar(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${selectedModel.displayName} 无法读取这张图片。点此切换模型，也可以继续发送。",
+                                text = stringResource(R.string.composer_image_not_supported, selectedModel.displayName),
                                 fontSize = 11.5.sp,
                                 lineHeight = 15.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

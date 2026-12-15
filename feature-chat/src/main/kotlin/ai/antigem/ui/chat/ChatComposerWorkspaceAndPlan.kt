@@ -283,13 +283,15 @@ internal fun ChatComposerWorkspaceControl(
                         backdrop = true
                     ) {
                         if (showLocalRuntime) {
-                            val tabs = remember(showGitTab) {
+                            val projectsLabel = stringResource(R.string.agy_cloud_ui_projects)
+                            val runtimeLabel = stringResource(R.string.workspace_tab_runtime)
+                            val tabs = remember(showGitTab, projectsLabel, runtimeLabel) {
                                 buildList {
-                                    add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.PROJECTS, "项目"))
+                                    add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.PROJECTS, projectsLabel))
                                     if (showGitTab) {
                                         add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.GIT, "Git"))
                                     }
-                                    add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.RUNTIME, "环境"))
+                                    add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.RUNTIME, runtimeLabel))
                                 }
                             }
                             Column {

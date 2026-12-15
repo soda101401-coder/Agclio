@@ -642,7 +642,8 @@ internal fun ChatHistoryDrawerStatusView(
             "empty" -> {
                 DsEmptyState(
                     icon = if (targetArchived && !hasQuery) DsRoundedIcons.Archive else DsIconKind.Chat.vector,
-                    title = if (hasQuery) stringResource(R.string.chat_history_drawer_no_chats_found_matching, (if (targetArchived) "archived " else "").toString(), searchQuery.toString())
+                    title = if (hasQuery && targetArchived) stringResource(R.string.chat_search_no_archived_result, searchQuery.toString())
+                        else if (hasQuery) stringResource(R.string.chat_history_drawer_no_chats_found_matching, "", searchQuery.toString())
                         else if (targetArchived) stringResource(R.string.chat_history_drawer_no_archived_chats_archive_a_chat_from)
                         else stringResource(R.string.chat_history_drawer_no_recent_chats)
                 )

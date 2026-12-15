@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.data.git.WorkspaceGitRepository
 import ai.antigem.theme.AgclioDesign
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,7 +63,7 @@ internal fun WorkspaceGitTabPanel(
             .onSuccess { snapshot = it }
             .onFailure {
                 snapshot = null
-                error = it.message ?: "当前目录不是 Git 仓库"
+                error = it.message ?: context.getString(R.string.workspace_tab_git_not_repo)
             }
         loading = false
     }
@@ -74,7 +76,7 @@ internal fun WorkspaceGitTabPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {
-            loading -> DsLoadingRow("正在读取 Git 状态…")
+            loading -> DsLoadingRow(stringResource(R.string.workspace_tab_git_loading))
             error != null -> DsEmptyState(
                 icon = DsRoundedIcons.Code,
                 title = error.orEmpty(),
@@ -83,14 +85,16 @@ internal fun WorkspaceGitTabPanel(
             snapshot != null -> {
                 val snap = snapshot!!
                 val changeCount = snap.changes.size
+                val changes = if (changeCount > 0) stringResource(R.string.workspace_tab_git_changes, changeCount)
+                    else stringResource(R.string.workspace_tab_git_clean)
                 val summary = buildString {
                     append(snap.branch)
-                    if (changeCount > 0) append(" · $changeCount 处改动") else append(" · 干净")
+                    append(" · $changes")
                     if (snap.ahead > 0) append(" · ↑${snap.ahead}")
                     if (snap.behind > 0) append(" · ↓${snap.behind}")
                 }
                 DsSectionHeader(
-                    title = "Worktree 并行分支（$summary）",
+                    title = stringResource(R.string.workspace_tab_git_worktrees, summary),
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
                 if (snap.worktrees.isNotEmpty()) {
@@ -129,7 +133,7 @@ internal fun WorkspaceGitTabPanel(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = if (wt.isMain) "主仓" else "隔离",
+                                            text = if (wt.isMain) stringResource(R.string.workspace_tab_git_primary) else stringResource(R.string.workspace_tab_git_linked),
                                             style = AgclioDesign.typography.monoBadge,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier
@@ -166,8 +170,8 @@ internal fun WorkspaceGitTabPanel(
                     }
                 }
                 DsActionPair(
-                    secondaryLabel = "新建 Worktree",
-                    primaryLabel = if (changeCount > 0) "审核改动 ($changeCount)" else "打开 Git 工作台",
+                    secondaryLabel = stringResource(R.string.workspace_tab_git_create),
+                    primaryLabel = if (changeCount > 0) stringResource(R.string.workspace_tab_git_review, changeCount) else stringResource(R.string.workspace_tab_git_open),
                     onSecondary = { onOpenWorkbench(true) },
                     onPrimary = { onOpenWorkbench(false) },
                 )

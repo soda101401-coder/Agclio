@@ -416,13 +416,13 @@ internal fun rememberChatLinkHandlers(
     }
     fun validateOwner() {
         if (owner != currentOwner || fileConnection != ai.antigem.data.local.RustPublicServices.editorConnectionScope())
-            throw java.io.IOException("会话或连接已切换，请重新打开文件。")
+            throw java.io.IOException(context.getString(R.string.chat_reference_owner_changed))
     }
     suspend fun resolveFileReference(reference: ChatSourceReference, directoryHint: String? = null): String =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             validateOwner()
             if (!localFileLinks && (!remoteFiles || currentConv?.isCloud == true || currentConv?.paseo == true))
-                throw java.io.IOException("此文件属于其他主机，请从原会话的文件或下载入口打开。")
+                throw java.io.IOException(context.getString(R.string.chat_reference_different_host))
             val runtime = if (localFileLinks) linkRuntimeId?.let {
                 ai.antigem.data.local.RuntimeEnvironments.byId(context, it)
             } else null
@@ -447,7 +447,7 @@ internal fun rememberChatLinkHandlers(
                 )
             }
             val raw = reference.path
-            if (raw.isBlank()) throw java.io.IOException("没有文件路径，请使用完整路径。")
+            if (raw.isBlank()) throw java.io.IOException(context.getString(R.string.chat_reference_blank))
             if (directoryHint != null && localFileLinks && directory == home &&
                 '/' !in raw && raw !in setOf(".", "..", "~")) {
                 val hinted = resolveChatFileLink(raw, directoryHint, home)
@@ -475,7 +475,7 @@ internal fun rememberChatLinkHandlers(
             }
             val wantDir = raw.endsWith("/")
             val results = ai.antigem.data.files.FileExplorerApi.searchFileNames(root, query.substringAfterLast('/'), 50, !wantDir)
-            if (results.size >= 50) throw java.io.IOException("匹配结果太多，请使用包含目录的完整路径。")
+            if (results.size >= 50) throw java.io.IOException(context.getString(R.string.chat_reference_many))
             val paths = results.filter { it.isDir == wantDir }.map { it.path }
             uniqueChatMatch(root, query, paths)?.let(::route) ?: direct
         }
@@ -552,14 +552,14 @@ internal fun rememberChatLinkHandlers(
                 currentConv?.isCloud == true -> cloudCommitBaseUrl?.let { repoBase ->
                     { hash: String ->
                         runCatching { latestUriHandler.openUri("$repoBase/commit/$hash") }
-                            .onFailure { AppToastHelper.showToast("无法打开云端提交链接", ChatToastType.ERROR) }
+                            .onFailure { AppToastHelper.showToast(context.getString(R.string.chat_reference_commit), ChatToastType.ERROR) }
                     }
                 }
                 commitWorkspace != null -> { hash: String ->
                     if (gitLinkScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
                         IdeDaemonManager.requestCommitReference(commitWorkspace, hash)
                         latestOnNavigateToIde()
-                    } else AppToastHelper.showToast("Git 连接或运行环境已变化，请重新打开引用。", ChatToastType.ERROR)
+                    } else AppToastHelper.showToast(context.getString(R.string.chat_reference_git), ChatToastType.ERROR)
                 }
                 else -> null
             },
@@ -573,7 +573,7 @@ internal fun rememberChatLinkHandlers(
                         withChatFile(rawUrl) { path, reference -> fileLinkOpener.open(path, reference.line, reference.column) }
                     }
                 } catch (e: Exception) {
-                    AppToastHelper.showToast("无法打开链接，请检查文件或网址。", ChatToastType.ERROR)
+                    AppToastHelper.showToast(context.getString(R.string.chat_reference_open), ChatToastType.ERROR)
                 }
             },
             onOpenFileInDirectory = { rawUrl, directory ->

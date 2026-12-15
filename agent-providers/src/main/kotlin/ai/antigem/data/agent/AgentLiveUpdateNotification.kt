@@ -102,6 +102,7 @@ internal object AgentLiveUpdateNotification {
     private var lastCount = -1
     private var lastPostedWithShizukuBypass = false
     private var lastSummaryKey: String? = null
+    private var channelLocales: android.os.LocaleList? = null
     private var generation: String? = null
     private var postedGeneration: String? = null
     private var dismissed = false
@@ -120,6 +121,7 @@ internal object AgentLiveUpdateNotification {
                     setShowBadge(false)
                 }
             )
+            channelLocales = app.resources.configuration.locales
         }.onFailure { Log.w(TAG, "Could not initialize agent notification channel", it) }
     }
 
@@ -149,7 +151,7 @@ internal object AgentLiveUpdateNotification {
         val titleText = rawTitle
         val contentText = rawContent
         val chipText = buildShortChipText(app, active)
-        val subText = buildSubText(active)
+        val subText = buildSubText(app, active)
         val contentKey = when (count) {
             0 -> ""
             1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$rawTitle|$rawContent|$titleText|$contentText|$chipText"
@@ -207,7 +209,9 @@ internal object AgentLiveUpdateNotification {
             val promotedAllowed = if (useNativePromoted) {
                 runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
             } else false
-            val summaryKey = "$contentKey|$startedAt|$island|$focus|$promotedAllowed"
+            val locales = app.resources.configuration.locales
+            if (channelLocales != locales) initialize(app)
+            val summaryKey = "$locales|$contentKey|$startedAt|$island|$focus|$promotedAllowed"
             if (previousCount == count && summaryKey == lastSummaryKey) return
             val token = generation ?: return
             val dismissIntent = Intent(app, AgentLiveUpdateDismissReceiver::class.java).apply {
@@ -263,14 +267,14 @@ internal object AgentLiveUpdateNotification {
                             addAction(
                                 Notification.Action.Builder(
                                     null,
-                                    "允许一次",
+                                    app.getString(R.string.live_agent_allow_once),
                                     buildLiveActionIntent(app, ACTION_APPROVE_ONCE, convId, REQUEST_CODE_APPROVE)
                                 ).build()
                             )
                             addAction(
                                 Notification.Action.Builder(
                                     null,
-                                    "拒绝",
+                                    app.getString(R.string.agent_approval_panel_deny),
                                     buildLiveActionIntent(app, ACTION_REJECT, convId, REQUEST_CODE_REJECT)
                                 ).build()
                             )
@@ -292,7 +296,7 @@ internal object AgentLiveUpdateNotification {
                         rawContent, chipText, actionIconOf(displayPhase),
                         badgeColor, lightBadgeColor, darkPalette.apple, startedAt,
                         !needsAttn, postedGeneration != token, openPendingIntent,
-                        statusTag = if (needsAttn) displayPhase?.compactLabel() else null,
+                        statusTag = if (needsAttn) displayPhase?.liveLabel(app) else null,
                         statusTagColor = badgeColor)
                 }.onFailure { Log.w(TAG, "Focus payload unavailable; native notification retained", it) }
                     .getOrDefault(false)
@@ -345,7 +349,8 @@ internal object AgentLiveUpdateNotification {
         runCatching {
             val manager = app.getSystemService(NotificationManager::class.java) ?: return
             if (!manager.areNotificationsEnabled()) return
-            val phaseLabel = phase.compactLabel()
+            if (channelLocales != app.resources.configuration.locales) initialize(app)
+            val phaseLabel = phase.liveLabel(app)
             val finishedText = when (phase) {
                 AgentRunPhase.COMPLETED -> app.getString(R.string.agent_live_update_finished_done)
                 AgentRunPhase.FAILED -> app.getString(R.string.agent_live_update_finished_failed)
@@ -507,9 +512,35 @@ internal object AgentLiveUpdateNotification {
         builder.setStyle(style)
     }
 
-    private fun buildSubText(active: List<AgentRunSnapshot>): String {
+    // The notification layer uses the same resources as the chat UI without depending on Compose.
+    private fun AgentRunPhase.liveLabel(app: Application): String = app.getString(when (this) {
+        AgentRunPhase.IDLE -> R.string.agclio_chat_run_phase_idle
+        AgentRunPhase.QUEUED -> R.string.agclio_execution_state_queued
+        AgentRunPhase.WAITING_MODEL -> R.string.agclio_chat_run_phase_waiting_model
+        AgentRunPhase.THINKING -> R.string.run_notification_thinking
+        AgentRunPhase.GENERATING -> R.string.agclio_chat_run_phase_generating
+        AgentRunPhase.READING -> R.string.agclio_chat_run_phase_reading
+        AgentRunPhase.SEARCHING -> R.string.agclio_chat_run_phase_searching
+        AgentRunPhase.EDITING -> R.string.agclio_chat_run_phase_editing
+        AgentRunPhase.RUNNING_COMMAND -> R.string.agclio_chat_run_phase_running_command
+        AgentRunPhase.CALLING_MCP -> R.string.agclio_chat_run_phase_calling_mcp
+        AgentRunPhase.TESTING_BUILDING -> R.string.agclio_chat_run_phase_testing_building
+        AgentRunPhase.DELEGATING -> R.string.agclio_chat_run_phase_delegating
+        AgentRunPhase.WAITING_APPROVAL -> R.string.agclio_execution_state_waiting_approval
+        AgentRunPhase.WAITING_INPUT -> R.string.agclio_execution_state_waiting_input
+        AgentRunPhase.COMPACTING -> R.string.agclio_chat_run_phase_compacting
+        AgentRunPhase.RETRYING -> R.string.agclio_chat_run_phase_retrying
+        AgentRunPhase.RATE_LIMITED -> R.string.agclio_chat_run_phase_rate_limited
+        AgentRunPhase.RECONNECTING -> R.string.agclio_chat_run_phase_reconnecting
+        AgentRunPhase.COMPLETED -> R.string.agclio_execution_state_success
+        AgentRunPhase.INTERRUPTED -> R.string.agclio_chat_run_phase_interrupted
+        AgentRunPhase.FAILED -> R.string.run_notification_failed
+        AgentRunPhase.CANCELED -> R.string.agclio_execution_state_canceled
+    })
+
+    private fun buildSubText(app: Application, active: List<AgentRunSnapshot>): String {
         if (active.size <= 1) return ""
-        return "${active.size} 个任务"
+        return app.getString(R.string.agent_live_update_chip_count, active.size)
     }
 
     private fun buildContentTitle(
@@ -518,7 +549,8 @@ internal object AgentLiveUpdateNotification {
     ): String {
         val snap = active.singleOrNull()
         if (snap != null) {
-            val base = snap.effectiveLabel
+            val base = snap.label.takeUnless { it.isBlank() || it == snap.phase.defaultLabel() || it == snap.phase.compactLabel() }
+                ?: snap.phase.liveLabel(app)
             val target = snap.targetObject?.trim()?.takeIf { it.isNotEmpty() }
             return if (target != null && !base.contains(target, ignoreCase = true)) {
                 "$base · $target"
@@ -528,7 +560,7 @@ internal object AgentLiveUpdateNotification {
         }
         val attentionCount = active.count { it.phase.needsAttention }
         if (attentionCount > 0) {
-            return "${active.size} 个任务 · $attentionCount 个待确认"
+            return buildSubText(app, active) + " · " + app.getString(R.string.live_agent_pending, attentionCount)
         }
         return app.resources.getQuantityString(R.plurals.agent_live_update_count, active.size, active.size)
     }
@@ -562,11 +594,11 @@ internal object AgentLiveUpdateNotification {
         val attention = active.firstOrNull { it.phase.needsAttention }
         if (attention != null) {
             val others = active.size - 1
-            return "${shortName(attention)} ${attention.phase.compactLabel()} · 另有 $others 个运行中"
+            return app.getString(R.string.live_agent_others, shortName(attention), attention.phase.liveLabel(app), others)
         }
         val names = active.map(::shortName).distinct()
         return if (names.size <= 3) names.joinToString(" · ")
-        else names.take(2).joinToString(" · ") + " 等 ${active.size} 个"
+        else app.getString(R.string.live_agent_many, names.take(2).joinToString(" · "), active.size)
     }
 
     private fun buildCompactOperationsText(
@@ -615,11 +647,11 @@ internal object AgentLiveUpdateNotification {
         if (active.isEmpty()) return ""
         if (active.size > 1) {
             val attentionCount = active.count { it.phase.needsAttention }
-            return if (attentionCount > 0) "$attentionCount 个待确认"
+            return if (attentionCount > 0) app.getString(R.string.live_agent_pending, attentionCount)
             else app.getString(R.string.agent_live_update_chip_count, active.size)
         }
         val snap = active[0]
-        val compact = snap.phase.compactLabel()
+        val compact = snap.phase.liveLabel(app)
         val total = snap.totalSteps?.takeIf { it > 0 }
         if (total != null && !snap.phase.needsAttention) {
             val step = "${snap.completedSteps.coerceIn(0, total)}/$total"

@@ -27,6 +27,15 @@ class AgentControlTextTest {
         assertEquals("xhigh", choice.id)
     }
 
+    @Test fun nativeTitlesAndKnownLevelsFollowTheSelectedLanguage() {
+        val control = AgentControl("reasoning", "推理", "ultra", emptyList(), category = "thought_level")
+        val choice = AgentControlChoice("ultra", "Ultra")
+        assertEquals(R.string.composer_effort_ultra, AgentControlText.choiceRes(control, choice))
+        assertNull(AgentControlText.choiceRes(control.copy(category = "model_config"), choice))
+        assertEquals(R.string.composer_permission_custom, AgentControlText.titleRes("权限 · 自定义"))
+        assertEquals(R.string.composer_permission_syncing, AgentControlText.titleRes("权限 · 待同步"))
+    }
+
     @Test fun commonAcpPermissionLabelsAndTitlesLocalizeCleanly() {
         val control = AgentControl("approval_policy", "Approval Policy", "on-request", emptyList(), category = "permission")
         assertEquals(R.string.agent_control_approval_policy, AgentControlText.titleRes(control.label))

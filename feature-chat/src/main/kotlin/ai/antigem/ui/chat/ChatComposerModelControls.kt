@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -182,7 +183,7 @@ internal fun ChatComposerModelControls(
     var switchingTeam by remember(state.activeConversationKey) { mutableStateOf(false) }
     fun canSwitchOwner(): Boolean {
         if (inputState.text.isNotBlank() || state.attachments.isNotEmpty() || isUploadingAttachment) {
-            showToast("请先清空或发送当前草稿，再切换运行方式。", ChatToastType.INFO)
+            showToast(context.getString(R.string.composer_finish_draft), ChatToastType.INFO)
             return false
         }
         return !switchingTeam
@@ -194,6 +195,8 @@ internal fun ChatComposerModelControls(
         currentConv?.acpProvider == null && currentConv?.isCloud != true &&
         (isLocalTeam || (AgentKind.AGY in enabledAgents && viewModel.codexBackend.localTeam.available() &&
             (currentConv == null || currentConv.id.startsWith("codex-new-"))))
+    val soloLabel = stringResource(R.string.composer_run_solo)
+    val teamModeLabel = stringResource(R.string.chat_history_drawer_team)
     val localTeamLabel = stringResource(R.string.chat_local_team_mode)
     val paseoTeamLabel = stringResource(R.string.chat_local_team_paseo_mode)
     val paseoProvidersList = state.paseoProviders
@@ -227,7 +230,7 @@ internal fun ChatComposerModelControls(
             val agyTeamAgent = if (hasPaseoAntigravity || fallbackTeamAgent == null) AgentKind.AGY else fallbackTeamAgent
             val agyTeamModel = if (agyTeamAgent == AgentKind.AGY) selectedModelId else ""
             if (hasPaseoAntigravity || fallbackTeamAgent != null) {
-                add(ComposerControlOption("paseo-team", if (switchingTeam) "Team…" else "Team", false) {
+                add(ComposerControlOption("paseo-team", if (switchingTeam) "$teamModeLabel…" else teamModeLabel, false) {
                     if (canSwitchOwner()) {
                         switchingTeam = true
                         teamSwitchScope.launch {
@@ -245,7 +248,7 @@ internal fun ChatComposerModelControls(
         } else {
             val canEnterTeam = isPaseoChat || ((teamSupported || matchingPaseoAcpProvider != null) && currentConv?.isCloud != true)
             if ((canEnterTeam || canOfferLocalTeam) && (!isPaseoChat || primaryAgent != null)) {
-                add(ComposerControlOption("native-solo", "Solo", !isPaseoChat && !isLocalTeam) {
+                add(ComposerControlOption("native-solo", soloLabel, !isPaseoChat && !isLocalTeam) {
                     if (canSwitchOwner()) {
                         val changed = when {
                             isPaseoChat -> viewModel.leaveTeamMode(currentConv?.id)
@@ -264,7 +267,7 @@ internal fun ChatComposerModelControls(
                 })
             }
             if (canEnterTeam) {
-                val teamLabel = if (canOfferLocalTeam) paseoTeamLabel else "Team"
+                val teamLabel = if (canOfferLocalTeam) paseoTeamLabel else teamModeLabel
                 add(ComposerControlOption("paseo-team", if (switchingTeam) "$teamLabel…" else teamLabel, isPaseoChat) {
                     if (canSwitchOwner()) {
                         switchingTeam = true
@@ -372,7 +375,7 @@ private fun routedComposerSections(
         }
     }
     val context = LocalContext.current
-    val controlGroups = remember(controls.options, controls.conversationId, context, viewModel) {
+    val controlGroups = remember(controls.options, controls.conversationId, context, LocalConfiguration.current.locales, viewModel) {
         projectComposerControlGroups(context, controls.options) { option, choice ->
             viewModel.selectChatOption(option.id, choice, controls.conversationId)
         }
@@ -438,7 +441,7 @@ private fun nativeComposerSections(
             lastOptions.keys.mapNotNull { liveOptions[it] ?: retained[it] } +
                 options.filter { it.id !in lastOptions }
         }
-        val controlGroups = remember(displayOptions, pending, binding, context, viewModel, backend, conversationId, selectedModelId) {
+        val controlGroups = remember(displayOptions, pending, binding, context, LocalConfiguration.current.locales, viewModel, backend, conversationId, selectedModelId) {
             projectComposerControlGroups(
                 context = context,
                 controls = displayOptions,

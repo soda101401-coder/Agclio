@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -357,6 +358,13 @@ fun ModelChoiceMessage(message: String, error: Boolean = false) {
     )
 }
 
+@Composable
+fun localizedQuotaWindowLabel(label: String): String = when (label.trim()) {
+    "5 小时", "5 hours" -> stringResource(R.string.agclio_chat_quota_5h)
+    "7 天", "7 days" -> stringResource(R.string.agclio_chat_quota_7d)
+    else -> label
+}
+
 /** "5h  ▬▬▬▬▬▭  86%  4小时16分": clean flat quota bar row inside a consolidated card. */
 @Composable
 fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
@@ -371,7 +379,7 @@ fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = window.label,
+            text = localizedQuotaWindowLabel(window.label),
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = muted,
@@ -409,7 +417,9 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> =
 /**
  * Helpers to format clean, modern quota lines like "5h · 15% · 2h 4m" and "Weekly · 85% · 3d 21h".
  */
+@Composable
 fun formatCleanCountdown(isoString: String?, rawCountdown: String? = null): String {
+    val resources = LocalResources.current
     if (!isoString.isNullOrBlank()) {
         val target = runCatching { java.time.Instant.parse(isoString).toEpochMilli() }.getOrNull()
             ?: runCatching {
@@ -420,8 +430,8 @@ fun formatCleanCountdown(isoString: String?, rawCountdown: String? = null): Stri
             }.getOrNull()
         if (target != null) {
             val diffMs = target - System.currentTimeMillis()
-            if (diffMs <= 0) return "可用"
-            return formatQuotaMinutes(diffMs / 60_000)
+            if (diffMs <= 0) return resources.getString(R.string.composer_quota_ready)
+            return formatQuotaMinutes(resources, diffMs / 60_000)
         }
     }
     val raw = rawCountdown.orEmpty().trim().removePrefix("•").trim()
@@ -432,20 +442,20 @@ fun formatCleanCountdown(isoString: String?, rawCountdown: String? = null): Stri
         val days = match.groupValues[1].toLongOrNull() ?: 0L
         val hours = match.groupValues[2].toLongOrNull() ?: 0L
         val mins = match.groupValues[3].toLongOrNull() ?: 0L
-        return formatQuotaMinutes(days * 1440 + hours * 60 + mins)
+        return formatQuotaMinutes(resources, days * 1440 + hours * 60 + mins)
     }
     return raw
 }
 
-private fun formatQuotaMinutes(totalMins: Long): String {
+private fun formatQuotaMinutes(resources: android.content.res.Resources, totalMins: Long): String {
     val days = totalMins / 1440
     val hours = totalMins % 1440 / 60
     val mins = totalMins % 60
     return when {
-        days > 0 && hours > 0 -> "$days 天 $hours 小时"
-        days > 0 -> "$days 天"
-        hours > 0 && mins > 0 -> "$hours 小时 $mins 分"
-        hours > 0 -> "$hours 小时"
-        else -> "$mins 分"
+        days > 0 && hours > 0 -> resources.getString(R.string.composer_quota_dh, days, hours)
+        days > 0 -> resources.getString(R.string.composer_quota_d, days)
+        hours > 0 && mins > 0 -> resources.getString(R.string.composer_quota_hm, hours, mins)
+        hours > 0 -> resources.getString(R.string.composer_quota_h, hours)
+        else -> resources.getString(R.string.composer_quota_m, mins)
     }
 }

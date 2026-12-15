@@ -76,16 +76,15 @@ internal fun resolveComposerAvailability(
     }
     val offlineOverride = when {
         state.setupEntry != null -> state.setupEntry.detail ?: state.setupEntry.label
-        hasBackendControls -> "Agent 尚未连接，请稍后重试。"
         else -> null
     }
     val offlineRes = when {
+        hasBackendControls -> R.string.composer_agent_not_connected
         state.isDshChat -> when (state.dshRuntimeStatus.phase) {
             ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING -> R.string.agclio_settings_dsh_installing
             ai.antigem.data.local.DshLocalRuntime.Phase.STARTING -> R.string.agclio_settings_dsh_starting
             else -> R.string.agclio_settings_not_connected
         }
-        hasBackendControls -> null
         state.isCodexChat -> when (codexState) {
             CodexState.NOT_INSTALLED -> R.string.chat_screen_codex_is_not_installed_on_the_server
             CodexState.DISABLED, CodexState.OUTDATED -> R.string.chat_screen_restart_the_server_to_use_codex

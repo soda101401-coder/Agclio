@@ -415,8 +415,8 @@ internal fun ChatComposerArea(
         onSendMessage = { text ->
             if (hasBackendControls && isActivelyRunning && (activeControls?.canSteer != true || attachments.isNotEmpty())) {
                 AppToastHelper.showToast(
-                    if (attachments.isNotEmpty()) "当前回答生成中，暂不支持追加附件，请等待完成或先停止"
-                    else "当前回答生成中，请等待完成或先停止后再发送",
+                    if (attachments.isNotEmpty()) context.getString(R.string.composer_busy_attachments)
+                    else context.getString(R.string.composer_busy_reply),
                     ChatToastType.INFO
                 )
                 return@ChatInputBar

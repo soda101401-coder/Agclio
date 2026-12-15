@@ -43,11 +43,13 @@ object AgentControlText {
     }
 
     internal fun titleRes(label: String): Int? = when (normalized(label)) {
-        "permission", "permissions", "permission mode", "permission policy" -> R.string.agent_control_permissions
-        "mode", "execution mode", "agent mode", "session mode", "collaboration mode" -> R.string.agent_control_mode
-        "reasoning", "reasoning effort", "thinking level", "thinking", "effort" -> R.string.agent_control_reasoning
-        "model variant", "variant" -> R.string.agent_control_variant
-        "speed", "service tier" -> R.string.agent_control_speed
+        "权限 · 自定义" -> R.string.composer_permission_custom
+        "权限 · 待同步" -> R.string.composer_permission_syncing
+        "权限", "permission", "permissions", "permission mode", "permission policy" -> R.string.agent_control_permissions
+        "模式", "mode", "execution mode", "agent mode", "session mode", "collaboration mode" -> R.string.agent_control_mode
+        "推理", "reasoning", "reasoning effort", "thinking level", "thinking", "effort" -> R.string.agent_control_reasoning
+        "模型变体", "model variant", "variant" -> R.string.agent_control_variant
+        "速度", "speed", "service tier" -> R.string.agent_control_speed
         "fast", "fast mode" -> R.string.agent_control_fast
         "auto accept" -> R.string.agent_control_auto_accept
         "plan", "plan mode" -> R.string.quick_permission_plan
@@ -62,7 +64,7 @@ object AgentControlText {
         choice.permissionKind?.let { permissionRes(it) }?.let { return it }
         val label = normalized(choice.label)
         if (control.semantic == AgentControlCategory.REASONING) return when (label) {
-            "default" -> R.string.claude_ui_kit_effort_default
+            "默认", "default" -> R.string.claude_ui_kit_effort_default
             "none", "off" -> R.string.agclio_ui_off
             "minimal" -> R.string.agent_control_minimal
             "low" -> R.string.claude_ui_kit_effort_low
@@ -70,6 +72,7 @@ object AgentControlText {
             "high" -> R.string.claude_ui_kit_effort_high
             "xhigh", "x-high", "extra high", "very high" -> R.string.claude_ui_kit_effort_xhigh
             "max", "maximum" -> R.string.claude_ui_kit_effort_max
+            "ultra" -> R.string.composer_effort_ultra
             "standard" -> R.string.agent_control_standard
             "extended" -> R.string.quick_permission_extended
             else -> null
@@ -78,7 +81,7 @@ object AgentControlText {
             // Paseo Codex's "auto" is Default Permissions; Claude's "auto" is a classifier.
             // The advertised label (not the ambiguous ID) distinguishes these policies.
             return when (label) {
-                "default", "default permissions", "default mode" -> R.string.quick_permission_default
+                "默认", "default", "default permissions", "default mode" -> R.string.quick_permission_default
                 "always ask", "manual", "request review", "ask", "ask always",
                 "ask before edits", "ask before running", "ask on request",
                 "on-request", "on request", "untrusted", "suggest" -> R.string.quick_permission_manual
@@ -98,7 +101,7 @@ object AgentControlText {
                 else -> null
             }
         }
-        if (control.semantic == AgentControlCategory.MODEL_CONFIG && label == "default") {
+        if (control.semantic == AgentControlCategory.MODEL_CONFIG && (label == "default" || label == "默认")) {
             return R.string.quick_permission_default
         }
         if (control.semantic == AgentControlCategory.SPEED || control.id.removePrefix("feature:") == "service_tier") {

@@ -94,6 +94,7 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.models.formatCleanCountdown
+import ai.antigem.ui.models.localizedQuotaWindowLabel
 import ai.antigem.domain.model.quotaPercentText
 import ai.antigem.ui.models.quotaLeftColor
 
@@ -471,9 +472,9 @@ private fun ControlBlock(
     }
     val hasSelection = options.any { it.selected }
     val hintText = when {
-        !hasSelection && title.contains("自定义") -> "当前会话使用自定义规则，点击上方预设可切换"
-        !hasSelection && title.contains("待同步") -> "正在同步当前会话配置，稍后将显示实际生效项"
-        !hasSelection && options.isNotEmpty() -> "当前未匹配预设档位，可能受项目或宿主策略限制"
+        !hasSelection && title == stringResource(R.string.composer_permission_custom) -> stringResource(R.string.composer_hint_custom)
+        !hasSelection && title == stringResource(R.string.composer_permission_syncing) -> stringResource(R.string.composer_hint_pending)
+        !hasSelection && options.isNotEmpty() -> stringResource(R.string.composer_hint_unmatched)
         else -> null
     }
     Column(modifier = modifier) {
@@ -482,8 +483,9 @@ private fun ControlBlock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = secondaryColor)
-            if (title.contains("下一轮") && hasSelection) {
-                Text("发送时生效", style = MaterialTheme.typography.labelSmall, color = secondaryColor)
+            if (hasSelection && (title == stringResource(R.string.composer_next_permissions) ||
+                    title == stringResource(R.string.codex_control_next_turn_speed))) {
+                Text(stringResource(R.string.composer_applies_on_send), style = MaterialTheme.typography.labelSmall, color = secondaryColor)
             }
         }
         ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
@@ -513,6 +515,7 @@ private fun ControlSelector(
     val selectedId = options.firstOrNull { it.selected }?.id
     val optionIds = remember(options) { options.map { it.id } }
     val confirmedWrite = options.any { it.confirmedWrite }
+    val confirmingLabel = stringResource(R.string.composer_confirming)
     val requestedId = options.firstOrNull { it.requested }?.id
     var localPendingId by remember { mutableStateOf<String?>(null) }
     val pendingId = if (confirmedWrite) requestedId else localPendingId
@@ -616,7 +619,7 @@ private fun ControlSelector(
             selected = visualId,
             onSelect = { id -> id?.let(::select) },
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
-                .semantics { if (options.any { it.confirming } || localPendingId != null) stateDescription = "正在确认设置" },
+                .semantics { if (options.any { it.confirming } || localPendingId != null) stateDescription = confirmingLabel },
             style = DsSlidingSelectorStyle.HighContrast,
             equalWidth = false,
             unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),
@@ -758,7 +761,7 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
     val measurer = rememberTextMeasurer()
     val rows = sections.map { (title, windows) ->
         title to windows.map { window ->
-            ComposerQuotaRow(window, quotaPercentText(window.remaining, window.oneDecimal),
+            ComposerQuotaRow(window.copy(label = localizedQuotaWindowLabel(window.label)), quotaPercentText(window.remaining, window.oneDecimal),
                 formatCleanCountdown(window.resetIso, window.countdown))
         }
     }

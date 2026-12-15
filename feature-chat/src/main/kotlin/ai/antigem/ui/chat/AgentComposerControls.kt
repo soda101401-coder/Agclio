@@ -198,7 +198,7 @@ private fun acpInstallGuide(resources: Resources, agent: AgentKind, missingBinar
     }
 }
 
-internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, String?) -> Unit): ApprovalItem {
+internal fun AgentApproval.toApprovalItem(agent: AgentKind, cancelLabel: String, answer: (String, String?) -> Unit): ApprovalItem {
     val actions = choices.filterNot { it.id == denyId }
         .map { choice -> ApprovalChoice(choice.label, choice.description.ifBlank { null }) { answer(id, choice.id) } }
     val nativeActions = if (choices.any { it.approvalKind != null }) buildList<Pair<ApprovalChoice, DsButtonKind>> {
@@ -210,7 +210,7 @@ internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, Str
             }
             add(ApprovalChoice(choice.label, choice.description.ifBlank { null }) { answer(id, choice.id) } to kind)
         }
-        if (denyId == null) add(ApprovalChoice("取消") { answer(id, null) } to DsButtonKind.TEXT)
+        if (denyId == null) add(ApprovalChoice(cancelLabel) { answer(id, null) } to DsButtonKind.TEXT)
     } else null
     return ApprovalItem(
         key = id,
@@ -218,9 +218,9 @@ internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, Str
         icon = DsRoundedIcons.Security,
         title = SecretMasking.mask(title).maskedText,
         preview = preview?.let { SecretMasking.mask(it).maskedText },
-        primary = actions.firstOrNull() ?: ApprovalChoice("取消") { answer(id, null) },
+        primary = actions.firstOrNull() ?: ApprovalChoice(cancelLabel) { answer(id, null) },
         secondary = actions.drop(1),
-        denyLabel = choices.firstOrNull { it.id == denyId }?.label ?: "取消",
+        denyLabel = choices.firstOrNull { it.id == denyId }?.label ?: cancelLabel,
         nativeActions = nativeActions,
         onDeny = { answer(id, denyId) },
     )
@@ -257,8 +257,8 @@ internal fun AgentComposerRequests(
             })
         }
         activeControls != null && currentConv != null ->
-            remember(state.activeConversationKey, activeControls.approval, currentConv.agent, viewModel) {
-                listOfNotNull(activeControls.approval?.toApprovalItem(currentConv.agent) { request, choice ->
+            remember(state.activeConversationKey, activeControls.approval, currentConv.agent, viewModel, locales) {
+                listOfNotNull(activeControls.approval?.toApprovalItem(currentConv.agent, resources.getString(android.R.string.cancel)) { request, choice ->
                     viewModel.answerChatApproval(activeControls.conversationId, request, choice)
                 })
             }
