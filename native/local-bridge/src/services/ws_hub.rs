@@ -71,7 +71,7 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(broadcast::error::RecvError::Closed) => break,
-                }
+                },
                 _ = ping.tick() => {
                     if !matches!(timeout(WS_SEND_TIMEOUT, sender.send(Message::Ping(axum::body::Bytes::new()))).await, Ok(Ok(()))) {
                         break;
