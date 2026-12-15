@@ -42,6 +42,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -90,9 +91,13 @@ fun DsBottomSheet(
         skipPartiallyExpanded = skipPartiallyExpanded,
         confirmValueChange = { value -> currentDismissible || value != SheetValue.Hidden }
     )
-    LaunchedEffect(dismissible, resolvedSheetState.currentValue) {
-        if (!dismissible && resolvedSheetState.currentValue == SheetValue.Hidden) {
-            runCatching { resolvedSheetState.show() }
+    if (!dismissible) {
+        LaunchedEffect(resolvedSheetState) {
+            snapshotFlow { resolvedSheetState.currentValue }.collect { value ->
+                if (value == SheetValue.Hidden) {
+                    runCatching { resolvedSheetState.show() }
+                }
+            }
         }
     }
     val resolvedInsets: @Composable () -> WindowInsets = remember(contentWindowInsets, imePadding) {

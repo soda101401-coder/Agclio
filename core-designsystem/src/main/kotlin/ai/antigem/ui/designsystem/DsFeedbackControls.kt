@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -125,7 +124,7 @@ fun DsNotificationCard(
             copied = false
         }
     }
-    val disclosureRotation by AppMotion.disclosureRotation(isExpanded)
+    val disclosureRotation = AppMotion.disclosureRotation(isExpanded)
 
     DsFloatingPopover(
         modifier = modifier
@@ -260,7 +259,7 @@ fun DsNotificationCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .size(DsRoundedIcons.popoverSize)
-                                .graphicsLayer { rotationZ = disclosureRotation }
+                                .graphicsLayer { rotationZ = disclosureRotation.value }
                         )
                     }
                 }
@@ -341,7 +340,7 @@ fun DsConnectionNotice(
 ) {
     val reason = detail?.trim()?.takeIf { it.isNotEmpty() }
     var detailExpanded by remember(title, reason) { mutableStateOf(false) }
-    val disclosureRotation by AppMotion.disclosureRotation(detailExpanded)
+    val disclosureRotation = AppMotion.disclosureRotation(detailExpanded)
     val colors = MaterialTheme.colorScheme
     val fill = dsGroupedCardColor()
     val foreground = dsReadableForeground(fill, colors.onSurface)
@@ -411,7 +410,7 @@ fun DsConnectionNotice(
                                 tint = muted,
                                 modifier = Modifier
                                     .size(DsRoundedIcons.popoverSize)
-                                    .graphicsLayer { rotationZ = disclosureRotation }
+                                    .graphicsLayer { rotationZ = disclosureRotation.value }
                             )
                         }
                     }
@@ -546,9 +545,10 @@ fun DsProgressRing(
     trackColor: Color = dsSoftSelectedFill(),
     showPercent: Boolean = false
 ) {
-    val fill by dsAnimatedProgress(progress)
+    val fillState = dsAnimatedProgress(progress)
+    val clampedProgress = dsProgressFraction(progress)
     Box(modifier.size(diameter).semantics {
-        progressBarRangeInfo = ProgressBarRangeInfo(dsProgressFraction(progress), 0f..1f)
+        progressBarRangeInfo = ProgressBarRangeInfo(clampedProgress, 0f..1f)
     }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val line = strokeWidth.toPx().coerceAtMost(size.minDimension)
@@ -557,10 +557,11 @@ fun DsProgressRing(
             val origin = Offset((size.width - d) / 2, (size.height - d) / 2)
             val bounds = Size(d, d)
             val stroke = Stroke(width = line, cap = StrokeCap.Round)
+            val fill = fillState.value
             drawArc(trackColor, -90f, 360f, false, origin, bounds, style = stroke)
             if (fill > 0f) drawArc(color, -90f, 360f * fill, false, origin, bounds, style = stroke)
         }
-        if (showPercent) Text("${(dsProgressFraction(progress) * 100).toInt()}%",
+        if (showPercent) Text("${(clampedProgress * 100).toInt()}%",
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     }
 }
