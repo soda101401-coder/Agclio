@@ -423,7 +423,7 @@ fun ChatHistoryDrawer(
     val detailBack = rememberAppPredictiveBackProgress(
         enabled = isOpen && drawerState.isOpen && !searchActive && !teamsOnly && workspaceHistory != null,
         holdOffscreenAfterCommit = true,
-        routeKey = workspaceHistory?.first,
+        routeKey = workspaceHistory?.first ?: Unit,
     ) { finishDetail() }
     val colors = MaterialTheme.colorScheme
     val canvas = dsGroupedCanvasColor()
