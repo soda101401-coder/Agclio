@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /**
@@ -225,6 +226,15 @@ class DshChatBackend(
             service.restartLocalEngine()
         }
     }
+
+    fun webConsoleSession(): DshWebConsoleSession? = service.webConsoleSession()
+
+    suspend fun restartForConsole(previous: DshWebConsoleSession): DshWebConsoleSession? =
+        scope.async {
+            if (previous.isRemote || !previous.isCurrent()) return@async null
+            if (service.restartLocalEngine().isFailure || previous.isCurrent()) return@async null
+            webConsoleSession()?.takeIf { !it.isRemote && it.runtimeId == previous.runtimeId }
+        }.await()
 
     fun probeLocalEngine() {
         scope.launch {

@@ -687,4 +687,16 @@
     <string name="agent_dsh_engine_installing_button">正在安装…</string>
     <string name="agent_dsh_engine_starting_button">正在启动…</string>
     <string name="agent_dsh_engine_connect_button">连接本地 DSH 引擎</string>
+    <string name="agclio_dsh_ui_open_web">打开 DSH 网页控制台</string>
+    <string name="agclio_dsh_ui_web_console_title">DSH 网页控制台</string>
+    <string name="agclio_dsh_ui_web_console_back">返回上一页</string>
+    <string name="agclio_dsh_ui_web_console_external">在外部浏览器打开</string>
+    <string name="agclio_dsh_ui_web_console_load_failed">DSH 网页控制台加载失败</string>
+    <string name="agclio_dsh_ui_web_console_restarting">正在开启完整前端并重启 DSH…</string>
+    <string name="agclio_dsh_ui_web_console_headless_hint">已开启无头极速启动（点击切换并打开）</string>
+    <string name="agclio_dsh_ui_web_console_headless_title">需要关闭无头极速启动</string>
+    <string name="agclio_dsh_ui_web_console_headless_message">当前已开启无头极速启动，官方 Web 前端插件被裁剪以提速省电。是否关闭无头模式并重启本地 DSH 引擎，就绪后自动打开网页控制台？</string>
+    <string name="agclio_dsh_ui_web_console_headless_confirm">关闭并重启打开</string>
+    <string name="agclio_dsh_ui_web_console_private">独立网页会话，可能需要重新登录。</string>
+    <string name="agclio_dsh_ui_web_console_unavailable">无法打开独立控制台，请检查当前连接和系统 WebView 支持。</string>
 </resources>

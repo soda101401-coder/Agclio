@@ -18,6 +18,9 @@ import androidx.compose.ui.res.stringResource
 
 import ai.antigem.data.agent.dsh.DshAccountManager
 import ai.antigem.data.agent.dsh.DshChatBackend
+import ai.antigem.data.agent.dsh.DshWebConsoleSession
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshAccountBalance
@@ -636,14 +639,29 @@ private fun DshServerPage(backend: DshChatBackend) {
     var headlessFastBoot by remember { mutableStateOf(DshLocalRuntime.isHeadlessFastBootEnabled(context)) }
     var disabledModules by remember { mutableStateOf(DshLocalRuntime.disabledOptionalModules(context)) }
     var startupOptionsDirty by remember { mutableStateOf(false) }
+    val consoleScope = rememberCoroutineScope()
+    var webConsoleSession by remember(backend, remoteBaseUrl, remoteHostHeader) {
+        mutableStateOf<DshWebConsoleSession?>(null)
+    }
+    var confirmDisableHeadlessForWeb by remember(backend, remoteBaseUrl, remoteHostHeader) {
+        mutableStateOf<DshWebConsoleSession?>(null)
+    }
+    var pendingOpenWebConsole by remember { mutableStateOf(false) }
+    var consoleUnavailable by remember(connected, remoteBaseUrl, remoteHostHeader) { mutableStateOf(false) }
 
     LaunchedEffect(backend) {
         backend.probeLocalEngine()
     }
 
+    LaunchedEffect(connected, runtimeStatus, webConsoleSession) {
+        val current = webConsoleSession ?: return@LaunchedEffect
+        if (connected && current.isCurrent()) current.awaitReplacement()
+        if (webConsoleSession === current) webConsoleSession = null
+    }
+
     val installing = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING
     val starting = runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
-    val busy = installing || starting
+    val busy = installing || starting || pendingOpenWebConsole
 
     SettingsPageBody {
         // 1. Local Engine Status Card
@@ -698,6 +716,67 @@ private fun DshServerPage(backend: DshChatBackend) {
                 Spacer(Modifier.height(10.dp))
                 DsHintBanner(text = err, tone = DsStatusTone.DANGER)
             }
+        }
+
+        val consoleSupported = remember { dshConsoleProfileSupported() }
+        val canOpenWebConsole = !busy && connected && consoleSupported
+        DsSettingsGroup(count = 1) {
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_dsh_ui_open_web),
+                subtitle = when {
+                    pendingOpenWebConsole -> stringResource(R.string.agclio_dsh_ui_web_console_restarting)
+                    !connected -> stringResource(R.string.agclio_settings_not_connected)
+                    !consoleSupported || consoleUnavailable -> stringResource(R.string.agclio_dsh_ui_web_console_unavailable)
+                    remoteBaseUrl.isBlank() && headlessFastBoot -> stringResource(R.string.agclio_dsh_ui_web_console_headless_hint)
+                    else -> stringResource(R.string.agclio_dsh_ui_web_console_private)
+                },
+                icon = DsRoundedIcons.External,
+                enabled = canOpenWebConsole,
+                showChevron = true,
+                onClick = {
+                    val session = backend.webConsoleSession()
+                    consoleUnavailable = session == null
+                    if (session == null) return@DsSettingsRow
+                    if (!session.isRemote && headlessFastBoot) {
+                        confirmDisableHeadlessForWeb = session
+                    } else {
+                        webConsoleSession = session
+                    }
+                }
+            )
+        }
+        confirmDisableHeadlessForWeb?.let { previous ->
+            DsConfirmDialog(
+                title = stringResource(R.string.agclio_dsh_ui_web_console_headless_title),
+                message = stringResource(R.string.agclio_dsh_ui_web_console_headless_message),
+                confirmLabel = stringResource(R.string.agclio_dsh_ui_web_console_headless_confirm),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                onDismiss = { confirmDisableHeadlessForWeb = null },
+                onConfirm = {
+                    confirmDisableHeadlessForWeb = null
+                    if (previous.isCurrent() && !previous.isRemote && !pendingOpenWebConsole) {
+                        headlessFastBoot = false
+                        DshLocalRuntime.setHeadlessFastBootEnabled(context, false)
+                        pendingOpenWebConsole = true
+                        consoleScope.launch {
+                            try {
+                                val fresh = backend.restartForConsole(previous)
+                                startupOptionsDirty = fresh == null || DshLocalRuntime.isHeadlessFastBootEnabled(context)
+                                consoleUnavailable = fresh == null
+                                if (!startupOptionsDirty && fresh?.isCurrent() == true) webConsoleSession = fresh
+                            } finally {
+                                pendingOpenWebConsole = false
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        webConsoleSession?.let { activeSession ->
+            DshWebConsoleDialog(
+                session = activeSession,
+                onDismiss = { webConsoleSession = null }
+            )
         }
 
         DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))

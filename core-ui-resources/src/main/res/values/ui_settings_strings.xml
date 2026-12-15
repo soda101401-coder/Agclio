@@ -688,4 +688,16 @@
     <string name="agent_dsh_engine_installing_button">Installing…</string>
     <string name="agent_dsh_engine_starting_button">Starting…</string>
     <string name="agent_dsh_engine_connect_button">Connect local DSH engine</string>
+    <string name="agclio_dsh_ui_open_web">Open DSH web console</string>
+    <string name="agclio_dsh_ui_web_console_title">DSH web console</string>
+    <string name="agclio_dsh_ui_web_console_back">Back</string>
+    <string name="agclio_dsh_ui_web_console_external">Open in external browser</string>
+    <string name="agclio_dsh_ui_web_console_load_failed">Could not load DSH web console</string>
+    <string name="agclio_dsh_ui_web_console_restarting">Restarting DSH with web UI enabled…</string>
+    <string name="agclio_dsh_ui_web_console_headless_hint">Headless fast boot is on (tap to switch and open)</string>
+    <string name="agclio_dsh_ui_web_console_headless_title">Disable headless fast boot?</string>
+    <string name="agclio_dsh_ui_web_console_headless_message">Headless fast boot disables the official DSH web frontend to save memory and speed up startup. Turn it off and restart the local DSH engine to open the full web console?</string>
+    <string name="agclio_dsh_ui_web_console_headless_confirm">Disable &amp; restart</string>
+    <string name="agclio_dsh_ui_web_console_private">Isolated web session. Sign in separately if required.</string>
+    <string name="agclio_dsh_ui_web_console_unavailable">Cannot open an isolated console. Check the connection and WebView support.</string>
 </resources>

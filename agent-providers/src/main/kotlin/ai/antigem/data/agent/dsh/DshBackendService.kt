@@ -62,11 +62,23 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.JsonObject
+
+/** A verified origin only. Never export launch tokens, RPC cookies or saved credentials to WebView. */
+class DshWebConsoleSession internal constructor(
+    val baseUrl: String,
+    val isRemote: Boolean,
+    internal val runtimeId: String?,
+    val isCurrent: () -> Boolean,
+    val awaitReplacement: suspend () -> Unit,
+)
 
 /**
  * End-to-end backend orchestrator for DeepSeek Harness (DSH):
@@ -220,8 +232,16 @@ class DshBackendService(
     @Volatile
     internal var mux: DshMuxClient? = null
 
+    // A reconnect to the same URL may coalesce false -> true on the connected flow.
+    private val consoleGeneration = MutableStateFlow(0L)
+
     @Volatile
     internal var rpc: DshRpcClient? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            consoleGeneration.update { it + 1 }
+        }
 
     @Volatile
     internal var hostEventsJob: Job? = null
@@ -365,6 +385,49 @@ class DshBackendService(
     suspend fun onAppForegrounded() = onAppForegroundedImpl()
     suspend fun installLocalEngine(): Result<String> = installLocalEngineImpl()
     suspend fun restartLocalEngine(): Result<Unit> = restartLocalEngineImpl()
+
+    fun webConsoleSession(): DshWebConsoleSession? {
+        val generation = consoleGeneration.value
+        val live = rpc?.connection ?: return null
+        val url = live.baseUrl.toHttpUrlOrNull() ?: return null
+        val uri = runCatching { java.net.URI(live.baseUrl) }.getOrNull() ?: return null
+        if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null ||
+            !uri.rawPath.isNullOrEmpty() || uri.host == null || url.port == 0 ||
+            url.username.isNotEmpty() || url.password.isNotEmpty() ||
+            url.encodedPath != "/" || url.query != null || url.fragment != null
+        ) return null
+        val origin = url.toString().removeSuffix("/")
+        // A browser cannot reproduce a custom Host header, even on the correct transport.
+        val authority = DshConnection.extractAuthority(origin)
+        if (!live.authority.equals(authority, ignoreCase = true)) return null
+        val remote = preferences.remoteBaseUrl.value.trim().trimEnd('/')
+        val remoteHost = preferences.remoteHostHeader.value.trim()
+        val isRemote = remote.isNotBlank()
+        val local = if (isRemote) null else DshLocalRuntime.selectedSession(context)
+        if (isRemote) {
+            if (remote != live.baseUrl || (remoteHost.isNotBlank() && remoteHost != live.authority)) return null
+            if (!url.isHttps && url.host !in setOf("127.0.0.1", "::1", "localhost")) return null
+        } else if (local == null || url.host != "127.0.0.1" || local.port != url.port ||
+            local.baseUrl.trimEnd('/') != live.baseUrl || local.authority != live.authority
+        ) return null
+
+        fun stillCurrent(): Boolean {
+            if (!_connected.value || consoleGeneration.value != generation || rpc?.connection !== live ||
+                preferences.remoteBaseUrl.value.trim().trimEnd('/') != remote ||
+                preferences.remoteHostHeader.value.trim() != remoteHost
+            ) return false
+            if (isRemote) return connectedLocalSessionKey == null
+            val selected = DshLocalRuntime.selectedSession(context) ?: return false
+            return runtimeStatus.value.isRunning && selected == local &&
+                localSessionKey(selected) == connectedLocalSessionKey
+        }
+
+        if (!stillCurrent()) return null
+        return DshWebConsoleSession(origin, isRemote, local?.runtimeId, ::stillCurrent) {
+            consoleGeneration.first { it != generation }
+        }
+    }
+
     suspend fun probeLocalEngine(): DshLocalRuntime.Status = probeLocalEngineImpl()
     fun clearRemoteEndpoint() = clearRemoteEndpointImpl()
     suspend fun disconnect(stopLocalEngine: Boolean = false) = disconnectImpl(stopLocalEngine)
