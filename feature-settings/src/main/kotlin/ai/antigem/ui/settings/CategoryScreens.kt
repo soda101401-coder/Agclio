@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import ai.antigem.ui.designsystem.SettingsRowItem
@@ -86,15 +87,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsSegmentedContent
 
-/** Settings → 聊天：消息显示、工作区分组、通知反馈与内容渲染。 */
+/** Settings → 聊天：消息显示、上下文指示器位置、工作区分组与通知反馈。 */
 @Composable
 internal fun ChatSettingsScreen(
     authPrefs: AuthPreferences,
-    cardBg: Color,
-    onNavigate: (SettingsSection) -> Unit
+    cardBg: Color
 ) {
     val context = LocalContext.current
     remember { ModelGroupPrefs.init(context) }
+    LaunchedEffect(context) {
+        ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context)
+    }
+    val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
+    val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
     val showModelQuota by authPrefs.showModelQuota.collectAsStateWithLifecycle(initialValue = true)
     val showContextUsage by authPrefs.showContextUsage.collectAsStateWithLifecycle(initialValue = true)
     val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.AGY).collectAsStateWithLifecycle()
@@ -158,6 +163,37 @@ internal fun ChatSettingsScreen(
             }
         }
 
+        DsSettingsGroup(1, containerColor = cardBg) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                Text(stringResource(R.string.agclio_context_position), style = AgclioDesign.typography.rowTitle)
+                val positions = listOf(
+                    ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE to stringResource(R.string.agclio_context_position_capsule),
+                    ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP to stringResource(R.string.agclio_context_position_upper),
+                    ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM to stringResource(R.string.agclio_context_position_bottom)
+                )
+                SettingsSegments(positions, contextPosition, { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(context, it) })
+                Text(stringResource(R.string.agclio_capsule_long_press), style = AgclioDesign.typography.rowTitle)
+                SettingsSegments(
+                    listOf(
+                        ai.antigem.data.preferences.CapsuleLongPressAction.CONTEXT to stringResource(R.string.agclio_capsule_action_context),
+                        ai.antigem.data.preferences.CapsuleLongPressAction.MODEL to stringResource(R.string.agclio_capsule_action_model)
+                    ),
+                    capsuleLongPress,
+                    { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(context, it) }
+                )
+                if (capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE) {
+                    Text(
+                        stringResource(R.string.agclio_capsule_double_tap_hint),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         DsSectionHeader(stringResource(R.string.agclio_chat_history))
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
@@ -170,15 +206,6 @@ internal fun ChatSettingsScreen(
 
         DsSectionHeader(stringResource(R.string.settings_section_notifications_title))
         NotificationsSettingsGroup(cardBg)
-
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(
-                title = stringResource(SettingsSection.STEM_RENDERING.titleRes),
-                icon = DsRoundedIcons.Code,
-                showChevron = true,
-                onClick = { onNavigate(SettingsSection.STEM_RENDERING) }
-            )
-        }
     }
 }
 
@@ -293,7 +320,7 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
     }
 }
 
-/** Settings → 扩展：单页分段切换共享 MCP 与共享 Skills，避免二次弹窗嵌套与斜杠命令重复入口。 */
+/** Settings → 扩展：整体「发现广场」与「已安装 · 设置」双分段，顶栏「+」展开外部添加大卡片。 */
 @Composable
 internal fun ExtensionsMenuScreen(
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
@@ -302,39 +329,111 @@ internal fun ExtensionsMenuScreen(
     codex: ai.antigem.data.agent.codex.CodexChatBackend?,
     openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend?,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
-    dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null
+    dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
+    onOpenPlugins: (ai.antigem.domain.model.AgentKind) -> Unit,
+    addCardOpen: Boolean = false,
+    onAddCardOpenChange: (Boolean) -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var selectedTab by remember { mutableStateOf(0) }
-    val c = AppColors
-
-    SettingsPageBody {
-        DsSlidingSelector(
-            options = listOf(
-                DsSegmentOption(0, stringResource(R.string.shared_mcp_title)),
-                DsSegmentOption(1, stringResource(R.string.settings_shared_skills_title))
-            ),
-            selected = selectedTab,
-            onSelect = { selectedTab = it },
-            equalWidth = true,
-            style = DsSlidingSelectorStyle.HighContrast
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }
+        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl
+        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val skillsTarget = remember(runtime.id, remote, endpoint) {
+        ai.antigem.data.skills.AgentSkillsClient.Target(
+            runtimeId = if (remote) null else runtime.id,
+            remoteUrl = if (remote) endpoint.trimEnd('/') else null
         )
-        SettingsSectionFooter(stringResource(R.string.agclio_extensions_scope))
-        DsSegmentedContent(
-            selected = selectedTab,
-            indexOf = { it },
-            modifier = Modifier.fillMaxWidth(),
-            label = "extensions_menu_tab"
-        ) { activeTab ->
-            Column(
+    }
+    androidx.compose.runtime.key(skillsTarget, enabledAgents) {
+        var skillInstallSheet by remember {
+            mutableStateOf<ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest?>(null)
+        }
+        val sharedMcpManager = remember(context, mcpManager, claude, codex, openCode, enabledAgents, dsh) {
+            ai.antigem.data.agent.extensions.SharedMcpManager(
+                context, mcpManager, claude, codex, openCode, enabledAgents, dsh
+            )
+        }
+        val c = AppColors
+
+        SettingsPageBody {
+            ai.antigem.ui.settings.marketplace.ExternalExtensionAddCard(
+                visible = addCardOpen,
+                skillsTarget = skillsTarget,
+                mcpManager = sharedMcpManager,
+                claude = claude,
+                codex = codex,
+                enabledAgents = enabledAgents,
+                onDismiss = { onAddCardOpenChange(false) },
+                onMcpAdded = { selectedTab = 1 },
+                onInspectSkillRepo = { title, repo ->
+                    skillInstallSheet = ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest(title, repo)
+                }
+            )
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(0, stringResource(R.string.ext_plaza_tab_title)),
+                    DsSegmentOption(1, stringResource(R.string.ext_plaza_installed_tab_title))
+                ),
+                selected = selectedTab,
+                onSelect = { selectedTab = it },
+                equalWidth = true,
+                style = DsSlidingSelectorStyle.HighContrast
+            )
+            DsSegmentedContent(
+                selected = selectedTab,
+                indexOf = { it },
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-            ) {
-                if (activeTab == 0) {
-                    SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh)
-                } else {
-                    AgentSkillsContent(null, c.primary, showAdd = true, showInstalled = true)
+                label = "extensions_menu_tab"
+            ) { activeTab ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+                ) {
+                    if (activeTab == 0) {
+                        ai.antigem.ui.settings.marketplace.UnifiedExtensionsPlaza(
+                            mcpManager = sharedMcpManager,
+                            claude = claude,
+                            codex = codex,
+                            openCode = openCode,
+                            enabledAgents = enabledAgents,
+                            dsh = dsh,
+                            skillsTarget = skillsTarget,
+                            onInspectSkillRepo = { skillInstallSheet = it },
+                            onOpenPlugins = onOpenPlugins,
+                            onNavigateToInstalled = { selectedTab = 1 }
+                        )
+                    } else {
+                        SettingsSectionFooter(stringResource(R.string.agclio_extensions_scope))
+                        SettingsSectionFooter(stringResource(R.string.ext_plaza_assignment_hint))
+                        SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh)
+                        ai.antigem.ui.designsystem.DsSectionHeader(
+                            title = stringResource(R.string.settings_shared_skills_title)
+                        )
+                        AgentSkillsContent(null, c.primary, showAdd = false, showInstalled = true)
+                    }
                 }
             }
+        }
+
+        skillInstallSheet?.let { req ->
+            ai.antigem.ui.settings.marketplace.SkillsRepoInstallBottomSheet(
+                request = req,
+                skillsTarget = skillsTarget,
+                onDismiss = { skillInstallSheet = null },
+                onInstalled = { count ->
+                    ai.antigem.ui.settings.marketplace.plazaToast(
+                        context.getString(R.string.ext_plaza_skills_installed_toast, count),
+                        ok = true
+                    )
+                    skillInstallSheet = null
+                    selectedTab = 1
+                }
+            )
         }
     }
 }

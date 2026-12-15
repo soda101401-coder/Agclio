@@ -77,7 +77,7 @@ enum class SettingsSection(
 ) {
     MAIN("Settings & Preferences", "Configure your Agclio experience", R.string.settings_section_main_title, R.string.settings_section_main_subtitle),
     APPEARANCE("Appearance", "Theme, colors and chat text size", R.string.settings_section_appearance_title, R.string.settings_section_appearance_subtitle),
-    CHAT("Chat", "Chat, notifications, Dynamic Island & rendering", R.string.settings_section_chat_title, R.string.settings_section_chat_subtitle),
+    CHAT("Chat", "Chat display, context placement, notifications & Dynamic Island", R.string.settings_section_chat_title, R.string.settings_section_chat_subtitle),
     STEM_RENDERING("STEM & diagrams", "Chat diagrams, interactive previews and chemical equations", R.string.settings_section_stem_rendering_title, R.string.settings_section_stem_rendering_subtitle),
     SERVERS("Where agents run", "This phone (independent Linux) or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
     EXTENSIONS("Shared extensions", "Shared MCP servers & skills assigned across agents (per-agent configs stay separate)", R.string.settings_section_extensions_title, R.string.settings_section_extensions_subtitle),
@@ -119,17 +119,30 @@ enum class SettingsSection(
 
     /** Where Back goes from this section. */
     val parent: SettingsSection get() = when (this) {
-        STEM_RENDERING -> CHAT
         AGY_CLI, COMMANDS -> ANTIGRAVITY
         MCP, SKILLS_PLUGINS -> ANTIGRAVITY
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
         DSH_PAGE -> DSH
-        BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION, STORAGE_MANAGEMENT, AGENT_HISTORY -> DATA_SECURITY
         else -> MAIN
     }
 }
+
+/** Keep the source of a shortcut and the native agent's child pages in the same Back path. */
+internal fun settingsNavigationPath(
+    current: SettingsSection,
+    entryRoot: SettingsSection,
+    via: SettingsSection?,
+): List<SettingsSection> = generateSequence(current) { page ->
+    when {
+        page == entryRoot || page == SettingsSection.MAIN -> null
+        page == via -> page.parent
+        via == SettingsSection.AGENTS && page.parent == SettingsSection.MAIN -> via
+        via == SettingsSection.AGENT_MEMORY || via == SettingsSection.EXTENSIONS -> via
+        else -> page.parent
+    }
+}.toList().asReversed()
 
 /**
  * Shared application-lifetime sequential write scope for persisting settings so consecutive writes
@@ -197,7 +210,12 @@ fun SettingsDialog(
         else -> SettingsSection.MAIN
     }
     var currentSection by rememberSaveable { mutableStateOf(entrySection) }
+    var returnSectionOverride by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
     var runtimeBackRequest by remember { mutableStateOf(0) }
+    var extensionsAddCardOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(currentSection) {
+        if (currentSection != SettingsSection.EXTENSIONS) extensionsAddCardOpen = false
+    }
     var claudePage by rememberSaveable { mutableStateOf(initialClaudePage ?: ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
     var openCodePage by rememberSaveable { mutableStateOf(initialOpenCodePage ?: ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER) }
     var codexPage by rememberSaveable { mutableStateOf(initialCodexPage ?: ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT) }
@@ -209,6 +227,7 @@ fun SettingsDialog(
     LaunchedEffect(entryKey, isActive) {
         if (isActive && appliedEntry != entryKey) {
             appliedEntry = entryKey
+            returnSectionOverride = null
             currentSection = entrySection
             initialClaudePage?.let { claudePage = it }
             initialOpenCodePage?.let { openCodePage = it }
@@ -240,11 +259,15 @@ fun SettingsDialog(
     // The existing parent contract determines the destinations; only committed Back changes it.
     // Server settings own a pending-changes confirmation before leaving.
     val entryRoot = if (returnToCaller && entrySection != SettingsSection.SERVERS) entrySection else SettingsSection.MAIN
-    val sectionStack = remember(currentSection, isActive, entryRoot) {
-        if (!isActive) listOf(currentSection)
-        else generateSequence(currentSection) { section ->
-            section.parent.takeUnless { section == SettingsSection.MAIN || section == entryRoot }
-        }.toList().asReversed()
+    val sectionStack = remember(currentSection, entryRoot, returnSectionOverride, isActive) {
+        if (isActive) settingsNavigationPath(currentSection, entryRoot, returnSectionOverride)
+        else listOf(currentSection)
+    }
+    fun navigateBackFrom(section: SettingsSection) {
+        if (!isActive || currentSection != section) return
+        val previous = sectionStack.getOrNull(sectionStack.lastIndex - 1) ?: return onDismiss()
+        if (previous == returnSectionOverride) returnSectionOverride = null
+        currentSection = previous
     }
     val rootBackProgress = rememberAppPredictiveBackProgress(
         enabled = isActive && sectionStack.size == 1,
@@ -277,7 +300,7 @@ fun SettingsDialog(
                 onBack = {
                     if (isActive && sectionStack.size > 1) {
                         if (currentSection == SettingsSection.SERVERS) runtimeBackRequest++
-                        else currentSection = currentSection.parent
+                        else navigateBackFrom(currentSection)
                     }
                 },
                 modifier = Modifier.fillMaxSize()
@@ -292,7 +315,6 @@ fun SettingsDialog(
                     isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                     isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
                     isDshPage -> "DeepSeek DSH · ${stringResource(dshPage.titleRes)}"
-                    section == SettingsSection.AGENTS -> stringResource(R.string.agclio_settings_custom_acp)
                     else -> stringResource(section.titleRes)
                 }
                 val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
@@ -319,7 +341,7 @@ fun SettingsDialog(
                                 onBack = {
                                     if (isRoot || section == entryRoot) onDismiss()
                                     else if (section == SettingsSection.SERVERS) runtimeBackRequest++
-                                    else currentSection = section.parent
+                                    else navigateBackFrom(section)
                                 },
                                 close = isRoot,
                                 titleLeading = when {
@@ -334,6 +356,14 @@ fun SettingsDialog(
                                         }
                                     }
                                     else -> null
+                                },
+                                actions = {
+                                    if (section == SettingsSection.EXTENSIONS) {
+                                        ai.antigem.ui.settings.marketplace.ExtensionsTopBarAddButton(
+                                            open = extensionsAddCardOpen,
+                                            onToggle = { extensionsAddCardOpen = !extensionsAddCardOpen }
+                                        )
+                                    }
                                 }
                             )
                         }
@@ -372,8 +402,7 @@ fun SettingsDialog(
 
                         SettingsSection.CHAT -> ChatSettingsScreen(
                             authPrefs = authPreferences,
-                            cardBg = cardBg,
-                            onNavigate = { currentSection = it }
+                            cardBg = cardBg
                         )
 
                         SettingsSection.EXTENSIONS -> ExtensionsMenuScreen(
@@ -381,7 +410,31 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             claude = claude?.config, codex = codex, openCode = openCode,
                             enabledAgents = enabledAgents,
-                            dsh = dsh
+                            dsh = dsh,
+                            onOpenPlugins = { agent ->
+                                returnSectionOverride = SettingsSection.EXTENSIONS
+                                when (agent) {
+                                    ai.antigem.domain.model.AgentKind.AGY -> currentSection = SettingsSection.SKILLS_PLUGINS
+                                    ai.antigem.domain.model.AgentKind.CODEX -> {
+                                        codexPage = ai.antigem.ui.codex.CodexSettingsPage.PLUGINS
+                                        currentSection = SettingsSection.CODEX_PAGE
+                                    }
+                                    ai.antigem.domain.model.AgentKind.CLAUDE -> {
+                                        claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.PLUGINS
+                                        currentSection = SettingsSection.CLAUDE_PAGE
+                                    }
+                                    ai.antigem.domain.model.AgentKind.OPENCODE -> {
+                                        openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SKILLS
+                                        currentSection = SettingsSection.OPENCODE_PAGE
+                                    }
+                                    ai.antigem.domain.model.AgentKind.DSH -> {
+                                        dshPage = ai.antigem.ui.dsh.DshSettingsPage.PLUGINS
+                                        currentSection = SettingsSection.DSH_PAGE
+                                    }
+                                }
+                            },
+                            addCardOpen = extensionsAddCardOpen,
+                            onAddCardOpenChange = { extensionsAddCardOpen = it }
                         )
 
                         SettingsSection.SHARED_TOOLS -> SharedToolsScreen(cardBg)
@@ -464,17 +517,23 @@ fun SettingsDialog(
                             selected = selectedAgents,
                             onSelectionChange = { selectedAgents = it },
                             isApplying = isApplyingAgents,
-                            onApply = onApplyAgents
+                            onApply = onApplyAgents,
+                            onNavigate = {
+                                returnSectionOverride = SettingsSection.AGENTS
+                                currentSection = it
+                            }
                         )
 
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
                             onOpenClaudeMemory = if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) ({
                                 claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
+                                returnSectionOverride = SettingsSection.AGENT_MEMORY
                                 currentSection = SettingsSection.CLAUDE_PAGE
                             }) else null,
                             onOpenCodexMemory = if (codex != null) ({
                                 codexPage = ai.antigem.ui.codex.CodexSettingsPage.MEMORY
+                                returnSectionOverride = SettingsSection.AGENT_MEMORY
                                 currentSection = SettingsSection.CODEX_PAGE
                             }) else null
                         )
@@ -629,7 +688,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.CLAUDE_PAGE -> if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
-                            ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage, mcpConversation = claudeMcpConversation) { currentSection = SettingsSection.CLAUDE }
+                            ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage, mcpConversation = claudeMcpConversation) { navigateBackFrom(section) }
                         } else {
                             SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(

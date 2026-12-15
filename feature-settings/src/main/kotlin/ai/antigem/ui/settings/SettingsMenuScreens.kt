@@ -114,7 +114,17 @@ internal fun MainSettingsMenuScreen(
     onNavigate: (SettingsSection) -> Unit
 ) {
     val useSshTerminal by authPrefs.useSshTerminal.collectAsState(initial = false)
-    MainSettingsMenu(currentSettingsRuntimeLabel(), useSshTerminal, cardBg, scrollState, enabledAgents, onNavigate)
+    val initialThemeMode = remember(authPrefs) { authPrefs.getThemeModeSync() }
+    val themeMode by authPrefs.themeMode.collectAsState(initial = initialThemeMode)
+    MainSettingsMenu(
+        runtimeLabel = currentSettingsRuntimeLabel(),
+        themeMode = themeMode,
+        useSshTerminal = useSshTerminal,
+        cardBg = cardBg,
+        scrollState = scrollState,
+        enabledAgents = enabledAgents,
+        onNavigate = onNavigate
+    )
 }
 
 /** Both runtime and terminal summaries use the selected environment, not AGY connection state. */
@@ -123,11 +133,22 @@ internal fun currentSettingsRuntimeLabel(): String {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val linuxStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsState()
     return when {
         AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel -> stringResource(R.string.agclio_ui_runtime_tunnel)
         AuthPreferences.currentRemoteMode -> stringResource(R.string.agclio_ui_runtime_server)
         runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
-        runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX -> runtime.id.substringAfterLast(':')
+        runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX -> {
+            val distro = ai.antigem.data.local.RuntimeEnvironments.independentDistro(runtime)
+            if (distro != null) {
+                val pref = remember(context, distro, linuxStates) {
+                    ai.antigem.data.local.LinuxEnvironmentManager.executorPreference(context, distro)
+                }
+                "${distro.title} · ${linuxExecutorShortLabel(pref)}"
+            } else {
+                runtime.id.substringAfterLast(':')
+            }
+        }
         else -> "Android"
     }
 }
@@ -240,6 +261,7 @@ internal fun AgyCliSettingsRoute(
 @Composable
 private fun MainSettingsMenu(
     runtimeLabel: String,
+    themeMode: String,
     useSshTerminal: Boolean,
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
@@ -271,10 +293,88 @@ private fun MainSettingsMenu(
         ) { onNavigate(section) }
     }
 
+    remember(context) { ai.antigem.data.render.RenderBundle.init(context) }
+    val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsState()
+    val renderTellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
+    val renderEnabledCount = if (renderTellAgents) {
+        renderActive.size
+    } else if (ai.antigem.data.render.RenderComponent.CHEM in renderActive) {
+        1
+    } else {
+        0
+    }
+    val renderValue = if (renderEnabledCount == 0) {
+        resources.getString(R.string.settings_off)
+    } else {
+        "$renderEnabledCount/${ai.antigem.data.render.RenderComponent.entries.size}"
+    }
+
+    val themeModeLabel = when {
+        themeMode.equals("LIGHT", ignoreCase = true) -> stringResource(R.string.review_ui_theme_light)
+        themeMode.equals("DARK", ignoreCase = true) -> stringResource(R.string.review_ui_theme_dark)
+        else -> stringResource(R.string.review_ui_theme_system)
+    }
+
     val acpProviders by remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context).providers }.collectAsState()
+    val paseoEnabled = remember(context) {
+        ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled
+    }
     val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsState()
+    val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsState()
+    LaunchedEffect(Unit) { ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings() }
+    val isLocalToolsInstalled by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeInstalled(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled)
+    val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
+    val historyChanges by ai.antigem.data.memory.AgentMemory.changes.collectAsState()
+    var hasLegacyHistory by remember(storageScope) { mutableStateOf(false) }
+    LaunchedEffect(storageScope, historyChanges) {
+        hasLegacyHistory = ai.antigem.data.memory.MemoryBridgeClient.historyList(storageScope)
+            .getOrNull()
+            ?.isNotEmpty() == true
+    }
+
     val deviceTools = rememberDeviceToolRows(onNavigate)
     val githubRow = rememberGitHubRow(onNavigate)
+
+    // Only show currently enabled agents in main menu; all agents & ACP toggles live unified inside SettingsSection.AGENTS
+    val builtInAgentPairs = listOf(
+        ai.antigem.domain.model.AgentKind.AGY to SettingsSection.ANTIGRAVITY,
+        ai.antigem.domain.model.AgentKind.CLAUDE to SettingsSection.CLAUDE,
+        ai.antigem.domain.model.AgentKind.CODEX to SettingsSection.CODEX,
+        ai.antigem.domain.model.AgentKind.OPENCODE to SettingsSection.OPENCODE,
+        ai.antigem.domain.model.AgentKind.DSH to SettingsSection.DSH
+    )
+    val activeAgentRows = buildList {
+        builtInAgentPairs.forEach { (kind, section) ->
+            if (kind in enabledAgents) add(agentRow(kind, section))
+        }
+        if (paseoEnabled) {
+            add(
+                SettingsRowItem(
+                    DsRoundedIcons.Hub,
+                    c.info,
+                    "Paseo",
+                    resources.getString(R.string.agclio_agent_enabled),
+                    QuotaGreen,
+                    leading = { ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp) }
+                ) { onNavigate(SettingsSection.PASEO) }
+            )
+        }
+        val manageSummary = buildList {
+            add(resources.getString(R.string.settings_active_count, enabledAgents.size + if (paseoEnabled) 1 else 0))
+            if (acpProviders.isNotEmpty()) {
+                add(resources.getQuantityString(R.plurals.agclio_settings_acp_provider_count, acpProviders.size, acpProviders.size))
+            }
+        }.joinToString(" · ")
+        add(
+            SettingsRowItem(
+                DsRoundedIcons.Hub,
+                MaterialTheme.colorScheme.primary,
+                resources.getString(SettingsSection.AGENTS.titleRes),
+                manageSummary
+            ) { onNavigate(SettingsSection.AGENTS) }
+        )
+    }
 
     val headerHeight = LocalPageHeaderHeight.current
     val groupSpacing = AgclioDesign.spacing.xxl
@@ -294,64 +394,70 @@ private fun MainSettingsMenu(
             stringResource(R.string.settings_group_system)
         ),
         groups = listOf(
-            // 1. Personalization
+            // 1. Experience: Appearance, Chat & Notifications, Content Rendering (promoted to L1)
             listOf(
-                row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, ai.antigem.theme.ThemeManager.current.name),
-                row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt)
+                row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, themeModeLabel),
+                row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt),
+                row(
+                    SettingsSection.STEM_RENDERING,
+                    DsRoundedIcons.Code,
+                    c.accentTeal,
+                    value = renderValue,
+                    valueColor = if (renderEnabledCount > 0) QuotaGreen else null
+                )
             ),
-            // 2. Agents: direct 1-tap access to each agent + shared agent capabilities
+            // 2. Agents: active agents + unified Agent & ACP management hub
+            activeAgentRows,
+            // 3. Shared capabilities (strictly cross-agent public capabilities)
             listOf(
-                agentRow(ai.antigem.domain.model.AgentKind.AGY, SettingsSection.ANTIGRAVITY),
-                agentRow(ai.antigem.domain.model.AgentKind.CLAUDE, SettingsSection.CLAUDE),
-                agentRow(ai.antigem.domain.model.AgentKind.CODEX, SettingsSection.CODEX),
-                agentRow(ai.antigem.domain.model.AgentKind.OPENCODE, SettingsSection.OPENCODE),
-                agentRow(ai.antigem.domain.model.AgentKind.DSH, SettingsSection.DSH),
-                SettingsRowItem(
-                    DsRoundedIcons.Hub,
-                    c.info,
-                    "Paseo",
-                    stringResource(
-                        if (ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled)
-                            R.string.agclio_agent_enabled else R.string.agclio_agent_disabled
-                    ),
-                    leading = { ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp) }
-                ) { onNavigate(SettingsSection.PASEO) },
-                SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, stringResource(R.string.agclio_settings_custom_acp),
-                    acpProviders.size.takeIf { it > 0 }?.let {
-                         pluralStringResource(R.plurals.agclio_settings_acp_provider_count, it, it)
-                     }) { onNavigate(SettingsSection.AGENTS) }
-            ),
-            // 3. Global defaults & shared agent capabilities (separate from per-agent settings)
-            listOf(
+                row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
                 row(
                     SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt,
                     value = resources.getString(if (memoryEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled)
                 ),
-                row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
                 row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
             ),
-            // 3. Runtime environment (Independent Linux / SSH & Terminal)
-            listOf(
+            // 4. Runtime & Linux: Runtime/Executor/Distro download, Terminal, Dev Toolchains, GitHub
+            listOfNotNull(
                 row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, runtimeLabel),
                 row(
                     SettingsSection.TERMINAL,
                     DsIconKind.Terminal.vector,
                     c.accentIndigo,
                     if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
-                )
-            ),
-            // 4. Tools: flat direct access without an extra Developer Tools wrapper
-            listOfNotNull(
+                ),
                 row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal),
-                githubRow,
+                githubRow
+            ),
+            // 5. Device & Automation: Scheduled tasks, Android Automation, ADB & Shizuku
+            listOfNotNull(
                 deviceTools.localAutomations,
                 deviceTools.automation,
                 deviceTools.adb
             ),
-            // 5. System (data security & about)
-            listOf(
-                row(SettingsSection.DATA_SECURITY, DsIconKind.Security.vector, c.success),
+            // 6. Storage & System (flattened — DATA_SECURITY pure shell dismantled)
+            listOfNotNull(
+                row(
+                    SettingsSection.PROJECT_CHECKPOINTS,
+                    DsRoundedIcons.History,
+                    c.info,
+                    value = when (checkpointSettings?.mode) {
+                        ai.antigem.data.checkpoint.CheckpointSettings.MODE_SELECTED -> resources.getString(R.string.settings_chosen_projects)
+                        ai.antigem.data.checkpoint.CheckpointSettings.MODE_ALL -> resources.getString(R.string.claude_settings_screen_all_projects)
+                        null -> null
+                        else -> resources.getString(R.string.settings_off)
+                    },
+                    valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
+                ),
+                row(SettingsSection.STORAGE_MANAGEMENT, DsRoundedIcons.Storage, c.info),
+                if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
+                    row(SettingsSection.BACKUPS, DsRoundedIcons.BackupRestore, c.info)
+                } else null,
+                row(SettingsSection.DATA_PROTECTION, DsRoundedIcons.Security, c.success),
+                if (hasLegacyHistory) {
+                    row(SettingsSection.AGENT_HISTORY, DsRoundedIcons.History, c.accentAlt)
+                } else null,
                 SettingsRowItem(
                     DsIconKind.About.vector, c.accentAlt, resources.getString(SettingsSection.ABOUT.titleRes),
                     "v${ai.antigem.data.preferences.AppBuildConfig.versionName}",

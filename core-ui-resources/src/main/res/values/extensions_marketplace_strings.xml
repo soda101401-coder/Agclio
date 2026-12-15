@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ext_plaza_tab_title">Discover</string>
+    <string name="ext_plaza_sub_mcp">MCP Plaza</string>
+    <string name="ext_plaza_sub_skills">Skills Plaza</string>
+    <string name="ext_plaza_sub_plugins">Plugins Plaza</string>
+
+    <string name="ext_plaza_mcp_search_hint">Search presets, official registry, or ModelScope…</string>
+    <string name="ext_plaza_filter_all">All</string>
+    <string name="ext_plaza_filter_cn">China</string>
+    <string name="ext_plaza_filter_free">No Key</string>
+    <string name="ext_plaza_filter_global">Global</string>
+    <string name="ext_plaza_filter_registry">Official Registry</string>
+    <string name="ext_plaza_filter_modelscope">ModelScope</string>
+    <string name="ext_plaza_badge_no_key">No key</string>
+    <string name="ext_plaza_badge_api_key">API Key</string>
+    <string name="ext_plaza_badge_oauth">OAuth</string>
+    <string name="ext_plaza_badge_hosted_personal">Personal URL</string>
+    <string name="ext_plaza_badge_added">Added</string>
+    <string name="ext_plaza_action_add">Add</string>
+    <string name="ext_plaza_action_open_docs">Docs</string>
+    <string name="ext_plaza_action_load_more">Load more</string>
+    <string name="ext_plaza_add_mcp_title">Add %1$s</string>
+    <string name="ext_plaza_api_key_label">API Key / Token</string>
+    <string name="ext_plaza_api_key_optional_hint">Optional — leave blank for free tier</string>
+    <string name="ext_plaza_shared_key_hint">Shared with %1$s services</string>
+    <string name="ext_plaza_assign_agents_title">Enable for agents</string>
+    <string name="ext_plaza_assign_acp_label">Generic ACP sessions</string>
+    <string name="ext_plaza_oauth_hint">This remote MCP uses OAuth. Add the URL now and sign in when first used.</string>
+    <string name="ext_plaza_modelscope_hint">ModelScope hosted MCPs allocate a personal URL after login. Open the service page to copy your URL.</string>
+    <string name="ext_plaza_mcp_added_toast">Registered %1$s. Choose an agent to assign it.</string>
+    <string name="ext_plaza_registry_min_chars">Enter at least 3 characters to search the official MCP Registry</string>
+
+    <string name="ext_plaza_skills_search_hint">Search skills.sh or curated GitHub repos…</string>
+    <string name="ext_plaza_skills_filter_curated">Curated</string>
+    <string name="ext_plaza_skills_filter_cn">Chinese</string>
+    <string name="ext_plaza_skills_filter_trending">Trending</string>
+    <string name="ext_plaza_skills_scan_action">Browse</string>
+    <string name="ext_plaza_skills_install_action">Install</string>
+    <string name="ext_plaza_skills_installed_badge">Installed</string>
+    <string name="ext_plaza_skills_install_all">Install selected (%1$d)</string>
+    <string name="ext_plaza_skills_repo_skills_count">%1$d skills</string>
+    <string name="ext_plaza_skills_installs_count">%1$s installs</string>
+    <string name="ext_plaza_skills_installed_toast">Installed %1$d skill(s) to shared catalog</string>
+
+    <string name="ext_plaza_plugins_search_hint">Search plugins across enabled agents…</string>
+    <string name="ext_plaza_plugins_section_sources">Curated Marketplace Sources</string>
+    <string name="ext_plaza_plugins_section_catalog">Available Plugins</string>
+    <string name="ext_plaza_plugins_section_opencode_npm">OpenCode npm Plugins</string>
+    <string name="ext_plaza_plugins_add_source">Add source</string>
+    <string name="ext_plaza_plugins_source_added_toast">Added marketplace %1$s</string>
+    <string name="ext_plaza_plugins_installed_toast">Installed plugin %1$s</string>
+    <string name="ext_plaza_plugins_opencode_copy_toast">Copied plugin spec %1$s</string>
+    <string name="ext_plaza_empty_results">No matching items found</string>
+    <string name="ext_plaza_retry">Retry</string>
+    <string name="ext_plaza_cancel">Cancel</string>
+    <string name="ext_plaza_confirm_add">Confirm Add</string>
+
+    <string name="ext_plaza_installed_tab_title">Installed · Settings</string>
+    <string name="ext_plaza_add_external_title">Add External Extension</string>
+    <string name="ext_plaza_add_external_desc">Import a remote MCP server, GitHub Skill repository, or plugin marketplace directly into your shared library.</string>
+    <string name="ext_plaza_add_type_mcp">Remote MCP</string>
+    <string name="ext_plaza_add_type_skill">GitHub Skill</string>
+    <string name="ext_plaza_add_type_plugin">Plugin Source</string>
+    <string name="ext_plaza_add_to_library">Add to Library</string>
+    <string name="ext_plaza_installed_configure">Manage</string>
+    <string name="ext_plaza_type_mcp">MCP</string>
+    <string name="ext_plaza_type_skill">Skills</string>
+    <string name="ext_plaza_type_plugin">Plugins</string>
+    <string name="ext_plaza_collapse">Collapse</string>
+    <string name="ext_plaza_assignment_hint">Registering MCP or installing a skill does not assign it. Select agents below. If live refresh is unavailable, start a new session.</string>
+    <string name="ext_plaza_plugin_hint">Enabled does not mean loaded. Check authorization and manage plugins in the native pages below. Start a new session if needed.</string>
+    <string name="ext_plaza_unavailable">Cannot read plugin list: %1$s</string>
+    <string name="ext_plaza_unconfirmed">Install not confirmed. Check the native plugin page.</string>
+    <string name="ext_plaza_needs_auth">Plugin requires further authorization in Codex.</string>
+    <string name="ext_plaza_action_failed">Operation failed. Check the selected environment.</string>
+    <string name="ext_plaza_enabled">Enabled</string>
+    <string name="ext_plaza_disabled">Disabled</string>
+    <string name="ext_plaza_restart">Change applied. Restart DSH to verify loading.</string>
+    <string name="ext_plaza_transport">Unsupported transport</string>
+</resources>

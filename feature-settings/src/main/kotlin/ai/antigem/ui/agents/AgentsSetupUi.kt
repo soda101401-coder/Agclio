@@ -263,7 +263,7 @@ fun AgentHubControlCard(
     }
 }
 
-/** Settings → Custom ACP: manage third-party ACP providers and local agent discovery. */
+/** Settings → Agents & ACP: unified hub to toggle built-in agents, switch Native/ACP modes, and manage custom ACP. */
 @Composable
 fun AgentsSettingsPage(
     enabled: Set<AgentKind>,
@@ -271,14 +271,99 @@ fun AgentsSettingsPage(
     onSelectionChange: (Set<AgentKind>) -> Unit,
     isApplying: Boolean,
     onApply: (Set<AgentKind>) -> Unit,
+    onNavigate: (SettingsSection) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxSize()
-        .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-        .padding(top = LocalPageHeaderHeight.current)
-        .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-        AcpSettings(enabled, showBuiltInModes = false)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cardBg = dsGroupedCardColor()
+    val colors = MaterialTheme.colorScheme
+    val canTurnOff = enabled.size > 1
+    val requiresRestart = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    var pendingTarget by remember(enabled) { mutableStateOf<Set<AgentKind>?>(null) }
+    val paseoEnabled = remember(context) {
+        ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled
+    }
+
+    val builtInRows = listOf(
+        Triple(AgentKind.AGY, SettingsSection.ANTIGRAVITY, "Antigravity"),
+        Triple(AgentKind.CLAUDE, SettingsSection.CLAUDE, "Claude Code"),
+        Triple(AgentKind.CODEX, SettingsSection.CODEX, "Codex"),
+        Triple(AgentKind.OPENCODE, SettingsSection.OPENCODE, "OpenCode"),
+        Triple(AgentKind.DSH, SettingsSection.DSH, "DeepSeek Harness"),
+    )
+
+    Column(
+        modifier.fillMaxSize()
+            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
+            .padding(top = LocalPageHeaderHeight.current)
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+    ) {
+        ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.settings_group_agents))
+        DsSettingsGroup(count = builtInRows.size + 1, containerColor = cardBg) { index ->
+            if (index < builtInRows.size) {
+                val (kind, section, title) = builtInRows[index]
+                val actual = kind in enabled
+                val stateColor = if (actual) QuotaGreen else colors.onSurfaceVariant
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { onNavigate(section) }
+                        .defaultMinSize(minHeight = AgclioDesign.sizes.settingsRowMinHeight)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AgentBrandLogo(
+                        agent = kind,
+                        size = ai.antigem.ui.components.BrandLogoSizes.Settings,
+                        tone = BrandLogoTone.BrandColor
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, style = AgclioDesign.typography.rowTitle, color = colors.onSurface)
+                        Text(
+                            text = if (actual) stringResource(R.string.agclio_agent_enabled)
+                            else stringResource(R.string.agclio_agent_disabled),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = stateColor
+                        )
+                    }
+                    DsSwitch(
+                        checked = actual,
+                        onCheckedChange = { next ->
+                            if (next != actual && (next || canTurnOff)) {
+                                val nextSet = if (next) enabled + kind else enabled - kind
+                                if (requiresRestart) pendingTarget = nextSet else onApply(nextSet)
+                            }
+                        },
+                        enabled = !isApplying && (!actual || canTurnOff)
+                    )
+                }
+            } else {
+                ai.antigem.ui.designsystem.DsSettingsRow(
+                    title = "Paseo",
+                    subtitle = stringResource(
+                        if (paseoEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled
+                    ),
+                    leading = {
+                        ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp)
+                    },
+                    showChevron = true,
+                    onClick = { onNavigate(SettingsSection.PASEO) }
+                )
+            }
+        }
+        AcpSettings(enabled, showBuiltInModes = true)
+    }
+
+    pendingTarget?.let { nextSet ->
+        DsConfirmDialog(
+            title = stringResource(R.string.agents_setup_ui_restart_to_apply),
+            message = stringResource(R.string.main_ui_the_local_server_stops_and_the_app),
+            confirmLabel = stringResource(R.string.agents_setup_ui_restart_app),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = { pendingTarget = null; onApply(nextSet) },
+            onDismiss = { pendingTarget = null }
+        )
     }
 }
 

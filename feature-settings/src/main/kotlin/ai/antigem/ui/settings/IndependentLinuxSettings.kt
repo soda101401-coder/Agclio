@@ -49,6 +49,8 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import ai.antigem.ui.designsystem.DsGroupedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -94,10 +96,11 @@ internal fun IndependentLinuxSettings(
         DsSectionHeader(installedLabel)
         DsSettingsGroup(installed.size, containerColor = cardBg) { index ->
             val distro = installed[index]
+            val execLabel = linuxExecutorShortLabel(LinuxEnvironmentManager.executorPreference(context, distro))
+            val baseLabel = if (distro == currentDistro) "$currentLabel · $execLabel" else "$installedLabel · $execLabel"
             DsSettingsRow(
                 title = distro.title,
-                subtitle = linuxInstallLabel(states[distro],
-                    if (distro == currentDistro) currentLabel else installedLabel),
+                subtitle = linuxInstallLabel(states[distro], baseLabel),
                 leading = { LinuxDistroBrandLogo(distro.name) },
                 onClick = { detail = distro to false }
             )
@@ -144,6 +147,262 @@ internal fun linuxInstallLabel(status: LinuxInstallStatus?, fallback: String): S
     }
 
 @Composable
+internal fun linuxExecutorShortLabel(choice: LinuxExecutorPreference): String = when (choice) {
+    LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
+    LinuxExecutorPreference.CREST -> "Crest"
+    LinuxExecutorPreference.PROOT -> "PRoot"
+    LinuxExecutorPreference.BURROW -> "Burrow"
+}
+
+/**
+ * Reusable Linux executor selector supporting both:
+ * - [compact] = true: single-card sliding selector embedded directly on the L1 Runtime screen (2-tap switch)
+ * - [compact] = false: full 4-row radio group inside [IndependentLinuxDetail]
+ */
+@Composable
+internal fun LinuxExecutorQuickSection(
+    selected: LinuxTerminalRuntime,
+    cardBg: Color,
+    compact: Boolean = false,
+    busy: Boolean = false,
+    refreshKey: Int = 0,
+    onStateChanged: (LinuxExecutorPreference, LinuxExecPolicy?, Boolean) -> Unit = { _, _, _ -> },
+    onChanged: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val states by LinuxEnvironmentManager.states.collectAsState()
+    val selectedStatus = states[selected]
+    var preference by remember(selected) {
+        mutableStateOf(LinuxEnvironmentManager.executorPreference(context, selected))
+    }
+    var openPolicy by remember(selected) { mutableStateOf<LinuxExecPolicy?>(null) }
+    val executorScope = rememberCoroutineScope()
+    var savingExecutor by remember(selected) { mutableStateOf(false) }
+    var switchStage by remember(selected) { mutableStateOf<ExecutorSwitchStage?>(null) }
+    var checkingPolicy by remember(selected) { mutableStateOf(false) }
+    var executorError by remember(selected) { mutableStateOf<String?>(null) }
+    var pendingSwitch by remember(selected) { mutableStateOf<Pair<LinuxExecutorPreference, Boolean>?>(null) }
+    var localRefresh by remember(selected) { mutableStateOf(0) }
+
+    fun executorFailureMessage(failure: Exception): String? = when (failure) {
+        is LinuxEnvironmentUnconfirmedException -> context.getString(R.string.linux_executor_cleanup_unconfirmed)
+        is LinuxEnvironmentBusyException -> context.getString(R.string.linux_executor_busy_after_release)
+        else -> failure.message
+    }
+
+    LaunchedEffect(selected, selectedStatus, preference, refreshKey, localRefresh) {
+        openPolicy = null
+        if (LinuxEnvironmentManager.installed(context, selected)) {
+            checkingPolicy = true
+            try {
+                openPolicy = withTimeout(8_000L) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        LinuxEnvironmentManager.configuredExecutorPolicy(context, selected)
+                    }
+                }
+            } catch (_: TimeoutCancellationException) {
+                executorError = context.getString(R.string.linux_inspect_executor_timeout)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { executorError = failure.message }
+            finally { checkingPolicy = false }
+        }
+    }
+
+    LaunchedEffect(preference, openPolicy, savingExecutor) {
+        onStateChanged(preference, openPolicy, savingExecutor)
+    }
+
+    fun requestSwitch(choice: LinuxExecutorPreference) {
+        if (choice == preference || savingExecutor || busy) return
+        val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
+        val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
+        if (!available && !requiresMigration) return
+        if (requiresMigration) {
+            pendingSwitch = choice to true
+        } else {
+            savingExecutor = true
+            executorError = null
+            executorScope.launch {
+                try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        LinuxEnvironmentManager.setExecutorPreference(context, selected, choice)
+                    }
+                    openPolicy = null
+                    preference = choice
+                    localRefresh++
+                    onChanged()
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: LinuxEnvironmentBusyException) {
+                    pendingSwitch = choice to false
+                } catch (failure: Exception) {
+                    val needsMigration = failure is IllegalArgumentException &&
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
+                        }
+                    if (needsMigration) {
+                        pendingSwitch = choice to true
+                    } else {
+                        executorError = executorFailureMessage(failure)
+                    }
+                    localRefresh++
+                } finally {
+                    savingExecutor = false
+                }
+            }
+        }
+    }
+
+    DsSectionHeader(
+        if (compact) "${stringResource(R.string.linux_executor_title)} · ${selected.title}"
+        else stringResource(R.string.linux_executor_title)
+    )
+    if (compact) {
+        val options = LinuxExecutorPreference.entries.map { choice ->
+            DsSegmentOption(choice, linuxExecutorShortLabel(choice))
+        }
+        val statusText = when {
+            preference == LinuxExecutorPreference.AUTO && openPolicy != null ->
+                stringResource(
+                    R.string.linux_executor_auto_resolved,
+                    when (openPolicy) {
+                        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+                        LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                        else -> "Crest"
+                    }
+                )
+            preference == LinuxExecutorPreference.AUTO -> stringResource(R.string.linux_executor_auto_description)
+            preference == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
+            else -> stringResource(R.string.linux_executor_explicit_description)
+        }
+        DsGroupedCard(containerColor = cardBg) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                DsSlidingSelector(
+                    options = options,
+                    selected = preference,
+                    onSelect = { requestSwitch(it) },
+                    equalWidth = true,
+                    style = DsSlidingSelectorStyle.HighContrast,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = statusText,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    } else {
+        DsSettingsGroup(LinuxExecutorPreference.entries.size, modifier = Modifier.selectableGroup(), containerColor = cardBg) { index ->
+            val choice = LinuxExecutorPreference.entries[index]
+            val resolvedAutoPolicy = openPolicy
+            val packaged = LinuxEnvironmentManager.canExecute(context, choice)
+            val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
+            val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
+            val title = when (choice) {
+                LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
+                LinuxExecutorPreference.CREST -> "Crest"
+                LinuxExecutorPreference.PROOT -> "PRoot"
+                LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+            }
+            DsSettingsRow(
+                title = title,
+                modifier = Modifier.semantics {
+                    role = Role.RadioButton
+                    this.selected = preference == choice
+                },
+                subtitle = when {
+                    !packaged -> stringResource(R.string.linux_executor_not_available)
+                    requiresMigration -> stringResource(R.string.linux_executor_migration_hint)
+                    !available -> stringResource(R.string.linux_executor_format_incompatible)
+                    choice == LinuxExecutorPreference.AUTO -> if (preference == choice && resolvedAutoPolicy != null)
+                        stringResource(
+                            R.string.linux_executor_auto_resolved,
+                            when (resolvedAutoPolicy) {
+                                LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+                                LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                                LinuxExecPolicy.DEFAULT -> "Crest"
+                            }
+                        )
+                    else stringResource(R.string.linux_executor_auto_description)
+                    choice == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
+                    else -> stringResource(R.string.linux_executor_explicit_description)
+                },
+                trailing = {
+                    if (preference == choice) {
+                        Icon(DsRoundedIcons.Check, contentDescription = null, modifier = Modifier.size(24.dp))
+                    } else {
+                        Spacer(Modifier.size(24.dp))
+                    }
+                },
+                enabled = (available || requiresMigration) && !busy && !savingExecutor,
+                onClick = { requestSwitch(choice) }
+            )
+        }
+    }
+    if (savingExecutor || checkingPolicy) {
+        val label = when {
+            !savingExecutor -> R.string.linux_executor_checking
+            switchStage == ExecutorSwitchStage.RELEASING -> R.string.linux_executor_releasing
+            switchStage == ExecutorSwitchStage.WAITING -> R.string.linux_executor_waiting
+            switchStage == ExecutorSwitchStage.CONVERTING -> R.string.linux_executor_converting
+            else -> R.string.linux_executor_switching
+        }
+        ai.antigem.ui.designsystem.DsIndeterminateProgress(stringResource(label))
+    }
+    executorError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+
+    pendingSwitch?.let { (targetChoice, migrationRequired) ->
+        val targetName = when (targetChoice) {
+            LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
+            LinuxExecutorPreference.CREST -> "Crest"
+            LinuxExecutorPreference.PROOT -> "PRoot"
+            LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+        }
+        DsConfirmDialog(
+            title = stringResource(if (migrationRequired) R.string.linux_executor_migration_title else R.string.linux_executor_in_use_title),
+            message = stringResource(
+                if (migrationRequired) R.string.linux_executor_migration_message else R.string.linux_executor_in_use_message,
+                selected.title, targetName,
+            ),
+            confirmLabel = stringResource(if (migrationRequired) R.string.linux_executor_migration_confirm else R.string.linux_executor_stop_confirm),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onDismiss = { pendingSwitch = null },
+            onConfirm = {
+                pendingSwitch = null
+                savingExecutor = true
+                executorError = null
+                executorScope.launch {
+                    try {
+                        LinuxEnvironmentManager.releaseAndSetExecutorPreference(
+                            context = context,
+                            distro = selected,
+                            preference = targetChoice,
+                            migrateHardlinks = true,
+                            onStage = { switchStage = it },
+                        )
+                        openPolicy = null
+                        preference = targetChoice
+                        localRefresh++
+                        onChanged()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        executorError = executorFailureMessage(failure)
+                        localRefresh++
+                    } finally {
+                        switchStage = null
+                        savingExecutor = false
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
 private fun IndependentLinuxDetail(
     cardBg: Color,
     onOpenTerminal: () -> Unit,
@@ -157,16 +416,7 @@ private fun IndependentLinuxDetail(
     }
     var openPolicy by remember(selected) { mutableStateOf<LinuxExecPolicy?>(null) }
     val supported = LinuxEnvironmentManager.canExecute(context, preference)
-    val executorScope = rememberCoroutineScope()
     var savingExecutor by remember(selected) { mutableStateOf(false) }
-    var switchStage by remember(selected) { mutableStateOf<ExecutorSwitchStage?>(null) }
-    var checkingPolicy by remember(selected) { mutableStateOf(false) }
-    var executorError by remember(selected) { mutableStateOf<String?>(null) }
-    fun executorFailureMessage(failure: Exception): String? = when (failure) {
-        is LinuxEnvironmentUnconfirmedException -> context.getString(R.string.linux_executor_cleanup_unconfirmed)
-        is LinuxEnvironmentBusyException -> context.getString(R.string.linux_executor_busy_after_release)
-        else -> failure.message
-    }
     val canInstall = LinuxEnvironmentManager.canInstall()
     var pendingInstall by remember(selected) { mutableStateOf(installRequested) }
     var page by remember(selected) { mutableStateOf(LinuxDetailPage.OVERVIEW) }
@@ -202,23 +452,6 @@ private fun IndependentLinuxDetail(
                 pendingInstall = false
                 diagnosticError = error.message ?: context.getString(R.string.linux_inspect_environment_failed)
             }
-        }
-    }
-    LaunchedEffect(selected, selectedStatus, preference, refresh) {
-        openPolicy = null
-        if (LinuxEnvironmentManager.installed(context, selected)) {
-            checkingPolicy = true
-            try {
-                openPolicy = withTimeout(8_000L) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        LinuxEnvironmentManager.configuredExecutorPolicy(context, selected)
-                    }
-                }
-            } catch (_: TimeoutCancellationException) {
-                executorError = context.getString(R.string.linux_inspect_executor_timeout)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { executorError = failure.message }
-            finally { checkingPolicy = false }
         }
     }
     var ticketDiagnostics by remember(selected) { mutableStateOf<List<String>?>(null) }
@@ -295,100 +528,23 @@ private fun IndependentLinuxDetail(
             }
         }
         inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-        var pendingSwitch by remember(selected) { mutableStateOf<Pair<LinuxExecutorPreference, Boolean>?>(null) }
         val busy = selectedStatus?.phase?.busy == true || backupBusy
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
         val interrupted = inspected?.state == "INTERRUPTED"
-        DsSectionHeader(stringResource(R.string.linux_executor_title))
-        DsSettingsGroup(LinuxExecutorPreference.entries.size, modifier = Modifier.selectableGroup(), containerColor = cardBg) { index ->
-            val choice = LinuxExecutorPreference.entries[index]
-            val resolvedAutoPolicy = openPolicy
-            val packaged = LinuxEnvironmentManager.canExecute(context, choice)
-            val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
-            val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
-            val title = when (choice) {
-                LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
-                LinuxExecutorPreference.CREST -> "Crest"
-                LinuxExecutorPreference.PROOT -> "PRoot"
-                LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
-            }
-            DsSettingsRow(title = title,
-                modifier = Modifier.semantics {
-                    role = Role.RadioButton
-                    this.selected = preference == choice
-                },
-                subtitle = when {
-                    !packaged -> stringResource(R.string.linux_executor_not_available)
-                    requiresMigration -> stringResource(R.string.linux_executor_migration_hint)
-                    !available -> stringResource(R.string.linux_executor_format_incompatible)
-                    choice == LinuxExecutorPreference.AUTO -> if (preference == choice && resolvedAutoPolicy != null)
-                        stringResource(R.string.linux_executor_auto_resolved,
-                            when (resolvedAutoPolicy) {
-                                LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
-                                LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
-                                LinuxExecPolicy.DEFAULT -> "Crest"
-                            })
-                    else stringResource(R.string.linux_executor_auto_description)
-                    choice == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
-                    else -> stringResource(R.string.linux_executor_explicit_description)
-                },
-                trailing = {
-                    if (preference == choice) {
-                        Icon(DsRoundedIcons.Check, contentDescription = null, modifier = Modifier.size(24.dp))
-                    } else {
-                        Spacer(Modifier.size(24.dp))
-                    }
-                },
-                enabled = (available || requiresMigration) && !busy && !savingExecutor,
-                onClick = {
-                    if (choice != preference && !savingExecutor) {
-                        if (requiresMigration) {
-                            pendingSwitch = choice to true
-                        } else {
-                            savingExecutor = true
-                            executorError = null
-                            executorScope.launch {
-                                try {
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        LinuxEnvironmentManager.setExecutorPreference(context, selected, choice)
-                                    }
-                                    openPolicy = null
-                                    preference = choice
-                                    refresh++
-                                } catch (cancelled: CancellationException) { throw cancelled }
-                                catch (_: LinuxEnvironmentBusyException) {
-                                    pendingSwitch = choice to false
-                                }
-                                catch (failure: Exception) {
-                                    val needsMigration = failure is IllegalArgumentException &&
-                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                            LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
-                                        }
-                                    if (needsMigration) {
-                                        pendingSwitch = choice to true
-                                    } else {
-                                        executorError = executorFailureMessage(failure)
-                                    }
-                                    refresh++
-                                }
-                                finally { savingExecutor = false }
-                            }
-                        }
-                    }
-                })
-        }
-        if (savingExecutor || checkingPolicy) {
-            val label = when {
-                !savingExecutor -> R.string.linux_executor_checking
-                switchStage == ExecutorSwitchStage.RELEASING -> R.string.linux_executor_releasing
-                switchStage == ExecutorSwitchStage.WAITING -> R.string.linux_executor_waiting
-                switchStage == ExecutorSwitchStage.CONVERTING -> R.string.linux_executor_converting
-                else -> R.string.linux_executor_switching
-            }
-            ai.antigem.ui.designsystem.DsIndeterminateProgress(stringResource(label))
-        }
-        executorError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+        LinuxExecutorQuickSection(
+            selected = selected,
+            cardBg = cardBg,
+            compact = false,
+            busy = busy,
+            refreshKey = refresh,
+            onStateChanged = { pref, policy, saving ->
+                preference = pref
+                openPolicy = policy
+                savingExecutor = saving
+            },
+            onChanged = { refresh++ }
+        )
         val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()
         val maintenance = mutableListOf<Pair<String, LinuxMaintenanceOperation>>()
         run {
@@ -530,52 +686,6 @@ private fun IndependentLinuxDetail(
             }
         }
             }
-        }
-        pendingSwitch?.let { (targetChoice, migrationRequired) ->
-            val targetName = when (targetChoice) {
-                LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
-                LinuxExecutorPreference.CREST -> "Crest"
-                LinuxExecutorPreference.PROOT -> "PRoot"
-                LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
-            }
-            DsConfirmDialog(
-                title = stringResource(if (migrationRequired) R.string.linux_executor_migration_title else R.string.linux_executor_in_use_title),
-                message = stringResource(
-                    if (migrationRequired) R.string.linux_executor_migration_message else R.string.linux_executor_in_use_message,
-                    selected.title, targetName,
-                ),
-                confirmLabel = stringResource(if (migrationRequired) R.string.linux_executor_migration_confirm else R.string.linux_executor_stop_confirm),
-                dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                onDismiss = { pendingSwitch = null },
-                onConfirm = {
-                    pendingSwitch = null
-                    savingExecutor = true
-                    executorError = null
-                    executorScope.launch {
-                        try {
-                            LinuxEnvironmentManager.releaseAndSetExecutorPreference(
-                                context = context,
-                                distro = selected,
-                                preference = targetChoice,
-                                // Both dialogs explicitly cover conversion if required after sessions stop.
-                                migrateHardlinks = true,
-                                onStage = { switchStage = it },
-                            )
-                            openPolicy = null
-                            preference = targetChoice
-                            refresh++
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            executorError = executorFailureMessage(failure)
-                            refresh++
-                        } finally {
-                            switchStage = null
-                            savingExecutor = false
-                        }
-                    }
-                }
-            )
         }
         confirmation?.let { (distro, operation, identity) ->
             val title = when (operation) {

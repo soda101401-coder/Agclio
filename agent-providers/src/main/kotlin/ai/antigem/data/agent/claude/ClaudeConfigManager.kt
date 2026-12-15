@@ -513,33 +513,57 @@ class ClaudeConfigManager(
     /** action: install | uninstall | enable | disable | update | marketplace-add | marketplace-remove | marketplace-update */
     fun pluginAction(action: String, body: ClaudePluginAction) {
         val origin = client.settingsScope()
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val label = body.plugin.ifBlank { body.name ?: body.source ?: action }.substringBefore('@')
+            runCatching { performPluginAction(action, body, origin) }
+                .onSuccess { _messages.tryEmit("${pluginActionDone(action)} $label") }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    _messages.tryEmit("$label：${actionZh(action)}失败：${it.message}")
+                }
+        }
+    }
+
+    /** The plaza may open before the native page. Read the current inventory before a write. */
+    suspend fun installFromPlaza(body: ClaudePluginAction) {
+        val origin = client.settingsScope()
+        val runtimeId = client.settingsRuntimeId()
+        pluginMutex.withLock {
+            check(origin == client.settingsScope()) { "Claude runtime changed" }
+            val before = client.plugins(runtimeId).getOrThrow()
+            check(origin == client.settingsScope()) { "Claude runtime changed" }
+            pluginsOrigin = origin
+            _plugins.value = before
+            check(body.plugin.isBlank() || before.plugins.installed.none { it.key == body.plugin }) {
+                "Plugin already installed"
+            }
+        }
+        performPluginAction(if (body.plugin.isBlank()) "marketplace-add" else "install", body, origin)
+    }
+
+    private suspend fun performPluginAction(action: String, body: ClaudePluginAction, origin: String) {
         val runtimeId = client.settingsRuntimeId()
         if (pluginsOrigin != origin) {
             loadPlugins()
-            _messages.tryEmit("请先读取当前环境的插件列表。")
-            return
+            error("请先读取当前环境的插件列表。")
         }
         val key = body.plugin.ifBlank { body.name ?: body.source ?: action }
-        if (key in _pluginOps.value) return
+        check(key !in _pluginOps.value) { "Plugin is busy" }
         _pluginOps.value = _pluginOps.value + (key to action)
-        scope.launch {
-            val label = key.substringBefore('@')
+        try {
             pluginMutex.withLock {
-                if (origin != client.settingsScope() || pluginsOrigin != origin) {
-                    _messages.tryEmit("Claude 插件操作环境已切换，请重新选择。")
-                    return@withLock
+                check(origin == client.settingsScope() && pluginsOrigin == origin) {
+                    "Claude 插件操作环境已切换，请重新选择。"
                 }
-                client.pluginAction(action, body, runtimeId)
-                    .onSuccess {
-                        if (it.success) onPluginsChanged()
-                        if (it.success) _messages.tryEmit("${pluginActionDone(action)} $label")
-                        else _messages.tryEmit("$label: " + (it.error?.lines()?.lastOrNull { l -> l.isNotBlank() } ?: "$action failed"))
-                    }
-                    .onFailure { _messages.tryEmit("$label：${actionZh(action)}失败：${it.message}") }
+                val result = client.pluginAction(action, body, runtimeId)
+                if (result.getOrNull()?.success == true) onPluginsChanged()
                 if (origin == client.settingsScope()) client.plugins(runtimeId).onSuccess {
                     if (origin == client.settingsScope()) { pluginsOrigin = origin; _plugins.value = it }
                 }
+                val receipt = result.getOrThrow()
+                check(receipt.success) { receipt.error?.lines()?.lastOrNull { it.isNotBlank() } ?: "$action failed" }
             }
+        } finally {
             _pluginOps.value = _pluginOps.value - key
         }
     }

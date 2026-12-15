@@ -349,9 +349,17 @@ internal fun ServersSubScreen(
     }
     val linuxModeLabel = stringResource(R.string.linux_independent_no_root)
     val displayDistros = (installedDistros + listOfNotNull(phoneLinux, RuntimeEnvironments.independentDistro(savedEnvironment), LinuxTerminalRuntime.DEBIAN)).distinct()
+    var executorRefreshTick by remember { mutableStateOf(0) }
     val runtimeModes = displayDistros.map { distro ->
-        val status = stringResource(if (distro in installedDistros) R.string.linux_maintenance_installed else R.string.linux_maintenance_absent)
-        Triple(RuntimeEnvironments.independentSelection(distro), distro.title, "$status · $linuxModeLabel")
+        val isInstalled = distro in installedDistros
+        val status = stringResource(if (isInstalled) R.string.linux_maintenance_installed else R.string.linux_maintenance_absent)
+        val execTag = if (isInstalled) {
+            val pref = remember(context, distro, executorRefreshTick) {
+                LinuxEnvironmentManager.executorPreference(context, distro)
+            }
+            linuxExecutorShortLabel(pref)
+        } else linuxModeLabel
+        Triple(RuntimeEnvironments.independentSelection(distro), distro.title, "$status · $execTag")
     } + listOf(
         Triple("server", stringResource(R.string.agclio_ui_runtime_server), stringResource(R.string.agclio_ui_runtime_server_detail)),
         Triple("tunnel", stringResource(R.string.agclio_ui_runtime_tunnel), stringResource(R.string.agclio_ui_runtime_tunnel_detail))
@@ -414,13 +422,25 @@ internal fun ServersSubScreen(
                 )
             }
         }
+        if (!remote) {
+            val activeLocalDistro = phoneLinux ?: RuntimeEnvironments.independentDistro(savedEnvironment)
+            if (activeLocalDistro != null && activeLocalDistro in installedDistros) {
+                LinuxExecutorQuickSection(
+                    selected = activeLocalDistro,
+                    cardBg = cardBg,
+                    compact = true,
+                    busy = applying,
+                    onChanged = { executorRefreshTick++ }
+                )
+            }
+            IndependentLinuxSettings(cardBg = cardBg, onOpenTerminal = onOpenLocalTerminal)
+        }
         LaunchedEffect(context) { DeveloperDebugPrefs.ensureInit(context) }
         val devDebug by DeveloperDebugPrefs.enabled.collectAsState()
         val hasAllFilesRow = !remote
         val allFilesGranted = if (hasAllFilesRow) rememberStoragePermission().value else false
         val servicePages = buildList {
             if (!remote) {
-                add(RuntimePage.LINUX)
                 add(RuntimePage.CONNECTION)
                 if (devDebug) add(RuntimePage.HOST_TASKS)
                 if (phoneLinux == null && devDebug) add(RuntimePage.PATHS)

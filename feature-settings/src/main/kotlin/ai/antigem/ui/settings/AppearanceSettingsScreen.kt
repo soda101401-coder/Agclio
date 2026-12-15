@@ -168,11 +168,6 @@ private fun AppearanceSubScreen(
     onSetChatFontScale: (Float) -> Unit
 ) {
     val navCtx = LocalContext.current
-    LaunchedEffect(navCtx) {
-        ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx)
-    }
-    val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
-    val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
     val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsStateWithLifecycle()
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
@@ -200,7 +195,7 @@ private fun AppearanceSubScreen(
             }
         }
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
-        DsSettingsGroup(4, containerColor = cardBg) { index ->
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_language_title)) {
                     val localeManager = remember(navCtx) {
@@ -242,7 +237,7 @@ private fun AppearanceSubScreen(
                         selectedLanguage = appliedLanguage()
                     }
                 }
-                3 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
+                2 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
                     val manager = ai.antigem.theme.ThemeManager
                     val blur = if (manager.frostedGlassEnabled) manager.glassBlurRadius else 0
                     val materialStyleOptions = listOf(
@@ -374,27 +369,7 @@ private fun AppearanceSubScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                1 -> AppearanceInlineControl(stringResource(R.string.agclio_context_position)) {
-                    val positions = listOf(
-                        ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE to stringResource(R.string.agclio_context_position_capsule),
-                        ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP to stringResource(R.string.agclio_context_position_upper),
-                        ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM to stringResource(R.string.agclio_context_position_bottom)
-                    )
-                    SettingsSegments(positions, contextPosition, { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(navCtx, it) })
-                    Text(stringResource(R.string.agclio_capsule_long_press), style = AgclioDesign.typography.rowTitle)
-                    SettingsSegments(
-                        listOf(
-                            ai.antigem.data.preferences.CapsuleLongPressAction.CONTEXT to stringResource(R.string.agclio_capsule_action_context),
-                            ai.antigem.data.preferences.CapsuleLongPressAction.MODEL to stringResource(R.string.agclio_capsule_action_model)
-                        ),
-                        capsuleLongPress,
-                        { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(navCtx, it) }
-                    )
-                    if (capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE) {
-                        Text(stringResource(R.string.agclio_capsule_double_tap_hint), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                2 -> {
+                1 -> {
                     var draftFontScale by remember(chatFontScale) { mutableStateOf(chatFontScale.coerceIn(0.75f, 1.60f)) }
                     AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(draftFontScale * 100).toInt()}%") {
                         DsSlider(
