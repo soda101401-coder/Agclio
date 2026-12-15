@@ -511,8 +511,9 @@ fun MarkdownContent(
     onSubmitChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, String) -> Unit)? = null,
     onSkipChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>) -> Unit)? = null
 ) {
+    val incrementalParser = remember { IncrementalMarkdownParser() }
     val blocks = remember(content, toolCalls) {
-        parseMarkdownBlocks(content, toolCalls)
+        incrementalParser.parse(content, toolCalls)
     }
 
     Column(modifier = modifier.fillMaxWidth()) {

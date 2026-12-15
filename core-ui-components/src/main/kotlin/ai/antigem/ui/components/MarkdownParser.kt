@@ -11,16 +11,16 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.flow.map
 
-private val THOUGHT_START_REGEX = Regex("<(?:!--\\s*)?thought(?:[:\\s]+(streaming))?(?:[:\\s]+(?:duration=)?[\"']?([0-9]+)[\"']?)?(?:\\s*--)?>", RegexOption.IGNORE_CASE)
+internal val THOUGHT_START_REGEX = Regex("<(?:!--\\s*)?thought(?:[:\\s]+(streaming))?(?:[:\\s]+(?:duration=)?[\"']?([0-9]+)[\"']?)?(?:\\s*--)?>", RegexOption.IGNORE_CASE)
 private val THOUGHT_END_REGEX = Regex("<(?:!--\\s*)?/thought(?:\\s*--)?>", RegexOption.IGNORE_CASE)
-private val ERROR_START_REGEX = Regex("<(?:!--\\s*)?error(?:[:\\s]+([a-zA-Z0-9_-]+))?(?:\\s*--)?>", RegexOption.IGNORE_CASE)
+internal val ERROR_START_REGEX = Regex("<(?:!--\\s*)?error(?:[:\\s]+([a-zA-Z0-9_-]+))?(?:\\s*--)?>", RegexOption.IGNORE_CASE)
 private val ERROR_END_REGEX = Regex("<(?:!--\\s*)?/error(?:\\s*--)?>", RegexOption.IGNORE_CASE)
-private val TOOL_MARKER_REGEX = Regex("<!--\\s*tool_call:([a-zA-Z0-9_-]+)\\s*-->")
-private val UNIFIED_TOOL_REGEX = Regex("<tool_call\\s+name=[\"']?([a-zA-Z0-9_-]+)[\"']?\\s*>([\\s\\S]*?)</tool_call>", RegexOption.IGNORE_CASE)
-private val CHOICE_REGEX = Regex("<(ask_choices|user_choice)>([\\s\\S]*?)</(ask_choices|user_choice)>")
-private val EXEC_CMD_REGEX = Regex("<execute_command>([\\s\\S]*?)</execute_command>")
-private val WEB_SEARCH_REGEX = Regex("<web_search>([\\s\\S]*?)</web_search>")
-private val READ_URL_REGEX = Regex("<read_url>([\\s\\S]*?)</read_url>")
+internal val TOOL_MARKER_REGEX = Regex("<!--\\s*tool_call:([a-zA-Z0-9_-]+)\\s*-->")
+internal val UNIFIED_TOOL_REGEX = Regex("<tool_call\\s+name=[\"']?([a-zA-Z0-9_-]+)[\"']?\\s*>([\\s\\S]*?)</tool_call>", RegexOption.IGNORE_CASE)
+internal val CHOICE_REGEX = Regex("<(ask_choices|user_choice)>([\\s\\S]*?)</(ask_choices|user_choice)>")
+internal val EXEC_CMD_REGEX = Regex("<execute_command>([\\s\\S]*?)</execute_command>")
+internal val WEB_SEARCH_REGEX = Regex("<web_search>([\\s\\S]*?)</web_search>")
+internal val READ_URL_REGEX = Regex("<read_url>([\\s\\S]*?)</read_url>")
 /** Response actions use the answer projection, never the complete execution transcript.
  * Unknown prose remains visible for providers without reliable phase metadata. */
 fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String {
@@ -82,7 +82,7 @@ private val AUDIO_OPEN_TAG_REGEX = Regex("<audio\\b[^>]*>", RegexOption.IGNORE_C
 private val SOURCE_TAG_REGEX = Regex("<source\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val HTML_SRC_ATTR_REGEX = Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 private val HTML_TITLE_ATTR_REGEX = Regex("""\b(title|aria-label)\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
-private val CHAT_TITLE_REGEX = Regex("<chat_title>[\\s\\S]*?</chat_title>\\s*", RegexOption.IGNORE_CASE)
+internal val CHAT_TITLE_REGEX = Regex("<chat_title>[\\s\\S]*?</chat_title>\\s*", RegexOption.IGNORE_CASE)
 private val INFLIGHT_CHAT_TITLE_REGEX = Regex("<\\s*chat_title[\\s\\S]*", RegexOption.IGNORE_CASE)
 
 private fun parseErrorPayloadToBlock(raw: String): MarkdownBlock.AgentError {
@@ -124,17 +124,17 @@ private fun parseErrorPayloadToBlock(raw: String): MarkdownBlock.AgentError {
     )
 }
 
-private val MARKDOWN_FENCE = Regex("^ {0,3}(`{3,}|~{3,})")
+internal val MARKDOWN_FENCE = Regex("^ {0,3}(`{3,}|~{3,})")
 
 private val NATIVE_FENCE_LANGUAGES = setOf(
     "math", "latex", "katex", MemoryBlocks.LANG, "mermaid", "a2ui",
     "interactive_ui", "interactive_app", "html_app", "canvas_app", "widget", "ui", "mini_app"
 )
 
-private fun isNativeFenceLanguage(language: String): Boolean =
+internal fun isNativeFenceLanguage(language: String): Boolean =
     language.lowercase() in NATIVE_FENCE_LANGUAGES
 
-private fun closesMarkdownFence(line: String, marker: String, native: Boolean): Boolean {
+internal fun closesMarkdownFence(line: String, marker: String, native: Boolean): Boolean {
     val candidateLine = if (native) line.trimStart() else line
     val fence = MARKDOWN_FENCE.find(candidateLine) ?: return false
     val candidate = fence.groupValues[1]
@@ -146,6 +146,18 @@ fun parseMarkdownBlocks(
     rawText: String,
     toolCalls: List<ai.antigem.domain.model.ToolCall> = emptyList()
 ): List<MarkdownBlock> {
+    val result = parseMarkdownBlocksBody(rawText, toolCalls)
+    if (toolCalls.isNotEmpty()) {
+        appendOrphanToolCalls(result, toolCalls)
+    }
+    return result
+}
+
+internal fun parseMarkdownBlocksBody(
+    rawText: String,
+    toolCalls: List<ai.antigem.domain.model.ToolCall>,
+    initialHandledToolIds: Set<String> = emptySet()
+): MutableList<MarkdownBlock> {
     val result = mutableListOf<MarkdownBlock>()
 
     // Filter out <chat_title> so it never appears in UI
@@ -256,7 +268,10 @@ fun parseMarkdownBlocks(
             val toolMarkerMatch = TOOL_MARKER_REGEX.find(line)
             if (toolMarkerMatch != null) {
                 val toolId = toolMarkerMatch.groupValues[1]
-                val handledIds = result.filterIsInstance<MarkdownBlock.AgentTool>().map { it.toolCall.id }.toSet()
+                val handledIds = buildSet {
+                    addAll(initialHandledToolIds)
+                    result.forEach { if (it is MarkdownBlock.AgentTool) add(it.toolCall.id) }
+                }
                 val targetStep = toolId.substringAfterLast("_")
                 val matchedTool = toolCalls.find { it.id == toolId }
                     ?: toolCalls.find { tc ->
@@ -574,6 +589,13 @@ fun parseMarkdownBlocks(
     }
     flushProse()
 
+    return result
+}
+
+internal fun appendOrphanToolCalls(
+    result: MutableList<MarkdownBlock>,
+    toolCalls: List<ai.antigem.domain.model.ToolCall>
+) {
     // Append any tool calls that were not explicitly embedded in the text
     val handledTools = result.filterIsInstance<MarkdownBlock.AgentTool>().map { it.toolCall }
     val handledToolIds = handledTools.map { it.id }.toSet()
@@ -581,14 +603,10 @@ fun parseMarkdownBlocks(
         val orphanNorm = ai.antigem.data.remote.AgyHubClient.normalizeToolName(orphanTool.name)
         val alreadyCovered = handledTools.any {
             ai.antigem.data.remote.AgyHubClient.normalizeToolName(it.name) == orphanNorm &&
-            (it.command == orphanTool.command || it.command.isBlank() || orphanTool.command.isBlank())
+                (it.command == orphanTool.command || it.command.isBlank() || orphanTool.command.isBlank())
         }
         if (!alreadyCovered) {
             result.add(MarkdownBlock.AgentTool(orphanTool))
         }
     }
-
-    return result
 }
-
-/** Compact shared selector for inline and fullscreen diagram previews. */
