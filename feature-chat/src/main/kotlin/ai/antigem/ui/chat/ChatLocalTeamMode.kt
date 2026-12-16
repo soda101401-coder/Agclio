@@ -82,7 +82,7 @@ internal fun ChatLocalTeamStatus(
         sessions.filter { it.rootSessionId == rootId && it.parentSessionId != null && it.sessionId != rootId }
     }
     if (children.isEmpty()) return
-    val statusFeedReady by team.statusFeedReady.collectAsStateWithLifecycle(initialValue = false)
+    val statusFeedReady by team.statusFeedReady.collectAsStateWithLifecycle()
 
     var cancelingIds by remember(rootId) { mutableStateOf(emptySet<String>()) }
     val notConfirmed = stringResource(R.string.chat_local_team_cancel_unconfirmed)

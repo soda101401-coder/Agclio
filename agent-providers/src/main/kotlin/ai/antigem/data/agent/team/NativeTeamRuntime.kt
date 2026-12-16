@@ -13,15 +13,20 @@ import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -59,12 +64,14 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val ready = MutableStateFlow<RustLocalBridge.Session?>(null)
     private val aliases = ConcurrentHashMap<String, String>()
     private val roots = ConcurrentHashMap<String, Root>()
+    private val rootLifecycleMutex = Mutex()
     private val children = ConcurrentHashMap<String, Child>()
     private val providers = listOf<NativeTeamProvider>(AcpTeamAdapter(app))
 
     private val orchestrator = TeamOrchestrator(this, this)
     val sessions = orchestrator.sessions
-    val statusFeedReady = ready.map { it != null }.distinctUntilChanged()
+    val statusFeedReady = ready.map { it != null }
+        .stateIn(jobScope, SharingStarted.Eagerly, ready.value != null)
 
     internal data class Enrollment(
         val actor: String,
@@ -85,7 +92,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         jobScope.launch {
             RustPublicServices.localTeamHosts.collectLatest { host ->
                 for ((id, root) in roots.entries) {
-                    if (root.enrollment.host !== host) retireRoot(id)
+                    if (root.enrollment.host !== host) retireRoot(id, root)
                 }
                 if (host == null) return@collectLatest
                 while (host.isAlive && !AuthPreferences.isRemoteEndpoint()) {
@@ -146,36 +153,46 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         enrollment: Enrollment,
         binding: TeamRuntimeBinding,
         deliver: suspend (String, TeamDeliveryMode) -> Boolean,
-    ) {
+    ) = rootLifecycleMutex.withLock {
         check(binding.live() && ready.value === enrollment.host) { "Team runtime changed during native setup" }
         check(roots.putIfAbsent(id, Root(enrollment, binding, deliver)) == null) { "Team root already registered" }
         orchestrator.registerRootSession(id, kind, model, title)
         aliases[enrollment.actor] = id
     }
 
-    fun stopRoot(id: String) { jobScope.launch { retireRoot(id, hostExited = false) } }
+    fun stopRoot(id: String) {
+        val root = roots[id] ?: return
+        jobScope.launch { retireRoot(id, root, hostExited = false) }
+    }
 
     internal fun retireUnavailableBindings() {
         if (roots.isEmpty()) return
         jobScope.launch {
             for ((id, root) in roots.entries) {
-                if (!root.binding.live()) retireRoot(id, hostExited = !root.enrollment.host.isAlive)
+                if (!root.binding.live()) retireRoot(id, root, hostExited = !root.enrollment.host.isAlive)
             }
         }
     }
 
-    private suspend fun retireRoot(id: String, hostExited: Boolean = true) {
-        val root = roots.remove(id) ?: return
-        revoke(root.enrollment)
-        for ((childId, child) in children.entries) {
-            if (child.rootId == id) {
-                if (child.native.cancel() && !hostExited)
-                    orchestrator.markChildPhase(childId, TeamSessionStatus.CANCEL_REQUESTED)
-                children.remove(childId, child)
+    private suspend fun retireRoot(id: String, root: Root, hostExited: Boolean = true) =
+        rootLifecycleMutex.withLock {
+            // A delayed shutdown cannot take down a replacement binding for the same chat.
+            if (!roots.remove(id, root)) return@withLock
+            try {
+                revoke(root.enrollment)
+                for ((childId, child) in children.entries) {
+                    if (child.rootId == id && child.native.cancel() && !hostExited) {
+                        orchestrator.markChildPhase(childId, TeamSessionStatus.CANCEL_REQUESTED)
+                    }
+                }
+            } finally {
+                // This is only in-memory retirement; it must complete even if the host event collector is replaced.
+                withContext(NonCancellable) {
+                    children.entries.removeIf { it.value.rootId == id }
+                    orchestrator.closeRoot(id, includeChildren = hostExited)
+                }
             }
         }
-        orchestrator.closeRoot(id, includeChildren = hostExited)
-    }
 
     suspend fun cancelChild(rootId: String, childId: String): Boolean =
         orchestrator.handleMcpToolCall(rootId, "cancel_agent",

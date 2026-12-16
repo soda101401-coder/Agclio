@@ -168,9 +168,18 @@ class TeamOrchestrator(
     suspend fun markChildPhase(id: String, phase: TeamSessionStatus) {
         registryMutex.withLock {
             val current = nodes[id] ?: return@withLock
-            if (current.parentSessionId == null || current.status.isTerminal || phase.isTerminal ||
-                current.status == TeamSessionStatus.CANCEL_REQUESTED || current.status == phase) return@withLock
-            nodes[id] = current.copy(status = phase, updatedAtMs = clockMs())
+            if (current.parentSessionId == null || current.status.isTerminal || phase.isTerminal) return@withLock
+            val retiredReceipt = current.unconfirmedReceipt
+            val phaseChanged = current.status != TeamSessionStatus.CANCEL_REQUESTED && current.status != phase
+            val receiptChanged = retiredReceipt != null && retiredReceipt.status != phase
+            if (!phaseChanged && !receiptChanged) return@withLock
+            val observedAt = clockMs()
+            nodes[id] = current.copy(
+                status = if (phaseChanged) phase else current.status,
+                updatedAtMs = if (phaseChanged) observedAt else current.updatedAtMs,
+                // A confirmed phase from this child can refresh the last known receipt, not its retired ownership.
+                unconfirmedReceipt = retiredReceipt?.let { TeamStatusReceipt(phase, observedAt) },
+            )
             publishSnapshotLocked()
         }
     }
@@ -242,6 +251,8 @@ class TeamOrchestrator(
                 )
                 nodes[sessionId] = updated
                 publishSnapshotLocked()
+                // A later binding may reuse the same parent chat ID but does not own the old attempt.
+                if (existing.unconfirmedReceipt != null) return@withLock null
                 val parentId = updated.parentSessionId ?: return@withLock null
                 val parent = nodes[parentId] ?: return@withLock null
                 if (parent.status.isTerminal) null else (parentId to updated)

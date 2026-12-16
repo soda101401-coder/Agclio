@@ -450,4 +450,29 @@ class TeamOrchestratorTest {
         assertEquals(null, snapshot.endReceiptAfterClose)
     }
 
+    @Test
+    fun verifiedLatePhaseRefreshesLastReceiptWithoutOverridingCancelOrWakingReplacementRoot() = runBlocking {
+        var now = 1_000L
+        val driver = FakeDriver()
+        val orchestrator = TeamOrchestrator(FakeDirectory(defaultProfiles), driver, clockMs = { now })
+        orchestrator.registerRootSession("root", AgentKind.CODEX, "codex")
+        val child = orchestrator.handleMcpToolCall("root", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "Review the task") })
+        val id = child.structured!!["session_id"]!!.jsonPrimitive.content
+        orchestrator.handleMcpToolCall("root", TeamOrchestrator.TOOL_CANCEL_AGENT,
+            buildJsonObject { put("target_session_id", id) })
+        orchestrator.closeRoot("root", includeChildren = false)
+        now = 2_000
+        orchestrator.markChildPhase(id, TeamSessionStatus.WAITING_INPUT)
+        val status = orchestrator.sessions.value.single { it.sessionId == id }
+        assertEquals(TeamSessionStatus.CANCEL_REQUESTED, status.status)
+        assertEquals(TeamStatusReceipt(TeamSessionStatus.WAITING_INPUT, 2_000), status.unconfirmedReceipt)
+
+        orchestrator.registerRootSession("root", AgentKind.CODEX, "codex")
+        now = 3_000
+        orchestrator.onChildTurnFinished(id, TeamSessionStatus.CANCELLED, "Confirmed")
+        assertEquals(TeamSessionStatus.CANCELLED, orchestrator.sessions.value.single { it.sessionId == id }.status)
+        assertTrue(driver.delivered.isEmpty())
+    }
+
 }
