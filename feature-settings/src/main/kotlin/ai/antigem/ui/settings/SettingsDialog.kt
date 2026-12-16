@@ -131,21 +131,6 @@ enum class SettingsSection(
     }
 }
 
-/** Keep the source of a shortcut and the native agent's child pages in the same Back path. */
-internal fun settingsNavigationPath(
-    current: SettingsSection,
-    entryRoot: SettingsSection,
-    via: SettingsSection?,
-): List<SettingsSection> = generateSequence(current) { page ->
-    when {
-        page == entryRoot || page == SettingsSection.MAIN -> null
-        page == via -> page.parent
-        via == SettingsSection.AGENTS && page.parent == SettingsSection.MAIN -> via
-        via == SettingsSection.AGENT_MEMORY || via == SettingsSection.EXTENSIONS -> via
-        else -> page.parent
-    }
-}.toList().asReversed()
-
 /**
  * Shared application-lifetime sequential write scope for persisting settings so consecutive writes
  * execute in strict FIFO order and writes triggered right before leaving a settings page
@@ -212,7 +197,7 @@ fun SettingsDialog(
         else -> SettingsSection.MAIN
     }
     var currentSection by rememberSaveable { mutableStateOf(entrySection) }
-    var returnSectionOverride by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+    var shortcutSources by rememberSaveable { mutableStateOf(emptyList<SettingsSection>()) }
     var runtimeBackRequest by remember { mutableStateOf(0) }
     var extensionsAddCardOpen by remember { mutableStateOf(false) }
     LaunchedEffect(currentSection) {
@@ -229,7 +214,7 @@ fun SettingsDialog(
     LaunchedEffect(entryKey, isActive) {
         if (isActive && appliedEntry != entryKey) {
             appliedEntry = entryKey
-            returnSectionOverride = null
+            shortcutSources = emptyList()
             currentSection = entrySection
             initialClaudePage?.let { claudePage = it }
             initialOpenCodePage?.let { openCodePage = it }
@@ -261,14 +246,19 @@ fun SettingsDialog(
     // The existing parent contract determines the destinations; only committed Back changes it.
     // Server settings own a pending-changes confirmation before leaving.
     val entryRoot = if (returnToCaller && entrySection != SettingsSection.SERVERS) entrySection else SettingsSection.MAIN
-    val sectionStack = remember(currentSection, entryRoot, returnSectionOverride, isActive) {
-        if (isActive) settingsNavigationPath(currentSection, entryRoot, returnSectionOverride)
+    val sectionStack = remember(currentSection, entryRoot, shortcutSources, isActive) {
+        if (isActive) settingsNavigationPath(currentSection, entryRoot, shortcutSources)
         else listOf(currentSection)
+    }
+    fun openShortcut(source: SettingsSection, target: SettingsSection) {
+        if (!isActive || currentSection != source) return
+        shortcutSources = shortcutSources + source
+        currentSection = target
     }
     fun navigateBackFrom(section: SettingsSection) {
         if (!isActive || currentSection != section) return
         val previous = sectionStack.getOrNull(sectionStack.lastIndex - 1) ?: return onDismiss()
-        if (previous == returnSectionOverride) returnSectionOverride = null
+        if (previous == shortcutSources.lastOrNull()) shortcutSources = shortcutSources.dropLast(1)
         currentSection = previous
     }
     val rootBackProgress = rememberAppPredictiveBackProgress(
@@ -416,27 +406,28 @@ fun SettingsDialog(
                             claude = claude?.config, codex = codex, openCode = openCode,
                             enabledAgents = enabledAgents,
                             dsh = dsh,
+                            openInstalled = SettingsSection.ANDROID_AUTOMATION in shortcutSources,
                             onOpenPlugins = { agent ->
-                                returnSectionOverride = SettingsSection.EXTENSIONS
-                                when (agent) {
-                                    ai.antigem.domain.model.AgentKind.AGY -> currentSection = SettingsSection.SKILLS_PLUGINS
+                                val target = when (agent) {
+                                    ai.antigem.domain.model.AgentKind.AGY -> SettingsSection.SKILLS_PLUGINS
                                     ai.antigem.domain.model.AgentKind.CODEX -> {
                                         codexPage = ai.antigem.ui.codex.CodexSettingsPage.PLUGINS
-                                        currentSection = SettingsSection.CODEX_PAGE
+                                        SettingsSection.CODEX_PAGE
                                     }
                                     ai.antigem.domain.model.AgentKind.CLAUDE -> {
                                         claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.PLUGINS
-                                        currentSection = SettingsSection.CLAUDE_PAGE
+                                        SettingsSection.CLAUDE_PAGE
                                     }
                                     ai.antigem.domain.model.AgentKind.OPENCODE -> {
                                         openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SKILLS
-                                        currentSection = SettingsSection.OPENCODE_PAGE
+                                        SettingsSection.OPENCODE_PAGE
                                     }
                                     ai.antigem.domain.model.AgentKind.DSH -> {
                                         dshPage = ai.antigem.ui.dsh.DshSettingsPage.PLUGINS
-                                        currentSection = SettingsSection.DSH_PAGE
+                                        SettingsSection.DSH_PAGE
                                     }
                                 }
+                                openShortcut(section, target)
                             },
                             addCardOpen = extensionsAddCardOpen,
                             onAddCardOpenChange = { extensionsAddCardOpen = it }
@@ -461,7 +452,7 @@ fun SettingsDialog(
                             onNavigateBack = {
                                 if (currentSection == SettingsSection.SERVERS) {
                                     if (returnToCaller && entrySection == SettingsSection.SERVERS) onDismiss()
-                                    else currentSection = SettingsSection.SERVERS.parent
+                                    else navigateBackFrom(SettingsSection.SERVERS)
                                 }
                             }
                         )
@@ -488,7 +479,7 @@ fun SettingsDialog(
 
                         SettingsSection.TERMINAL -> TerminalSettingsScreen(
                             authPrefs = authPreferences,
-                            onOpenSshConfig = { currentSection = SettingsSection.SERVERS }
+                            onOpenSshConfig = { openShortcut(section, SettingsSection.SERVERS) }
                         )
 
                         SettingsSection.BACKUPS -> BackupsSettingsScreen(
@@ -523,10 +514,7 @@ fun SettingsDialog(
                             onSelectionChange = { selectedAgents = it },
                             isApplying = isApplyingAgents,
                             onApply = onApplyAgents,
-                            onNavigate = {
-                                returnSectionOverride = SettingsSection.AGENTS
-                                currentSection = it
-                            }
+                            onNavigate = { openShortcut(section, it) }
                         )
 
                         SettingsSection.AGENT_TEAM -> ai.antigem.ui.team.AgentTeamManagementScreen()
@@ -535,13 +523,11 @@ fun SettingsDialog(
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
                             onOpenClaudeMemory = if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) ({
                                 claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
-                                returnSectionOverride = SettingsSection.AGENT_MEMORY
-                                currentSection = SettingsSection.CLAUDE_PAGE
+                                openShortcut(section, SettingsSection.CLAUDE_PAGE)
                             }) else null,
                             onOpenCodexMemory = if (codex != null) ({
                                 codexPage = ai.antigem.ui.codex.CodexSettingsPage.MEMORY
-                                returnSectionOverride = SettingsSection.AGENT_MEMORY
-                                currentSection = SettingsSection.CODEX_PAGE
+                                openShortcut(section, SettingsSection.CODEX_PAGE)
                             }) else null
                         )
                         SettingsSection.AGENT_HISTORY -> AgentHistoryScreen()
@@ -765,8 +751,8 @@ fun SettingsDialog(
                             codex = codex.takeIf { ai.antigem.domain.model.AgentKind.CODEX in enabledAgents },
                             cardBg = cardBg,
                             cardBorder = cardBorder,
-                            onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT },
-                            onOpenSharedMcp = { currentSection = SettingsSection.EXTENSIONS }
+                            onOpenAdbConnect = { openShortcut(section, SettingsSection.ADB_CONNECT) },
+                            onOpenSharedMcp = { openShortcut(section, SettingsSection.EXTENSIONS) }
                         )
 
                         SettingsSection.LOCAL_AUTOMATIONS -> LocalAutomationsScreen(cardBg = cardBg)

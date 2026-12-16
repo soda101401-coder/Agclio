@@ -35,20 +35,40 @@ class SettingsNavigationTest {
             SettingsSection.AGY_CLI, SettingsSection.CLAUDE_PAGE, SettingsSection.OPENCODE_PAGE,
             SettingsSection.CODEX_PAGE, SettingsSection.DSH_PAGE
         ).forEach { page ->
-            assertEquals(listOf(page), settingsNavigationPath(page, page, null))
-            assertEquals(listOf(main, page.parent, page), settingsNavigationPath(page, main, null))
-            assertEquals(listOf(main, agents, page.parent, page), settingsNavigationPath(page, main, agents))
-            assertEquals(listOf(main, agents, page.parent), settingsNavigationPath(page.parent, main, agents))
+            assertEquals(listOf(page), settingsNavigationPath(page, page))
+            assertEquals(listOf(main, page.parent, page), settingsNavigationPath(page, main))
+            assertEquals(listOf(main, agents, page.parent, page), settingsNavigationPath(page, main, listOf(agents)))
+            assertEquals(listOf(main, agents, page.parent), settingsNavigationPath(page.parent, main, listOf(agents)))
         }
         listOf(SettingsSection.CLAUDE_PAGE, SettingsSection.CODEX_PAGE).forEach { page ->
-            assertEquals(listOf(main, memory, page), settingsNavigationPath(page, main, memory))
+            assertEquals(listOf(main, memory, page), settingsNavigationPath(page, main, listOf(memory)))
         }
         listOf(
             SettingsSection.SKILLS_PLUGINS, SettingsSection.CODEX_PAGE, SettingsSection.OPENCODE_PAGE,
             SettingsSection.DSH_PAGE, SettingsSection.CLAUDE_PAGE
         ).forEach { page ->
-            assertEquals(listOf(main, plaza, page), settingsNavigationPath(page, main, plaza))
-            assertEquals(listOf(plaza, page), settingsNavigationPath(page, plaza, plaza))
+            assertEquals(listOf(main, plaza, page), settingsNavigationPath(page, main, listOf(plaza)))
+            assertEquals(listOf(plaza, page), settingsNavigationPath(page, plaza, listOf(plaza)))
         }
+    }
+
+    @Test
+    fun automationAndTerminalShortcutsKeepThePreviewAndReturnPath() {
+        val main = SettingsSection.MAIN
+        val phone = SettingsSection.ANDROID_AUTOMATION
+        val adb = SettingsSection.ADB_CONNECT
+        val plaza = SettingsSection.EXTENSIONS
+        val terminal = SettingsSection.TERMINAL
+        val servers = SettingsSection.SERVERS
+        assertEquals(listOf(main, adb), settingsNavigationPath(adb, main))
+        assertEquals(listOf(main, phone, adb), settingsNavigationPath(adb, main, listOf(phone)))
+        assertEquals(listOf(main, terminal, servers), settingsNavigationPath(servers, main, listOf(terminal)))
+        assertEquals(listOf(terminal, servers), settingsNavigationPath(servers, terminal, listOf(terminal)))
+        val plugin = SettingsSection.CODEX_PAGE
+        val sources = listOf(phone, plaza)
+        val full = settingsNavigationPath(plugin, main, sources)
+        assertEquals(listOf(main, phone, plaza, plugin), full)
+        assertEquals(full.dropLast(1), settingsNavigationPath(plaza, main, sources.dropLast(1)))
+        assertEquals(full.drop(1), settingsNavigationPath(plugin, phone, sources))
     }
 }

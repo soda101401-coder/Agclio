@@ -71,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -331,11 +332,12 @@ internal fun ExtensionsMenuScreen(
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
     dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     onOpenPlugins: (ai.antigem.domain.model.AgentKind) -> Unit,
+    openInstalled: Boolean = false,
     addCardOpen: Boolean = false,
     onAddCardOpenChange: (Boolean) -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var selectedTab by remember { mutableStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(if (openInstalled) 1 else 0) }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
