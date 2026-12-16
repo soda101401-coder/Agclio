@@ -261,6 +261,7 @@ internal fun ChatViewModel.sendNow(
                     viewModelScope.launch(Dispatchers.Main.immediate) {
                         onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
                     }
+                    Unit
                 },
                 firstPrompt = firstAcpPrompt,
                 onDispatched = if (firstAcpPrompt == null) null else {
