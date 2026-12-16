@@ -63,6 +63,10 @@ Before troubleshooting, check the status indicators across the app:
 
 The app stopped a launch that explicitly requested a shared profile, rather than using an unrelated copy inside Linux. Check free space and the active profile, then retry. Do not clear app data, reinstall the CLI, or create a second session directory to work around this message.
 
+### ❌ Symptom: DSH cannot open a chat and reports `waiting for cordisInspect`.
+
+The session preset failed to load before the message reached the model. In **Agent CLI → DSH → Advanced settings**, turn off **Fast startup**, then choose **Restart now** after any other DSH tasks have finished. Return to the chat and send manually. Do not reinstall the CLI, remove plugins, or switch Linux executors for this error. Updated Agclio builds keep the required host dependencies even when Fast startup is on; they still need one local engine restart to replace the previous startup overlay.
+
 ### ❌ Symptom: DSH reports `EXDEV` while creating a session under Burrow.
 
 If the app reports a session save failure, copy important content first. Open **Error details** from the notice or above the composer in that chat to copy a diagnostic without private file paths. An uncertain delivery or a failed save does not automatically resend the message.

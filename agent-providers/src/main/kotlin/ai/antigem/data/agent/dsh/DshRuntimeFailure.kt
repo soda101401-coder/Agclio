@@ -37,6 +37,13 @@ internal fun RuntimeFailureJournal.recordDshFailure(
     submissionCheckpoint: Long? = null,
 ) {
     val save = dshSessionSaveFailed(message)
-    val reason = if (save) "EXDEV" else runtimeFailureCode(message, code)
+    val excerpt = message.take(4096)
+    val reason = when {
+        save -> "EXDEV"
+        (code == "agent-preset/invalid" || excerpt.startsWith("[agent-preset/invalid]")) &&
+            "tool-cordis (@deepseek-ai/dsh-tool-cordis)" in excerpt &&
+            "waiting for cordisInspect" in excerpt -> "CORDIS_INSPECT"
+        else -> runtimeFailureCode(excerpt, code)
+    }
     report(session, if (save) RuntimeFailureStage.SAVE else stage, source, reason, sequence, submissionCheckpoint)
 }
