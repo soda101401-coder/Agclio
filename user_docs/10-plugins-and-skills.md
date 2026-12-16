@@ -10,6 +10,10 @@ Agclio provides an extensible customization system that lets you equip AI agents
 - **MCP**: add [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/) or [Nuxt UI](https://ui.nuxt.com/docs/getting-started/ai/mcp), then assign it in **Installed**. No extra key is required. Queries go to the service; do not include private project content. Service limits may apply.
 - **Plugins**: with Claude Code enabled, use the official marketplace source in the app if it is missing. [Claude Code Setup](https://claude.com/marketplace/plugins/claude-code-setup) and [Code Simplifier](https://claude.com/marketplace/plugins/code-simplifier) appear when the native inventory lists them. Claude installs the version offered by the marketplace. Normal Claude access and usage charges apply; Code Simplifier needs Opus and may edit files with your permission.
 
+### Browse the entire Claude marketplace
+
+In **Plugins → Claude catalog**, the app fetches the [official index](https://github.com/anthropics/claude-plugins-official) on demand. Search by name, category or description on this device, then use **Load more** to browse further. If you have not enabled Claude Code, the catalog is read-only. When prompted, select **Add source** to register the official marketplace with Claude, not to install all plugins. Refresh the native inventory, review the selected plugin and confirm installation. Entries not offered by Claude or requiring a command-based source are browse-only here. The directory includes third-party entries; fees, permissions, licenses and Linux ARM64 support vary.
+
 Installing or assigning an extension is not proof of use. Check the selected agent’s native status and open a new chat if needed. Only a skill or tool discovered in that session is available there.
 
 ## 🧠 1. Agent Skills & Official Google Plugins (`Settings → Skills & Plugins`)

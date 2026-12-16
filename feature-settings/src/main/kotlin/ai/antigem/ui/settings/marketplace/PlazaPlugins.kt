@@ -50,12 +50,16 @@ internal fun PlazaPlugins(
     addPluginSource: (PluginMarketplaceSourcePreset, AgentKind) -> Unit,
     installNativePlugin: (UnifiedPluginItem) -> Unit,
     onNpm: (String) -> Unit,
+    browseOfficial: () -> Unit,
     onOpenPlugins: (AgentKind) -> Unit
 ) {
     val context = LocalContext.current
     DsHintBanner(stringResource(R.string.ext_plaza_plugin_hint), tone = DsStatusTone.NEUTRAL)
-    if (activePluginAgents.isNotEmpty()) {
+    if (activePluginAgents.isNotEmpty() || pluginAgent == null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            if (pluginAgent == null || pluginAgent == AgentKind.CLAUDE) {
+                DsButton(stringResource(R.string.ext_plaza_claude_library), browseOfficial, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT)
+            }
             activePluginAgents.forEach { agent ->
                 DsButton(plazaAgentLabel(agent), { onOpenPlugins(agent) }, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT)
             }

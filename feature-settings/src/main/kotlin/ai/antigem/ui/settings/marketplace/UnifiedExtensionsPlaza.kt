@@ -119,6 +119,7 @@ internal fun UnifiedExtensionsPlaza(
     var mcpCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var skillsSource by rememberSaveable { mutableStateOf(SkillsPlazaSource.CURATED) }
     var skillsRegion by rememberSaveable { mutableStateOf(SkillsRegionFilter.ALL) }
+    var officialDirectory by rememberSaveable { mutableStateOf(false) }
     var pluginAgentName by rememberSaveable { mutableStateOf<String?>(null) }
     val pluginAgent = remember(pluginAgentName) {
         pluginAgentName?.let { name -> AgentKind.entries.firstOrNull { it.name == name } }
@@ -286,7 +287,7 @@ internal fun UnifiedExtensionsPlaza(
     LaunchedEffect(activeType, skillsTarget, enabledAgents) {
         if (activeType == PlazaExtensionType.PLUGINS) loadPlugins()
     }
-    LaunchedEffect(activeType, mcpSource, skillsSource, query) {
+    LaunchedEffect(activeType, mcpSource, skillsSource, query, officialDirectory, pluginAgent) {
         when {
             activeType == PlazaExtensionType.MCP && mcpSource == McpPlazaSource.REGISTRY -> {
                 if (query.isNotBlank()) delay(350)
@@ -303,7 +304,8 @@ internal fun UnifiedExtensionsPlaza(
                 if (!trendingLoadedOnce || query.isNotBlank()) loadTrendingSkills()
             }
             activeType == PlazaExtensionType.PLUGINS -> {
-                if (AgentKind.OPENCODE in enabledAgents && openCode != null) {
+                if (!officialDirectory && (pluginAgent == null || pluginAgent == AgentKind.OPENCODE) &&
+                    AgentKind.OPENCODE in enabledAgents && openCode != null) {
                     if (query.isNotBlank()) delay(350)
                     loadNpm()
                 }
@@ -490,7 +492,8 @@ internal fun UnifiedExtensionsPlaza(
             SkillsPlazaSource.CURATED -> stringResource(R.string.ext_plaza_skills_filter_curated)
             SkillsPlazaSource.TRENDING -> stringResource(R.string.ext_plaza_skills_filter_trending)
         }
-        PlazaExtensionType.PLUGINS -> pluginAgent?.let { plazaAgentLabel(it) }
+        PlazaExtensionType.PLUGINS -> if (officialDirectory) stringResource(R.string.ext_plaza_claude_library)
+            else pluginAgent?.let { plazaAgentLabel(it) }
             ?: stringResource(R.string.ext_plaza_agent_all)
     }
 
@@ -698,13 +701,21 @@ internal fun UnifiedExtensionsPlaza(
                         }
 
                         PlazaExtensionType.PLUGINS -> {
+                            PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_source_section))
+                            PlazaPopupCheckItem(stringResource(R.string.ext_plaza_claude_library), officialDirectory) {
+                                officialDirectory = true
+                                pluginAgentName = null
+                                sourceMenuOpen = false
+                            }
                             PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_agent_section))
-                            PlazaPopupCheckItem(stringResource(R.string.ext_plaza_agent_all), pluginAgent == null) {
+                            PlazaPopupCheckItem(stringResource(R.string.ext_plaza_agent_all), !officialDirectory && pluginAgent == null) {
+                                officialDirectory = false
                                 pluginAgentName = null
                                 sourceMenuOpen = false
                             }
                             activePluginAgents.forEach { agent ->
                                 PlazaPopupCheckItem(plazaAgentLabel(agent), pluginAgent == agent) {
+                                    officialDirectory = false
                                     pluginAgentName = agent.name
                                     sourceMenuOpen = false
                                 }
@@ -892,13 +903,24 @@ internal fun UnifiedExtensionsPlaza(
                 onInspectSkillRepo = onInspectSkillRepo,
                 onNavigateToInstalled = onNavigateToInstalled
             )
-            PlazaExtensionType.PLUGINS -> PlazaPlugins(
+            PlazaExtensionType.PLUGINS -> if (officialDirectory) {
+                ClaudeOfficialPlaza(
+                    query = q,
+                    manager = claude?.takeIf { AgentKind.CLAUDE in activePluginAgents },
+                    busyKeys = busyKeys,
+                    onAddSource = { addPluginSource(it, AgentKind.CLAUDE) },
+                    onInstall = ::installNativePlugin,
+                    onManage = { onOpenPlugins(AgentKind.CLAUDE) },
+                    showDetail = { activeDetail = it }
+                )
+            } else PlazaPlugins(
                 q, pluginAgent, activePluginAgents, unavailable, pluginItems, pluginsLoading, busyKeys,
                 skillsTarget.remoteUrl == null, npmItems, npmLoading,
                 showDetail = { activeDetail = it },
                 addPluginSource = ::addPluginSource,
                 installNativePlugin = ::installNativePlugin,
                 onNpm = { pendingNpm = it },
+                browseOfficial = { officialDirectory = true; pluginAgentName = null },
                 onOpenPlugins = onOpenPlugins
             )
         }

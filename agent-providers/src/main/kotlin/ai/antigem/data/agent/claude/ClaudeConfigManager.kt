@@ -533,6 +533,11 @@ class ClaudeConfigManager(
             check(origin == client.settingsScope()) { "Claude runtime changed" }
             val before = client.plugins(runtimeId).getOrThrow()
             check(origin == client.settingsScope()) { "Claude runtime changed" }
+            if (body.plugin.endsWith("@${PlazaPicks.CLAUDE_MARKET}")) {
+                check(before.plugins.available.any {
+                    PlazaPicks.claudeKey(it.key, it.marketplace) == body.plugin
+                }) { "Plugin unavailable in this Claude environment" }
+            }
             pluginsOrigin = origin
             _plugins.value = before
             check(body.plugin.isBlank() || before.plugins.installed.none {

@@ -48,6 +48,6 @@ object PlazaPicks {
             item.name == item.installSpec.substringBefore('@')
 
     fun claudeKey(key: String, market: String?): String =
-        if (!key.contains('@') && market == CLAUDE_MARKET && "$key@$market" in pluginKeys) "$key@$market"
+        if (key.isNotBlank() && !key.contains('@') && market == CLAUDE_MARKET) "$key@$market"
         else key
 }

@@ -59,6 +59,36 @@ class ExtensionsMarketplaceTest {
     }
 
     @Test
+    fun wholeMarketDiscoveryCannotGrantInstallationOrChangeTheTarget() {
+        val index = """
+            {"name":"claude-plugins-official","plugins":[
+              {"name":"a","category":"design","description":"Button layouts","source":"./plugins/a"},
+              {"name":"b","source":{"source":"command","command":"unused"}},
+              {"name":"bad@another-market","source":"./plugins/a"},
+              {"name":"a","source":"./plugins/duplicate"},
+              {"name":"c","source":{"source":"git-subdir"}}
+            ]}
+        """.trimIndent()
+        val entries = ClaudePlazaDirectory.parse(index)
+        assertEquals(listOf("a","b","c"), entries.map { it.name })
+        assertTrue(entries.first().matches("LAYOUTS"))
+        assertTrue(entries.first().matches("design"))
+        assertTrue(runCatching {
+            ClaudePlazaDirectory.parse(index.replace("claude-plugins-official", "other"))
+        }.isFailure)
+        entries.forEach { entry ->
+            val candidate = entry.resolve(emptyMap())
+            assertFalse(candidate.canInstall)
+            assertFalse(candidate.installed)
+            val available = candidate.copy(canInstall = true)
+            assertEquals(entry.name != "b", entry.resolve(mapOf(entry.spec to available)).canInstall)
+            assertFalse(entry.resolve(mapOf(entry.spec to available.copy(targetAgent = AgentKind.CODEX))).canInstall)
+            assertFalse(entry.resolve(mapOf(entry.spec to available.copy(installSpec = "a@other"))).canInstall)
+            assertTrue(entry.resolve(mapOf(entry.spec to candidate.copy(installed = true))).installed)
+        }
+    }
+
+    @Test
     fun allMcpPresetsBuildValidDefinitions() {
         assertEquals(14, McpPlazaCatalog.domesticPresets.size)
         assertEquals(17, McpPlazaCatalog.globalPresets.size)

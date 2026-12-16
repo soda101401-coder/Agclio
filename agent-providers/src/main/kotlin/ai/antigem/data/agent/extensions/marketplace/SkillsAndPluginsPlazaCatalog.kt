@@ -3,6 +3,7 @@ package ai.antigem.data.agent.extensions.marketplace
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyPluginMarketplace
 import ai.antigem.data.agent.claude.ClaudeConfigManager
+import ai.antigem.data.agent.claude.ClaudePluginsResponse
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.local.SharedHttpClient
@@ -482,7 +483,10 @@ object PluginsPlazaAggregator {
                     .first
             }
         } ?: error("Claude inventory unavailable")
+        return claudeItems(response)
+    }
 
+    fun claudeItems(response: ClaudePluginsResponse): List<UnifiedPluginItem> {
         val installedKeys = LinkedHashSet<String>()
         val items = mutableListOf<UnifiedPluginItem>()
 

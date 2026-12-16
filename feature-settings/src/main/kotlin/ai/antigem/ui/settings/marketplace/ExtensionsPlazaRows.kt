@@ -467,6 +467,7 @@ internal fun UnifiedPluginSourceRow(
 internal fun UnifiedNativePluginRow(
     item: UnifiedPluginItem,
     busy: Boolean,
+    browseOnly: Boolean = false,
     onInstall: () -> Unit,
     onConfigure: () -> Unit,
     onOpenDetail: (() -> Unit)? = null
@@ -490,7 +491,11 @@ internal fun UnifiedNativePluginRow(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 Text(item.displayName.ifBlank { item.name }, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                PlazaItemAction(item.installed || !item.canInstall, onConfigure, onInstall, busy)
+                if (browseOnly) {
+                    DsButton(stringResource(R.string.ext_plaza_details), onConfigure, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT)
+                } else {
+                    PlazaItemAction(item.installed || !item.canInstall, onConfigure, onInstall, busy)
+                }
             }
             if (item.description.isNotBlank()) {
                 Text(item.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)

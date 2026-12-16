@@ -108,4 +108,12 @@
     <string name="ext_plaza_simplify">Simplifies code with Opus. Can edit files and uses your Claude quota.</string>
     <string name="ext_plaza_official_plugins">Add this source to browse Claude Code Setup and Code Simplifier.</string>
     <string name="ext_plaza_skill_mismatch">The downloaded skill does not match the selected version.</string>
+    <string name="ext_plaza_claude_library">Claude catalog</string>
+    <string name="ext_plaza_claude_count">Claude · %1$d of %2$d matches</string>
+    <string name="ext_plaza_catalog_failed">Could not load the official catalog. Native plugins are unaffected.</string>
+    <string name="ext_plaza_claude_conditions">Includes third-party plugins. Check permissions, fees and Linux ARM64 support before installing.</string>
+    <string name="ext_plaza_claude_browse_only">Enable Claude Code to install plugins from this catalog.</string>
+    <string name="ext_plaza_claude_reload">Refresh Claude inventory</string>
+    <string name="ext_plaza_not_offered">Browse only. This entry is not available for direct installation in this environment.</string>
+    <string name="ext_plaza_details">Details</string>
 </resources>

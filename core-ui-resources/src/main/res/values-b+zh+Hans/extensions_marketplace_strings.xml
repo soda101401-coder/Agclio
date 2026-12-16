@@ -108,4 +108,12 @@
     <string name="ext_plaza_simplify">使用 Opus 精简代码，可修改文件，消耗 Claude 额度。</string>
     <string name="ext_plaza_official_plugins">添加此来源即可查找 Claude Code Setup 和 Code Simplifier。</string>
     <string name="ext_plaza_skill_mismatch">下载的技能与所选版本不符。</string>
+    <string name="ext_plaza_claude_library">Claude 官方整库</string>
+    <string name="ext_plaza_claude_count">Claude · 匹配 %1$d / 共 %2$d 项</string>
+    <string name="ext_plaza_catalog_failed">官方目录加载失败，不影响已安装的插件。</string>
+    <string name="ext_plaza_claude_conditions">含第三方插件。安装前请确认权限、收费和 Linux ARM64 兼容性。</string>
+    <string name="ext_plaza_claude_browse_only">可浏览全部条目。启用 Claude Code 后可安装兼容插件。</string>
+    <string name="ext_plaza_claude_reload">刷新 Claude 插件列表</string>
+    <string name="ext_plaza_not_offered">仅供浏览。当前环境暂不支持直接安装此项。</string>
+    <string name="ext_plaza_details">详情</string>
 </resources>
