@@ -452,7 +452,7 @@ internal fun FileExplorerTopBar(
                                             }
                                             if (!state.pickingFolder && state.side == ExplorerSide.BRIDGE && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
                                                 DsActionItem(
-                                                    text = { Text("Git 工作台") },
+                                                    text = { Text(stringResource(R.string.agclio_git_workbench_title)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Code, null) },
                                                     onClick = { closeThen { state.gitWorkbenchOpen = true } }
                                                 )
