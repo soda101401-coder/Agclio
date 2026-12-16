@@ -595,19 +595,25 @@ fun <T> DsSlidingSelector(
                         cornerRadius = corner
                     )
                     if (liftProgress > 0.01f) {
+                        val primaryAlpha = (if (isDark) 0.72f else 0.90f) * liftProgress
+                        val secondaryAlpha = (if (isDark) 0.44f else 0.60f) * liftProgress
+                        val midAlpha = (if (isDark) 0.04f else 0.06f) * liftProgress
                         val rimBrush = Brush.linearGradient(
-                            0f to Color.White.copy(alpha = (if (isDark) 0.32f else 0.72f) * liftProgress),
-                            0.5f to Color.White.copy(alpha = (if (isDark) 0.08f else 0.22f) * liftProgress),
-                            1f to Color.White.copy(alpha = (if (isDark) 0.14f else 0.06f) * liftProgress),
+                            0.00f to Color.White.copy(alpha = primaryAlpha),
+                            0.24f to Color.White.copy(alpha = primaryAlpha * 0.22f),
+                            0.48f to Color.White.copy(alpha = midAlpha),
+                            0.54f to Color.White.copy(alpha = midAlpha),
+                            0.78f to Color.White.copy(alpha = secondaryAlpha * 0.26f),
+                            1.00f to Color.White.copy(alpha = secondaryAlpha),
                             start = Offset(rawLeft, drawTop),
-                            end = Offset(rawLeft, drawTop + drawHeight),
+                            end = Offset(rawLeft + drawWidth, drawTop + drawHeight),
                         )
                         drawRoundRect(
                             brush = rimBrush,
                             topLeft = Offset(rawLeft, drawTop),
                             size = Size(drawWidth, drawHeight),
                             cornerRadius = corner,
-                            style = Stroke(width = 1.dp.toPx())
+                            style = Stroke(width = 1.15.dp.toPx())
                         )
                     } else if (indicatorBorderColor.alpha > 0f) {
                         drawRoundRect(

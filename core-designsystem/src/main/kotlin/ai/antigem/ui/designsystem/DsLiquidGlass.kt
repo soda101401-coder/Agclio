@@ -377,7 +377,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
     plusMode: Boolean = false,
 ): Modifier {
     val activeInteraction = if (reducedMotion) null else interaction
-    val resolvedHighlight = highlight ?: if (plusMode) Highlight.Default else null
+    val resolvedHighlight = highlight
     return this
         .drawBackdrop(
             backdrop = backdrop,

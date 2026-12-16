@@ -71,24 +71,25 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import androidx.compose.foundation.LocalIndication
 
-/** Shared GPT-style ultra-fine hairline border for floating circular and capsule controls. */
+/**
+ * Transparent placeholder border for floating glass controls; edge definition is owned by the
+ * unified 45° bipolar specular rim in [dsSubtleSpecularHighlight] so no uniform gray box sits
+ * over the tapered glass waist.
+ */
 @Composable
-fun dsFloatingControlBorder(): BorderStroke = BorderStroke(
-    0.5.dp,
-    MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.10f else 0.06f),
-)
+fun dsFloatingControlBorder(): BorderStroke = BorderStroke(0.dp, Color.Transparent)
 
-/** Native GPU micro-elevation (2dp, ~5% feather) for floating circular and capsule controls; zero banding. */
+/** Native GPU micro-elevation lifting floating glass controls cleanly off light and dark canvases. */
 fun Modifier.dsFloatingControlElevation(
     shape: Shape = CircleShape,
     isDark: Boolean = false,
     enabled: Boolean = true,
 ): Modifier = if (!enabled) this else shadow(
-    elevation = 1.5.dp,
+    elevation = if (isDark) 2.dp else 3.dp,
     shape = shape,
     clip = false,
-    ambientColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.10f),
-    spotColor = Color.Black.copy(alpha = if (isDark) 0.40f else 0.14f),
+    ambientColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.36f else 0.10f),
+    spotColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.44f else 0.14f),
 )
 
 /** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
@@ -649,7 +650,8 @@ fun DsFloatingPopover(
             dualPass = false
         )
     } else Modifier
-    val surfaceModifier = if (!fixedDark && backdrop && base.alpha > 0f) {
+    val useSpecularRim = !fixedDark && backdrop && base.alpha > 0f
+    val surfaceModifier = if (useSpecularRim) {
         modifier.then(shadowMod).dsSubtleSpecularHighlight(shape, enabled = true)
     } else {
         modifier.then(shadowMod)
@@ -659,18 +661,20 @@ fun DsFloatingPopover(
         shape = shape,
         color = materialColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(
+        border = if (useSpecularRim) null else BorderStroke(
             AgclioDesign.borders.hairline,
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 colors = if (isDark) {
                     listOf(
-                        Color.White.copy(alpha = 0.16f),
-                        Color.White.copy(alpha = 0.07f)
+                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.04f),
+                        Color.White.copy(alpha = 0.16f)
                     )
                 } else {
                     listOf(
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f),
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
                     )
                 }
             )

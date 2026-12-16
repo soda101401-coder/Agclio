@@ -270,10 +270,7 @@ fun ChatInputBar(
                 color = readableComposerFill,
                 shadowElevation = if (isDark || readableComposerFill.alpha < 1f) 0.dp else 3.dp,
                 tonalElevation = 0.dp,
-                border = if (showActiveGlow) null else BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant
-                )
+                border = null
             ) {
                     Box(Modifier.fillMaxWidth()) {
                     Column(

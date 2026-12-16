@@ -165,13 +165,14 @@ fun dsMaterialCardColor(base: Color): Color =
     }
 
 /**
- * Lightweight 0-layer specular rim highlight + faint top sheen for floating controls when
- * blur rendering is turned off. Uses pure 2D cached vector drawing (no offscreen layers or blur).
+ * Lightweight 0-layer 45° diagonal bipolar specular rim (top-left primary + bottom-right reflection,
+ * fading cleanly across the waist) plus optional diagonal glass sheen. Uses pure 2D cached vector
+ * drawing with zero offscreen layers across all glass and fallback surfaces.
  */
 @Composable
 fun Modifier.dsSubtleSpecularHighlight(
     shape: Shape,
-    enabled: Boolean = !ThemeManager.frostedGlassEnabled,
+    enabled: Boolean = true,
     includeSheen: Boolean = true,
 ): Modifier {
     if (!enabled) return this
@@ -182,46 +183,54 @@ fun Modifier.dsSubtleSpecularHighlight(
         } else {
             val outline = shape.createOutline(size, layoutDirection, this)
             val clipOutlinePath = Path().apply { addOutline(outline) }
-            val strokePx = if (isDark) 1.dp.toPx() else 0.75.dp.toPx()
+            // Stroke is centered on the outline and clipped inward, so 2x width yields a crisp 1.15dp inner bevel.
+            val innerRimStrokePx = (1.15.dp * 2f).toPx()
+            val diagStart = Offset(0f, 0f)
+            val diagEnd = Offset(size.width, size.height)
             val sheenStops = if (isDark) {
                 arrayOf(
                     0f to Color.White.copy(alpha = 0.08f),
-                    0.18f to Color.White.copy(alpha = 0.025f),
-                    0.38f to Color.Transparent
+                    0.22f to Color.White.copy(alpha = 0.025f),
+                    0.45f to Color.Transparent
                 )
             } else {
                 arrayOf(
-                    0f to Color.White.copy(alpha = 0.36f),
-                    0.16f to Color.White.copy(alpha = 0.10f),
-                    0.36f to Color.Transparent
+                    0f to Color.White.copy(alpha = 0.34f),
+                    0.22f to Color.White.copy(alpha = 0.09f),
+                    0.46f to Color.Transparent
                 )
             }
-            val sheenBrush = Brush.verticalGradient(
+            val sheenBrush = Brush.linearGradient(
                 *sheenStops,
-                startY = 0f,
-                endY = size.height
+                start = diagStart,
+                end = diagEnd
             )
-            // Dark mode keeps its existing specular rim; light mode uses a restrained full-perimeter
-            // cool-neutral hairline so floating glass capsules stay legible over pure white canvases.
-            val rimStops = if (isDark) {
-                arrayOf(
-                    0f to Color.White.copy(alpha = 0.20f),
-                    0.35f to Color.White.copy(alpha = 0.05f),
-                    1f to Color.White.copy(alpha = 0.02f)
-                )
-            } else {
-                arrayOf(
-                    0f to Color.Black.copy(alpha = 0.08f),
-                    0.45f to Color.Black.copy(alpha = 0.10f),
-                    1f to Color.Black.copy(alpha = 0.14f)
-                )
-            }
+            // 45° bipolar specular rim: bright top-left primary arc + bottom-right reflection arc,
+            // tapering to near-transparent across the top-right / bottom-left waist.
+            val primaryAlpha = if (isDark) 0.72f else 0.92f
+            val secondaryAlpha = if (isDark) 0.44f else 0.62f
+            val midAlpha = if (isDark) 0.04f else 0.06f
             val rimBrush = Brush.linearGradient(
-                *rimStops,
-                start = Offset(0f, 0f),
-                end = Offset(0f, size.height)
+                0.00f to Color.White.copy(alpha = primaryAlpha),
+                0.24f to Color.White.copy(alpha = primaryAlpha * 0.22f),
+                0.48f to Color.White.copy(alpha = midAlpha),
+                0.54f to Color.White.copy(alpha = midAlpha),
+                0.78f to Color.White.copy(alpha = secondaryAlpha * 0.26f),
+                1.00f to Color.White.copy(alpha = secondaryAlpha),
+                start = diagStart,
+                end = diagEnd
             )
-            val rimStroke = Stroke(width = strokePx)
+            val rimStroke = Stroke(width = innerRimStrokePx)
+            // On pure-white light canvases, a delicate cool-slate outer contour keeps white glass
+            // silhouettes crisp without stamping a flat gray box over the bright specular arcs.
+            val lightContourBrush = if (isDark) null else Brush.linearGradient(
+                0.00f to Color(0xFF0F172A).copy(alpha = 0.045f),
+                0.48f to Color(0xFF0F172A).copy(alpha = 0.105f),
+                1.00f to Color(0xFF0F172A).copy(alpha = 0.055f),
+                start = diagStart,
+                end = diagEnd
+            )
+            val lightContourStroke = if (isDark) null else Stroke(width = 0.75.dp.toPx())
             onDrawWithContent {
                 drawContent()
                 clipPath(clipOutlinePath) {
@@ -229,6 +238,9 @@ fun Modifier.dsSubtleSpecularHighlight(
                         drawRect(brush = sheenBrush)
                     }
                     drawOutline(outline = outline, brush = rimBrush, style = rimStroke)
+                }
+                if (lightContourBrush != null && lightContourStroke != null) {
+                    drawOutline(outline = outline, brush = lightContourBrush, style = lightContourStroke)
                 }
             }
         }
@@ -277,11 +289,11 @@ fun Modifier.dsMaterialBackdrop(
             pressedScale = pressedScale,
             plusMode = plusMode,
         )
-        return when {
-            !plusMode -> glassModifier.dsSubtleSpecularHighlight(shape = shape, enabled = true)
-            !isDark -> glassModifier.dsSubtleSpecularHighlight(shape = shape, enabled = true, includeSheen = false)
-            else -> glassModifier
-        }
+        return glassModifier.dsSubtleSpecularHighlight(
+            shape = shape,
+            enabled = true,
+            includeSheen = !plusMode
+        )
     }
     val radius = frostedBackdropRadius()
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
@@ -293,7 +305,7 @@ fun Modifier.dsMaterialBackdrop(
         blurRadius = radius,
         tintColor = base.copy(alpha = tintAlpha),
     )
-    return if (isDark) frosted else frosted.dsSubtleSpecularHighlight(shape = shape, enabled = true, includeSheen = false)
+    return frosted.dsSubtleSpecularHighlight(shape = shape, enabled = true, includeSheen = false)
 }
 
 enum class DsEdge { Top, Bottom }
