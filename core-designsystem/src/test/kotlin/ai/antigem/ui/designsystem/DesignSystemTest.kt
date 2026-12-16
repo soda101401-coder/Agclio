@@ -87,6 +87,15 @@ class DesignSystemTest {
     }
 
     @Test
+    fun overflowSelector_revealsSelectedTabWithoutRecenteringVisibleTabs() {
+        val end = Rect(205f, 0f, 294f, 48f)
+        assertEquals(180, dsRevealSegment(end, 0, 120, 180, 3, rtl = false))
+        assertEquals(0, dsRevealSegment(end, 100, 120, 180, 3, rtl = true))
+        assertEquals(20, dsRevealSegment(Rect(42f, 0f, 110f, 48f), 20, 120, 180, 3, rtl = false))
+        assertEquals(0, dsRevealSegment(Rect(0f, 0f, 165f, 48f), 30, 120, 180, 3, rtl = false))
+    }
+
+    @Test
     fun segmentIndicator_interpolatesMeasuredWidthsInPhysicalOrder() {
         val first = Rect(left = 0f, top = 0f, right = 40f, bottom = 48f)
         val second = Rect(left = 44f, top = 0f, right = 124f, bottom = 48f)

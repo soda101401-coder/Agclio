@@ -304,7 +304,7 @@ internal fun ChatComposerWorkspaceControl(
                                 }
                             }
                             Column {
-                                ai.antigem.ui.designsystem.DsSlidingSelector(
+                                ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
                                     options = tabs,
                                     selected = activeTab,
                                     onSelect = { chosen ->
@@ -315,7 +315,6 @@ internal fun ChatComposerWorkspaceControl(
                                         .fillMaxWidth()
                                         .padding(8.dp),
                                     style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                                    equalWidth = true,
                                     size = ai.antigem.ui.designsystem.DsSlidingSelectorSize.Compact
                                 )
                                 Box(Modifier.weight(1f, fill = false)) {

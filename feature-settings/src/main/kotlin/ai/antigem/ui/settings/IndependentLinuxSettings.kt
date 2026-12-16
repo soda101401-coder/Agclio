@@ -66,7 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSegmentedContent
 
@@ -285,11 +285,10 @@ internal fun LinuxExecutorQuickSection(
                 modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
-                DsSlidingSelector(
+                DsAdaptiveSlidingSelector(
                     options = options,
                     selected = preference,
                     onSelect = { requestSwitch(it) },
-                    equalWidth = true,
                     style = DsSlidingSelectorStyle.HighContrast,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -488,11 +487,10 @@ private fun IndependentLinuxDetail(
             DsSegmentOption(LinuxDetailPage.BACKUP, stringResource(R.string.linux_detail_tab_backup)),
             DsSegmentOption(LinuxDetailPage.MAINTENANCE, stringResource(R.string.linux_detail_tab_maintenance))
         )
-        DsSlidingSelector(
+        DsAdaptiveSlidingSelector(
             options = tabOptions,
             selected = page,
             onSelect = { if (!backupBusy) page = it },
-            equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast,
             modifier = Modifier.fillMaxWidth()
         )

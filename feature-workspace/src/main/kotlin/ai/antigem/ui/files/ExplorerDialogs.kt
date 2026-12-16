@@ -6,7 +6,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -702,21 +702,21 @@ internal fun ViewOptionsContent(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(stringResource(R.string.agclio_explorer_sort_direction),
                 style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DsSlidingSelector(
+            DsAdaptiveSlidingSelector(
                 options = listOf(
                     DsSegmentOption(false, stringResource(R.string.explorer_dialogs_ascending)),
                     DsSegmentOption(true, stringResource(R.string.explorer_dialogs_descending))
                 ), selected = settings.descending, onSelect = { desc -> onChange { it.copy(descending = desc) } },
-                modifier = Modifier.fillMaxWidth(), equalWidth = true, style = DsSlidingSelectorStyle.HighContrast
+                modifier = Modifier.fillMaxWidth(), style = DsSlidingSelectorStyle.HighContrast
             )
             Text(stringResource(R.string.explorer_dialogs_layout),
                 style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DsSlidingSelector(
+            DsAdaptiveSlidingSelector(
                 options = listOf(
                     DsSegmentOption(false, stringResource(R.string.explorer_dialogs_list)),
                     DsSegmentOption(true, stringResource(R.string.explorer_dialogs_grid))
                 ), selected = settings.grid, onSelect = { grid -> onChange { it.copy(grid = grid) } },
-                modifier = Modifier.fillMaxWidth(), equalWidth = true, style = DsSlidingSelectorStyle.HighContrast
+                modifier = Modifier.fillMaxWidth(), style = DsSlidingSelectorStyle.HighContrast
             )
         }
         DsHairlineDivider()

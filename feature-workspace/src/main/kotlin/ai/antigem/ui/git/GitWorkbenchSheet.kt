@@ -27,7 +27,7 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -177,7 +177,7 @@ fun GitWorkbenchSheet(
             // M15 Sliding Selector
             val changeCount = snapshot?.changes?.size ?: 0
             val wtCount = snapshot?.worktrees?.size ?: 0
-            DsSlidingSelector(
+            DsAdaptiveSlidingSelector(
                 options = listOf(
                     DsSegmentOption(GitWorkbenchTab.CHANGES, stringResource(R.string.agclio_git_workbench_change_count, changeCount)),
                     DsSegmentOption(GitWorkbenchTab.WORKTREES, stringResource(R.string.agclio_git_workbench_worktree_count, wtCount)),
@@ -187,17 +187,8 @@ fun GitWorkbenchSheet(
                 modifier = Modifier.fillMaxWidth(),
                 style = DsSlidingSelectorStyle.Soft,
                 size = DsSlidingSelectorSize.Compact,
-                equalWidth = true,
-                dragToSelect = true,
-            ) { option, isHighlighted, contentColor ->
-                Text(
-                    text = option.label,
-                    fontSize = 13.sp,
-                    fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium,
-                    color = contentColor,
-                    maxLines = 1,
-                )
-            }
+                textStyle = AgclioDesign.typography.rowSubtitle.copy(fontWeight = FontWeight.Medium)
+            )
 
             notice?.let { DsHintBanner(text = it, tone = noticeTone) }
 

@@ -16,7 +16,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 
 import ai.antigem.core.resources.R
@@ -79,7 +79,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
@@ -130,7 +129,7 @@ internal fun ChatSettingsScreen(
                     title = stringResource(R.string.agclio_chat_quota_window),
                     trailing = {
                         Box(Modifier.width(148.dp)) {
-                            DsSlidingSelector(
+                            DsAdaptiveSlidingSelector(
                                 options = listOf(
                                     DsSegmentOption(QuotaPillWindow.FIVE_HOUR, stringResource(R.string.agclio_chat_quota_5h)),
                                     DsSegmentOption(QuotaPillWindow.WEEKLY, stringResource(R.string.agclio_chat_quota_7d))
@@ -140,7 +139,6 @@ internal fun ChatSettingsScreen(
                                     ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, win)
                                     ModelGroupPrefs.setPillWindow(QuotaAgent.CLAUDE, win)
                                 },
-                                equalWidth = true,
                                 style = DsSlidingSelectorStyle.HighContrast
                             )
                         }
@@ -381,14 +379,13 @@ internal fun ExtensionsMenuScreen(
                     skillInstallSheet = ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest(title, repo)
                 }
             )
-            DsSlidingSelector(
+            DsAdaptiveSlidingSelector(
                 options = listOf(
                     DsSegmentOption(0, stringResource(R.string.ext_plaza_tab_title)),
                     DsSegmentOption(1, stringResource(R.string.ext_plaza_installed_tab_title))
                 ),
                 selected = selectedTab,
                 onSelect = { selectedTab = it },
-                equalWidth = true,
                 style = DsSlidingSelectorStyle.HighContrast
             )
             DsSegmentedContent(

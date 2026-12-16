@@ -29,7 +29,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -347,24 +347,12 @@ internal fun ProjectsBackupRestorePage(
                     DsSegmentOption(0, stringResource(R.string.settings_backup_section)),
                     DsSegmentOption(1, stringResource(R.string.settings_restore_section))
                 )
-                ai.antigem.ui.designsystem.DsSlidingSelector(
+                ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
                     options = backupTabs,
                     selected = selectedTab,
                     onSelect = { selectedTab = it },
-                    equalWidth = true,
-                    contentPadding = PaddingValues(4.dp),
-                    itemSpacing = 4.dp,
-                    itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-                    minItemHeight = 40.dp
-                ) { option, _, contentColor ->
-                    Text(
-                        text = option.label,
-                        style = AgclioDesign.typography.rowTitle,
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                    textStyle = AgclioDesign.typography.rowTitle
+                )
 
                 Spacer(modifier = Modifier.height(AgclioDesign.spacing.lg))
 
@@ -390,14 +378,13 @@ internal fun ProjectsBackupRestorePage(
                                 style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            DsSlidingSelector(
+                            DsAdaptiveSlidingSelector(
                                 options = listOf(
                                     DsSegmentOption("git", stringResource(R.string.agclio_ui_backup_clean)),
                                     DsSegmentOption("full", stringResource(R.string.agclio_ui_backup_full))
                                 ),
                                 selected = backupMode,
                                 onSelect = { backupMode = it },
-                                equalWidth = true,
                                 style = DsSlidingSelectorStyle.HighContrast
                             )
                         }
@@ -634,14 +621,13 @@ internal fun ProjectsBackupRestorePage(
                                 style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            DsSlidingSelector(
+                            DsAdaptiveSlidingSelector(
                                 options = listOf(
                                     DsSegmentOption("bak", stringResource(R.string.agclio_ui_backup_keep)),
                                     DsSegmentOption("overwrite", stringResource(R.string.agclio_ui_backup_overwrite))
                                 ),
                                 selected = conflictStrategy,
                                 onSelect = { conflictStrategy = it },
-                                equalWidth = true,
                                 style = DsSlidingSelectorStyle.HighContrast
                             )
                         }

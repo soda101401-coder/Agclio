@@ -335,13 +335,13 @@ internal fun ProjectMemoryIndexPanel(
             }
         }
         if (targets.size > 1) {
-            ai.antigem.ui.designsystem.DsSlidingSelector(
+            ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
                 options = targets.map {
                     ai.antigem.ui.designsystem.DsSegmentOption(it, it.label, enabled = !busy)
                 },
                 selected = destination,
                 onSelect = { if (!busy) { saved = null; destination = it } },
-                enabled = !busy, equalWidth = true,
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             )
         }

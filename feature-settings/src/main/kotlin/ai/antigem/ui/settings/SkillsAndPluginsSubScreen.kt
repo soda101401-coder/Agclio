@@ -9,7 +9,6 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -139,29 +138,26 @@ fun SkillsAndPluginsSubScreen(
                 Triple(2, stringResource(R.string.skills_and_plugins_sub_screen_store), DsRoundedIcons.Store)
             )
             val navIcons = remember(navTabs) { navTabs.associate { it.first to it.third } }
-            ai.antigem.ui.designsystem.DsSlidingSelector(
+            ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
                 style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                 options = navTabs.map { (id, label, _) ->
                     ai.antigem.ui.designsystem.DsSegmentOption(value = id, label = label)
                 },
                 selected = selectedTab,
                 onSelect = { selectedTab = it },
-                equalWidth = true,
-                contentPadding = PaddingValues(4.dp),
-                itemSpacing = 2.dp,
-                itemContentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp),
-                minItemHeight = 40.dp
+                itemExtraWidth = AgclioDesign.iconSizes.xs + AgclioDesign.spacing.xs,
+                textStyle = AgclioDesign.typography.rowSubtitle
             ) { option, _, contentColor ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                 ) {
                     navIcons[option.value]?.let { icon ->
-                        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(15.dp))
+                        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(AgclioDesign.iconSizes.xs))
                     }
                     Text(
                         text = option.label,
-                        fontSize = 12.5.sp,
+                        style = AgclioDesign.typography.rowSubtitle,
                         fontWeight = FontWeight.SemiBold,
                         color = contentColor,
                         maxLines = 1,
@@ -273,7 +269,7 @@ private fun SkillsTabView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ai.antigem.ui.designsystem.DsSlidingSelector(
+            ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
                 style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                 options = listOf(
                     ai.antigem.ui.designsystem.DsSegmentOption("GLOBAL", stringResource(R.string.skills_and_plugins_sub_screen_global_default)),
@@ -283,15 +279,8 @@ private fun SkillsTabView(
                 selected = filterScope,
                 onSelect = onSetScope,
                 modifier = Modifier.fillMaxWidth(),
-                equalWidth = true,
-                contentPadding = PaddingValues(3.dp),
-                itemSpacing = 2.dp,
-                itemContentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
-                minItemHeight = 34.dp,
-                textStyle = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                size = ai.antigem.ui.designsystem.DsSlidingSelectorSize.Compact,
+                textStyle = MaterialTheme.typography.labelMedium
             )
 
 

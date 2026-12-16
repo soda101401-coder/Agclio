@@ -9,7 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -36,10 +36,10 @@ internal fun McpSettingsScreen(
             else project?.path?.takeIf { it.isNotBlank() }
         var workspace by remember(projectPath) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().padding(top = LocalPageHeaderHeight.current)) {
-            DsSlidingSelector(options = listOf(DsSegmentOption(false, "全局"),
+            DsAdaptiveSlidingSelector(options = listOf(DsSegmentOption(false, "全局"),
                 DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),
                 selected = workspace, onSelect = { if (!it || projectPath != null) workspace = it },
-                equalWidth = true, modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp))
+                modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp))
             Box(Modifier.weight(1f)) {
                 CompositionLocalProvider(LocalPageHeaderHeight provides 0.dp) {
                     AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP,

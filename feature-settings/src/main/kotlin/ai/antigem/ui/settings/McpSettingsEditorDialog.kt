@@ -12,7 +12,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.*
@@ -300,7 +300,7 @@ internal fun AddEditMcpServerDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            DsSlidingSelector(
+            DsAdaptiveSlidingSelector(
                 style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                 options = remember { McpEditMode.entries.map { DsSegmentOption(it, it.label) } },
                 selected = mode,
@@ -312,7 +312,6 @@ internal fun AddEditMcpServerDialog(
                         validationError = null
                     }
                 },
-                equalWidth = true,
                 modifier = Modifier.fillMaxWidth()
             )
 

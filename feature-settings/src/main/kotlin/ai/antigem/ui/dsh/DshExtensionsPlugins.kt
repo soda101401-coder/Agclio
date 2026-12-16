@@ -27,7 +27,7 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -298,14 +298,13 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
             return@SettingsPageBody
         }
 
-        DsSlidingSelector(
+        DsAdaptiveSlidingSelector(
             options = listOf(
                 DsSegmentOption(0, resources.getString(R.string.agclio_dsh_plugins_installed_count, bundles.count { it.readOnlyReason == null || it.optional })),
                 DsSegmentOption(1, resources.getString(R.string.agclio_dsh_plugins_market))
             ),
             selected = selectedTab,
             onSelect = { selectedTab = it },
-            equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast
         )
 

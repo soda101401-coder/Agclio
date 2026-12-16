@@ -16,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -180,6 +181,7 @@ fun <T> DsSlidingSelector(
     // Opt-in: extend the actual gesture row and each tab’s semantics, not the painted track.
     minTouchHeight: Dp = 0.dp,
     floatingTrack: Boolean = false,
+    overflowScroll: ScrollState? = null,
     itemContent: (@Composable (option: DsSegmentOption<T>, isHighlighted: Boolean, contentColor: Color) -> Unit)? = null
 ) {
     // Readers filter by currentOptions/selected, so never prune bounds asynchronously in a LaunchedEffect
@@ -312,6 +314,18 @@ fun <T> DsSlidingSelector(
 
     val startInset = contentPadding.calculateStartPadding(layoutDirection)
     val endInset = contentPadding.calculateEndPadding(layoutDirection)
+    if (overflowScroll != null && targetBounds != null) {
+        val inset = with(androidx.compose.ui.platform.LocalDensity.current) { startInset.roundToPx() }
+        val viewport = overflowScroll.viewportSize
+        val limit = overflowScroll.maxValue
+        LaunchedEffect(overflowScroll, selected, targetBounds, viewport, limit, inset, layoutDirection) {
+            val offset = dsRevealSegment(
+                targetBounds, overflowScroll.value, viewport, limit, inset,
+                rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+            )
+            if (offset != overflowScroll.value) overflowScroll.scrollTo(offset)
+        }
+    }
     val touchOutset = ((minTouchHeight - minItemHeight - contentPadding.calculateTopPadding() -
         contentPadding.calculateBottomPadding()) / 2).coerceAtLeast(0.dp)
     val topInset = contentPadding.calculateTopPadding() + touchOutset

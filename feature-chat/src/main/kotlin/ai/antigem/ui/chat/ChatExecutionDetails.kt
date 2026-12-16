@@ -27,7 +27,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /** The same native record renderer is used in the conversation and the live inspector. */
@@ -203,7 +202,7 @@ internal fun ExecutionRecordDetails(
                     )
                 }
             }
-            DsSlidingSelector(
+            DsAdaptiveSlidingSelector(
                 options = tabOptions,
                 selected = tab,
                 onSelect = { selected = it },

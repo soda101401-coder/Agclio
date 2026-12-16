@@ -38,7 +38,7 @@ import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -223,13 +223,12 @@ fun ChatTelemetryContent(
                     DsSegmentOption(TelemetryScopeTab.SESSION, "累计")
                 )
             }
-            DsSlidingSelector(
+            DsAdaptiveSlidingSelector(
                 options = options,
                 selected = selectedTab,
                 onSelect = { selectedTab = it },
                 modifier = Modifier.fillMaxWidth(),
                 style = DsSlidingSelectorStyle.HighContrast,
-                equalWidth = true,
                 size = DsSlidingSelectorSize.Compact
             )
         }

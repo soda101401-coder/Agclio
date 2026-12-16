@@ -16,7 +16,7 @@ import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -99,7 +99,7 @@ internal fun ExternalExtensionAddCard(
         label = "external_extension_add_card"
     ) {
 
-                DsSlidingSelector(
+                DsAdaptiveSlidingSelector(
                     options = listOf(
                         DsSegmentOption(0, stringResource(R.string.ext_plaza_add_type_mcp)),
                         DsSegmentOption(1, stringResource(R.string.ext_plaza_add_type_skill)),
@@ -112,7 +112,6 @@ internal fun ExternalExtensionAddCard(
                         nameInput = ""
                         keyInput = ""
                     },
-                    equalWidth = true,
                     style = DsSlidingSelectorStyle.Surface,
                     enabled = !submitting
                 )

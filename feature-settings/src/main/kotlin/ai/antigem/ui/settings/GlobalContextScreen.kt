@@ -26,7 +26,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
@@ -550,7 +549,7 @@ private fun NativeGlobalContextRuntimePage(
             }
         }
         DsSectionHeader(stringResource(R.string.agclio_context_ui_sync_targets))
-        ai.antigem.ui.designsystem.DsSlidingSelector(
+        ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
             options = NativeGlobalContextTarget.entries.map { ai.antigem.ui.designsystem.DsSegmentOption(it, it.label) },
             selected = target, onSelect = { if (!busy) target = it },
             enabled = !busy, modifier = Modifier.fillMaxWidth())

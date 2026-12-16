@@ -117,10 +117,10 @@ internal fun SharedMcpContent(
                 footer = if (agyWorkspace == null) "AGY 分配写入官方全局 MCP 文件；其他 Agent 的作用域不变。"
                 else "AGY 分配写入当前工作区 .agents/mcp_config.json；其他 Agent 的作用域不变。"
             ) {
-                DsSlidingSelector(options = listOf(DsSegmentOption(false, "AGY 全局"),
+                DsAdaptiveSlidingSelector(options = listOf(DsSegmentOption(false, "AGY 全局"),
                     DsSegmentOption(true, "AGY 工作区", enabled = projectPath != null)),
                     selected = workspaceScope, onSelect = { if (!busy && (!it || projectPath != null)) workspaceScope = it },
-                    enabled = !busy, equalWidth = true)
+                    enabled = !busy)
             }
         }
         DsSettingsGroup(2) { index ->

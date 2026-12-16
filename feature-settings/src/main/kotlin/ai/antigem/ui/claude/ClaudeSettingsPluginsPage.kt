@@ -20,7 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -132,7 +130,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ai.antigem.ui.designsystem.DsSlidingSelector(
+        ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
             options = remember {
                 listOf(
                     ai.antigem.ui.designsystem.DsSegmentOption(0, "已安装"),
@@ -142,16 +140,8 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
             },
             selected = tab,
             onSelect = { tab = it },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            equalWidth = true,
-            contentPadding = PaddingValues(4.dp),
-            itemSpacing = 2.dp,
-            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-            minItemHeight = 38.dp,
-            textStyle = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = AgclioDesign.spacing.sm),
+            textStyle = AgclioDesign.typography.rowSubtitle
         )
         val d = data
         if (d == null) {

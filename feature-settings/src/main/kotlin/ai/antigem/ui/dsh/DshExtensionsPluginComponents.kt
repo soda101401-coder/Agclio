@@ -17,7 +17,7 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -325,7 +325,7 @@ internal fun DshInstallPluginDialog(
             placeholder = resources.getString(R.string.agclio_dsh_plugin_component_source_placeholder)
         )
         Text(resources.getString(R.string.agclio_dsh_plugin_component_source_title), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DsSlidingSelector(
+        DsAdaptiveSlidingSelector(
             options = listOf(
                 DsSegmentOption(0, resources.getString(R.string.agclio_dsh_plugin_component_source_mirror)),
                 DsSegmentOption(1, resources.getString(R.string.agclio_dsh_plugin_component_source_npm)),
@@ -333,7 +333,6 @@ internal fun DshInstallPluginDialog(
             ),
             selected = regTab,
             onSelect = { regTab = it },
-            equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast
         )
     }

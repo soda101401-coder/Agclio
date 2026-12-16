@@ -454,7 +454,7 @@ private fun CommandsSubScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                    ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
                         options = listOf(
                             ai.antigem.ui.designsystem.DsSegmentOption("PERMISSION_SCOPE_ONCE", stringResource(R.string.review_ui_scope_once)),
                             ai.antigem.ui.designsystem.DsSegmentOption("PERMISSION_SCOPE_CONVERSATION", stringResource(R.string.review_ui_scope_chat)),
@@ -463,11 +463,7 @@ private fun CommandsSubScreen(
                         selected = defaultApprovalScope,
                         onSelect = onSetDefaultApprovalScope,
                         style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        equalWidth = true,
-                        contentPadding = PaddingValues(3.dp),
-                        itemSpacing = 4.dp,
-                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        minItemHeight = 36.dp,
+                        size = ai.antigem.ui.designsystem.DsSlidingSelectorSize.Standard,
                         textStyle = MaterialTheme.typography.labelMedium
                     )
                 }

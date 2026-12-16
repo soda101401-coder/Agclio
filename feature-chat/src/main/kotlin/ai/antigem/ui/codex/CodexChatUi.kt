@@ -16,7 +16,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -273,7 +273,7 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                                 color = colors.onSurface,
                                 modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xxs)
                             )
-                            DsSlidingSelector(
+                            DsAdaptiveSlidingSelector(
                                 options = segmentOptions,
                                 selected = selectedId,
                                 onSelect = { targetId ->
@@ -286,7 +286,6 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                                 modifier = Modifier.fillMaxWidth(),
                                 style = DsSlidingSelectorStyle.HighContrast,
                                 enabled = !refreshing,
-                                equalWidth = true,
                                 size = DsSlidingSelectorSize.Compact,
                                 textStyle = AgclioDesign.typography.rowSubtitle.copy(fontWeight = FontWeight.Medium)
                             )

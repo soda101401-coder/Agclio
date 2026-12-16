@@ -10,6 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -48,7 +51,9 @@ fun <T> DsAdaptiveSlidingSelector(
     size: DsSlidingSelectorSize = DsSlidingSelectorSize.Standard,
     enabled: Boolean = true,
     textStyle: TextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-    floatingTrack: Boolean = false
+    floatingTrack: Boolean = false,
+    itemExtraWidth: Dp = 0.dp,
+    itemContent: (@Composable (option: DsSegmentOption<T>, isHighlighted: Boolean, contentColor: Color) -> Unit)? = null
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -62,16 +67,17 @@ fun <T> DsAdaptiveSlidingSelector(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val equalWidth = dsEqualSegmentsWidth(
             count = options.size,
-            longestLabel = with(density) { longest.toDp() },
+            longestLabel = with(density) { longest.toDp() } + itemExtraWidth,
             horizontalPadding = equalPadding,
             inset = size.inset,
             itemSpacing = spacing.xxs
         ) <= maxWidth
+        val overflow = if (equalWidth) null else rememberScrollState()
         DsSlidingSelector(
             options = options,
             selected = selected,
             onSelect = onSelect,
-            modifier = if (equalWidth) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+            modifier = if (overflow == null) Modifier.fillMaxWidth() else Modifier.horizontalScroll(overflow),
             style = style,
             enabled = enabled,
             equalWidth = equalWidth,
@@ -81,10 +87,27 @@ fun <T> DsAdaptiveSlidingSelector(
             textStyle = textStyle,
             minTouchHeight = if (floatingTrack) AgclioDesign.sizes.touchTarget else 0.dp,
             floatingTrack = floatingTrack,
-            dragToSelect = equalWidth
+            dragToSelect = equalWidth,
+            overflowScroll = overflow,
+            itemContent = itemContent
         )
     }
 }
 
 internal fun dsEqualSegmentsWidth(count: Int, longestLabel: Dp, horizontalPadding: Dp, inset: Dp, itemSpacing: Dp): Dp =
     (longestLabel + horizontalPadding * 2) * count + inset * 2 + itemSpacing * (count - 1).coerceAtLeast(0)
+
+// Bounds are relative to the row inside its symmetric track inset.
+// Reveal only the horizontal tab. Bringing the whole row into view would also scroll the page.
+internal fun dsRevealSegment(
+    bounds: Rect, scroll: Int, viewport: Int, limit: Int, inset: Int, rtl: Boolean
+): Int {
+    if (viewport <= 0 || limit == Int.MAX_VALUE || limit <= 0) return scroll
+    val start = if (rtl) viewport + limit - bounds.right.roundToInt() - 2 * inset else bounds.left.roundToInt()
+    val end = start + bounds.width.roundToInt() + 2 * inset
+    return when {
+        start < scroll || end - start > viewport -> start
+        end > scroll + viewport -> end - viewport
+        else -> scroll
+    }.coerceIn(0, limit)
+}
