@@ -120,6 +120,8 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSpacedColumn
@@ -372,6 +374,78 @@ private fun AppearanceSubScreen(
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    var motionPreviewOpen by remember { mutableStateOf(false) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.agclio_popup_motion_title),
+                            style = AgclioDesign.typography.rowTitle
+                        )
+                        Box {
+                            DsButton(
+                                text = stringResource(R.string.agclio_popup_motion_preview_button),
+                                onClick = { motionPreviewOpen = !motionPreviewOpen },
+                                kind = DsButtonKind.SECONDARY,
+                                minHeight = 32.dp,
+                                modifier = Modifier.dsCollapseRebound(expanded = motionPreviewOpen)
+                            )
+                            DsAnchoredPopup(
+                                expanded = motionPreviewOpen,
+                                onDismissRequest = { motionPreviewOpen = false },
+                                fitContent = true
+                            ) {
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_1)) },
+                                    onClick = { motionPreviewOpen = false }
+                                )
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_2)) },
+                                    onClick = { motionPreviewOpen = false }
+                                )
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_3)) },
+                                    onClick = { motionPreviewOpen = false }
+                                )
+                            }
+                        }
+                    }
+                    val motionCrispLabel = stringResource(R.string.agclio_popup_motion_crisp)
+                    val motionBouncyLabel = stringResource(R.string.agclio_popup_motion_bouncy)
+                    val motionJellyLabel = stringResource(R.string.agclio_popup_motion_jelly)
+                    val popupMotionOptions = remember(motionCrispLabel, motionBouncyLabel, motionJellyLabel) {
+                        listOf(
+                            DsSegmentOption(PopupMotionStyle.CRISP, motionCrispLabel),
+                            DsSegmentOption(PopupMotionStyle.BOUNCY, motionBouncyLabel),
+                            DsSegmentOption(PopupMotionStyle.JELLY, motionJellyLabel)
+                        )
+                    }
+                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                        options = popupMotionOptions,
+                        selected = manager.popupMotionStyle,
+                        onSelect = { manager.updatePopupMotionStyle(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                        equalWidth = true,
+                        size = DsSlidingSelectorSize.Standard
+                    )
+                    DsMorphingContent(
+                        targetState = manager.popupMotionStyle,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "appearance_popup_motion_desc"
+                    ) { motionStyle ->
+                        Text(
+                            text = when (motionStyle) {
+                                PopupMotionStyle.CRISP -> stringResource(R.string.agclio_popup_motion_crisp_detail)
+                                PopupMotionStyle.BOUNCY -> stringResource(R.string.agclio_popup_motion_bouncy_detail)
+                                PopupMotionStyle.JELLY -> stringResource(R.string.agclio_popup_motion_jelly_detail)
+                            },
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 1 -> {
                     var draftFontScale by remember(chatFontScale) { mutableStateOf(chatFontScale.coerceIn(0.75f, 1.60f)) }

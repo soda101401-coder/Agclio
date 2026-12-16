@@ -2,8 +2,14 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.PopupMotionStyle
+import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.dsCollapseRebound
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +82,9 @@ fun DsTopBarExpandButton(
         color = fill,
         border = border,
         backdropBase = if (expanded) null else dsGroupedCardColor(),
-        modifier = modifier.size(40.dp)
+        modifier = modifier
+            .dsCollapseRebound(expanded = expanded)
+            .size(40.dp)
     ) {
         Box(
             modifier = Modifier
@@ -118,6 +126,10 @@ fun DsTopBarExpandCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val reduced = AgclioDesign.reducedMotion
+    val motionStyle = ThemeManager.popupMotionStyle
+    val cardOrigin = transformOrigin
+    val jellyScaleX = remember { Animatable(1f) }
+    val jellyScaleY = remember { Animatable(1f) }
     var wasExpanded by remember { mutableStateOf(expanded) }
     LaunchedEffect(expanded) {
         if (!wasExpanded && expanded && autoScrollToTop) {
@@ -125,15 +137,63 @@ fun DsTopBarExpandCard(
         }
         wasExpanded = expanded
     }
+    LaunchedEffect(expanded, motionStyle, reduced) {
+        if (reduced || motionStyle == PopupMotionStyle.CRISP) {
+            jellyScaleX.snapTo(1f)
+            jellyScaleY.snapTo(1f)
+        } else if (expanded) {
+            jellyScaleX.snapTo(AppMotion.Transitions.topBarExpandCardJellyStartX(motionStyle))
+            jellyScaleY.snapTo(AppMotion.Transitions.topBarExpandCardJellyStartY(motionStyle))
+            coroutineScope {
+                launch {
+                    jellyScaleX.animateTo(
+                        1f,
+                        AppMotion.Transitions.topBarExpandCardJellyScaleX(open = true, style = motionStyle)
+                    )
+                }
+                launch {
+                    jellyScaleY.animateTo(
+                        1f,
+                        AppMotion.Transitions.topBarExpandCardJellyScaleY(open = true, style = motionStyle)
+                    )
+                }
+            }
+        } else {
+            coroutineScope {
+                launch {
+                    jellyScaleX.animateTo(
+                        AppMotion.Transitions.topBarExpandCardJellyStartX(motionStyle),
+                        AppMotion.Transitions.topBarExpandCardJellyScaleX(open = false, style = motionStyle)
+                    )
+                }
+                launch {
+                    jellyScaleY.animateTo(
+                        AppMotion.Transitions.topBarExpandCardJellyStartY(motionStyle),
+                        AppMotion.Transitions.topBarExpandCardJellyScaleY(open = false, style = motionStyle)
+                    )
+                }
+            }
+        }
+    }
 
     AnimatedVisibility(
         visible = expanded,
         modifier = modifier.dsCollapsibleGap(),
-        enter = AppMotion.Transitions.topBarExpandCardEnter(reduced, transformOrigin),
-        exit = AppMotion.Transitions.topBarExpandCardExit(reduced, transformOrigin),
+        enter = AppMotion.Transitions.topBarExpandCardEnter(reduced, cardOrigin, motionStyle),
+        exit = AppMotion.Transitions.topBarExpandCardExit(reduced, cardOrigin, motionStyle),
         label = label
     ) {
-        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+        DsGroupedCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    if (!reduced && motionStyle != PopupMotionStyle.CRISP) {
+                        this.transformOrigin = cardOrigin
+                        scaleX = jellyScaleX.value
+                        scaleY = jellyScaleY.value
+                    }
+                }
+        ) {
             DsSpacedColumn(
                 modifier = Modifier
                     .fillMaxWidth()

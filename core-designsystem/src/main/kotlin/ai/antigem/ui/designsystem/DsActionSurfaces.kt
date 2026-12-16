@@ -2,6 +2,9 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.PopupMotionStyle
+import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.dsCollapseRebound
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.MutableTransitionState
@@ -65,6 +68,7 @@ private val LocalButtonRevealReady = compositionLocalOf { true }
 private val LocalButtonPopupOrigin = staticCompositionLocalOf<State<TransformOrigin?>> {
     error("DsAnchoredPopupMotion requires a DsButtonAnchoredPopup host")
 }
+private val LocalOptionalButtonPopupOrigin = compositionLocalOf<State<TransformOrigin?>?> { null }
 
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
@@ -262,6 +266,7 @@ fun DsButtonAnchoredPopup(
                 CompositionLocalProvider(
                     LocalPopoverShadowInset provides inset,
                     LocalButtonPopupOrigin provides origin,
+                    LocalOptionalButtonPopupOrigin provides origin,
                     LocalButtonRevealReady provides (placed?.value ?: true)
                 ) {
                     content()
@@ -281,19 +286,61 @@ fun DsCompactPopoverMotion(
     content: @Composable () -> Unit
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
+    val motionStyle = ThemeManager.popupMotionStyle
+    val optionalOrigin = LocalOptionalButtonPopupOrigin.current
     val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val scaleXAnim = remember {
+        Animatable(if (reducedMotion) 1f else AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle))
+    }
+    val scaleYAnim = remember {
+        Animatable(if (reducedMotion) 1f else AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle))
+    }
     val latestOnClosed by rememberUpdatedState(onClosed)
     var closeDelivered by remember { mutableStateOf(false) }
     val revealReady = LocalButtonRevealReady.current || reducedMotion || closing
-    LaunchedEffect(closing, reducedMotion, revealReady) {
+    LaunchedEffect(closing, reducedMotion, revealReady, motionStyle) {
         if (!closing) {
             closeDelivered = false
             if (!revealReady) return@LaunchedEffect
-            if (reducedMotion) visibility.snapTo(1f)
-            else visibility.animateTo(1f, AppMotion.popoverReveal(open = true))
+            if (reducedMotion) {
+                visibility.snapTo(1f)
+                scaleXAnim.snapTo(1f)
+                scaleYAnim.snapTo(1f)
+            } else if (motionStyle == PopupMotionStyle.CRISP) {
+                scaleXAnim.snapTo(1f)
+                scaleYAnim.snapTo(1f)
+                visibility.animateTo(1f, AppMotion.popoverReveal(open = true))
+            } else {
+                coroutineScope {
+                    launch { visibility.animateTo(1f, AppMotion.popoverReveal(open = true)) }
+                    launch { scaleXAnim.animateTo(1f, AppMotion.Transitions.compactPopoverScaleX(true, motionStyle)) }
+                    launch { scaleYAnim.animateTo(1f, AppMotion.Transitions.compactPopoverScaleY(true, motionStyle)) }
+                }
+            }
         } else if (!closeDelivered) {
-            if (reducedMotion) visibility.snapTo(0f)
-            else visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
+            if (reducedMotion) {
+                visibility.snapTo(0f)
+                scaleXAnim.snapTo(1f)
+                scaleYAnim.snapTo(1f)
+            } else if (motionStyle == PopupMotionStyle.CRISP) {
+                visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
+            } else {
+                coroutineScope {
+                    launch { visibility.animateTo(0f, AppMotion.popoverReveal(open = false)) }
+                    launch {
+                        scaleXAnim.animateTo(
+                            AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle),
+                            AppMotion.Transitions.compactPopoverScaleX(false, motionStyle)
+                        )
+                    }
+                    launch {
+                        scaleYAnim.animateTo(
+                            AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle),
+                            AppMotion.Transitions.compactPopoverScaleY(false, motionStyle)
+                        )
+                    }
+                }
+            }
             closeDelivered = true
             latestOnClosed()
         }
@@ -304,6 +351,11 @@ fun DsCompactPopoverMotion(
             val progress = visibility.value
             alpha = progress
             translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
+            if (!reducedMotion && motionStyle != PopupMotionStyle.CRISP) {
+                transformOrigin = optionalOrigin?.value ?: TransformOrigin(0.5f, 1f)
+                scaleX = scaleXAnim.value
+                scaleY = scaleYAnim.value
+            }
         },
         contentAlignment = contentAlignment
     ) {
@@ -332,14 +384,20 @@ fun DsAnchoredPopupMotion(
 private fun Modifier.buttonPopupReveal(visibleState: MutableTransitionState<Boolean>): Modifier {
     val origin = LocalButtonPopupOrigin.current
     val reduced = AgclioDesign.reducedMotion
+    val motionStyle = ThemeManager.popupMotionStyle
     if (!LocalButtonRevealReady.current && !reduced) return graphicsLayer { alpha = 0f }
+    val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
     val transition = rememberTransition(visibleState, label = "anchored_popup")
-    val scale = transition.animateFloat(
-        transitionSpec = { AppMotion.Transitions.popoverScale(targetState, reduced) },
-        label = "popover_scale"
-    ) { if (it || reduced) 1f else AppMotion.Transitions.PopoverClosedScale }
+    val scaleXState = transition.animateFloat(
+        transitionSpec = { AppMotion.Transitions.popoverScaleX(targetState, motionStyle, reduced) },
+        label = "popover_scale_x"
+    ) { if (it || reduced) 1f else closedScale }
+    val scaleYState = transition.animateFloat(
+        transitionSpec = { AppMotion.Transitions.popoverScaleY(targetState, motionStyle, reduced) },
+        label = "popover_scale_y"
+    ) { if (it || reduced) 1f else closedScale }
     val opacity = transition.animateFloat(
-        transitionSpec = { AppMotion.Transitions.popoverAlpha(targetState, reduced) },
+        transitionSpec = { AppMotion.Transitions.popoverAlpha(targetState, motionStyle, reduced) },
         label = "popover_opacity"
     ) { if (it) 1f else 0f }
     // Read placement at draw time: never animate the pivot itself from an initial guess.
@@ -347,8 +405,8 @@ private fun Modifier.buttonPopupReveal(visibleState: MutableTransitionState<Bool
         val pivot = origin.value
         if (pivot != null) transformOrigin = pivot
         alpha = if (pivot == null) 0f else opacity.value
-        scaleX = scale.value
-        scaleY = scale.value
+        scaleX = scaleXState.value
+        scaleY = scaleYState.value
     }
 }
 
@@ -371,10 +429,13 @@ fun DsAnchoredPopup(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val reduced = AgclioDesign.reducedMotion
+    val motionStyle = ThemeManager.popupMotionStyle
+    val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
     var positionReady by remember { mutableStateOf(false) }
     var mounted by remember { mutableStateOf(false) }
-    val scaleAnim = remember { Animatable(AppMotion.Transitions.PopoverClosedScale) }
+    val scaleXAnim = remember { Animatable(closedScale) }
+    val scaleYAnim = remember { Animatable(closedScale) }
     val alphaAnim = remember { Animatable(0f) }
     val currentOnClosed by rememberUpdatedState(onClosed)
 
@@ -382,42 +443,53 @@ fun DsAnchoredPopup(
         if (expanded && !mounted) {
             positionReady = false
             origin.value = null
-            scaleAnim.snapTo(if (reduced) 1f else AppMotion.Transitions.PopoverClosedScale)
+            val startScale = if (reduced) 1f else AppMotion.Transitions.popoverClosedScale(ThemeManager.popupMotionStyle)
+            scaleXAnim.snapTo(startScale)
+            scaleYAnim.snapTo(startScale)
             alphaAnim.snapTo(0f)
             mounted = true
         }
     }
 
-    LaunchedEffect(expanded, positionReady, reduced) {
+    LaunchedEffect(expanded, positionReady, reduced, motionStyle) {
         if (expanded) {
             if (!positionReady) return@LaunchedEffect
             if (reduced) {
-                scaleAnim.snapTo(1f)
+                scaleXAnim.snapTo(1f)
+                scaleYAnim.snapTo(1f)
                 alphaAnim.snapTo(1f)
             } else {
                 coroutineScope {
-                    launch { scaleAnim.animateTo(1f, AppMotion.Transitions.popoverScale(true)) }
+                    launch { scaleXAnim.animateTo(1f, AppMotion.Transitions.popoverScaleX(true, motionStyle)) }
+                    launch { scaleYAnim.animateTo(1f, AppMotion.Transitions.popoverScaleY(true, motionStyle)) }
                     launch {
                         alphaAnim.animateTo(
                             1f,
-                            AppMotion.Transitions.popoverAlpha(true)
+                            AppMotion.Transitions.popoverAlpha(true, motionStyle)
                         )
                     }
                 }
             }
         } else if (mounted) {
             if (!positionReady || reduced) {
-                scaleAnim.snapTo(AppMotion.Transitions.PopoverClosedScale)
+                scaleXAnim.snapTo(closedScale)
+                scaleYAnim.snapTo(closedScale)
                 alphaAnim.snapTo(0f)
             } else {
                 coroutineScope {
                     launch {
-                        scaleAnim.animateTo(
-                            AppMotion.Transitions.PopoverClosedScale,
-                            AppMotion.Transitions.popoverScale(false)
+                        scaleXAnim.animateTo(
+                            closedScale,
+                            AppMotion.Transitions.popoverScaleX(false, motionStyle)
                         )
                     }
-                    launch { alphaAnim.animateTo(0f, AppMotion.Transitions.popoverAlpha(false)) }
+                    launch {
+                        scaleYAnim.animateTo(
+                            closedScale,
+                            AppMotion.Transitions.popoverScaleY(false, motionStyle)
+                        )
+                    }
+                    launch { alphaAnim.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
                 }
             }
             mounted = false
@@ -470,9 +542,8 @@ fun DsAnchoredPopup(
             Box(
                 Modifier
                     .graphicsLayer {
-                        val s = scaleAnim.value
-                        scaleX = s
-                        scaleY = s
+                        scaleX = scaleXAnim.value
+                        scaleY = scaleYAnim.value
                         val pivot = origin.value
                         if (pivot != null) transformOrigin = pivot
                         alpha = if (pivot == null) 0f else alphaAnim.value
@@ -532,7 +603,8 @@ fun <T> DsAnchoredChoiceRow(
             Text(options.firstOrNull { it.value == selected }?.label.orEmpty(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             Icon(DsRoundedIcons.Down, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.dsCollapseRebound(expanded = expanded))
         }
         DsAnchoredPopup(
             expanded = expanded,

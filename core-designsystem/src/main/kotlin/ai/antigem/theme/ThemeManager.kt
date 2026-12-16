@@ -40,6 +40,15 @@ enum class CapsuleSelectorStyle {
     SOFT_MIST
 }
 
+enum class PopupMotionStyle {
+    /** Original crisp spring without dual-axis jelly stretch or trigger button collapse rebound. */
+    CRISP,
+    /** Balanced Q-bounce: preserves anchor expand structure with subtle dual-axis jelly and button collapse rebound. */
+    BOUNCY,
+    /** Softer low-damping jelly: more pronounced dual-axis stretch and secondary button collapse bulge. */
+    JELLY
+}
+
 /**
  * Scoped theme colors provided by [GeminiTheme] and [DarkWorkspaceTheme], defaulting to [ThemeManager.colors].
  * Ensures fixed-dark subtrees ([DarkWorkspaceTheme]) never leak light-mode colors.
@@ -80,6 +89,8 @@ object ThemeManager {
         private set
     var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.MONOCHROME)
         private set
+    var popupMotionStyle by mutableStateOf(PopupMotionStyle.BOUNCY)
+        private set
 
     fun updateOptimisticThemeMode(mode: String?) {
         optimisticThemeMode = mode
@@ -89,6 +100,13 @@ object ThemeManager {
         if (capsuleSelectorStyle != style) {
             capsuleSelectorStyle = style
             prefs?.edit()?.putString("capsule_selector_style", style.name)?.apply()
+        }
+    }
+
+    fun updatePopupMotionStyle(style: PopupMotionStyle) {
+        if (popupMotionStyle != style) {
+            popupMotionStyle = style
+            prefs?.edit()?.putString("popup_motion_style", style.name)?.apply()
         }
     }
 
@@ -167,6 +185,9 @@ object ThemeManager {
         capsuleSelectorStyle = runCatching {
             p.getString("capsule_selector_style", null)?.let { CapsuleSelectorStyle.valueOf(it) }
         }.getOrNull() ?: CapsuleSelectorStyle.MONOCHROME
+        popupMotionStyle = runCatching {
+            p.getString("popup_motion_style", null)?.let { PopupMotionStyle.valueOf(it) }
+        }.getOrNull() ?: PopupMotionStyle.BOUNCY
         cardTransparency = p.getInt("card_transparency", if (frostedGlassEnabled) 12 else 0).coerceIn(0, 60)
         if (!p.contains("card_transparency")) p.edit().putInt("card_transparency", cardTransparency).apply()
         customThemes = runCatching { parseList(p.getString("custom", null)) }.getOrDefault(emptyList())

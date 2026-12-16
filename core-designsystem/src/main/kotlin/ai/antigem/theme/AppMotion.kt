@@ -38,8 +38,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -50,17 +48,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
-import androidx.compose.ui.node.LayoutModifierNode
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.currentValueOf
-import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.unit.Constraints
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -319,6 +306,20 @@ object AppMotion {
         /** Critically damped zero-overshoot settle when parent scrolling claims the gesture. */
         fun tactileScrollCancel(): SpringSpec<Float> =
             spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f, visibilityThreshold = 0.001f)
+
+        internal fun collapseReboundX(style: PopupMotionStyle): SpringSpec<Float> =
+            if (style == PopupMotionStyle.JELLY) {
+                spring(dampingRatio = 0.34f, stiffness = 330f, visibilityThreshold = 0.001f)
+            } else {
+                spring(dampingRatio = 0.44f, stiffness = 420f, visibilityThreshold = 0.001f)
+            }
+
+        internal fun collapseReboundY(style: PopupMotionStyle): SpringSpec<Float> =
+            if (style == PopupMotionStyle.JELLY) {
+                spring(dampingRatio = 0.30f, stiffness = 390f, visibilityThreshold = 0.001f)
+            } else {
+                spring(dampingRatio = 0.40f, stiffness = 490f, visibilityThreshold = 0.001f)
+            }
 
         fun capsuleStretchX(): SpringSpec<Float> =
             spring(dampingRatio = 0.48f, stiffness = 260f, visibilityThreshold = 0.001f)
@@ -645,10 +646,11 @@ object AppMotion {
         /** 顶栏右上角锚点大卡片弹簧展开转场（配合 Modifier.dsCollapsibleGap 推开下方列表）。 */
         fun topBarExpandCardEnter(
             reducedMotion: Boolean,
-            transformOrigin: TransformOrigin = TransformOrigin(1f, 0f)
-        ): EnterTransition =
-            if (reducedMotion) EnterTransition.None
-            else expandVertically(
+            transformOrigin: TransformOrigin = TransformOrigin(1f, 0f),
+            style: PopupMotionStyle = PopupMotionStyle.CRISP
+        ): EnterTransition = when {
+            reducedMotion -> EnterTransition.None
+            style == PopupMotionStyle.CRISP -> expandVertically(
                 animationSpec = Springs.topBarExpandCardEnter(),
                 expandFrom = Alignment.Top
             ) + fadeIn(standardTween(Durations.NORMAL)) + scaleIn(
@@ -656,14 +658,20 @@ object AppMotion {
                 transformOrigin = transformOrigin,
                 animationSpec = Springs.topBarExpandCardEnter()
             )
+            else -> expandVertically(
+                animationSpec = Springs.topBarExpandCardEnter(),
+                expandFrom = Alignment.Top
+            ) + fadeIn(standardTween(Durations.NORMAL))
+        }
 
-        /** 顶栏右上角锚点大卡片干脆收起转场。 */
+        /** 顶栏右上角锚点大卡片收起转场（CRISP 干脆收起；果冻档位由卡片独立双轴图层接管缩放）。 */
         fun topBarExpandCardExit(
             reducedMotion: Boolean,
-            transformOrigin: TransformOrigin = TransformOrigin(1f, 0f)
-        ): ExitTransition =
-            if (reducedMotion) ExitTransition.None
-            else shrinkVertically(
+            transformOrigin: TransformOrigin = TransformOrigin(1f, 0f),
+            style: PopupMotionStyle = PopupMotionStyle.CRISP
+        ): ExitTransition = when {
+            reducedMotion -> ExitTransition.None
+            style == PopupMotionStyle.CRISP -> shrinkVertically(
                 animationSpec = Springs.topBarExpandCardExit(),
                 shrinkTowards = Alignment.Top
             ) + fadeOut(standardTween(Durations.FAST)) + scaleOut(
@@ -671,6 +679,55 @@ object AppMotion {
                 transformOrigin = transformOrigin,
                 animationSpec = standardTween(Durations.FAST)
             )
+            else -> shrinkVertically(
+                animationSpec = Springs.topBarExpandCardExit(),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(tween(Durations.FAST, delayMillis = 25, easing = Easings.Standard))
+        }
+
+        fun topBarExpandCardJellyStartX(style: PopupMotionStyle): Float = when (style) {
+            PopupMotionStyle.CRISP -> 1f
+            PopupMotionStyle.BOUNCY -> 0.90f
+            PopupMotionStyle.JELLY -> 0.84f
+        }
+
+        fun topBarExpandCardJellyStartY(style: PopupMotionStyle): Float = when (style) {
+            PopupMotionStyle.CRISP -> 1f
+            PopupMotionStyle.BOUNCY -> 0.85f
+            PopupMotionStyle.JELLY -> 0.78f
+        }
+
+        fun topBarExpandCardJellyScaleX(
+            open: Boolean,
+            style: PopupMotionStyle,
+            reducedMotion: Boolean = false
+        ): FiniteAnimationSpec<Float> = when {
+            reducedMotion || style == PopupMotionStyle.CRISP -> snap()
+            open && style == PopupMotionStyle.BOUNCY ->
+                spring(dampingRatio = 0.56f, stiffness = 360f, visibilityThreshold = 0.001f)
+            open ->
+                spring(dampingRatio = 0.44f, stiffness = 285f, visibilityThreshold = 0.001f)
+            style == PopupMotionStyle.BOUNCY ->
+                tween(155, easing = Easings.EmphasizedAccelerate)
+            else ->
+                tween(175, easing = Easings.EmphasizedAccelerate)
+        }
+
+        fun topBarExpandCardJellyScaleY(
+            open: Boolean,
+            style: PopupMotionStyle,
+            reducedMotion: Boolean = false
+        ): FiniteAnimationSpec<Float> = when {
+            reducedMotion || style == PopupMotionStyle.CRISP -> snap()
+            open && style == PopupMotionStyle.BOUNCY ->
+                spring(dampingRatio = 0.52f, stiffness = 430f, visibilityThreshold = 0.001f)
+            open ->
+                spring(dampingRatio = 0.40f, stiffness = 350f, visibilityThreshold = 0.001f)
+            style == PopupMotionStyle.BOUNCY ->
+                tween(140, easing = Easings.EmphasizedAccelerate)
+            else ->
+                tween(155, easing = Easings.EmphasizedAccelerate)
+        }
 
         fun selectionBarEnter(reducedMotion: Boolean = false): EnterTransition =
             if (reducedMotion) EnterTransition.None
@@ -690,16 +747,110 @@ object AppMotion {
             else fadeOut(standardTween(Durations.MICRO)) + scaleOut(targetScale = 0.97f, animationSpec = standardTween(Durations.MICRO))
 
         const val PopoverClosedScale = 0.82f
+
+        fun popoverClosedScale(style: PopupMotionStyle): Float = when (style) {
+            PopupMotionStyle.CRISP -> PopoverClosedScale
+            PopupMotionStyle.BOUNCY -> 0.72f
+            PopupMotionStyle.JELLY -> 0.64f
+        }
+
         fun popoverScale(open: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> = when {
             reducedMotion -> snap()
             open -> Springs.snappy()
             else -> tween(Durations.FAST, easing = Easings.EmphasizedAccelerate)
         }
 
-        fun popoverAlpha(open: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> = when {
+        fun popoverScaleX(
+            open: Boolean,
+            style: PopupMotionStyle = PopupMotionStyle.CRISP,
+            reducedMotion: Boolean = false
+        ): FiniteAnimationSpec<Float> = when {
+            reducedMotion -> snap()
+            style == PopupMotionStyle.CRISP -> popoverScale(open, reducedMotion = false)
+            open && style == PopupMotionStyle.BOUNCY ->
+                spring(dampingRatio = 0.56f, stiffness = 360f, visibilityThreshold = 0.001f)
+            open ->
+                spring(dampingRatio = 0.44f, stiffness = 285f, visibilityThreshold = 0.001f)
+            style == PopupMotionStyle.BOUNCY ->
+                tween(165, easing = CubicBezierEasing(0.32f, 0f, 0.72f, 0.12f))
+            else ->
+                tween(185, easing = CubicBezierEasing(0.30f, 0f, 0.72f, 0.10f))
+        }
+
+        fun popoverScaleY(
+            open: Boolean,
+            style: PopupMotionStyle = PopupMotionStyle.CRISP,
+            reducedMotion: Boolean = false
+        ): FiniteAnimationSpec<Float> = when {
+            reducedMotion -> snap()
+            style == PopupMotionStyle.CRISP -> popoverScale(open, reducedMotion = false)
+            open && style == PopupMotionStyle.BOUNCY ->
+                spring(dampingRatio = 0.52f, stiffness = 430f, visibilityThreshold = 0.001f)
+            open ->
+                spring(dampingRatio = 0.40f, stiffness = 350f, visibilityThreshold = 0.001f)
+            style == PopupMotionStyle.BOUNCY ->
+                tween(150, easing = CubicBezierEasing(0.36f, 0f, 0.76f, 0.14f))
+            else ->
+                tween(160, easing = CubicBezierEasing(0.36f, 0f, 0.78f, 0.12f))
+        }
+
+        fun popoverAlpha(open: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            popoverAlpha(open = open, style = PopupMotionStyle.CRISP, reducedMotion = reducedMotion)
+
+        fun popoverAlpha(
+            open: Boolean,
+            style: PopupMotionStyle,
+            reducedMotion: Boolean = false
+        ): FiniteAnimationSpec<Float> = when {
             reducedMotion -> snap()
             open -> tween(Durations.FAST, easing = Easings.EmphasizedDecelerate)
-            else -> standardTween(Durations.MICRO)
+            style == PopupMotionStyle.CRISP -> standardTween(Durations.MICRO)
+            style == PopupMotionStyle.BOUNCY -> tween(120, delayMillis = 35, easing = Easings.Standard)
+            else -> tween(130, delayMillis = 45, easing = Easings.Standard)
+        }
+
+        fun compactPopoverClosedScaleX(style: PopupMotionStyle): Float = when (style) {
+            PopupMotionStyle.CRISP -> 1f
+            PopupMotionStyle.BOUNCY -> 0.90f
+            PopupMotionStyle.JELLY -> 0.84f
+        }
+
+        fun compactPopoverClosedScaleY(style: PopupMotionStyle): Float = when (style) {
+            PopupMotionStyle.CRISP -> 1f
+            PopupMotionStyle.BOUNCY -> 0.86f
+            PopupMotionStyle.JELLY -> 0.78f
+        }
+
+        fun compactPopoverScaleX(
+            open: Boolean,
+            style: PopupMotionStyle,
+            reducedMotion: Boolean = false
+        ): FiniteAnimationSpec<Float> = when {
+            reducedMotion || style == PopupMotionStyle.CRISP -> snap()
+            open && style == PopupMotionStyle.BOUNCY ->
+                spring(dampingRatio = 0.56f, stiffness = 380f, visibilityThreshold = 0.001f)
+            open ->
+                spring(dampingRatio = 0.44f, stiffness = 300f, visibilityThreshold = 0.001f)
+            style == PopupMotionStyle.BOUNCY ->
+                tween(Durations.FAST, easing = Easings.EmphasizedAccelerate)
+            else ->
+                tween(170, easing = Easings.EmphasizedAccelerate)
+        }
+
+        fun compactPopoverScaleY(
+            open: Boolean,
+            style: PopupMotionStyle,
+            reducedMotion: Boolean = false
+        ): FiniteAnimationSpec<Float> = when {
+            reducedMotion || style == PopupMotionStyle.CRISP -> snap()
+            open && style == PopupMotionStyle.BOUNCY ->
+                spring(dampingRatio = 0.52f, stiffness = 450f, visibilityThreshold = 0.001f)
+            open ->
+                spring(dampingRatio = 0.40f, stiffness = 365f, visibilityThreshold = 0.001f)
+            style == PopupMotionStyle.BOUNCY ->
+                tween(Durations.FAST - 15, easing = Easings.EmphasizedAccelerate)
+            else ->
+                tween(150, easing = Easings.EmphasizedAccelerate)
         }
 
         /** Standard content swap for selection/state toggles. */
@@ -821,193 +972,4 @@ fun rememberReducedMotion(): Boolean {
         onDispose { if (registered) resolver.unregisterContentObserver(observer) }
     }
     return reduced.value
-}
-
-/** 统一的轻触按压缩放与微透明反馈，支持系统减少动态效果降级（Modifier.Node 零重组实现）。 */
-fun Modifier.pressScaleFeedback(
-    interactionSource: InteractionSource,
-    pressedScale: Float = AppMotion.Press.CONTROL_SCALE,
-    pressedAlpha: Float = AppMotion.Press.CONTROL_ALPHA
-): Modifier = this then PressScaleFeedbackElement(
-    interactionSource = interactionSource,
-    externalPressed = false,
-    pressedScale = pressedScale,
-    pressedAlpha = pressedAlpha
-)
-
-/** 状态驱动的轻触按压缩放与微透明反馈，供自定义手势或复合胶囊复用同一手感（Modifier.Node 零重组实现）。 */
-fun Modifier.pressScaleFeedback(
-    pressed: Boolean,
-    pressedScale: Float = AppMotion.Press.CONTROL_SCALE,
-    pressedAlpha: Float = AppMotion.Press.CONTROL_ALPHA
-): Modifier = this then PressScaleFeedbackElement(
-    interactionSource = null,
-    externalPressed = pressed,
-    pressedScale = pressedScale,
-    pressedAlpha = pressedAlpha
-)
-
-private data class PressScaleFeedbackElement(
-    val interactionSource: InteractionSource?,
-    val externalPressed: Boolean,
-    val pressedScale: Float,
-    val pressedAlpha: Float,
-) : ModifierNodeElement<PressScaleFeedbackNode>() {
-    override fun create() = PressScaleFeedbackNode(
-        interactionSource = interactionSource,
-        externalPressed = externalPressed,
-        pressedScale = pressedScale,
-        pressedAlpha = pressedAlpha,
-    )
-
-    override fun update(node: PressScaleFeedbackNode) {
-        node.update(interactionSource, externalPressed, pressedScale, pressedAlpha)
-    }
-
-    override fun InspectorInfo.inspectableProperties() {
-        name = "pressScaleFeedback"
-        properties["interactionSource"] = interactionSource
-        properties["externalPressed"] = externalPressed
-        properties["pressedScale"] = pressedScale
-        properties["pressedAlpha"] = pressedAlpha
-    }
-}
-
-private class PressScaleFeedbackNode(
-    private var interactionSource: InteractionSource?,
-    private var externalPressed: Boolean,
-    private var pressedScale: Float,
-    private var pressedAlpha: Float,
-) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
-
-    override val shouldAutoInvalidate: Boolean = false
-
-    private val scaleAnim = Animatable(1f)
-    private val alphaAnim = Animatable(1f)
-    private var interactionPressed = false
-    private var collectJob: Job? = null
-    private var scaleJob: Job? = null
-    private var alphaJob: Job? = null
-
-    private val effectivePressed: Boolean
-        get() = if (interactionSource != null) interactionPressed else externalPressed
-
-    override fun onAttach() {
-        startCollectingInteractions()
-        animateToCurrentState(snap = true)
-    }
-
-    override fun onDetach() {
-        collectJob?.cancel()
-        collectJob = null
-        scaleJob?.cancel()
-        alphaJob?.cancel()
-        interactionPressed = false
-    }
-
-    override fun onReset() {
-        interactionPressed = false
-        if (isAttached) {
-            animateToCurrentState(snap = true)
-        }
-    }
-
-    fun update(
-        interactionSource: InteractionSource?,
-        externalPressed: Boolean,
-        pressedScale: Float,
-        pressedAlpha: Float,
-    ) {
-        val sourceChanged = this.interactionSource != interactionSource
-        val stateChanged = this.externalPressed != externalPressed ||
-            this.pressedScale != pressedScale ||
-            this.pressedAlpha != pressedAlpha
-
-        this.interactionSource = interactionSource
-        this.externalPressed = externalPressed
-        this.pressedScale = pressedScale
-        this.pressedAlpha = pressedAlpha
-
-        if (sourceChanged && isAttached) {
-            interactionPressed = false
-            startCollectingInteractions()
-            animateToCurrentState(snap = false)
-        } else if (stateChanged && isAttached) {
-            animateToCurrentState(snap = false)
-        }
-    }
-
-    private fun startCollectingInteractions() {
-        collectJob?.cancel()
-        val source = interactionSource ?: return
-        collectJob = coroutineScope.launch {
-            var pressCount = 0
-            source.interactions.collect { interaction ->
-                when (interaction) {
-                    is PressInteraction.Press -> pressCount++
-                    is PressInteraction.Release,
-                    is PressInteraction.Cancel -> pressCount = (pressCount - 1).coerceAtLeast(0)
-                }
-                val nowPressed = pressCount > 0
-                if (nowPressed != interactionPressed) {
-                    interactionPressed = nowPressed
-                    animateToCurrentState(snap = false)
-                }
-            }
-        }
-    }
-
-    private fun animateToCurrentState(snap: Boolean) {
-        if (!isAttached) return
-        val reduced = currentValueOf(LocalReducedMotion)
-        val pressed = effectivePressed
-        val targetScale = if (pressed && !reduced) pressedScale else 1f
-        val targetAlpha = if (pressed) pressedAlpha else 1f
-
-        scaleJob?.cancel()
-        alphaJob?.cancel()
-
-        scaleJob = coroutineScope.launch {
-            if (snap || reduced) {
-                scaleAnim.snapTo(targetScale)
-            } else {
-                scaleAnim.animateTo(
-                    targetScale,
-                    if (pressed) AppMotion.Springs.tactilePressIn() else AppMotion.Springs.tactileRelease(),
-                )
-            }
-        }
-        alphaJob = coroutineScope.launch {
-            if (snap || reduced || (pressed && AppMotion.Durations.PRESS_HIGHLIGHT_IN == 0)) {
-                alphaAnim.snapTo(targetAlpha)
-            } else {
-                alphaAnim.animateTo(
-                    targetAlpha,
-                    AppMotion.standardTween(
-                        durationMs = if (pressed) {
-                            AppMotion.Durations.PRESS_HIGHLIGHT_IN
-                        } else {
-                            AppMotion.Durations.PRESS_HIGHLIGHT_OUT
-                        },
-                        reducedMotion = false,
-                    ),
-                )
-            }
-        }
-    }
-
-    override fun MeasureScope.measure(
-        measurable: Measurable,
-        constraints: Constraints,
-    ): MeasureResult {
-        val placeable = measurable.measure(constraints)
-        return layout(placeable.width, placeable.height) {
-            placeable.placeWithLayer(0, 0) {
-                val s = scaleAnim.value
-                scaleX = s
-                scaleY = s
-                alpha = alphaAnim.value
-            }
-        }
-    }
 }
