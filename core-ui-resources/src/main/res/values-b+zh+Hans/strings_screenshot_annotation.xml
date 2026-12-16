@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screenshot_annotation_title">图片圈注</string>
+    <string name="screenshot_annotation_loading">正在加载预览…</string>
+    <string name="screenshot_annotation_preview_failed">无法预览，仍可添加原图。</string>
+    <string name="screenshot_annotation_save_failed">未能准备草稿图片，请重试。</string>
+    <string name="screenshot_annotation_hint">拖动可画最多 3 个编号框，原图不会改动。</string>
+    <string name="screenshot_annotation_undo">撤销框</string>
+    <string name="screenshot_annotation_original">添加原图</string>
+    <string name="screenshot_annotation_add">将圈注图片放入草稿</string>
+    <string name="screenshot_annotation_preview">已选图片预览</string>
+    <string name="screenshot_annotation_unsupported">此会话不支持直接接收圈注图片，仍可添加原图。</string>
+</resources>

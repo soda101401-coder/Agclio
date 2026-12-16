@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screenshot_annotation_title">Mark up image</string>
+    <string name="screenshot_annotation_loading">Loading preview…</string>
+    <string name="screenshot_annotation_preview_failed">Preview unavailable. You can still add the original.</string>
+    <string name="screenshot_annotation_save_failed">Could not prepare the draft image. Try again.</string>
+    <string name="screenshot_annotation_hint">Drag to draw up to 3 numbered boxes. The original is unchanged.</string>
+    <string name="screenshot_annotation_undo">Undo box</string>
+    <string name="screenshot_annotation_original">Add original</string>
+    <string name="screenshot_annotation_add">Add marked image to draft</string>
+    <string name="screenshot_annotation_preview">Selected image preview</string>
+    <string name="screenshot_annotation_unsupported">This session does not accept marked images directly. You can add the original.</string>
+</resources>

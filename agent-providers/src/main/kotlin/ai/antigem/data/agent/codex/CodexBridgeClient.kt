@@ -333,7 +333,7 @@ class CodexBridgeClient(
     /** Read-only RPC on an already leased local binding. Never reroute or restart the host. */
     internal suspend fun readOnBinding(binding: RustCodexRuntime.Binding, method: String,
         params: JsonElement, timeoutMs: Long): JsonElement = withContext(Dispatchers.IO) {
-        require(method in setOf("config/read", "fs/readDirectory", "fs/getMetadata", "fs/readFile", "thread/read"))
+        require(method in setOf("config/read", "fs/readDirectory", "fs/getMetadata", "fs/readFile", "thread/read", "mcpServerStatus/list"))
         requirePinnedBinding(binding)
         val body = buildJsonObject {
             put("method", method)

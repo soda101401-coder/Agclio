@@ -256,7 +256,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onOpenCloudCreate: () -> Unit,
     fileLinkOpener: FileLinkOpener,
     onTakePhotoClick: () -> Unit,
-    photoPickerLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, List<android.net.Uri>>,
+    onPickImage: () -> Unit,
     filePickerLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, List<android.net.Uri>>,
     onNavigateToIde: () -> Unit,
     onOpenSkills: (() -> Unit)? = null,
@@ -307,6 +307,18 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
+    var mcpSummaryOpen by androidx.compose.runtime.remember(currentConv?.id, onOpenMcp != null) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    if (mcpSummaryOpen && onOpenMcp != null) {
+        ChatMcpSummaryDialog(
+            conversation = currentConv,
+            backend = viewModel.codexBackend,
+            onDismiss = { mcpSummaryOpen = false },
+            onManage = { mcpSummaryOpen = false; onOpenMcp() },
+        )
+    }
+
     // Attachment Selector Anchored Floating Popover
     if (showAttachmentSelector) {
         val focusId = currentConv?.id
@@ -315,7 +327,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             codex.persistentMode.collectAsStateWithLifecycle(initialValue = null).value
         } else null
         AttachmentSelectorBottomSheet(
-            onPickImage = { photoPickerLauncher.launch("image/*") },
+            onPickImage = onPickImage,
             onTakePhoto = onTakePhotoClick,
             onPickFile = { filePickerLauncher.launch("*/*") },
             onPickFromFiles = onOpenAttachFromFiles,
@@ -323,7 +335,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onDismiss = { onDismissAttachmentSelector() },
             onOpenWorkspace = onOpenAttachFromFiles,
             onOpenSkills = onOpenSkills,
-            onOpenMcp = onOpenMcp,
+            onOpenMcp = if (onOpenMcp != null) ({ mcpSummaryOpen = true }) else null,
             onOpenNativeCli = onOpenNativeCli,
             onOpenNativeChildren = onOpenNativeChildren,
             codexPersistentModeEnabled = persistent?.enabled,

@@ -4,6 +4,10 @@ The **Chat Screen** is your primary workspace for talking to AI agents, asking q
 
 ---
 
+## Mark up a selected image
+
+Use **+ → Gallery** and pick one image. Drag over the preview to draw up to three numbered boxes. **Undo box** removes the last box. Add the marked copy to the current draft or add the original without edits. The source file is untouched and nothing is sent automatically. Selecting more than one image adds them through the usual attachment flow. ACP sessions without native image support keep the original attachment option.
+
 ## 💬 1. Understanding the Chat Screen Layout & Controls
 
 When you are on the Chat screen, you will see:

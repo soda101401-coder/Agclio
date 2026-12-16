@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_mcp_session_title">本会话的 MCP</string>
+    <string name="chat_mcp_session_manage">管理 MCP</string>
+    <string name="chat_mcp_session_loading">正在读取本会话状态…</string>
+    <string name="chat_mcp_session_unreported">本会话未上报 MCP 实况。已配置不代表已连接。</string>
+    <string name="chat_mcp_session_counts">已连接：%1$d · 失败：%2$d · 已禁用：%3$d · 未上报：%4$d</string>
+</resources>

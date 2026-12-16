@@ -132,6 +132,7 @@ internal fun rememberChatDraftState(
 internal class ChatAttachmentActions(
     val pickerLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, List<Uri>>,
     val onTakePhotoClick: () -> Unit,
+    val onPickImage: () -> Unit,
 )
 
 @Composable
@@ -144,6 +145,7 @@ internal fun rememberChatAttachmentActions(viewModel: ChatViewModel): ChatAttach
             viewModel.addAttachmentsFromUris(uris, context)
         }
     }
+    val onPickImage = rememberScreenshotAnnotationPicker(viewModel)
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     val cameraPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -172,7 +174,7 @@ internal fun rememberChatAttachmentActions(viewModel: ChatViewModel): ChatAttach
             cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
         }
     }
-    return ChatAttachmentActions(attachmentPickerLauncher, onTakePhotoClick)
+    return ChatAttachmentActions(attachmentPickerLauncher, onTakePhotoClick, onPickImage)
 }
 
 @Stable

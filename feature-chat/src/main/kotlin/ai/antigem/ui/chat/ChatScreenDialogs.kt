@@ -523,7 +523,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onOpenCloudCreate = { dialogs.showCloudCreate = true },
         fileLinkOpener = linkHandlers.fileLinkOpener,
         onTakePhotoClick = attachmentActions.onTakePhotoClick,
-        photoPickerLauncher = attachmentActions.pickerLauncher,
+        onPickImage = attachmentActions.onPickImage,
         filePickerLauncher = attachmentActions.pickerLauncher,
         onNavigateToIde = onNavigateToIde
     )

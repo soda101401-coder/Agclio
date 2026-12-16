@@ -10,6 +10,10 @@ In Local automations, enable temporary pairing. Add Agclio in a trusted MCP clie
 
 在本机自动化开启临时连接，给可信客户端添加名为 Agclio 的 MCP 服务，复制服务器 URL 和完整 Auth Token（含 Bearer）。在小爱专家模式调用 agclio_status，返回 ready 才表示工具可用。可逐项允许检查本应用的精确闹钟、通知和电池优化豁免状态；变更后刷新工具列表。不能执行已保存任务。10 分钟后、关闭或进程退出后需重新配对。小爱能否直接访问手机回环 HTTP 尚待真机验证，若客户端要求公网 HTTPS，不要转发此端口。
 
+## MCP in this chat
+
+From the composer, open **+ → MCP** for a one-time status check of the current chat. An attached local Codex session can report live status. Other sessions may show **Unreported**; a saved server is not proof of connection. **Manage MCP** opens the existing settings.
+
 ## 💡 1. What is an MCP Server?
 
 Large Language Models on their own can only generate text based on training data. An **MCP Server** acts as a bridge between the AI model and external tools:

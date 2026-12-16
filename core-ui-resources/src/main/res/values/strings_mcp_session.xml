@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_mcp_session_title">MCP in this chat</string>
+    <string name="chat_mcp_session_manage">Manage MCP</string>
+    <string name="chat_mcp_session_loading">Checking this session…</string>
+    <string name="chat_mcp_session_unreported">This session has not reported live MCP status. Settings are not proof of a connection.</string>
+    <string name="chat_mcp_session_counts">Connected: %1$d · Failed: %2$d · Disabled: %3$d · Unreported: %4$d</string>
+</resources>
