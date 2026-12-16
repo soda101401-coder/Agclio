@@ -248,13 +248,22 @@ internal object RustTerminalRuntime {
 
     /** Retire a historical ID under the native registration lock without
      * forging a cleanup receipt. Called only by explicit idle recovery. */
-    internal fun retireInactive(context: Context, id: String, stdio: Boolean): Boolean {
+    internal fun retireInactive(context: Context, id: String, stdio: Boolean,
+        expectedUseLock: File? = null): Boolean {
         require(idPattern.matches(id))
         val root = File(context.filesDir.canonicalFile, if (stdio) "runtime-stdio" else "runtime-pty")
         val directory = File(root, id)
-        if (Files.notExists(directory.toPath(), NOFOLLOW_LINKS)) return true
+        if (Files.notExists(directory.toPath(), NOFOLLOW_LINKS)) return expectedUseLock == null
         if (root.canonicalFile != root || directory.canonicalFile != directory ||
             !Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) return false
+        if (expectedUseLock != null) {
+            // A switch must not retire a record belonging to a different distribution.
+            val marker = File(directory, "environment-use").toPath()
+            if (!Files.isRegularFile(marker, NOFOLLOW_LINKS) ||
+                !Files.newInputStream(marker, NOFOLLOW_LINKS).use {
+                    it.readNBytes(4097).contentEquals(expectedUseLock.absolutePath.toByteArray(Charsets.UTF_8))
+                }) return false
+        }
         val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute) ?: return false
         val process = ProcessBuilder(binary.absolutePath, "session-retire-inactive-v1", directory.absolutePath)
             .redirectErrorStream(true).apply { environment().clear() }.start()

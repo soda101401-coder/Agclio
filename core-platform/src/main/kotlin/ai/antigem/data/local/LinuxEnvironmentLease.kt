@@ -512,9 +512,34 @@ internal object LinuxEnvironmentLease {
         Files.move(file.toPath(), batch.resolve(file.name), ATOMIC_MOVE)
     }
 
-    internal fun <T> withRecoveredMaintenance(context: Context, distro: LinuxTerminalRuntime,
-        action: () -> T): T =
-        withRecoveredMaintenanceDirectory(directory(context, distro), cleanupAttestation(context), action = action)
+    /** Keep the environment exclusive from recovery through conversion and preference publication.
+     * Unlike standalone manual maintenance, a switch never archives unreadable or unbound tickets. */
+    internal fun <T> withExecutorSwitch(context: Context, distro: LinuxTerminalRuntime,
+        recoverInactive: Boolean, onRecovering: () -> Unit, action: () -> T): T {
+        val dir = directory(context, distro)
+        val retire: ((String, Boolean) -> Boolean)? = if (recoverInactive) { id, stdio ->
+            RustTerminalRuntime.retireInactive(context, id, stdio, expectedUseLock = File(dir, "use.lock"))
+        } else null
+        val attest = cleanupAttestation(context)
+        return withSwitchMaintenanceDirectory(dir, { id, stdio ->
+            onRecovering()
+            attest(id, stdio)
+        }, retire, action)
+    }
+
+    internal fun <T> withSwitchMaintenanceDirectory(dir: File, confirmsCleanup: (String, Boolean) -> Boolean,
+        retireInactive: ((String, Boolean) -> Boolean)?, action: () -> T): T {
+        val archive: ((File) -> Unit)? = if (retireInactive != null) { file ->
+            val path = file.toPath()
+            val ticket = runCatching { readTicket(path) }.getOrNull()
+            if (ticket == null || !retireInactive(ticket.id, ticket.transport == "stdio") ||
+                runCatching { readTicket(path) }.getOrNull() != ticket) {
+                throw LinuxEnvironmentUnconfirmedException()
+            }
+            archiveHistoricalTicket(dir, file)
+        } else null
+        return withRecoveredMaintenanceDirectory(dir, confirmsCleanup, archive, action)
+    }
 
     internal fun <T> withRecoveredMaintenanceDirectory(dir: File, confirmsCleanup: (String, Boolean) -> Boolean,
         archiveUnconfirmed: ((File) -> Unit)? = null, action: () -> T): T =

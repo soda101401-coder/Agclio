@@ -68,6 +68,54 @@ class LinuxEnvironmentAdmissionTest {
         }
     }
 
+    @Test fun confirmedSwitchRecoversOldBurrowTicketsBeforeConvertingUnderSameLease() {
+        val root = temporary.newFolder("no_backup")
+        val dir = File(root, "linux-environment-leases-v1/ubuntu").apply { mkdirs() }
+        val stale = LinuxEnvironmentLease.useDirectory(dir)
+        stale.use { it.arm("stdio", "b".repeat(32), "burrow") }
+        val clean = LinuxEnvironmentLease.useDirectory(dir)
+        clean.use { it.arm("pty", "c".repeat(32), "burrow") }
+        val events = mutableListOf<String>()
+        LinuxEnvironmentLease.withSwitchMaintenanceDirectory(dir, { id, stdio ->
+            !stdio && id == "c".repeat(32)
+        }, { id, stdio ->
+            assertEquals("b".repeat(32), id)
+            assertTrue(stdio)
+            assertEquals("MAINTENANCE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+            events += "retire"
+            true
+        }) {
+            assertEquals("MAINTENANCE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+            assertTrue(LinuxEnvironmentLease.admissionDirectory(dir).tickets.isEmpty())
+            events += "convert"
+        }
+        assertEquals(listOf("retire", "convert"), events)
+        val history = File(root, "linux-environment-lease-history-v1/ubuntu")
+        assertEquals(stale.ticket, history.walkTopDown().single { it.isFile }.name)
+        assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+    }
+
+    @Test fun switchRefusesUnconfirmedOrMalformedRecordsAndNeverRetiresLiveTickets() {
+        val dir = temporary.newFolder("ubuntu")
+        val live = LinuxEnvironmentLease.useDirectory(dir)
+        live.arm("pty", "d".repeat(32), "burrow")
+        fun attempt(retire: ((String, Boolean) -> Boolean)?): Unit =
+            LinuxEnvironmentLease.withSwitchMaintenanceDirectory(dir, { _, _ -> false }, retire) {
+                error("Conversion must not run")
+            }
+        live.use {
+            assertThrows(LinuxEnvironmentBusyException::class.java) { attempt { _, _ -> error("active") } }
+        }
+        assertThrows(LinuxEnvironmentUnconfirmedException::class.java) { attempt(null) }
+        assertThrows(LinuxEnvironmentUnconfirmedException::class.java) { attempt { _, _ -> false } }
+        val file = File(dir, live.ticket)
+        assertTrue(file.exists())
+        file.writeText("malformed")
+        assertThrows(LinuxEnvironmentUnconfirmedException::class.java) { attempt { _, _ -> error("invalid") } }
+        assertEquals("malformed", file.readText())
+        assertEquals("UNCONFIRMED", LinuxEnvironmentLease.admissionDirectory(dir).state)
+    }
+
     @Test fun largeBacklogOfConfirmedTicketsDoesNotBlockMaintenance() {
         val dir = temporary.newFolder("lease")
         val recoverable = (1..70).associate { number ->

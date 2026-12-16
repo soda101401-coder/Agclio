@@ -70,6 +70,8 @@ import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSegmentedContent
 
+private enum class SwitchConfirmation { CONVERT, STOP, RECOVER }
+
 private enum class LinuxDetailPage { OVERVIEW, NETWORK, BACKUP, MAINTENANCE }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -172,8 +174,9 @@ internal fun LinuxExecutorQuickSection(
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsState()
     val selectedStatus = states[selected]
-    var preference by remember(selected) {
-        mutableStateOf(LinuxEnvironmentManager.executorPreference(context, selected))
+    val executorRevision by LinuxEnvironmentManager.executorChanges.collectAsState()
+    val preference = remember(selected, executorRevision) {
+        LinuxEnvironmentManager.executorPreference(context, selected)
     }
     var openPolicy by remember(selected) { mutableStateOf<LinuxExecPolicy?>(null) }
     val executorScope = rememberCoroutineScope()
@@ -181,7 +184,8 @@ internal fun LinuxExecutorQuickSection(
     var switchStage by remember(selected) { mutableStateOf<ExecutorSwitchStage?>(null) }
     var checkingPolicy by remember(selected) { mutableStateOf(false) }
     var executorError by remember(selected) { mutableStateOf<String?>(null) }
-    var pendingSwitch by remember(selected) { mutableStateOf<Pair<LinuxExecutorPreference, Boolean>?>(null) }
+    var pendingSwitch by remember(selected) { mutableStateOf<Pair<LinuxExecutorPreference, SwitchConfirmation>?>(null) }
+    var retryTarget by remember(selected) { mutableStateOf<LinuxExecutorPreference?>(null) }
     var localRefresh by remember(selected) { mutableStateOf(0) }
 
     fun executorFailureMessage(failure: Exception): String? = when (failure) {
@@ -217,30 +221,32 @@ internal fun LinuxExecutorQuickSection(
         val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
         val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
         if (!available && !requiresMigration) return
+        retryTarget = null
+        executorError = null
         if (requiresMigration) {
-            pendingSwitch = choice to true
+            pendingSwitch = choice to SwitchConfirmation.CONVERT
         } else {
             savingExecutor = true
-            executorError = null
             executorScope.launch {
                 try {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         LinuxEnvironmentManager.setExecutorPreference(context, selected, choice)
                     }
                     openPolicy = null
-                    preference = choice
                     localRefresh++
                     onChanged()
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: LinuxEnvironmentBusyException) {
-                    pendingSwitch = choice to false
+                    pendingSwitch = choice to SwitchConfirmation.STOP
+                } catch (_: LinuxEnvironmentUnconfirmedException) {
+                    pendingSwitch = choice to SwitchConfirmation.RECOVER
                 } catch (failure: Exception) {
                     val needsMigration = failure is IllegalArgumentException &&
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
                         }
                     if (needsMigration) {
-                        pendingSwitch = choice to true
+                        pendingSwitch = choice to SwitchConfirmation.CONVERT
                     } else {
                         executorError = executorFailureMessage(failure)
                     }
@@ -347,31 +353,37 @@ internal fun LinuxExecutorQuickSection(
             !savingExecutor -> R.string.linux_executor_checking
             switchStage == ExecutorSwitchStage.RELEASING -> R.string.linux_executor_releasing
             switchStage == ExecutorSwitchStage.WAITING -> R.string.linux_executor_waiting
+            switchStage == ExecutorSwitchStage.RECOVERING -> R.string.linux_executor_recovering
             switchStage == ExecutorSwitchStage.CONVERTING -> R.string.linux_executor_converting
             else -> R.string.linux_executor_switching
         }
         ai.antigem.ui.designsystem.DsIndeterminateProgress(stringResource(label))
     }
-    executorError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+    executorError?.let { message ->
+        val target = retryTarget?.takeUnless { busy || savingExecutor || it == preference }
+        DsHintBanner(text = message, tone = DsStatusTone.WARNING,
+            actionLabel = if (target != null) stringResource(R.string.shared_tools_retry) else null,
+            onAction = if (target != null) ({ requestSwitch(target) }) else null)
+    }
 
-    pendingSwitch?.let { (targetChoice, migrationRequired) ->
-        val targetName = when (targetChoice) {
-            LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
-            LinuxExecutorPreference.CREST -> "Crest"
-            LinuxExecutorPreference.PROOT -> "PRoot"
-            LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+    pendingSwitch?.let { (targetChoice, reason) ->
+        val (title, message, confirm) = when (reason) {
+            SwitchConfirmation.CONVERT -> Triple(R.string.linux_executor_migration_title,
+                R.string.linux_executor_migration_message, R.string.linux_executor_migration_confirm)
+            SwitchConfirmation.STOP -> Triple(R.string.linux_executor_in_use_title,
+                R.string.linux_executor_in_use_message, R.string.linux_executor_stop_confirm)
+            SwitchConfirmation.RECOVER -> Triple(R.string.linux_executor_recover_title,
+                R.string.linux_executor_recover_message, R.string.linux_executor_recover_confirm)
         }
         DsConfirmDialog(
-            title = stringResource(if (migrationRequired) R.string.linux_executor_migration_title else R.string.linux_executor_in_use_title),
-            message = stringResource(
-                if (migrationRequired) R.string.linux_executor_migration_message else R.string.linux_executor_in_use_message,
-                selected.title, targetName,
-            ),
-            confirmLabel = stringResource(if (migrationRequired) R.string.linux_executor_migration_confirm else R.string.linux_executor_stop_confirm),
+            title = stringResource(title),
+            message = stringResource(message, selected.title, linuxExecutorShortLabel(targetChoice)),
+            confirmLabel = stringResource(confirm),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onDismiss = { pendingSwitch = null },
             onConfirm = {
                 pendingSwitch = null
+                if (busy || savingExecutor || targetChoice == preference) return@DsConfirmDialog
                 savingExecutor = true
                 executorError = null
                 executorScope.launch {
@@ -384,13 +396,13 @@ internal fun LinuxExecutorQuickSection(
                             onStage = { switchStage = it },
                         )
                         openPolicy = null
-                        preference = targetChoice
                         localRefresh++
                         onChanged()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
                         executorError = executorFailureMessage(failure)
+                        retryTarget = targetChoice
                         localRefresh++
                     } finally {
                         switchStage = null

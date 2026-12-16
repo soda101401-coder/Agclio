@@ -349,7 +349,7 @@ internal fun ServersSubScreen(
     }
     val linuxModeLabel = stringResource(R.string.linux_independent_no_root)
     val displayDistros = (installedDistros + listOfNotNull(phoneLinux, RuntimeEnvironments.independentDistro(savedEnvironment), LinuxTerminalRuntime.DEBIAN)).distinct()
-    var executorRefreshTick by remember { mutableStateOf(0) }
+    val executorRefreshTick by LinuxEnvironmentManager.executorChanges.collectAsState()
     val runtimeModes = displayDistros.map { distro ->
         val isInstalled = distro in installedDistros
         val status = stringResource(if (isInstalled) R.string.linux_maintenance_installed else R.string.linux_maintenance_absent)
@@ -429,8 +429,7 @@ internal fun ServersSubScreen(
                     selected = activeLocalDistro,
                     cardBg = cardBg,
                     compact = true,
-                    busy = applying,
-                    onChanged = { executorRefreshTick++ }
+                    busy = applying
                 )
             }
             IndependentLinuxSettings(cardBg = cardBg, onOpenTerminal = onOpenLocalTerminal)

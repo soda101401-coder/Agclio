@@ -37,7 +37,7 @@ object LinuxEnvironmentManager {
     val states = _states.asStateFlow()
     val dnsStates get() = RuntimeHostClient.dns
     internal val _executorChanges = MutableStateFlow(0L)
-    internal val executorChanges = _executorChanges.asStateFlow()
+    val executorChanges = _executorChanges.asStateFlow()
 
     internal val http: OkHttpClient by lazy {
         SharedHttpClient.root.newBuilder()
@@ -75,7 +75,7 @@ object LinuxEnvironmentManager {
         _states.value = _states.value + (distro to status)
     }
 
-    enum class ExecutorSwitchStage { RELEASING, WAITING, CONVERTING }
+    enum class ExecutorSwitchStage { RELEASING, WAITING, RECOVERING, CONVERTING }
 
     /** Read from disk so the UI and separate runtime service share one preference. */
     fun executorPreference(context: Context, distro: LinuxTerminalRuntime): LinuxExecutorPreference =
@@ -89,6 +89,7 @@ object LinuxEnvironmentManager {
     ) = setExecutorPreferenceImpl(context, distro, preference, migrateHardlinks)
 
     /**
+     * Only after the user confirms stopping sessions and retiring inactive run records.
      * Changing a rootfs hardlink format requires only that distribution's users
      * to release their leases. Never stop the shared backend or other environments.
      */
