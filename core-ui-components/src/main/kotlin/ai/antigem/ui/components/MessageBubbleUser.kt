@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.MessageDeliveryFeedback
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.chatContentColors
@@ -373,8 +374,10 @@ fun UserMessageBubble(
                 }
 
                 // Edit Prompt
-                if (canEdit && sendRetry == null) Spacer(modifier = Modifier.width(4.dp))
-                if (canEdit && sendRetry == null) DsIconButton(
+                val canUndoAndEdit = canEdit &&
+                    (message.deliveryFeedback as? MessageDeliveryFeedback.NotSent)?.canRetry != true
+                if (canUndoAndEdit) Spacer(modifier = Modifier.width(4.dp))
+                if (canUndoAndEdit) DsIconButton(
                     icon = DsIconKind.Edit.vector,
                     label = stringResource(R.string.message_bubble_undo_and_edit_prompt),
                     onClick = {
