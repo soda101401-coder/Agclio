@@ -66,6 +66,13 @@ cargo xtask apk --mode release-fast \
 - 另测只读时用 `--ro-dir` 指定真实只读测试挂载，预置普通文件。还应实测 Go 静态工具、交互 PTY 调整尺寸和中断，并在 PRoot 停机转换前后比对测试文件内容与链接。4 KiB 与 16 KiB 设备分别记录。
 - 上述探针不替代真实验收。用未修改的官方 CLI 从 App 正常发消息、调用工具用合法相对路径修改测试文件，停止并重启后重新打开原对话，核对历史和文件内容。
 
+补充兼容性验收（不计入测速）：
+
+- Node/Rust 的断管探针只有读端收到一个字节、写端确实返回预期的 EPIPE 才算通过；缺少可限时终止的 timeout 工具时记为 missing。额外兼容探针必须正常退出并输出结束标识，截断的结果不采信。
+- `runtime.pty-foreground-sigint` 验证 guest 内真实 PTY 的 Ctrl+C 只停止前台命令，原 shell 仍可接收下一条命令并带预期状态退出。在 App 终端另走一遍真正的 Ctrl+C，再显式停止一个含子进程的测试任务并检查没有残留。键盘中断、关闭标签页和宿主停止是不同操作，不能相互替代。
+- 每个页大小分开注明实际 guest 页大小，而非只看 APK 的 ELF 对齐。固定发行版版本和 ABI，记录 Debian/Ubuntu（glibc）、Alpine（musl）包事务的安装及升级后重开结果；需切换执行器时，先停掉该测试环境所有任务并核对文件内容/权限，且用一个确认没有 ELF 解释器的静态 ARM64 Go 程序实跑。
+- 社区对照：[Haven ARM64 chroot-ng 实装](https://github.com/GlassHaven/Haven/issues/573)、[升级后跨引擎硬链接修复](https://github.com/GlassHaven/Haven/commit/c758a9d)、[PRoot Distro 任务停止与安装中断](https://github.com/termux/proot-distro)、[Android 16 KB 运行验证](https://developer.android.com/guide/practices/page-sizes)。
+
 常用可选参数：
 - `--skip-bench`：仅跑兼容性探针，跳过 64 MB 顺序 I/O 与循环压测（快速回归用）。
 - `--direct-dns-approved`：仅在确认当前设备无 VPN / Private DNS 拦截且允许直连 DNS 时追加，启用 `guest-network-probe.sh`。

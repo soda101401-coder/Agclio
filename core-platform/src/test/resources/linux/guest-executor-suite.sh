@@ -431,24 +431,27 @@ elif compile_c "$SCRIPT_DIR/guest-compat-extra.c" "$BIN_DIR/guest-compat-extra" 
     if [ -n "$RO_DIR" ]; then set -- "$@" --ro-dir "$RO_DIR"; fi
     if [ -n "$BIND_DIR" ]; then set -- "$@" --bind-dir "$BIND_DIR"; fi
     if ! "$BIN_DIR/guest-compat-extra" "$@" >"$LOG_DIR/compat-extra.log" 2>&1 ||
-        ! grep -q '^openat2-hardlink=' "$LOG_DIR/compat-extra.log"; then
+        ! grep -q '^openat2-hardlink=' "$LOG_DIR/compat-extra.log" ||
+        ! grep -Fxq 'agclio-compat-extra=complete' "$LOG_DIR/compat-extra.log"; then
         emit_check compat suite fail
+    else
+        if [ -n "$BIND_DIR" ] && ! grep -q '^openat2-project-hardlink=' "$LOG_DIR/compat-extra.log"; then
+            emit_check "compat" "openat2-project-hardlink" "fail"
+        fi
+        while IFS= read -r line; do
+            case "$line" in
+                agclio-compat-extra=complete) ;;
+                page-size=*)
+                    PAGE_SIZE_VAL=${line#*=}
+                    ;;
+                *=*)
+                    k=${line%%=*}
+                    v=${line#*=}
+                    emit_check "compat" "$k" "$(map_compat_status "$v")"
+                    ;;
+            esac
+        done <"$LOG_DIR/compat-extra.log"
     fi
-    if [ -n "$BIND_DIR" ] && ! grep -q '^openat2-project-hardlink=' "$LOG_DIR/compat-extra.log"; then
-        emit_check "compat" "openat2-project-hardlink" "fail"
-    fi
-    while IFS= read -r line; do
-        case "$line" in
-            page-size=*)
-                PAGE_SIZE_VAL=${line#*=}
-                ;;
-            *=*)
-                k=${line%%=*}
-                v=${line#*=}
-                emit_check "compat" "$k" "$(map_compat_status "$v")"
-                ;;
-        esac
-    done <"$LOG_DIR/compat-extra.log"
 else
     emit_check "compat" "openat2" "fail"
     emit_check "compat" "openat2-hardlink" "fail"

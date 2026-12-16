@@ -76,6 +76,15 @@ set -eu
 test "$3" = -o
 cat >"$4" <<'PROBE'
 #!/bin/sh
+if [ -n "${COMPAT_RESULT:-}" ]; then
+    if [ "$COMPAT_RESULT" != marker_only ]; then echo 'openat2-hardlink=available'; fi
+    case "$COMPAT_RESULT" in
+        early) exit 0 ;;
+        failed) echo 'agclio-compat-extra=complete'; exit 2 ;;
+        marker_only) echo 'agclio-compat-extra=complete'; exit 0 ;;
+        complete) echo 'sysv-sem=unsupported'; echo 'agclio-compat-extra=complete'; exit 0 ;;
+    esac
+fi
 case "$IPC_RESULT" in
     empty) exit 0 ;;
     short) echo 'named-temp-commit=available'; exit 0 ;;
@@ -100,6 +109,21 @@ chmod +x "$t/cc"
     grep -Fx 'agclio-suite:ipc.fcntl-record-lock=unsupported' "$t/checks" >/dev/null
 )
 rm "$t/guest-ipc-probe.c"
+: >"$t/guest-compat-extra.c"
+(
+    export PATH="$t:$PATH"
+    export COMPAT_RESULT
+    expected=1
+    for COMPAT_RESULT in early failed marker_only; do
+        run
+        grep -Fx 'agclio-suite:compat.suite=fail' "$t/checks" >/dev/null
+    done
+    expected=0
+    COMPAT_RESULT=complete
+    run
+    grep -Fx 'agclio-suite:compat.sysv-sem=unsupported' "$t/checks" >/dev/null
+)
+rm "$t/guest-compat-extra.c"
 # A partial runtime collector must not look like a successful run.
 printf '%s\n' 'exit 0' >"$t/guest-runtime-signals.sh"
 expected=1

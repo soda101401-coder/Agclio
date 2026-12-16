@@ -768,5 +768,6 @@ int main(int argc, char **argv) {
         perror("rmdir");
         return 1;
     }
+    puts("agclio-compat-extra=complete");
     return 0;
 }

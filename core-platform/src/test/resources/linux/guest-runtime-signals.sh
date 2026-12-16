@@ -3,6 +3,7 @@
 # (go, node, python3, rustc/cargo). Missing runtimes are reported as "missing".
 set -u
 
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
 TMPDIR_ROOT=$(mktemp -d /tmp/agclio-rt-sig.XXXXXX) || exit 1
 trap 'rm -rf "$TMPDIR_ROOT"' EXIT INT TERM
 
@@ -10,6 +11,24 @@ HAS_TIMEOUT=0
 if command -v timeout >/dev/null 2>&1; then
     HAS_TIMEOUT=1
 fi
+
+HAS_PIPE_TIMEOUT=0
+if [ "$HAS_TIMEOUT" -eq 1 ] && timeout -k 1 1 sh -c ':' 2>/dev/null; then
+    HAS_PIPE_TIMEOUT=1
+fi
+
+run_sigpipe_probe() {
+    pipe_dir=$1
+    shift
+    # Bound both pipeline stages directly; BusyBox timeout does not own
+    # the entire process group of a wrapper shell. POSIX sh reports only
+    # the reader status, so capture the producer result separately.
+    (timeout -k 1 10 "$@" 2>/dev/null; printf "%s\\n" "$?" >"$pipe_dir/writer-status") |
+        timeout -k 1 10 head -c 1 >"$pipe_dir/read-byte"
+    [ "$?" -eq 0 ] &&
+        [ "$(wc -c <"$pipe_dir/read-byte")" -eq 1 ] &&
+        [ "$(cat "$pipe_dir/writer-status" 2>/dev/null)" = 42 ]
+}
 
 run_bounded() {
     secs=$1
@@ -146,16 +165,16 @@ setTimeout(() => process.exit(3), 8000);
         report "node-sigterm" "fail"
     fi
 
-    # SIGPIPE / EPIPE handling when stdout pipe closes early
-    if run_bounded 10 sh -c '
-        node -e "
-            const chunk = \"x\".repeat(65536) + \"\\n\";
-            process.stdout.on(\"error\", (err) => {
-                process.exit(err && err.code === \"EPIPE\" ? 0 : 2);
-            });
-            for (let i = 0; i < 64; i++) process.stdout.write(chunk);
-        " 2>/dev/null | head -c 1 >/dev/null
-    '; then
+    # SIGPIPE / EPIPE handling when stdout pipe closes early.
+    if [ "$HAS_PIPE_TIMEOUT" -ne 1 ]; then
+        report "node-sigpipe" "missing"
+    elif run_sigpipe_probe "$node_dir" node -e '
+const chunk = "x".repeat(65536);
+process.stdout.on("error", (err) => {
+  process.exit(err && err.code === "EPIPE" ? 42 : 2);
+});
+for (let i = 0; i < 64; i++) process.stdout.write(chunk);
+'; then
         report "node-sigpipe" "pass"
     else
         report "node-sigpipe" "fail"
@@ -223,6 +242,16 @@ else
     report "python3-multiprocessing" "missing"
 fi
 
+# PTY Ctrl-C checks guest job control, not the Android input path.
+if ! command -v python3 >/dev/null 2>&1 || [ ! -f "$SCRIPT_DIR/guest-pty-interrupt.py" ] ||
+    ! command -v stty >/dev/null 2>&1; then
+    report "pty-foreground-sigint" "missing"
+elif run_bounded 10 python3 "$SCRIPT_DIR/guest-pty-interrupt.py"; then
+    report "pty-foreground-sigint" "pass"
+else
+    report "pty-foreground-sigint" "fail"
+fi
+
 # --- Rust (rustc / cargo): thread + SIGPIPE / SIGTERM ---
 if command -v rustc >/dev/null 2>&1; then
     rs_dir="$TMPDIR_ROOT/rust"
@@ -247,7 +276,7 @@ fn main() {
         for _ in 0..64 {
             if let Err(e) = out.write_all(&buf) {
                 if e.kind() == io::ErrorKind::BrokenPipe {
-                    std::process::exit(0);
+                    std::process::exit(42);
                 }
                 std::process::exit(3);
             }
@@ -265,7 +294,9 @@ fn main() {
 }
 EOF
     if run_bounded 10 rustc -O "$rs_dir/main.rs" -o "$rs_dir/probe" >/dev/null 2>&1; then
-        if run_bounded 10 sh -c "\"$rs_dir/probe\" thread-sigpipe 2>/dev/null | head -c 1 >/dev/null"; then
+        if [ "$HAS_PIPE_TIMEOUT" -ne 1 ]; then
+            report "rust-thread-sigpipe" "missing"
+        elif run_sigpipe_probe "$rs_dir" "$rs_dir/probe" thread-sigpipe; then
             report "rust-thread-sigpipe" "pass"
         else
             report "rust-thread-sigpipe" "fail"
