@@ -10,7 +10,7 @@ import org.junit.Test
 
 class AgyPromptExpansionTest {
     private val skill = SlashCommandItem("deploy", "/deploy", "", "skill", pluginName = "example")
-    @After fun clear() { CustomSlashCommands.commands.clear() }
+    @After fun clear() { listOf("mine", "deploy", "ship", "pluginonly").forEach(CustomSlashCommands::delete) }
 
     @Test fun customPromptExpandsOnAgyWithoutReplacingNativeArguments() {
         CustomSlashCommands.save(CustomSlashCommand("mine", expansion = "Inspect \$ARGUMENTS"))
