@@ -4,12 +4,14 @@ import android.app.Application
 import ai.antigem.data.agent.acp.AcpTeamAdapter
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustLocalBridge
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.localTeamEvents
 import ai.antigem.data.local.localTeamHosts
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +70,22 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val children = ConcurrentHashMap<String, Child>()
     private val providers = listOf<NativeTeamProvider>(AcpTeamAdapter(app))
 
-    private val orchestrator = TeamOrchestrator(this, this)
+    private val attemptJournal = TeamAttemptJournal(app.noBackupFilesDir)
+    val attemptReceiptChanges = attemptJournal.changes
+    private val orchestrator = TeamOrchestrator(this, this, journal = attemptJournal)
+    fun receiptScope(conversation: Conversation): String? {
+        if (AuthPreferences.isRemoteEndpoint() || conversation.readOnly || conversation.isCloud || conversation.paseo) return null
+        val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') } ?: return null
+        return teamReceiptScope(AgentPersistentStorage.activeProfile(app), RuntimeEnvironments.current(app).id,
+            workspace, conversation.id)
+    }
+
+    fun receiptBelongsTo(node: TeamSessionNode, scope: String?): Boolean =
+        scope != null && node.receiptScope == scope
+
+    suspend fun recoveredAttempts(scope: String): List<TeamAttemptReceipt> = withContext(Dispatchers.IO) {
+        attemptJournal.read(scope)
+    }
     val sessions = orchestrator.sessions
     val statusFeedReady = ready.map { it != null }
         .stateIn(jobScope, SharingStarted.Eagerly, ready.value != null)
@@ -82,6 +99,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private class Root(
         val enrollment: Enrollment,
         val binding: TeamRuntimeBinding,
+        val bindingEpoch: String,
         val deliver: suspend (String, TeamDeliveryMode) -> Boolean,
     )
 
@@ -120,7 +138,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             ?: JsonObject(emptyMap())
         val response = if (root != null && root.enrollment.host === host && root.binding.live() && sessionId != null) {
             try {
-                orchestrator.handleMcpToolCall(sessionId, event.optString("tool"), args)
+                orchestrator.handleMcpToolCall(sessionId, event.optString("tool"), args, root.bindingEpoch)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { TeamToolResult(false, "Native team operation failed.") }
         } else TeamToolResult(false, "Team session or runtime is unavailable.")
@@ -155,8 +173,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         deliver: suspend (String, TeamDeliveryMode) -> Boolean,
     ) = rootLifecycleMutex.withLock {
         check(binding.live() && ready.value === enrollment.host) { "Team runtime changed during native setup" }
-        check(roots.putIfAbsent(id, Root(enrollment, binding, deliver)) == null) { "Team root already registered" }
-        orchestrator.registerRootSession(id, kind, model, title)
+        val bindingEpoch = UUID.randomUUID().toString()
+        check(roots.putIfAbsent(id, Root(enrollment, binding, bindingEpoch, deliver)) == null) { "Team root already registered" }
+        orchestrator.registerRootSession(id, kind, model, title,
+            receiptScope = teamReceiptScope(binding.profile, binding.runtime.id, binding.workspace, id),
+            bindingEpoch = bindingEpoch)
         aliases[enrollment.actor] = id
     }
 
@@ -194,9 +215,12 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             }
         }
 
-    suspend fun cancelChild(rootId: String, childId: String): Boolean =
+    suspend fun cancelChild(rootId: String, childId: String): Boolean = withContext(Dispatchers.IO) {
+        val root = roots[rootId]?.takeIf { it.binding.live() } ?: return@withContext false
         orchestrator.handleMcpToolCall(rootId, "cancel_agent",
-            Json.parseToJsonElement(JSONObject().put("target_session_id", childId).toString()) as JsonObject).ok
+            Json.parseToJsonElement(JSONObject().put("target_session_id", childId).toString()) as JsonObject,
+            root.bindingEpoch).ok
+    }
 
     private fun rootFor(sessionId: String): Root? = roots[sessionId] ?: children[sessionId]?.let { roots[it.rootId] }
     private fun TeamRuntimeBinding.live(): Boolean = isLive() && !AuthPreferences.isRemoteEndpoint() &&
@@ -225,7 +249,8 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     }
 
     override suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession {
-        val parent = roots[request.rootSessionId]?.takeIf { it.binding.live() } ?: error("Team runtime unavailable")
+        val parent = roots[request.rootSessionId]?.takeIf { it.bindingEpoch == request.bindingEpoch && it.binding.live() }
+            ?: error("Team runtime unavailable")
         val adapter = providers.singleOrNull { request.profile.agentKind in it.kinds } ?: error("Native provider unavailable")
         val binding = parent.binding.let { pinned ->
             TeamRuntimeBinding(pinned.runtime, pinned.workspace, pinned.cwd, pinned.profile) {
@@ -235,18 +260,24 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val native = adapter.prepare(binding, request)
         check(binding.isLive()) { "Team runtime unavailable" }
         val child = Child(request.rootSessionId, native)
-        check(children.putIfAbsent(native.id, child) == null) { "Duplicate child session" }
         return TeamSpawnedSession(native.id, initialStatus = TeamSessionStatus.PENDING, start = {
             jobScope.launch {
+                val started = rootLifecycleMutex.withLock {
+                    binding.isLive() && children.putIfAbsent(native.id, child) == null
+                }
+                if (!started) {
+                    orchestrator.markChildNotStarted(native.id, request.attemptId)
+                    return@launch
+                }
                 try {
                     val finished = try {
-                        native.run(request.prompt) { orchestrator.markChildPhase(native.id, it) }
+                        native.run(request.prompt) { orchestrator.markChildPhase(native.id, it, request.attemptId) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         NativeTeamOutcome(TeamSessionStatus.FAILED)
                     }
-                    orchestrator.onChildTurnFinished(native.id, finished.status, finished.summary)
+                    orchestrator.onChildTurnFinished(native.id, finished.status, finished.summary, request.attemptId)
                 } finally {
                     children.remove(native.id, child)
                 }
@@ -260,6 +291,14 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             ?: children[sessionId]?.native?.message(message, mode) ?: false
     }
 
+    override suspend fun deliverResult(sessionId: String, message: String, bindingEpoch: String?): Boolean =
+        rootLifecycleMutex.withLock {
+            val root = rootFor(sessionId)?.takeIf { it.bindingEpoch == bindingEpoch && it.binding.live() }
+                ?: return@withLock false
+            if (roots[sessionId] === root) root.deliver(message, TeamDeliveryMode.QUEUE)
+            else children[sessionId]?.native?.message(message, TeamDeliveryMode.QUEUE) ?: false
+        }
+
     override suspend fun cancelSession(sessionId: String, reason: String?): Boolean =
         children[sessionId]?.native?.cancel() ?: false
 
@@ -270,3 +309,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
     }
 }
+
+internal fun teamWorkspace(conversation: Conversation): String? =
+    conversation.workingDirectory?.takeIf { it.isNotBlank() }
+        ?: conversation.workspaceUri.removePrefix("file://").takeIf { it.isNotBlank() }

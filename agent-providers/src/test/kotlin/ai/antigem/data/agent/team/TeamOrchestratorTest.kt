@@ -11,8 +11,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 
 class TeamOrchestratorTest {
+    @get:Rule val temp = TemporaryFolder()
     private class FakeDirectory(
         private val profiles: List<TeamMemberProfile>,
     ) : TeamProfileDirectory {
@@ -60,6 +63,40 @@ class TeamOrchestratorTest {
             cancelled.add(CancelledCall(sessionId, reason))
             return true
         }
+    }
+
+    @Test fun journalRecordsOnlyMatchingAttemptAndDoesNotRestoreRunningAuthority() = runBlocking {
+        val root = "parent"
+        val scope = teamReceiptScope("profile", "runtime", "/work", root)
+        val dir = temp.newFolder()
+        val journal = TeamAttemptJournal(dir)
+        val driver = FakeDriver()
+        val team = TeamOrchestrator(FakeDirectory(defaultProfiles), driver, journal = journal)
+        team.registerRootSession(root, AgentKind.CODEX, "parent-model", receiptScope = scope, bindingEpoch = "owner")
+        val args = buildJsonObject {
+            put("profile_id", "codex-worker")
+            put("prompt", "private prompt")
+        }
+        assertTrue(team.handleMcpToolCall(root, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, args).ok)
+        val attempt = journal.read(scope).single()
+        val childId = checkNotNull(attempt.sessionId)
+        team.onChildTurnFinished(childId, TeamSessionStatus.COMPLETED, "stale", attemptId = "old")
+        assertEquals(0, driver.delivered.size)
+        assertTrue(team.handleMcpToolCall(root, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, args).ok)
+        assertEquals(1, driver.spawnRequests.size)
+
+        team.onChildTurnFinished(childId, TeamSessionStatus.COMPLETED, "private result", attempt.attemptId)
+        team.onChildTurnFinished(childId, TeamSessionStatus.COMPLETED, "duplicate", attempt.attemptId)
+        assertEquals(1, driver.delivered.size)
+        val reopened = TeamAttemptJournal(dir)
+        assertEquals(TeamResultDelivery.QUEUED, reopened.read(scope).single().delivery)
+        assertFalse(dir.resolve("team-attempts.json").readText().contains("private"))
+        val restartedDriver = FakeDriver()
+        val restarted = TeamOrchestrator(FakeDirectory(defaultProfiles), restartedDriver, journal = reopened)
+        assertTrue(restarted.subtreeForRoot(root).isEmpty())
+        restarted.onChildTurnFinished(childId, TeamSessionStatus.COMPLETED, "replay", attempt.attemptId)
+        assertEquals(0, restartedDriver.delivered.size)
+        assertEquals(0, restartedDriver.spawnRequests.size)
     }
 
     private val defaultProfiles = listOf(

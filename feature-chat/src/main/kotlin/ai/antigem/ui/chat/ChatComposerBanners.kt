@@ -78,7 +78,7 @@ internal fun ChatComposerAgentBanners(
 
     if (!isReadOnlyChat && currentConv != null && currentConv.agent == AgentKind.CODEX &&
         !currentConv.paseo && !currentConv.isCloud && currentConv.acpProvider == null) {
-        ChatLocalTeamStatus(viewModel, currentConv.id, callbacks.showToast)
+        ChatLocalTeamStatus(viewModel, currentConv, callbacks.showToast)
     }
 
     if (isOpenCodeChat && !isReadOnlyChat) {

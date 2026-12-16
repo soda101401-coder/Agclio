@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.team
 
 import ai.antigem.domain.model.AgentKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,6 +69,9 @@ data class TeamSessionNode(
     val updatedAtMs: Long,
     val unconfirmedReceipt: TeamStatusReceipt? = null,
     val endReceiptAfterClose: TeamStatusReceipt? = null,
+    val attempt: TeamAttemptReceipt? = null,
+    internal val receiptScope: String? = null,
+    internal val bindingEpoch: String? = null,
 )
 
 data class TeamGuardrails(
@@ -93,7 +97,12 @@ data class TeamChildSpawnRequest(
     val prompt: String,
     val worktreePath: String? = null,
     val readOnly: Boolean = false,
+    val attemptId: String? = null,
+    internal val bindingEpoch: String? = null,
 )
+
+/** A provider's preflight refused before it could create or start a child. */
+internal class TeamDispatchRefused(message: String) : IllegalStateException(message)
 
 data class TeamSpawnedSession(
     val sessionId: String,
@@ -111,6 +120,8 @@ interface TeamSessionDriver {
     suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession
     suspend fun deliverMessage(sessionId: String, message: String, mode: TeamDeliveryMode): Boolean
     suspend fun cancelSession(sessionId: String, reason: String?): Boolean
+    suspend fun deliverResult(sessionId: String, message: String, bindingEpoch: String?): Boolean =
+        deliverMessage(sessionId, message, TeamDeliveryMode.QUEUE)
 }
 
 /**
@@ -118,16 +129,18 @@ interface TeamSessionDriver {
  * Coordinates hierarchical agent delegation, guardrails, ownership checks,
  * cascade cancellation, and parent wake-up on child turn completion.
  */
-class TeamOrchestrator(
+internal class TeamOrchestrator(
     private val directory: TeamProfileDirectory,
     private val driver: TeamSessionDriver,
     private val guardrails: TeamGuardrails = TeamGuardrails(),
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val journal: TeamAttemptJournal? = null,
 ) {
     private val registryMutex = Mutex()
     private val sessionLanes = ConcurrentHashMap<String, Mutex>()
     private val nodes = LinkedHashMap<String, TeamSessionNode>()
     private val requestedChildren = HashMap<DelegationKey, String>()
+    private val unconfirmedDispatches = HashSet<DelegationKey>()
 
     private data class DelegationKey(val caller: String, val profile: String, val prompt: String, val path: String?, val readOnly: Boolean, val idempotencyKey: String?)
     private val _sessions = MutableStateFlow<List<TeamSessionNode>>(emptyList())
@@ -138,6 +151,8 @@ class TeamOrchestrator(
         agentKind: AgentKind,
         modelId: String,
         title: String = "Main",
+        receiptScope: String? = null,
+        bindingEpoch: String? = null,
     ): TeamSessionNode {
         require(sessionId.isNotBlank()) { "sessionId must not be blank" }
         return registryMutex.withLock {
@@ -158,6 +173,8 @@ class TeamOrchestrator(
                 turnCount = 0,
                 createdAtMs = now,
                 updatedAtMs = now,
+                receiptScope = receiptScope,
+                bindingEpoch = bindingEpoch,
             )
             nodes[sessionId] = node
             publishSnapshotLocked()
@@ -165,9 +182,10 @@ class TeamOrchestrator(
         }
     }
 
-    suspend fun markChildPhase(id: String, phase: TeamSessionStatus) {
+    suspend fun markChildPhase(id: String, phase: TeamSessionStatus, attemptId: String? = null) {
         registryMutex.withLock {
             val current = nodes[id] ?: return@withLock
+            if (attemptId != null && current.attempt?.attemptId != attemptId) return@withLock
             if (current.parentSessionId == null || current.status.isTerminal || phase.isTerminal) return@withLock
             val retiredReceipt = current.unconfirmedReceipt
             val phaseChanged = current.status != TeamSessionStatus.CANCEL_REQUESTED && current.status != phase
@@ -179,7 +197,19 @@ class TeamOrchestrator(
                 updatedAtMs = if (phaseChanged) observedAt else current.updatedAtMs,
                 // A confirmed phase from this child can refresh the last known receipt, not its retired ownership.
                 unconfirmedReceipt = retiredReceipt?.let { TeamStatusReceipt(phase, observedAt) },
-            )
+            ).observeReceipt(phase, observedAt)
+            publishSnapshotLocked()
+        }
+    }
+
+    suspend fun markChildNotStarted(id: String, attemptId: String?) {
+        registryMutex.withLock {
+            val current = nodes[id]?.takeIf { it.parentSessionId != null && it.attempt?.attemptId == attemptId }
+                ?: return@withLock
+            if (current.status.isTerminal && current.unconfirmedReceipt == null) return@withLock
+            val time = clockMs()
+            nodes[id] = current.copy(status = TeamSessionStatus.FAILED, updatedAtMs = time, unconfirmedReceipt = null)
+                .observeReceipt(TeamSessionStatus.FAILED, time)
             publishSnapshotLocked()
         }
     }
@@ -202,6 +232,7 @@ class TeamOrchestrator(
                 }
             }
             requestedChildren.keys.removeIf { nodes[it.caller]?.rootSessionId == id }
+            unconfirmedDispatches.removeIf { nodes[it.caller]?.rootSessionId == id }
             publishSnapshotLocked()
         }
     }
@@ -210,9 +241,12 @@ class TeamOrchestrator(
         callerSessionId: String,
         toolName: String,
         arguments: JsonObject,
+        expectedBindingEpoch: String? = null,
     ): TeamToolResult {
-        val caller = registryMutex.withLock { nodes[callerSessionId] }
-            ?: return TeamToolResult(ok = false, text = "Unknown caller session: $callerSessionId")
+        val caller = registryMutex.withLock {
+            nodes[callerSessionId]?.takeIf { expectedBindingEpoch == null || it.bindingEpoch == expectedBindingEpoch }
+        } ?: return TeamToolResult(ok = false, text = "Unknown caller session or binding")
+
         return when (toolName) {
             TOOL_LIST_PROFILES -> handleListProfiles(caller, arguments)
             TOOL_CREATE_CHILD_AGENT -> handleCreateChildAgent(caller, arguments)
@@ -227,18 +261,22 @@ class TeamOrchestrator(
         sessionId: String,
         status: TeamSessionStatus,
         rawSummary: String,
+        attemptId: String? = null,
     ) {
         val clipped = clipSummary(rawSummary)
         val wakeTarget: Pair<String, TeamSessionNode>? = laneFor(sessionId).withLock {
             registryMutex.withLock {
                 val existing = nodes[sessionId] ?: return@withLock null
+                if (attemptId != null && existing.attempt?.attemptId != attemptId) return@withLock null
                 if (existing.parentSessionId == null || !status.isTerminal) return@withLock null
                 if (existing.status.isTerminal) {
                     // A late explicit end updates the row only. It never wakes a retired parent.
                     if (existing.unconfirmedReceipt != null && existing.endReceiptAfterClose == null &&
                         status != TeamSessionStatus.FAILED
                     ) {
-                        nodes[sessionId] = existing.copy(endReceiptAfterClose = TeamStatusReceipt(status, clockMs()))
+                        val now = clockMs()
+                        nodes[sessionId] = existing.copy(endReceiptAfterClose = TeamStatusReceipt(status, now))
+                            .observeReceipt(status, now)
                         publishSnapshotLocked()
                     }
                     return@withLock null
@@ -249,25 +287,28 @@ class TeamOrchestrator(
                     updatedAtMs = clockMs(),
                     unconfirmedReceipt = existing.unconfirmedReceipt.takeIf { status == TeamSessionStatus.FAILED },
                 )
-                nodes[sessionId] = updated
+                val recorded = if (existing.unconfirmedReceipt != null && status == TeamSessionStatus.FAILED) updated
+                    else updated.observeReceipt(status, updated.updatedAtMs, TeamResultDelivery.UNCONFIRMED)
+                nodes[sessionId] = recorded
                 publishSnapshotLocked()
                 // A later binding may reuse the same parent chat ID but does not own the old attempt.
                 if (existing.unconfirmedReceipt != null) return@withLock null
                 val parentId = updated.parentSessionId ?: return@withLock null
                 val parent = nodes[parentId] ?: return@withLock null
-                if (parent.status.isTerminal) null else (parentId to updated)
+                if (parent.status.isTerminal || parent.bindingEpoch != existing.bindingEpoch) null else (parentId to recorded)
             }
         }
         if (wakeTarget != null) {
             val (parentId, child) = wakeTarget
             laneFor(parentId).withLock {
                 val parentStillActive = registryMutex.withLock {
-                    nodes[parentId]?.status?.isTerminal == false
+                    nodes[parentId]?.let { !it.status.isTerminal && it.bindingEpoch == child.bindingEpoch } == true
                 }
                 if (parentStillActive) {
                     val wakeMessage = buildString {
                         append("[Team Child Update] session=")
                         append(child.sessionId)
+                        child.attempt?.let { append(" attempt=").append(it.attemptId) }
                         append(" title=")
                         append(child.title)
                         append(" status=")
@@ -277,7 +318,16 @@ class TeamOrchestrator(
                             append(child.lastSummary)
                         }
                     }
-                    driver.deliverMessage(parentId, wakeMessage, TeamDeliveryMode.QUEUE)
+                    if (driver.deliverResult(parentId, wakeMessage, child.bindingEpoch)) {
+                        registryMutex.withLock {
+                            val current = nodes[child.sessionId]
+                            if (current != null && current.attempt?.attemptId == child.attempt?.attemptId) {
+                                nodes[child.sessionId] = current.observeReceipt(current.status, current.updatedAtMs,
+                                    TeamResultDelivery.QUEUED)
+                                publishSnapshotLocked()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -332,11 +382,14 @@ class TeamOrchestrator(
             val key = DelegationKey(callerSnapshot.sessionId, profileId, rawPrompt, worktreePath, readOnly, arguments.stringArg("idempotency_key"))
             val prior = registryMutex.withLock { requestedChildren[key]?.let(nodes::get) }
             if (prior != null) return@withLock TeamToolResult(true, "Already delegated to ${prior.sessionId}.", prior.toJson())
+            if (registryMutex.withLock { key in unconfirmedDispatches }) {
+                return@withLock TeamToolResult(false, "Previous dispatch could not be confirmed. Inspect the parent chat; do not resend.")
+            }
             val validationError = registryMutex.withLock {
                 val caller = nodes[callerSnapshot.sessionId]
                     ?: return@withLock "Unknown caller session: ${callerSnapshot.sessionId}"
-                if (caller.status.isTerminal) {
-                    return@withLock "Caller session ${caller.sessionId} is already ${caller.status.name}"
+                if (caller.status.isTerminal || caller.bindingEpoch != callerSnapshot.bindingEpoch) {
+                    return@withLock "Caller session no longer owns its original team binding"
                 }
                 if (caller.depth >= guardrails.maxDepth) {
                     return@withLock "Max delegation depth (${guardrails.maxDepth}) reached"
@@ -371,8 +424,14 @@ class TeamOrchestrator(
             val basePrompt = rolePrefix + rawPrompt
             val finalPrompt = if (readOnly) basePrompt + READ_ONLY_PROMPT_SUFFIX else basePrompt
             val title = requestedTitle.ifBlank { profile.displayName }
-            val spawned = driver.spawnChild(
-                TeamChildSpawnRequest(
+            val intent = TeamAttemptReceipt.begin(profile.agentKind, clockMs())
+            val scope = callerSnapshot.receiptScope
+            if (journal != null && (scope == null || !journal.save(scope, intent))) {
+                return@withLock TeamToolResult(false, "Team dispatch was not started because its receipt could not be saved.")
+            }
+            registryMutex.withLock { unconfirmedDispatches += key }
+            val spawned = try {
+                driver.spawnChild(TeamChildSpawnRequest(
                     parentSessionId = callerSnapshot.sessionId,
                     rootSessionId = callerSnapshot.rootSessionId,
                     depth = callerSnapshot.depth + 1,
@@ -381,13 +440,26 @@ class TeamOrchestrator(
                     prompt = finalPrompt,
                     worktreePath = worktreePath,
                     readOnly = readOnly,
-                ),
-            )
+                    attemptId = intent.attemptId,
+                    bindingEpoch = callerSnapshot.bindingEpoch,
+                ))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: TeamDispatchRefused) {
+                scope?.let { journal?.save(it, intent.copy(status = TeamSessionStatus.REJECTED, observedAtMs = clockMs())) }
+                registryMutex.withLock { unconfirmedDispatches -= key }
+                return@withLock TeamToolResult(false, e.message.orEmpty())
+            } catch (_: Exception) {
+                return@withLock TeamToolResult(false, "Team dispatch could not be confirmed. Inspect the parent chat.")
+            }
             if (spawned.sessionId.isBlank()) {
                 return@withLock TeamToolResult(ok = false, text = "Driver returned blank child sessionId")
             }
 
             val createdNode = registryMutex.withLock {
+                val stillOwned = nodes[callerSnapshot.sessionId]
+                if (stillOwned == null || stillOwned.status.isTerminal ||
+                    stillOwned.bindingEpoch != callerSnapshot.bindingEpoch) return@withLock null
                 val now = clockMs()
                 val node = TeamSessionNode(
                     sessionId = spawned.sessionId,
@@ -405,13 +477,17 @@ class TeamOrchestrator(
                     turnCount = 1,
                     createdAtMs = now,
                     updatedAtMs = now,
-                )
+                    attempt = intent.copy(sessionId = spawned.sessionId),
+                    receiptScope = scope,
+                    bindingEpoch = callerSnapshot.bindingEpoch,
+                ).observeReceipt(spawned.initialStatus, now)
                 check(node.sessionId !in nodes) { "Duplicate child session identity" }
                 nodes[node.sessionId] = node
                 requestedChildren[key] = node.sessionId
+                unconfirmedDispatches -= key
                 publishSnapshotLocked()
                 node
-            }
+            } ?: return@withLock TeamToolResult(false, "Caller left before its child could start.")
             spawned.start?.invoke()
 
             TeamToolResult(
@@ -439,7 +515,9 @@ class TeamOrchestrator(
             val checkError = registryMutex.withLock {
                 val target = nodes[targetId]
                     ?: return@withLock "Target session not found: $targetId"
-                if (!isStrictDescendantLocked(caller.sessionId, targetId)) {
+                if (nodes[caller.sessionId]?.bindingEpoch != caller.bindingEpoch ||
+                nodes[targetId]?.bindingEpoch != caller.bindingEpoch ||
+                !isStrictDescendantLocked(caller.sessionId, targetId)) {
                     return@withLock "Access denied: session $targetId is not a descendant of ${caller.sessionId}"
                 }
                 if (target.status.isTerminal) {
@@ -487,7 +565,7 @@ class TeamOrchestrator(
             if (targetId != null) {
                 val target = nodes[targetId]
                     ?: return@withLock TeamToolResult(ok = false, text = "Target session not found: $targetId")
-                if (target.rootSessionId != caller.rootSessionId) {
+                if (target.rootSessionId != caller.rootSessionId || target.bindingEpoch != caller.bindingEpoch) {
                     return@withLock TeamToolResult(
                         ok = false,
                         text = "Access denied: session $targetId is outside caller's team tree",
@@ -503,7 +581,7 @@ class TeamOrchestrator(
                 TeamToolResult(ok = true, text = text, structured = target.toJson())
             } else {
                 val tree = nodes.values
-                    .filter { it.rootSessionId == caller.rootSessionId }
+                    .filter { it.rootSessionId == caller.rootSessionId && it.bindingEpoch == caller.bindingEpoch }
                     .sortedBy { it.createdAtMs }
                 val structured = buildJsonObject {
                     put("root_session_id", caller.rootSessionId)
@@ -529,7 +607,9 @@ class TeamOrchestrator(
             if (targetId !in nodes) {
                 return TeamToolResult(ok = false, text = "Target session not found: $targetId")
             }
-            if (!isStrictDescendantLocked(caller.sessionId, targetId)) {
+            if (nodes[caller.sessionId]?.bindingEpoch != caller.bindingEpoch ||
+                nodes[targetId]?.bindingEpoch != caller.bindingEpoch ||
+                !isStrictDescendantLocked(caller.sessionId, targetId)) {
                 return TeamToolResult(
                     ok = false,
                     text = "Access denied: session $targetId is not a descendant of ${caller.sessionId}",
@@ -555,7 +635,7 @@ class TeamOrchestrator(
                         status = TeamSessionStatus.CANCEL_REQUESTED,
                         lastSummary = summary,
                         updatedAtMs = clockMs(),
-                    )
+                    ).observeReceipt(TeamSessionStatus.CANCEL_REQUESTED, clockMs())
                     publishSnapshotLocked()
                 }
                 cancelledIds.add(id)
@@ -572,6 +652,17 @@ class TeamOrchestrator(
             "Cancellation requested for ${cancelledIds.size} session(s)."
         }
         return TeamToolResult(ok = cancelledIds.isNotEmpty(), text = text, structured = structured)
+    }
+
+    private fun TeamSessionNode.observeReceipt(
+        phase: TeamSessionStatus,
+        time: Long,
+        delivery: TeamResultDelivery? = null,
+    ): TeamSessionNode {
+        val evidence = attempt?.copy(status = phase, observedAtMs = time, delivery = delivery ?: attempt.delivery)
+            ?: return this
+        receiptScope?.let { journal?.save(it, evidence) } // If saving fails, recovery retains the last durable fact.
+        return copy(attempt = evidence)
     }
 
     private fun laneFor(sessionId: String): Mutex =
@@ -647,6 +738,11 @@ class TeamOrchestrator(
         put("session_id", sessionId)
         if (parentSessionId != null) put("parent_session_id", parentSessionId)
         put("root_session_id", rootSessionId)
+        attempt?.let {
+            put("task_id", it.taskId)
+            put("attempt_id", it.attemptId)
+            put("result_delivery", it.delivery.name)
+        }
         put("depth", depth)
         put("profile_id", profileId)
         put("agent_kind", agentKind.name)

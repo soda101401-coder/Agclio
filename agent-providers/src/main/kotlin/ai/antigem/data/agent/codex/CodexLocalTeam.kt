@@ -7,6 +7,8 @@ import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamRuntimeBinding
+import ai.antigem.data.agent.team.TeamSessionNode
+import ai.antigem.data.agent.team.teamWorkspace
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.domain.model.AgentKind
@@ -30,6 +32,10 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
     private val selections = MutableStateFlow(emptySet<String>())
     val selected = selections.asStateFlow()
     val sessions get() = runtime.sessions
+    val attemptReceiptChanges get() = runtime.attemptReceiptChanges
+    fun receiptScope(conversation: Conversation) = runtime.receiptScope(conversation)
+    fun receiptBelongsTo(node: TeamSessionNode, scope: String?) = runtime.receiptBelongsTo(node, scope)
+    suspend fun recoveredAttempts(scope: String) = runtime.recoveredAttempts(scope)
     val statusFeedReady get() = runtime.statusFeedReady
     private val unresolvedWake = MutableStateFlow(emptySet<String>())
     val unconfirmedWakeRoots = unresolvedWake.asStateFlow()
@@ -67,9 +73,9 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
         return runCatching {
             val app = codex.application
             val pinned = checkNotNull(binding) { app.getString(R.string.chat_local_team_unavailable) }
-            val workspace = conversation.workingDirectory?.takeIf { it.isNotBlank() }
-                ?: conversation.workspaceUri.removePrefix("file://")
-            check(workspace.startsWith("/")) { app.getString(R.string.chat_local_team_workspace) }
+            val workspace = checkNotNull(teamWorkspace(conversation)?.takeIf { it.startsWith('/') }) {
+                app.getString(R.string.chat_local_team_workspace)
+            }
             val cwd = params.str("cwd") ?: error(app.getString(R.string.chat_local_team_workspace))
             val bound = TeamRuntimeBinding(pinned.runtime, workspace, cwd, AgentPersistentStorage.activeProfile(app)) {
                 RustCodexRuntime.isActiveBinding(app, pinned)
