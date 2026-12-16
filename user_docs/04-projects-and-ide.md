@@ -189,6 +189,8 @@ Tapping any changed file in Git source control opens the Unified Diff Viewer:
 
 ---
 
+To review changes, choose **Select lines**, tap one line or two endpoints within the same hunk, then add a note. The editable **Review draft** keeps each note’s old/new line range and diff revision. A diff opened from chat returns the draft only to the originating conversation's input when you reopen it. For other diffs, copy the draft and paste it into the conversation you choose. Nothing is sent automatically. **Mark reviewed** applies only to the current diff contents; changed contents need a new review.
+
 ## 🛠️ Troubleshooting IDE Issues
 
 ### ❌ Symptom: The editor says "File not found" or will not open.

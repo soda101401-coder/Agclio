@@ -1,0 +1,14 @@
+<resources>
+    <string name="diff_review_pick">Select lines</string>
+    <string name="diff_review_pick_hint">Tap a line, or tap another line in the same change to select a range.</string>
+    <string name="diff_review_note">Add note</string>
+    <string name="diff_review_add">Add to draft</string>
+    <string name="diff_review_draft">Review draft</string>
+    <string name="diff_review_target_hint">Adds to the originating conversation’s editable draft. Nothing is sent.</string>
+    <string name="diff_review_copy_hint">This diff has no known originating conversation. Copy the draft to paste it yourself.</string>
+    <string name="diff_review_copy">Copy draft</string>
+    <string name="diff_review_queue">Keep for original chat</string>
+    <string name="diff_review_reviewed">Reviewed</string>
+    <string name="diff_review_changed">Changed · mark reviewed</string>
+    <string name="diff_review_mark">Mark reviewed</string>
+</resources>

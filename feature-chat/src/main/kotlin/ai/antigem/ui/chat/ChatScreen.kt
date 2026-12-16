@@ -228,6 +228,7 @@ fun ChatScreen(
     }
 
     val draftState = rememberChatDraftState(viewModel, currentConv?.id)
+    ReceiveDiffReviewDraft(viewModel, currentConv?.id, isReadOnlyChat, draftState)
     val attachmentActions = rememberChatAttachmentActions(viewModel)
     val effectiveSlashCommands = rememberChatSlashCommands(
         mode, currentConv, backendControls, listedConversationId, agyHubUrl,

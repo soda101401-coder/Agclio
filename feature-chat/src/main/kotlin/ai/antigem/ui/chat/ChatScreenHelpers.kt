@@ -589,7 +589,9 @@ internal fun rememberChatLinkHandlers(
                             resolveFileReference(parseChatSourceReference(entry.path))
                         }.getOrNull()?.takeIf { it.isNotBlank() } ?: entry.path
                         IdeDaemonManager.openDiffTab(resolvedPath, entry.diffPreview, isStaged = false,
-                            agentEventId = "${currentConv?.id.orEmpty()}:$eventId")
+                            agentEventId = "${currentConv?.id.orEmpty()}:$eventId",
+                            diffReviewOrigin = currentConv?.id?.takeIf { it.isNotBlank() },
+                            diffReviewWorkspace = linkWorkspace?.takeIf { it.isNotBlank() })
                         latestOnNavigateToIde()
                     }
                 }

@@ -537,7 +537,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                                         )
                                                         val path = if (fileChange.path.startsWith("/")) fileChange.path
                                                             else "${resolvedProjectPath.trimEnd('/')}/${fileChange.path}"
-                                                        IdeDaemonManager.openDiffTab(path, diff, false, commit.hash)
+                                                        IdeDaemonManager.openDiffTab(path, diff, false, commit.hash, diffReviewWorkspace = resolvedProjectPath)
                                                         onDismiss()
                                                     } else {
                                                         error = context.getString(R.string.ide_git_commit_diff_failed)

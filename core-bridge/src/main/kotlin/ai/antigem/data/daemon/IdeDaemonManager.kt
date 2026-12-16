@@ -45,7 +45,10 @@ data class OpenTab(
     val isExternal: Boolean = false,
     val agentEventId: String? = null,
     val homeMarker: String? = null,
-    val editorScope: String? = null
+    val editorScope: String? = null,
+    val diffReviewOrigin: String? = null,
+    val diffReviewWorkspace: String? = null,
+    val diffReviewConnection: String? = null
 )
 
 enum class TabDiskUpdateResult {
@@ -383,13 +386,19 @@ object IdeDaemonManager {
     }
 
 
-    fun openDiffTab(filePath: String, diffContent: String, isStaged: Boolean, commitHash: String? = null, agentEventId: String? = null) {
-        val diffPath = if (agentEventId != null) "diff:agent:$agentEventId:$filePath" else if (commitHash != null) "diff:commit:${commitHash.take(7)}:$filePath" else "diff:${if (isStaged) "staged:" else ""}$filePath"
+    fun openDiffTab(
+        filePath: String, diffContent: String, isStaged: Boolean, commitHash: String? = null,
+        agentEventId: String? = null, diffReviewOrigin: String? = null, diffReviewWorkspace: String? = null
+    ) {
+        val connection = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
+        val unscopedPath = if (agentEventId != null) "diff:agent:$agentEventId:$filePath" else if (commitHash != null) "diff:commit:${commitHash.take(7)}:$filePath" else "diff:${if (isStaged) "staged:" else ""}$filePath"
+        val tabScope = diffReviewWorkspace?.let { workspace -> "${connection.length}:$connection$workspace" }
+        val diffPath = tabScope?.let { "$unscopedPath:${it.length}:$it" } ?: unscopedPath
         val tabName = if (agentEventId != null) "Diff: ${java.io.File(filePath).name} (Agent)" else if (commitHash != null) "Diff: ${java.io.File(filePath).name} (${commitHash.take(7)})" else "Diff: ${java.io.File(filePath).name}${if (isStaged) " (Staged)" else ""}"
         val existing = _openTabs.value.find { it.path == diffPath }
         if (existing != null) {
             _openTabs.value = _openTabs.value.map {
-                if (it.path == diffPath) it.copy(content = diffContent, originalContent = diffContent) else it
+                if (it.path == diffPath) it.copy(content = diffContent, originalContent = diffContent, diffReviewOrigin = diffReviewOrigin) else it
             }
             _activeTabPath.value = diffPath
         } else {
@@ -403,7 +412,10 @@ object IdeDaemonManager {
                 diffFile = filePath,
                 isStagedDiff = isStaged,
                 commitHash = commitHash,
-                agentEventId = agentEventId
+                agentEventId = agentEventId,
+                diffReviewOrigin = diffReviewOrigin,
+                diffReviewWorkspace = diffReviewWorkspace,
+                diffReviewConnection = connection
             )
             _openTabs.value = _openTabs.value + newTab
             _activeTabPath.value = diffPath

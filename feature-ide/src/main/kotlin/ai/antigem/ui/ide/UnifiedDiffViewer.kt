@@ -18,6 +18,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -54,7 +55,7 @@ data class ParsedDiffLine(
 )
 
 @Composable
-fun UnifiedDiffViewer(
+internal fun UnifiedDiffViewer(
     filePath: String,
     rawDiff: String,
     isStaged: Boolean,
@@ -65,13 +66,16 @@ fun UnifiedDiffViewer(
     modifier: Modifier = Modifier,
     isAgentDiff: Boolean = false,
     onNextFile: (() -> Unit)? = null,
-    nextFileLabel: String? = null
+    nextFileLabel: String? = null,
+    reviewScope: DiffReviewTarget? = null
 ) {
     val fileName = remember(filePath) { File(filePath).name }
 
     val parsedLines = remember(rawDiff) {
         parseUnifiedDiff(rawDiff)
     }
+
+    val review = reviewScope?.let { rememberDiffReviewControls(it, filePath, rawDiff, parsedLines) }
 
     val additionsCount = remember(parsedLines) {
         parsedLines.count { it.type == DiffLineType.Addition }
@@ -210,6 +214,7 @@ fun UnifiedDiffViewer(
                     )
                 }
             }
+            if (parsedLines.any { it.oldLineNum != null || it.newLineNum != null }) review?.toolbar?.invoke()
             DsHairlineDivider()
         }
 
@@ -262,8 +267,13 @@ fun UnifiedDiffViewer(
                                 .widthIn(min = minRowWidth),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            itemsIndexed(parsedLines) { _, line ->
-                                DiffLineRow(line, minRowWidth)
+                            itemsIndexed(parsedLines) { index, line ->
+                                DiffLineRow(
+                                    line, minRowWidth,
+                                    onSelect = review?.takeIf { it.selecting && (line.oldLineNum != null || line.newLineNum != null) }
+                                        ?.let { { it.select(index) } },
+                                    selected = review?.selected?.invoke(index) == true
+                                )
                             }
                         }
                     }
@@ -274,7 +284,7 @@ fun UnifiedDiffViewer(
 }
 
 @Composable
-private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp) {
+private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp, onSelect: (() -> Unit)?, selected: Boolean) {
     val (bgColor, textColor, gutterSign) = when (line.type) {
         DiffLineType.Addition -> Triple(ai.antigem.theme.AppColors.editorAddedBg, ai.antigem.theme.AppColors.editorAddedText, "+")
         DiffLineType.Deletion -> Triple(ai.antigem.theme.AppColors.editorRemovedBg, ai.antigem.theme.AppColors.editorRemovedText, "-")
@@ -286,7 +296,8 @@ private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp) {
     Row(
         modifier = Modifier
             .widthIn(min = minWidth)
-            .background(bgColor)
+            .background(if (selected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else bgColor)
+            .then(if (onSelect == null) Modifier else Modifier.clickable(onClick = onSelect))
             .padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -336,38 +347,39 @@ private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp) {
     }
 }
 
-private fun parseUnifiedDiff(diffText: String): List<ParsedDiffLine> {
+internal fun parseUnifiedDiff(diffText: String): List<ParsedDiffLine> {
     if (diffText.isBlank()) return emptyList()
 
     val result = mutableListOf<ParsedDiffLine>()
     val lines = diffText.split("\n")
 
+    var insideHunk = false
     var oldLineTracker = 0
     var newLineTracker = 0
 
     val hunkRegex = Regex("""^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@(.*)""")
 
-    for (raw in lines) {
+    for (raw in lines.dropLastWhile { it.isEmpty() }) {
         // Ignore git special escape markers like "\ No newline at end of file"
         if (raw.startsWith("\\")) {
             continue
         }
 
-        if (raw.startsWith("diff --git") || raw.startsWith("index ") ||
-            raw.startsWith("---") || raw.startsWith("+++") ||
-            raw.startsWith("new file mode") || raw.startsWith("deleted file mode")) {
-            result.add(ParsedDiffLine(type = DiffLineType.Meta, text = raw))
-            continue
-        }
+        if (raw.startsWith("diff --git ")) insideHunk = false
 
         val hunkMatch = hunkRegex.find(raw)
         if (hunkMatch != null) {
+            insideHunk = true
             oldLineTracker = hunkMatch.groupValues[1].toIntOrNull() ?: 1
             newLineTracker = hunkMatch.groupValues[2].toIntOrNull() ?: 1
             result.add(ParsedDiffLine(type = DiffLineType.HunkHeader, text = raw))
             continue
         }
 
+        if (!insideHunk || raw.firstOrNull() !in listOf(' ', '+', '-')) {
+            result.add(ParsedDiffLine(type = DiffLineType.Meta, text = raw))
+            continue
+        }
         if (raw.startsWith("+")) {
             val content = raw.removePrefix("+")
             result.add(

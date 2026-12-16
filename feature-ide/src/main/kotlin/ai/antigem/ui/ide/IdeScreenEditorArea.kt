@@ -378,6 +378,16 @@ internal fun ColumnScope.IdeEditorContentArea(
                 isStaged = activeTab.isStagedDiff,
                 commitHash = activeTab.commitHash,
                 isAgentDiff = activeTab.agentEventId != null,
+                reviewScope = activeTab.diffReviewWorkspace?.takeIf(String::isNotBlank)?.let { projectPath ->
+                    val source = activeTab.agentEventId?.let { "agent:$it" }
+                        ?: activeTab.commitHash?.let { "commit:$it" }
+                        ?: if (activeTab.isStagedDiff) "index" else "working"
+                    DiffReviewTarget(
+                        scope = diffReviewHash(activeTab.diffReviewConnection.orEmpty(), projectPath),
+                        identity = source,
+                        conversationId = activeTab.diffReviewOrigin
+                    )
+                },
                 onNextFile = nextDiffTab?.let { next ->
                     { IdeDaemonManager.setActiveTabPath(next.path) }
                 },

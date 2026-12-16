@@ -1,0 +1,14 @@
+<resources>
+    <string name="diff_review_pick">选行</string>
+    <string name="diff_review_pick_hint">点一行，或再点同一变更块中的另一行选取范围。</string>
+    <string name="diff_review_note">添加批注</string>
+    <string name="diff_review_add">加入草稿</string>
+    <string name="diff_review_draft">审阅草稿</string>
+    <string name="diff_review_target_hint">草稿只会加入原会话的输入框，仍可编辑，不会自动发送。</string>
+    <string name="diff_review_copy_hint">无法确认原会话。你可以复制草稿，并手动粘贴。</string>
+    <string name="diff_review_copy">复制草稿</string>
+    <string name="diff_review_queue">留给原会话</string>
+    <string name="diff_review_reviewed">已阅</string>
+    <string name="diff_review_changed">已变更 · 标为已阅</string>
+    <string name="diff_review_mark">标为已阅</string>
+</resources>

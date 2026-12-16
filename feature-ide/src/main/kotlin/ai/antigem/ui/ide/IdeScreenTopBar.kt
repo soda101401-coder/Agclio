@@ -148,7 +148,7 @@ internal fun IdeNavigationDrawerSheet(
                                 coroutineScope.launch {
                                     val projectPath = activeProject.path
                                     val result = GitApiClient.getDiff(projectPath, filePath, isStaged)
-                                    IdeDaemonManager.openDiffTab(filePath, result?.diff.orEmpty(), isStaged)
+                                    IdeDaemonManager.openDiffTab(filePath, result?.diff.orEmpty(), isStaged, diffReviewWorkspace = projectPath)
                                     drawerState.close()
                                 }
                             },

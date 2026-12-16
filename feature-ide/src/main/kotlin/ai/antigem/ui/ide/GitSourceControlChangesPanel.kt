@@ -342,7 +342,7 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
                         val projPath = activeProject?.path ?: return@CommitLogRow
                         scope.launch {
                             val diffText = GitApiClient.getCommitFileDiff(projPath, commit.hash, filePath) ?: ""
-                            IdeDaemonManager.openDiffTab(filePath, diffText, false, commit.hash)
+                            IdeDaemonManager.openDiffTab(filePath, diffText, false, commit.hash, diffReviewWorkspace = projPath)
                         }
                     }
                 )
