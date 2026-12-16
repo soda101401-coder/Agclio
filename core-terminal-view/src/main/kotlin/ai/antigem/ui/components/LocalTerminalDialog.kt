@@ -233,6 +233,7 @@ fun LocalTerminalContent(
             showLegacyTerminals = false
         }
     }
+    var recentOutput by remember(activeSession, isVisible) { mutableStateOf<String?>(null) }
     var sessionToClose by remember { mutableStateOf<LocalPtySession?>(null) }
 
     val dragOffsetXState = remember { mutableFloatStateOf(0f) }
@@ -406,10 +407,18 @@ fun LocalTerminalContent(
                 dragOffsetXState = dragOffsetXState,
                 dragOffsetYState = dragOffsetYState,
                 onRequestCloseSession = { sessionToClose = it },
+                onPreviewRecentOutput = {
+                    // If selection changed before recomposition, do not capture the old tab.
+                    if (LocalTerminalManager.activeSessionId.value == activeSession.id) {
+                        recentOutput = activeSession.captureRecentOutput()
+                    }
+                },
                 onClose = onClose,
                 modifier = Modifier.align(Alignment.TopEnd)
             )
         }
+
+        recentOutput?.let { LocalTerminalOutputPreview(it) { recentOutput = null } }
 
         LocalTerminalCloseSessionDialog(
             sessionToClose = sessionToClose,

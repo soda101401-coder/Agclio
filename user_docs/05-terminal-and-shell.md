@@ -59,6 +59,7 @@ Instead of a static tab bar, Agclio uses a compact, floating pill anchored at th
 ### Switching & Adding Sessions:
 Tap the **Switch Tab** arrow on the floating pill to open the sessions menu:
 - Each open session is listed with its status dot (green or red), session title, and an individual **Close Tab** (X) icon.
+- **Recent terminal output** previews up to 60 rows and 8 KiB from only the active tab’s in-memory buffer. Check for secrets before using **Copy output**. Nothing is copied or sent automatically.
 - Tap any session row to switch to it instantly.
 - **New Session**:
   - **Tap**: Creates a new default shell session.

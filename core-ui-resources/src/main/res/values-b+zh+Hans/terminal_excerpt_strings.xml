@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="terminal_excerpt_title">最近终端输出</string>
+    <string name="terminal_excerpt_empty">当前标签没有近期输出。</string>
+    <string name="terminal_excerpt_sensitive">最多显示当前标签的 60 行。复制或分享前请检查是否包含密码或密钥。</string>
+    <string name="terminal_excerpt_copy">复制输出</string>
+</resources>
