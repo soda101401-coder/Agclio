@@ -6,7 +6,7 @@
 
 推送 `main` 不会自动编译。补丁可先合入主线，需验编时再手动运行 CI Verification；手动签名、出包和发布流程不变。
 
-App 内「组件与工具」提供给手机项目使用的是 Android SDK 37.1；编译 Agclio 自身时，宿主与 GitHub Actions CI 使用的仍是 Android SDK 37.2，两者独立。
+Agclio 本体与 GitHub Actions 统一按 `settings.gradle.kts` 编译到 Android SDK 37.1。App 内「组件与工具」为手机项目单独安装的 SDK 也是 37.1，不能代替宿主 SDK。
 
 - **只编译**：用 [CI Verification](../.github/workflows/ci-verify.yml) 的 `release-compile`，检查 Release Kotlin/Java 和 JVM 模块，不打包、不签名、不更新下载页。本机复用这组 Gradle 任务；只查单模块才用模块任务。需要回归选 `normal`，只查 Rust 用 `cargo xtask rust-validate`，涉及 Android 原生目标再加 `--ndk "$ANDROID_NDK_HOME"`。
 - **只出包**：直接跑一次 `signed-fast`（本机 `release-fast`），它已带 Release 编译，不先另跑一轮全量编译。明确要求先编译再出包时，用同一工作区、Gradle User Home、JDK/SDK 和打包对应的原生输入及构建参数，保留已有输出。
@@ -26,7 +26,7 @@ App 内「组件与工具」提供给手机项目使用的是 Android SDK 37.1�
   sha=$(git rev-parse HEAD)
   printf '编译提交：%s\n' "$sha"
   "$JAVA_HOME/bin/java" -version
-  test -s "$ANDROID_HOME/platforms/android-37.2/android.jar" || { echo '固定 SDK 缺少 37.2'; exit 1; }
+  test -s "$ANDROID_HOME/platforms/android-37.1/android.jar" || { echo '固定 SDK 缺少 37.1'; exit 1; }
   test -s "$ANDROID_HOME/platforms/android-36/android.jar"
   test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
   grep '^Pkg.Revision.*28\.2\.13676358' "$ANDROID_NDK_HOME/source.properties"
@@ -40,14 +40,14 @@ App 内「组件与工具」提供给手机项目使用的是 Android SDK 37.1�
 )
 ```
 
-终端和上述日志记录实际任务与退出状态；此流程不生成 APK。Backdrop 2.0.2 改由 `:kyant-backdrop` 从[上游源码](../third_party/backdrop/README.md)构建，继承工程统一 SDK；工程仍固定 37.2，不跳过依赖检查。缺配置、SDK 或离线依赖时先报出确切缺项，不另开工作区或清缓存；需要转到 CI 则只选 `CI Verification → release-compile`，核对该次运行 SHA。
+终端和上述日志记录实际任务与退出状态；此流程不生成 APK。Backdrop 2.0.2 改由 `:kyant-backdrop` 从[上游源码](../third_party/backdrop/README.md)构建，继承工程统一 SDK；工程固定 37.1，不跳过依赖检查。缺配置、SDK 或离线依赖时先报出确切缺项，不另开工作区或清缓存；需要转到 CI 则只选 `CI Verification → release-compile`，核对该次运行 SHA。
 
 云机只保留一个正式编译工作区。临时 clone/worktree 任务结束后即移除：先确认补丁已交付或另行安全保存，没有独有提交、未提交文件、唯一产物、关联 worktree 或活跃进程。每日兜底清理只处理白名单内可重建的旧中间产物和确认可恢复的闲置副本；正式工具链、依赖缓存、签名、源码和交付产物不动。
 
 ## ARM64 APK 构建
 
 1. 固定并记录 `main` 的完整提交、干净工作区和 `version.json` 的版本号。
-2. Linux x86_64 宿主使用 JDK 21、Gradle Wrapper、SDK 36 和 37.2、Build Tools 36.0.0、NDK 28.2.13676358、仓库锁定 Rust、Python ≥3.12、Git 和 make。设置 `ANDROID_HOME`，复用已校验、与当前锁匹配的 Rust JNI 和原生执行器，不例行清缓存或重编；原生输入也可从[原生组件工作流](../.github/workflows/native-executors.yml)恢复。
+2. Linux x86_64 宿主使用 JDK 21、Gradle Wrapper、SDK 36 和 37.1、Build Tools 36.0.0、NDK 28.2.13676358、仓库锁定 Rust、Python ≥3.12、Git 和 make。设置 `ANDROID_HOME`，复用已校验、与当前锁匹配的 Rust JNI 和原生执行器，不例行清缓存或重编；原生输入也可从[原生组件工作流](../.github/workflows/native-executors.yml)恢复。
 3. 私有交付直接使用已校验产物的绝对路径。缺少匹配产物时才恢复或构建对应项，不因为改了 UI 重做原生输入。
 
 ```bash

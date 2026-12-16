@@ -22,7 +22,7 @@ plugins {
 
 android {
     compileSdk {
-        version = release(37) { minorApiLevel = 2 }
+        version = release(37) { minorApiLevel = 1 }
     }
     minSdk { version = release(35) }
 }

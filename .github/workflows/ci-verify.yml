@@ -54,7 +54,7 @@ jobs:
 
       - name: Prepare Android SDK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.2' 'build-tools;36.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
 
       - name: Compile all Release sources
         id: compile
