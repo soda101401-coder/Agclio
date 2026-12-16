@@ -101,7 +101,7 @@ object LocalSkillsService {
             "Selected Linux environment or Rust host is unavailable"
         }
         // Never send a partially migrated operation to a missing Go service.
-        check(path in setOf("/list", "/assign", "/remove", "/inspect", "/install", "/update")) {
+        check(path in setOf("/list", "/preview", "/assign", "/remove", "/inspect", "/install", "/update")) {
             "This extension operation has not yet been migrated to the Rust guest service"
         }
         val lease = distro?.let { LinuxEnvironmentLease.use(context, it) }

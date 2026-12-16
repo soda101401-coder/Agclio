@@ -221,12 +221,26 @@ fn owned_link(home: &Layout, agent: &str, id: &str) -> io::Result<bool> {
 }
 
 fn read_small(path: &Path, max: u64) -> io::Result<String> {
-    let f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
-    if !f.metadata()?.is_file() { return Err(invalid("Invalid skill metadata file")); }
+    let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    read_bounded_text(file, max)
+}
+
+fn read_bounded_text(file: fs::File, max: u64) -> io::Result<String> {
+    if !file.metadata()?.is_file() { return Err(invalid("Invalid skill metadata file")); }
     let mut bytes = Vec::new();
-    f.take(max + 1).read_to_end(&mut bytes)?;
+    file.take(max + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max { return Err(invalid("Skill metadata exceeds limit")); }
     String::from_utf8(bytes).map_err(io::Error::other)
+}
+
+fn preview_shared(app: &Path, home: &Layout, agent: &str, id: &str, identity: &str) -> io::Result<String> {
+    if agent != "shared" || !valid_id(id) { return Err(invalid("An installed shared skill is required")); }
+    let guest = fs::symlink_metadata(&home.home)?;
+    if !guest.is_dir() || identity != format!("{}:{}", guest.dev(), guest.ino()) {
+        return Err(invalid("Skills HOME was replaced; reopen the picker"));
+    }
+    let file = super::fs_stream::open_regular(app, &home.shared.join(id).join("SKILL.md"))?;
+    read_bounded_text(file, 32 * 1024)
 }
 
 fn frontmatter(text: &str) -> (String, String) {
@@ -360,6 +374,10 @@ fn operation(state: &Store, request: Request) -> io::Result<Value> {
 }
 
 fn scoped_operation(state: &Store, mut home: Layout, request: Request) -> io::Result<Value> {
+    if request.operation == "preview" {
+        let body = preview_shared(&state.home, &home, &request.agent, &request.id, &request.home_identity)?;
+        return Ok(json!({"success": true, "body": body}));
+    }
     home.configure(&request.config_dirs)?;
     // Resolve interrupted directory publications before exposing or mutating
     // their inventory. The shared library can affect every native assignment.
@@ -400,6 +418,36 @@ async fn dispatch(State(state): State<Store>, Json(request): Json<Request>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn chat_preview_reads_only_bounded_shared_skill_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path();
+        let home = app.join("linux-runtimes/agclio-test/rootfs/root");
+        let shared = home.join(SHARED);
+        let selected = shared.join("review");
+        fs::create_dir_all(&selected).unwrap();
+        let skill = "# Review
+
+/trust and $ARGUMENTS
+";
+        fs::write(selected.join("SKILL.md"), skill).unwrap();
+        let layout = Layout::independent(&home);
+        let stamp = fs::metadata(&home).unwrap();
+        let stamp = format!("{}:{}", stamp.dev(), stamp.ino());
+        assert_eq!(preview_shared(app, &layout, "shared", "review", &stamp).unwrap(), skill);
+        assert!(preview_shared(app, &layout, "codex", "review", &stamp).is_err());
+        assert!(preview_shared(app, &layout, "shared", "../review", &stamp).is_err());
+        assert!(preview_shared(app, &layout, "shared", "review", "0:0").is_err());
+        symlink(&selected, shared.join("redirected-entry")).unwrap();
+        assert!(preview_shared(app, &layout, "shared", "redirected-entry", &stamp).is_err());
+        fs::write(selected.join("SKILL.md"), vec![b'x'; 32 * 1024 + 1]).unwrap();
+        assert!(preview_shared(app, &layout, "shared", "review", &stamp).is_err());
+        fs::remove_file(selected.join("SKILL.md")).unwrap();
+        symlink(app.join("outside.md"), selected.join("SKILL.md")).unwrap();
+        fs::write(app.join("outside.md"), "not a skill").unwrap();
+        assert!(preview_shared(app, &layout, "shared", "review", &stamp).is_err());
+    }
+
     #[test]
     fn guest_inventory_and_assignment_keep_existing_private_skill() {
         let tmp = tempfile::tempdir().unwrap();

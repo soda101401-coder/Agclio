@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_app_skill_title">技能</string>
+    <string name="chat_app_skill_agent_commands">Agent 原生命令</string>
+    <string name="chat_app_skill_attach">附加到消息</string>
+    <string name="chat_app_skill_back">返回</string>
+    <string name="chat_app_skill_close">关闭</string>
+    <string name="chat_app_skill_loading">正在加载共享技能…</string>
+    <string name="chat_app_skill_empty">在扩展广场安装共享技能后，就可以在这里附加。</string>
+    <string name="chat_app_skill_unavailable">这条消息暂时无法附加该共享技能的正文。</string>
+    <string name="chat_app_skill_target_changed">会话或运行环境已切换，请重新打开技能。</string>
+    <string name="chat_app_skill_preview_notice">发送消息会把这里显示的正文分享给所选 Agent，不会附加文件、脚本或 MCP 服务。</string>
+</resources>

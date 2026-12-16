@@ -16,6 +16,12 @@ In **Plugins → Claude catalog**, the app fetches the [official index](https://
 
 Installing or assigning an extension is not proof of use. Check the selected agent’s native status and open a new chat if needed. Only a skill or tool discovered in that session is available there.
 
+### Attach shared skill text to one chat message
+
+In a supported local chat, open **+ → Skills**, choose an installed shared skill, read the preview, then select **Attach to message**. You can remove the attachment before sending. The selected agent receives the exact preview text as a message attachment; no CLI setup or global skill assignment is required. This does not run scripts, attach referenced files, or add MCP servers. The **Agent commands** row preserves the original slash-command picker.
+
+This initial path uses inline text on local Codex, Claude, OpenCode, AGY Hub and connected ACP agents that advertise embedded context. For DSH, Paseo, remote mode or ACP without that capability, this attachment action is not offered. Only shared skills in the selected runtime are available; docs over 32 KiB are rejected rather than sent partially.
+
 ## 🧠 1. Agent Skills & Official Google Plugins (`Settings → Skills & Plugins`)
 
 Under **Settings → Skills & Plugins** (*"Agent capabilities, Google plugins, and extensions"*), the row badge displays `<N> skills · <M> plugins`. Tapping it opens the hub with three tabs:

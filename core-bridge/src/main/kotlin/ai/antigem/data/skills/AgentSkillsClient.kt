@@ -146,6 +146,17 @@ object AgentSkillsClient {
         res
     }
 
+    @Serializable
+    private data class SharedPreview(val success: Boolean = false, val body: String = "")
+
+    suspend fun previewSharedLocal(id: String, runtimeId: String): Result<String> = runCatching {
+        val payload = buildJsonObject { put("agent", "shared"); put("id", id) }
+        val raw = checkNotNull(LocalSkillsService.request("/preview", payload.toString(), runtimeId))
+        val preview = json.decodeFromString<SharedPreview>(raw)
+        check(preview.success) { "Could not read the installed shared skill" }
+        preview.body
+    }
+
     suspend fun inspect(agent: AgentKind?, source: String, target: Target? = null): Result<RepoSkillsInspectResponse> = runCatching {
         val res: RepoSkillsInspectResponse = post("/inspect", buildJsonObject { put("source", source); put("agent", agentId(agent)) }, target = target)
         if (!res.success) error(res.error ?: "无法读取仓库")

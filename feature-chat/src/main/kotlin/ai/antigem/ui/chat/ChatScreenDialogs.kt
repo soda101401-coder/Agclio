@@ -409,6 +409,20 @@ internal fun BoxScope.ChatScreenDialogsHost(
         inputState = draftState.inputState,
         onUserSentMessage = scrollState.onUserSentMessage,
     )
+    val openSkills = chatAppSkillAction(
+        viewModel = viewModel,
+        draftKey = draftState.activeConversationKey,
+        selectedModelId = selectedModelId,
+        interactive = isVisible && !isReadOnlyChat,
+        onNativeCommands = {
+            val draft = draftState.inputState.text.toString()
+            if (findSlashTrigger(draft) == null) {
+                val separator = if (draft.isEmpty() || draft.last().isWhitespace()) "" else " "
+                draftState.inputState.setTextAndPlaceCursorAtEnd("$draft$separator/")
+            }
+            runCatching { scrollState.chatInputFocusRequester.requestFocus() }
+        },
+    )
     ChatUtilityDialogsHost(
         viewModel = viewModel,
         currentConv = currentConv,
@@ -429,14 +443,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         showAttachmentSelector = dialogs.showAttachmentSelector,
         attachmentAnchor = dialogs.attachmentAnchor,
         onDismissAttachmentSelector = { dialogs.showAttachmentSelector = false },
-        onOpenSkills = {
-            val draft = draftState.inputState.text.toString()
-            if (findSlashTrigger(draft) == null) {
-                val separator = if (draft.isEmpty() || draft.last().isWhitespace()) "" else " "
-                draftState.inputState.setTextAndPlaceCursorAtEnd("$draft$separator/")
-            }
-            runCatching { scrollState.chatInputFocusRequester.requestFocus() }
-        },
+        onOpenSkills = openSkills,
         onOpenMcp = when {
             isReadOnlyChat || mode.isPaseo -> null
             mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
