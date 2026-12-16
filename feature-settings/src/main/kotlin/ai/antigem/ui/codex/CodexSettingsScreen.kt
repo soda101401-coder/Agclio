@@ -631,7 +631,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var skills by remember { mutableStateOf<List<CodexChatBackend.NativeSkill>>(emptyList()) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun reload() {
         busy = true
@@ -693,6 +693,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
 private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var initialReadPending by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf<CodexChatBackend.NativeMemorySettings?>(null) }
     var settingsNotice by remember { mutableStateOf<String?>(null) }
@@ -718,11 +719,12 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     .onFailure { settingsNotice = it.message ?: context.getString(R.string.agclio_codex_settings_memory_read_failed) }
                 backend.nativeMemoryStatus()
                     .onSuccess { status = it }
-                    .onFailure { statusError = it.message }
+                    .onFailure { statusError = it.message ?: context.getString(R.string.agclio_codex_settings_memory_read_failed) }
                 backend.nativeMemorySummary()
                     .onSuccess { summary = it }
-                    .onFailure { summaryError = it.message }
+                    .onFailure { summaryError = it.message ?: context.getString(R.string.agclio_codex_settings_memory_read_failed) }
             } finally {
+                initialReadPending = false
                 loading = false
             }
         }
@@ -740,20 +742,23 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(stringResource(R.string.agclio_codex_settings_native_memory), style = AgclioDesign.typography.rowTitle)
-                        Text(
-                            settings?.let { st ->
-                                when (st.featureEnabled) {
-                                    true -> stringResource(R.string.agclio_codex_settings_enabled)
-                                    false -> stringResource(R.string.agclio_codex_settings_disabled)
-                                    null -> stringResource(R.string.agclio_codex_settings_cli_default)
-                                }
-                            } ?: if (loading) stringResource(R.string.agclio_codex_settings_reading) else stringResource(R.string.agclio_codex_settings_no_config),
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        val subtitle = settings?.let { st ->
+                            when (st.featureEnabled) {
+                                true -> stringResource(R.string.agclio_codex_settings_enabled)
+                                false -> stringResource(R.string.agclio_codex_settings_disabled)
+                                null -> stringResource(R.string.agclio_codex_settings_cli_default)
+                            }
+                        } ?: if (initialReadPending) stringResource(R.string.agclio_codex_settings_reading) else null
+                        if (subtitle != null) {
+                            Text(
+                                subtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
-                if (loading && settings == null) {
+                if (initialReadPending && settings == null) {
                     DsLoadingRow(stringResource(R.string.agclio_codex_settings_memory_loading))
                 }
                 settings?.let { state ->
@@ -816,7 +821,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                 }
                 val summaryText = summary?.summary?.takeIf { it.isNotBlank() }
                 when {
-                    loading && summary == null && status == null -> DsLoadingRow(stringResource(R.string.agclio_codex_settings_stored_loading))
+                    initialReadPending -> DsLoadingRow(stringResource(R.string.agclio_codex_settings_stored_loading))
                     summaryText != null -> {
                         SelectionContainer {
                             Text(summaryText, style = MaterialTheme.typography.bodyMedium)
