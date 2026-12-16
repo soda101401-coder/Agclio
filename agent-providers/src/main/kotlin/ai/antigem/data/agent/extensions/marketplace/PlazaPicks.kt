@@ -3,9 +3,14 @@ package ai.antigem.data.agent.extensions.marketplace
 import ai.antigem.domain.model.AgentKind
 
 /** A GitHub folder pinned at an immutable revision. The existing installer owns all downloads. */
-data class PinnedPlazaSkill(val repo: String, val revision: String, val id: String) {
-    val path: String get() = "skills/$id"
-    val source: String get() = "https://github.com/$repo/tree/$revision/$path"
+data class PinnedPlazaSkill(
+    val repo: String,
+    val revision: String,
+    val id: String,
+    val path: String = "skills/$id"
+) {
+    val source: String get() = "https://github.com/$repo/tree/$revision" +
+        if (path.isEmpty()) "" else "/$path"
 
     fun matches(repo: String, ref: String, path: String, id: String): Boolean =
         this.repo == repo && revision == ref && this.path == path && this.id == id
@@ -17,6 +22,21 @@ object PlazaPicks {
     )
     val verifyWork = PinnedPlazaSkill(
         "obra/superpowers", "522986dabe61efd8bee711a6ffe30df679cf6195", "verification-before-completion"
+    )
+
+    val chineseEditing = PinnedPlazaSkill(
+        "op7418/Humanizer-zh", "f4518a8eab97b8bfebc66a89d34320a89bef6930", "humanizer-zh", path = ""
+    )
+    val htmlSlides = PinnedPlazaSkill(
+        "op7418/guizang-ppt-skill", "93d21bf4a73a851907a6eb00acbf30618236667a", "guizang-ppt-skill", path = ""
+    )
+
+    val aiHot = McpPlazaPreset(
+        id = "aihot", slug = "aihot", name = "AIHOT",
+        description = "Search Chinese AI news and briefings. Queries go to AIHOT.",
+        category = "文档知识", region = McpPlazaRegion.CN,
+        url = "https://aihot.news/api/mcp", authType = McpPlazaAuthType.NONE,
+        docsUrl = "https://aihot.news/agent"
     )
 
     val docs = listOf(

@@ -20,6 +20,7 @@ import okhttp3.Request
 object McpPlazaCatalog {
 
     val domesticPresets: List<McpPlazaPreset> = listOf(
+        PlazaPicks.aiHot,
         McpPlazaPreset(
             id = "aliyun-websearch",
             slug = "aliyun-websearch",

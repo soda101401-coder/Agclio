@@ -13,11 +13,12 @@ class ExtensionsMarketplaceTest {
     private val slugRegex = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
     @Test
-    fun communityDocsNeedNoCredentialsAndAreNotAssignedByDefault() {
+    fun communityMcpPicksNeedNoCredentialsAndAreNotAssignedByDefault() {
         val presets = McpPlazaCatalog.allPresets.associateBy { it.id }
         val endpoints = mapOf(
             "astro-docs" to "https://mcp.docs.astro.build/mcp",
-            "nuxt-ui" to "https://ui.nuxt.com/mcp"
+            "nuxt-ui" to "https://ui.nuxt.com/mcp",
+            "aihot" to "https://aihot.news/api/mcp"
         )
         endpoints.forEach { (id, expected) ->
             val preset = presets.getValue(id)
@@ -89,15 +90,26 @@ class ExtensionsMarketplaceTest {
     }
 
     @Test
+    fun pinnedChinesePicksSelectOnlyTheReviewedRootSkill() {
+        for (pin in listOf(PlazaPicks.chineseEditing, PlazaPicks.htmlSlides)) {
+            assertTrue(pin.revision.matches(Regex("[0-9a-f]{40}")))
+            assertEquals("https://github.com/${pin.repo}/tree/${pin.revision}", pin.source)
+            assertTrue(pin.matches(pin.repo, pin.revision, "", pin.id))
+            assertFalse(pin.matches(pin.repo, pin.revision, "skills/${pin.id}", pin.id))
+            assertFalse(pin.matches(pin.repo, pin.revision, "", "other"))
+        }
+    }
+
+    @Test
     fun allMcpPresetsBuildValidDefinitions() {
-        assertEquals(14, McpPlazaCatalog.domesticPresets.size)
+        assertEquals(15, McpPlazaCatalog.domesticPresets.size)
         assertEquals(17, McpPlazaCatalog.globalPresets.size)
-        assertEquals(31, McpPlazaCatalog.allPresets.size)
+        assertEquals(32, McpPlazaCatalog.allPresets.size)
 
         val uniqueIds = McpPlazaCatalog.allPresets.map { it.id }.toSet()
         val uniqueSlugs = McpPlazaCatalog.allPresets.map { it.slug }.toSet()
-        assertEquals(31, uniqueIds.size)
-        assertEquals(31, uniqueSlugs.size)
+        assertEquals(32, uniqueIds.size)
+        assertEquals(32, uniqueSlugs.size)
 
         for (preset in McpPlazaCatalog.allPresets) {
             assertTrue("Invalid slug for ${preset.id}: ${preset.slug}", slugRegex.matches(preset.slug))

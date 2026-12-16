@@ -47,7 +47,9 @@ internal fun PlazaSkills(
         SkillsPlazaSource.CURATED -> {
             val picks = listOf(
                 PlazaPicks.frontendDesign.asPreset("Frontend Design", stringResource(R.string.ext_plaza_frontend), SkillsPlazaCategory.OFFICIAL),
-                PlazaPicks.verifyWork.asPreset("Verification Before Completion", stringResource(R.string.ext_plaza_verify), SkillsPlazaCategory.COMMUNITY)
+                PlazaPicks.verifyWork.asPreset("Verification Before Completion", stringResource(R.string.ext_plaza_verify), SkillsPlazaCategory.COMMUNITY),
+                PlazaPicks.chineseEditing.asPreset("Humanizer-zh", stringResource(R.string.ext_plaza_humanizer), SkillsPlazaCategory.CN_DEV),
+                PlazaPicks.htmlSlides.asPreset("Guizang HTML PPT", stringResource(R.string.ext_plaza_html_ppt), SkillsPlazaCategory.CN_DEV)
             )
             val matchedSkills = (picks + SkillsPlazaCatalog.curatedRepos).filter { repo ->
                 val regionOk = when (skillsRegion) {

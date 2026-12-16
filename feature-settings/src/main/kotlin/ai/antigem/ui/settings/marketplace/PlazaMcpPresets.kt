@@ -38,6 +38,7 @@ internal fun PlazaMcpPresets(
         when (item.id) {
             "astro-docs" -> item.copy(description = stringResource(R.string.ext_plaza_astro))
             "nuxt-ui" -> item.copy(description = stringResource(R.string.ext_plaza_nuxt))
+            "aihot" -> item.copy(description = stringResource(R.string.ext_plaza_aihot))
             else -> item
         }
     }.filter { preset ->
