@@ -45,4 +45,11 @@ public class TerminalOutputExcerptTest {
         assertEquals(-5, TerminalOutputExcerpt.firstRow(25, 5));
         assertEquals(40, TerminalOutputExcerpt.firstRow(100, 0));
     }
+    @Test public void ignoresMissingOrUnmeasuredTerminalSurface() {
+        assertEquals("", TerminalOutputExcerpt.capture(null, 12, 25));
+        TerminalBuffer screen = new TerminalBuffer(12, 100, 25);
+        assertEquals("", TerminalOutputExcerpt.capture(screen, 0, 25));
+        assertEquals("", TerminalOutputExcerpt.capture(screen, 12, 0));
+    }
+
 }

@@ -10,6 +10,7 @@ final class TerminalOutputExcerpt {
     private TerminalOutputExcerpt() {}
 
     static String capture(TerminalBuffer screen, int columns, int rows) {
+        if (screen == null || columns <= 0 || rows <= 0) return "";
         int first = firstRow(rows, screen.getActiveTranscriptRows());
         return tail(screen.getSelectedText(0, first, columns - 1, rows - 1));
     }

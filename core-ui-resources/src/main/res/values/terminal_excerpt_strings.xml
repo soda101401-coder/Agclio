@@ -4,4 +4,5 @@
     <string name="terminal_excerpt_empty">This tab has no recent output.</string>
     <string name="terminal_excerpt_sensitive">Up to 60 rows from this tab. Check for passwords or keys before copying or sharing.</string>
     <string name="terminal_excerpt_copy">Copy output</string>
+    <string name="terminal_excerpt_copied">Terminal output copied</string>
 </resources>
