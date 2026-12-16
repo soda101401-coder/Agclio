@@ -1,0 +1,157 @@
+package ai.antigem.ui.settings.marketplace
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.extensions.marketplace.SkillsDirectoryItem
+import ai.antigem.data.agent.extensions.marketplace.SkillsPlazaCatalog
+import ai.antigem.data.agent.extensions.marketplace.SkillsPlazaCategory
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsKeyValueItem
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsStatusTone
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import ai.antigem.data.agent.extensions.marketplace.PlazaPicks
+import ai.antigem.data.agent.extensions.marketplace.PinnedPlazaSkill
+import ai.antigem.data.agent.extensions.marketplace.SkillsPlazaRepoPreset
+
+private fun PinnedPlazaSkill.asPreset(title: String, description: String, category: SkillsPlazaCategory) =
+    SkillsPlazaRepoPreset(id, repo, title, description, category, skillCountHint = 1, pinnedSkill = this)
+
+@Composable
+internal fun PlazaSkills(
+    q: String,
+    skillsSource: SkillsPlazaSource,
+    skillsRegion: SkillsRegionFilter,
+    installedSkillIds: Set<String>,
+    trendingSkills: List<SkillsDirectoryItem>,
+    trendingError: String?,
+    trendingLoading: Boolean,
+    onRetry: () -> Unit,
+    showDetail: (PlazaItemDetailSpec?) -> Unit,
+    onInspectSkillRepo: (SkillsInstallSheetRequest) -> Unit,
+    onNavigateToInstalled: () -> Unit
+) {
+    val context = LocalContext.current
+    when (skillsSource) {
+        SkillsPlazaSource.CURATED -> {
+            val picks = listOf(
+                PlazaPicks.frontendDesign.asPreset("Frontend Design", stringResource(R.string.ext_plaza_frontend), SkillsPlazaCategory.OFFICIAL),
+                PlazaPicks.verifyWork.asPreset("Verification Before Completion", stringResource(R.string.ext_plaza_verify), SkillsPlazaCategory.COMMUNITY)
+            )
+            val matchedSkills = (picks + SkillsPlazaCatalog.curatedRepos).filter { repo ->
+                val regionOk = when (skillsRegion) {
+                    SkillsRegionFilter.ALL -> true
+                    SkillsRegionFilter.CN -> repo.category == SkillsPlazaCategory.CN_DEV
+                    SkillsRegionFilter.OFFICIAL -> repo.category == SkillsPlazaCategory.OFFICIAL
+                }
+                val queryOk = q.isEmpty() || repo.title.lowercase().contains(q) || repo.id.contains(q) ||
+                    repo.repo.lowercase().contains(q) || repo.description.lowercase().contains(q)
+                regionOk && queryOk
+            }
+            if (matchedSkills.isEmpty()) {
+                DsEmptyState(DsRoundedIcons.Skills, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
+            } else {
+                DsGroupedCard(Modifier.fillMaxWidth()) {
+                    matchedSkills.forEachIndexed { idx, repo ->
+                        if (idx > 0) DsHairlineDivider()
+                        val pin = repo.pinnedSkill
+                        val installed = pin != null && pin.id in installedSkillIds
+                        val launch = {
+                            if (installed) onNavigateToInstalled()
+                            else onInspectSkillRepo(SkillsInstallSheetRequest(
+                                title = repo.title,
+                                sourceRepo = pin?.source ?: repo.repo,
+                                preselectSkillId = pin?.id,
+                                pinned = pin
+                            ))
+                        }
+                        UnifiedSkillRepoRow(
+                            repo = repo,
+                            installed = installed,
+                            onInstall = launch,
+                            onOpenDetail = {
+                                showDetail(PlazaItemDetailSpec(
+                                    title = repo.title,
+                                    subtitle = repo.repo,
+                                    description = repo.description,
+                                    brandHint = "${repo.id} ${repo.repo} ${repo.title}",
+                                    fallbackKind = "skills",
+                                    metadata = listOf(
+                                        DsKeyValueItem(context.getString(R.string.ext_plaza_detail_type), context.getString(R.string.ext_plaza_type_skill)),
+                                        DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), repo.repo, monospace = true)
+                                    ),
+                                    docsUrl = pin?.source ?: "https://github.com/${repo.repo}",
+                                    primaryLabel = context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
+                                    onPrimaryClick = {
+                                        showDetail(null)
+                                        launch()
+                                    }
+                                ))
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        SkillsPlazaSource.TRENDING -> {
+            trendingError?.let {
+                DsHintBanner(it, tone = DsStatusTone.DANGER)
+                DsButton(stringResource(R.string.ext_plaza_retry), { onRetry() }, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
+            }
+            if (trendingLoading && trendingSkills.isEmpty()) {
+                DsLoadingRow(stringResource(R.string.ext_plaza_skills_filter_trending))
+            } else if (trendingSkills.isEmpty() && !trendingLoading) {
+                DsEmptyState(DsRoundedIcons.Skills, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
+            } else {
+                DsGroupedCard(Modifier.fillMaxWidth()) {
+                    trendingSkills.forEachIndexed { i, item ->
+                        if (i > 0) DsHairlineDivider()
+                        val installed = item.skillId.lowercase() in installedSkillIds || item.name.lowercase() in installedSkillIds
+                        val installReq = SkillsInstallSheetRequest(
+                            title = item.name.ifBlank { item.skillId },
+                            sourceRepo = item.sourceRepo,
+                            preselectSkillId = item.skillId
+                        )
+                        TrendingSkillRow(
+                            item = item,
+                            installed = installed,
+                            onInstall = { onInspectSkillRepo(installReq) },
+                            onConfigure = onNavigateToInstalled,
+                            onOpenDetail = {
+                                showDetail(PlazaItemDetailSpec(
+                                    title = item.name.ifBlank { item.skillId },
+                                    subtitle = item.sourceRepo,
+                                    description = "",
+                                    brandHint = "trending skills.sh ${item.sourceRepo}",
+                                    fallbackKind = "skills",
+                                    metadata = listOf(
+                                        DsKeyValueItem(context.getString(R.string.ext_plaza_detail_source), "skills.sh"),
+                                        DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), item.sourceRepo, monospace = true)
+                                    ),
+                                    docsUrl = "https://github.com/${item.sourceRepo}",
+                                    primaryLabel = context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
+                                    onPrimaryClick = {
+                                        showDetail(null)
+                                        if (installed) onNavigateToInstalled() else onInspectSkillRepo(installReq)
+                                    }
+                                ))
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

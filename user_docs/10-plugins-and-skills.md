@@ -4,6 +4,14 @@ Agclio provides an extensible customization system that lets you equip AI agents
 
 ---
 
+## Community picks in Settings → Extensions → Discover
+
+- **Skills**: choose Frontend Design (Anthropic) or Verification Before Completion (Superpowers). The app downloads a pinned GitHub archive for inspection; confirm the selected folder, then assign it to an agent in **Installed**. An existing skill with the same ID is not replaced. These picks do not install the full plugin or run an installer.
+- **MCP**: add [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/) or [Nuxt UI](https://ui.nuxt.com/docs/getting-started/ai/mcp), then assign it in **Installed**. No extra key is required. Queries go to the service; do not include private project content. Service limits may apply.
+- **Plugins**: with Claude Code enabled, use the official marketplace source in the app if it is missing. [Claude Code Setup](https://claude.com/marketplace/plugins/claude-code-setup) and [Code Simplifier](https://claude.com/marketplace/plugins/code-simplifier) appear when the native inventory lists them. Claude installs the version offered by the marketplace. Normal Claude access and usage charges apply; Code Simplifier needs Opus and may edit files with your permission.
+
+Installing or assigning an extension is not proof of use. Check the selected agent’s native status and open a new chat if needed. Only a skill or tool discovered in that session is available there.
+
 ## 🧠 1. Agent Skills & Official Google Plugins (`Settings → Skills & Plugins`)
 
 Under **Settings → Skills & Plugins** (*"Agent capabilities, Google plugins, and extensions"*), the row badge displays `<N> skills · <M> plugins`. Tapping it opens the hub with three tabs:

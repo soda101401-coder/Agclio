@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings.marketplace
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.extensions.marketplace.PinnedPlazaSkill
 import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.data.skills.RepoSkillsInspectResponse
 import ai.antigem.theme.AgclioDesign
@@ -49,7 +50,8 @@ import kotlinx.coroutines.launch
 internal data class SkillsInstallSheetRequest(
     val title: String,
     val sourceRepo: String,
-    val preselectSkillId: String? = null
+    val preselectSkillId: String? = null,
+    val pinned: PinnedPlazaSkill? = null
 )
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -66,15 +68,25 @@ internal fun SkillsRepoInstallBottomSheet(
     var installing by remember(request.sourceRepo) { mutableStateOf(false) }
     var inspectError by remember(request.sourceRepo) { mutableStateOf<String?>(null) }
     var response by remember(request.sourceRepo) { mutableStateOf<RepoSkillsInspectResponse?>(null) }
-    val selectedPaths = remember(request.sourceRepo) { mutableStateMapOf<String, Boolean>() }
+    val selectedPaths = remember(request, skillsTarget) { mutableStateMapOf<String, Boolean>() }
 
     suspend fun runInspect() {
         loading = true
         inspectError = null
+        selectedPaths.clear()
+        response = null
         AgentSkillsClient.inspect(null, request.sourceRepo, skillsTarget)
+            .mapCatching { result ->
+                request.pinned?.let { pin ->
+                    val entry = result.skills.singleOrNull()
+                    check(entry != null && pin.matches(result.repo, result.ref, entry.path, entry.id)) {
+                        context.getString(R.string.ext_plaza_skill_mismatch)
+                    }
+                }
+                result
+            }
             .onSuccess { res ->
                 response = res
-                selectedPaths.clear()
                 val match = res.skills.singleOrNull {
                     ai.antigem.data.agent.extensions.marketplace.plazaSelectSkill(
                         request.preselectSkillId, it.id, it.name, it.path

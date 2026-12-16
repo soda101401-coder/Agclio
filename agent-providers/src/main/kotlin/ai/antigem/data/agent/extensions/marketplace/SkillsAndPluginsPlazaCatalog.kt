@@ -248,7 +248,7 @@ object PluginsPlazaCatalog {
     val curatedMarketplaceSources: List<PluginMarketplaceSourcePreset> = listOf(
         PluginMarketplaceSourcePreset(
             id = "anthropic-claude-plugins-official",
-            repo = "anthropics/claude-plugins-official",
+            repo = PlazaPicks.CLAUDE_SOURCE,
             name = "Anthropic Official Plugins",
             description = "Anthropic 官方维护的 Claude Code 插件市场，涵盖代码审查、LSP、MCP 与开发工作流。",
             targetAgents = setOf(AgentKind.CLAUDE, AgentKind.CODEX),
@@ -487,7 +487,7 @@ object PluginsPlazaAggregator {
         val items = mutableListOf<UnifiedPluginItem>()
 
         for (entry in response.plugins.installed) {
-            val key = entry.key
+            val key = PlazaPicks.claudeKey(entry.key, entry.marketplace)
             if (key.isBlank() || !installedKeys.add(key)) continue
             val resolvedName = entry.name.ifBlank { key.substringBefore('@') }
             items += UnifiedPluginItem(
@@ -500,13 +500,14 @@ object PluginsPlazaAggregator {
                 targetAgent = AgentKind.CLAUDE,
                 sourceLabel = entry.marketplace?.takeIf { it.isNotBlank() } ?: "Claude Marketplace",
                 installSpec = key,
+                nativeVersion = entry.version,
                 installed = true,
                 enabled = entry.enabled
             )
         }
 
         for (entry in response.plugins.available) {
-            val key = entry.key
+            val key = PlazaPicks.claudeKey(entry.key, entry.marketplace)
             if (key.isBlank() || key in installedKeys) continue
             val resolvedName = entry.name.ifBlank { key.substringBefore('@') }
             items += UnifiedPluginItem(
@@ -519,6 +520,7 @@ object PluginsPlazaAggregator {
                 targetAgent = AgentKind.CLAUDE,
                 sourceLabel = entry.marketplace?.takeIf { it.isNotBlank() } ?: "Claude Marketplace",
                 installSpec = key,
+                nativeVersion = entry.version,
                 installed = false,
                 enabled = entry.enabled
             )

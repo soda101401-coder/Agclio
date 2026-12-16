@@ -229,7 +229,7 @@ object McpPlazaCatalog {
         )
     )
 
-    val globalPresets: List<McpPlazaPreset> = listOf(
+    val globalPresets: List<McpPlazaPreset> = PlazaPicks.docs + listOf(
         McpPlazaPreset(
             id = "deepwiki",
             slug = "deepwiki",

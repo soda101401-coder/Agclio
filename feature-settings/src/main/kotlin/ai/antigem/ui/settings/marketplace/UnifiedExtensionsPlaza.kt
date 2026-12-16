@@ -9,21 +9,16 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.extensions.SharedMcpManager
 import ai.antigem.data.agent.extensions.SharedMcpSnapshot
-import ai.antigem.data.agent.extensions.marketplace.McpPlazaAuthType
 import ai.antigem.data.agent.extensions.marketplace.McpPlazaCatalog
 import ai.antigem.data.agent.extensions.marketplace.McpPlazaClient
 import ai.antigem.data.agent.extensions.marketplace.McpPlazaPreset
-import ai.antigem.data.agent.extensions.marketplace.McpPlazaRegion
 import ai.antigem.data.agent.extensions.marketplace.McpRegistryEntry
 import ai.antigem.data.agent.extensions.marketplace.McpRegistryRemote
 import ai.antigem.data.agent.extensions.marketplace.OpenCodeNpmPluginItem
 import ai.antigem.data.agent.extensions.marketplace.PluginMarketplaceSourcePreset
 import ai.antigem.data.agent.extensions.marketplace.PluginsPlazaAggregator
-import ai.antigem.data.agent.extensions.marketplace.PluginsPlazaCatalog
 import ai.antigem.data.agent.extensions.marketplace.PluginsPlazaClient
 import ai.antigem.data.agent.extensions.marketplace.SkillsDirectoryItem
-import ai.antigem.data.agent.extensions.marketplace.SkillsPlazaCatalog
-import ai.antigem.data.agent.extensions.marketplace.SkillsPlazaCategory
 import ai.antigem.data.agent.extensions.marketplace.SkillsPlazaClient
 import ai.antigem.data.agent.extensions.marketplace.UnifiedPluginItem
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
@@ -45,20 +40,15 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
-import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -95,9 +85,9 @@ import kotlinx.serialization.json.put
 
 private enum class PlazaExtensionType { MCP, SKILLS, PLUGINS }
 private enum class McpPlazaSource { CURATED, REGISTRY, MODELSCOPE }
-private enum class McpAttrFilter { ALL, FREE, CN, GLOBAL }
-private enum class SkillsPlazaSource { CURATED, TRENDING }
-private enum class SkillsRegionFilter { ALL, CN, OFFICIAL }
+internal enum class McpAttrFilter { ALL, FREE, CN, GLOBAL }
+internal enum class SkillsPlazaSource { CURATED, TRENDING }
+internal enum class SkillsRegionFilter { ALL, CN, OFFICIAL }
 
 /**
  * 统一「发现广场」单页信息流（符合 V1 UI 标准）：
@@ -137,7 +127,7 @@ internal fun UnifiedExtensionsPlaza(
     var activeDetail by remember { mutableStateOf<PlazaItemDetailSpec?>(null) }
 
     var mcpSnapshot by remember { mutableStateOf<SharedMcpSnapshot?>(null) }
-    var installedSkillIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var installedSkillIds by remember(skillsTarget) { mutableStateOf<Set<String>>(emptySet()) }
     val savedKeyGroups = remember { mutableStateMapOf<String, String>() }
     var openKeyCardId by remember { mutableStateOf<String?>(null) }
     val busyKeys = remember { mutableStateMapOf<String, Boolean>() }
@@ -162,7 +152,7 @@ internal fun UnifiedExtensionsPlaza(
     var trendingLoadedOnce by remember { mutableStateOf(false) }
 
     // Aggregated native plugins & OpenCode npm
-    var pluginItems by remember { mutableStateOf<List<UnifiedPluginItem>>(emptyList()) }
+    var pluginItems by remember(skillsTarget, enabledAgents) { mutableStateOf<List<UnifiedPluginItem>>(emptyList()) }
     var pluginsLoading by remember { mutableStateOf(false) }
     var npmItems by remember { mutableStateOf<List<OpenCodeNpmPluginItem>>(emptyList()) }
     var pendingNpm by remember { mutableStateOf<String?>(null) }
@@ -293,7 +283,7 @@ internal fun UnifiedExtensionsPlaza(
         }
     }
 
-    LaunchedEffect(activeType) {
+    LaunchedEffect(activeType, skillsTarget, enabledAgents) {
         if (activeType == PlazaExtensionType.PLUGINS) loadPlugins()
     }
     LaunchedEffect(activeType, mcpSource, skillsSource, query) {
@@ -337,6 +327,7 @@ internal fun UnifiedExtensionsPlaza(
                 if (!apiKey.isNullOrBlank() && preset.sharedKeyGroup.isNotBlank()) {
                     savedKeyGroups[preset.sharedKeyGroup] = apiKey.trim()
                 }
+                checkPlazaOrigin(context, skillsTarget)
                 val def = McpPlazaCatalog.buildDefinition(preset, apiKey)
                 mcpManager.add(def)
                 onNavigateToInstalled()
@@ -763,96 +754,13 @@ internal fun UnifiedExtensionsPlaza(
 
         when (activeType) {
             PlazaExtensionType.MCP -> when (mcpSource) {
-                McpPlazaSource.CURATED -> {
-                    val matchedMcps = McpPlazaCatalog.allPresets.filter { preset ->
-                        val attrOk = when (mcpAttr) {
-                            McpAttrFilter.ALL -> true
-                            McpAttrFilter.FREE -> preset.authType == McpPlazaAuthType.NONE
-                            McpAttrFilter.CN -> preset.region == McpPlazaRegion.CN
-                            McpAttrFilter.GLOBAL -> preset.region == McpPlazaRegion.GLOBAL
-                        }
-                        val catOk = mcpCategory == null || preset.category == mcpCategory
-                        val queryOk = q.isEmpty() || preset.name.lowercase().contains(q) ||
-                            preset.description.lowercase().contains(q) || preset.category.lowercase().contains(q)
-                        attrOk && catOk && queryOk
-                    }
-                    if (matchedMcps.isEmpty()) {
-                        DsEmptyState(DsRoundedIcons.Mcp, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
-                    } else {
-                        val grouped = if (mcpCategory == null) {
-                            matchedMcps.groupBy { it.category.ifBlank { context.getString(R.string.ext_plaza_type_mcp) } }
-                        } else {
-                            mapOf("" to matchedMcps)
-                        }
-                        grouped.forEach { (catTitle, presets) ->
-                            if (catTitle.isNotBlank()) {
-                                DsSectionHeader(title = catTitle)
-                            }
-                            DsGroupedCard(Modifier.fillMaxWidth()) {
-                                presets.forEachIndexed { idx, preset ->
-                                    if (idx > 0) DsHairlineDivider()
-                                    val normalizedUrl = preset.url.trim().trimEnd('/')
-                                    val installed = normalizedUrl in existingUrls || preset.slug.lowercase() in existingNames
-                                    val needsKey = preset.authType == McpPlazaAuthType.API_KEY_HEADER ||
-                                        preset.authType == McpPlazaAuthType.API_KEY_QUERY
-                                    val busy = busyKeys["mcp:${preset.id}"] == true
-                                    UnifiedMcpPresetRow(
-                                        preset = preset,
-                                        installed = installed,
-                                        drawerOpen = openKeyCardId == preset.id,
-                                        prefilledKey = savedKeyGroups[preset.sharedKeyGroup].orEmpty(),
-                                        busy = busy,
-                                        onInstallClick = {
-                                            if (needsKey) {
-                                                openKeyCardId = if (openKeyCardId == preset.id) null else preset.id
-                                            } else {
-                                                installMcpPreset(preset, null)
-                                            }
-                                        },
-                                        onConfirmKeyInstall = { key -> installMcpPreset(preset, key) },
-                                        onCloseDrawer = { openKeyCardId = null },
-                                        onConfigure = onNavigateToInstalled,
-                                        onOpenDetail = {
-                                            val authLabel = when (preset.authType) {
-                                                McpPlazaAuthType.NONE -> context.getString(R.string.ext_plaza_badge_no_key)
-                                                McpPlazaAuthType.API_KEY_HEADER, McpPlazaAuthType.API_KEY_QUERY -> context.getString(R.string.ext_plaza_badge_api_key)
-                                                McpPlazaAuthType.OAUTH -> context.getString(R.string.ext_plaza_badge_oauth)
-                                            }
-                                            activeDetail = PlazaItemDetailSpec(
-                                                title = preset.name,
-                                                subtitle = context.getString(R.string.ext_plaza_source_curated),
-                                                description = preset.description,
-                                                brandHint = "${preset.id} ${preset.name}",
-                                                fallbackKind = "mcp",
-                                                metadata = buildList {
-                                                    add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_type), context.getString(R.string.ext_plaza_type_mcp)))
-                                                    if (preset.category.isNotBlank()) {
-                                                        add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_category), preset.category))
-                                                    }
-                                                    add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_auth), authLabel))
-                                                    if (preset.url.isNotBlank()) {
-                                                        add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_endpoint), preset.url, monospace = true))
-                                                    }
-                                                },
-                                                docsUrl = preset.docsUrl.takeIf { it.isNotBlank() },
-                                                primaryLabel = context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
-                                                primaryBusy = busy,
-                                                onPrimaryClick = {
-                                                    activeDetail = null
-                                                    when {
-                                                        installed -> onNavigateToInstalled()
-                                                        needsKey -> openKeyCardId = preset.id
-                                                        else -> installMcpPreset(preset, null)
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                McpPlazaSource.CURATED -> PlazaMcpPresets(
+                    q, mcpAttr, mcpCategory, existingUrls, existingNames, busyKeys, savedKeyGroups, openKeyCardId,
+                    setDrawer = { openKeyCardId = it },
+                    showDetail = { activeDetail = it },
+                    installMcpPreset = ::installMcpPreset,
+                    onNavigateToInstalled = onNavigateToInstalled
+                )
 
                 McpPlazaSource.REGISTRY -> {
                     if (query.trim().isNotEmpty() && query.trim().length < 3) {
@@ -977,263 +885,22 @@ internal fun UnifiedExtensionsPlaza(
                 }
             }
 
-            PlazaExtensionType.SKILLS -> when (skillsSource) {
-                SkillsPlazaSource.CURATED -> {
-                    val matchedSkills = SkillsPlazaCatalog.curatedRepos.filter { repo ->
-                        val regionOk = when (skillsRegion) {
-                            SkillsRegionFilter.ALL -> true
-                            SkillsRegionFilter.CN -> repo.category == SkillsPlazaCategory.CN_DEV
-                            SkillsRegionFilter.OFFICIAL -> repo.category == SkillsPlazaCategory.OFFICIAL
-                        }
-                        val queryOk = q.isEmpty() || repo.title.lowercase().contains(q) ||
-                            repo.repo.lowercase().contains(q) || repo.description.lowercase().contains(q)
-                        regionOk && queryOk
-                    }
-                    if (matchedSkills.isEmpty()) {
-                        DsEmptyState(DsRoundedIcons.Skills, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
-                    } else {
-                        DsGroupedCard(Modifier.fillMaxWidth()) {
-                            matchedSkills.forEachIndexed { idx, repo ->
-                                if (idx > 0) DsHairlineDivider()
-                                UnifiedSkillRepoRow(
-                                    repo = repo,
-                                    onInstall = { onInspectSkillRepo(SkillsInstallSheetRequest(repo.title, repo.repo)) },
-                                    onOpenDetail = {
-                                        activeDetail = PlazaItemDetailSpec(
-                                            title = repo.title,
-                                            subtitle = repo.repo,
-                                            description = repo.description,
-                                            brandHint = "${repo.id} ${repo.repo} ${repo.title}",
-                                            fallbackKind = "skills",
-                                            metadata = listOf(
-                                                DsKeyValueItem(context.getString(R.string.ext_plaza_detail_type), context.getString(R.string.ext_plaza_type_skill)),
-                                                DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), repo.repo, monospace = true)
-                                            ),
-                                            docsUrl = "https://github.com/${repo.repo}",
-                                            primaryLabel = context.getString(R.string.ext_plaza_skills_install_action),
-                                            onPrimaryClick = {
-                                                activeDetail = null
-                                                onInspectSkillRepo(SkillsInstallSheetRequest(repo.title, repo.repo))
-                                            }
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                SkillsPlazaSource.TRENDING -> {
-                    trendingError?.let {
-                        DsHintBanner(it, tone = DsStatusTone.DANGER)
-                        DsButton(stringResource(R.string.ext_plaza_retry), { scope.launch { loadTrendingSkills() } }, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
-                    }
-                    if (trendingLoading && trendingSkills.isEmpty()) {
-                        DsLoadingRow(stringResource(R.string.ext_plaza_skills_filter_trending))
-                    } else if (trendingSkills.isEmpty() && !trendingLoading) {
-                        DsEmptyState(DsRoundedIcons.Skills, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
-                    } else {
-                        DsGroupedCard(Modifier.fillMaxWidth()) {
-                            trendingSkills.forEachIndexed { i, item ->
-                                if (i > 0) DsHairlineDivider()
-                                val installed = item.skillId.lowercase() in installedSkillIds || item.name.lowercase() in installedSkillIds
-                                val installReq = SkillsInstallSheetRequest(
-                                    title = item.name.ifBlank { item.skillId },
-                                    sourceRepo = item.sourceRepo,
-                                    preselectSkillId = item.skillId
-                                )
-                                TrendingSkillRow(
-                                    item = item,
-                                    installed = installed,
-                                    onInstall = { onInspectSkillRepo(installReq) },
-                                    onConfigure = onNavigateToInstalled,
-                                    onOpenDetail = {
-                                        activeDetail = PlazaItemDetailSpec(
-                                            title = item.name.ifBlank { item.skillId },
-                                            subtitle = item.sourceRepo,
-                                            description = "",
-                                            brandHint = "trending skills.sh ${item.sourceRepo}",
-                                            fallbackKind = "skills",
-                                            metadata = listOf(
-                                                DsKeyValueItem(context.getString(R.string.ext_plaza_detail_source), "skills.sh"),
-                                                DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), item.sourceRepo, monospace = true)
-                                            ),
-                                            docsUrl = "https://github.com/${item.sourceRepo}",
-                                            primaryLabel = context.getString(if (installed) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
-                                            onPrimaryClick = {
-                                                activeDetail = null
-                                                if (installed) onNavigateToInstalled() else onInspectSkillRepo(installReq)
-                                            }
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            PlazaExtensionType.PLUGINS -> {
-                DsHintBanner(stringResource(R.string.ext_plaza_plugin_hint), tone = DsStatusTone.NEUTRAL)
-                if (activePluginAgents.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        activePluginAgents.forEach { agent ->
-                            DsButton(plazaAgentLabel(agent), { onOpenPlugins(agent) }, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT)
-                        }
-                    }
-                }
-                if (unavailable.isNotEmpty()) {
-                    DsHintBanner(
-                        stringResource(R.string.ext_plaza_unavailable, unavailable.keys.joinToString { plazaAgentLabel(it) }),
-                        tone = DsStatusTone.DANGER
-                    )
-                }
-
-                val matchedSources = PluginsPlazaCatalog.curatedMarketplaceSources.filter { src ->
-                    val agentOk = pluginAgent == null || pluginAgent in src.targetAgents
-                    val queryOk = q.isEmpty() || src.name.lowercase().contains(q) ||
-                        src.repo.lowercase().contains(q) || src.description.lowercase().contains(q)
-                    agentOk && queryOk
-                }
-                val matchedNativePlugins = pluginItems.filter { p ->
-                    val agentOk = pluginAgent == null || p.targetAgent == pluginAgent
-                    val queryOk = q.isEmpty() || p.displayName.lowercase().contains(q) || p.description.lowercase().contains(q)
-                    agentOk && queryOk
-                }
-                val showNpm = (pluginAgent == null || pluginAgent == AgentKind.OPENCODE) &&
-                    AgentKind.OPENCODE in enabledAgents && openCode != null
-
-                if (matchedSources.isNotEmpty()) {
-                    DsSectionHeader(title = stringResource(R.string.ext_plaza_plugins_section_sources))
-                    DsGroupedCard(Modifier.fillMaxWidth()) {
-                        matchedSources.forEachIndexed { idx, src ->
-                            if (idx > 0) DsHairlineDivider()
-                            val targets = src.targetAgents.filter { t ->
-                                (t == AgentKind.CLAUDE && claude != null && AgentKind.CLAUDE in enabledAgents) ||
-                                    (t == AgentKind.CODEX && codex != null && AgentKind.CODEX in enabledAgents)
-                            }
-                            UnifiedPluginSourceRow(
-                                preset = src,
-                                availableTargets = targets,
-                                isBusy = { t -> busyKeys["src:${src.id}:${t.name}"] == true },
-                                onAddSource = { t -> addPluginSource(src, t) },
-                                onOpenRepo = { openExternalUrl(context, "https://github.com/${src.repo}") },
-                                onOpenDetail = {
-                                    val firstTarget = targets.firstOrNull()
-                                    activeDetail = PlazaItemDetailSpec(
-                                        title = src.name,
-                                        subtitle = src.repo,
-                                        description = src.description,
-                                        brandHint = "${src.id} ${src.repo} ${src.name}",
-                                        fallbackKind = "plugin",
-                                        metadata = listOf(
-                                            DsKeyValueItem(context.getString(R.string.ext_plaza_detail_agent), src.targetAgents.joinToString(" · ") { plazaAgentLabel(it) }),
-                                            DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), src.repo, monospace = true)
-                                        ),
-                                        docsUrl = "https://github.com/${src.repo}",
-                                        primaryLabel = context.getString(if (firstTarget != null) R.string.ext_plaza_plugins_add_source else R.string.ext_plaza_detail_open_docs),
-                                        onPrimaryClick = {
-                                            activeDetail = null
-                                            if (firstTarget != null) addPluginSource(src, firstTarget)
-                                            else openExternalUrl(context, "https://github.com/${src.repo}")
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-
-                if (pluginsLoading && matchedNativePlugins.isEmpty()) {
-                    DsLoadingRow(stringResource(R.string.ext_plaza_plugins_section_catalog))
-                } else if (matchedNativePlugins.isNotEmpty()) {
-                    DsSectionHeader(title = stringResource(R.string.ext_plaza_plugins_section_catalog))
-                    DsGroupedCard(Modifier.fillMaxWidth()) {
-                        matchedNativePlugins.forEachIndexed { i, item ->
-                            if (i > 0) DsHairlineDivider()
-                            val busy = busyKeys["plug:${item.id}"] == true
-                            UnifiedNativePluginRow(
-                                item = item,
-                                busy = busy,
-                                onInstall = { installNativePlugin(item) },
-                                onConfigure = { onOpenPlugins(item.targetAgent) },
-                                onOpenDetail = {
-                                    val configured = item.installed || !item.canInstall
-                                    activeDetail = PlazaItemDetailSpec(
-                                        title = item.displayName.ifBlank { item.name },
-                                        subtitle = item.sourceLabel.ifBlank { plazaAgentLabel(item.targetAgent) },
-                                        description = item.description,
-                                        brandHint = "${item.targetAgent.name} ${item.name} ${item.displayName}",
-                                        fallbackKind = "plugin",
-                                        logoUrl = item.logoUrl,
-                                        metadata = buildList {
-                                            add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_agent), plazaAgentLabel(item.targetAgent)))
-                                            if (item.sourceLabel.isNotBlank()) {
-                                                add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_source), item.sourceLabel))
-                                            }
-                                            if (item.installSpec.isNotBlank()) {
-                                                add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), item.installSpec, monospace = true))
-                                            }
-                                        },
-                                        primaryLabel = context.getString(if (configured) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
-                                        primaryBusy = busy,
-                                        onPrimaryClick = {
-                                            activeDetail = null
-                                            if (configured) onOpenPlugins(item.targetAgent) else installNativePlugin(item)
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-
-                if (showNpm) {
-                    DsSectionHeader(title = stringResource(R.string.ext_plaza_plugins_section_opencode_npm))
-                    if (npmLoading && npmItems.isEmpty()) {
-                        DsLoadingRow(stringResource(R.string.ext_plaza_plugins_section_opencode_npm))
-                    } else if (npmItems.isNotEmpty()) {
-                        DsGroupedCard(Modifier.fillMaxWidth()) {
-                            npmItems.forEachIndexed { i, pkg ->
-                                if (i > 0) DsHairlineDivider()
-                                val copySpec: () -> Unit = {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("opencode-plugin", pkg.packageName))
-                                    plazaToast(context.getString(R.string.ext_plaza_plugins_opencode_copy_toast, pkg.packageName), ok = true)
-                                }
-                                OpenCodeNpmRow(
-                                    item = pkg,
-                                    onInstall = if (skillsTarget.remoteUrl == null) ({ pendingNpm = pkg.packageName }) else null,
-                                    onCopy = copySpec,
-                                    onOpenDetail = {
-                                        activeDetail = PlazaItemDetailSpec(
-                                            title = pkg.packageName,
-                                            subtitle = if (pkg.version.isNotBlank()) "v${pkg.version}" else "OpenCode npm",
-                                            description = pkg.description,
-                                            brandHint = "opencode npm ${pkg.packageName}",
-                                            fallbackKind = "plugin",
-                                            metadata = listOf(
-                                                DsKeyValueItem(context.getString(R.string.ext_plaza_detail_source), "npm"),
-                                                DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), pkg.packageName, monospace = true)
-                                            ),
-                                            docsUrl = pkg.npmUrl.takeIf { it.isNotBlank() },
-                                            primaryLabel = context.getString(if (skillsTarget.remoteUrl == null) R.string.agclio_opencode_native_plugin_install else R.string.ext_plaza_skills_install_action),
-                                            onPrimaryClick = {
-                                                activeDetail = null
-                                                if (skillsTarget.remoteUrl == null) pendingNpm = pkg.packageName else copySpec()
-                                            }
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (matchedSources.isEmpty() && matchedNativePlugins.isEmpty() && (!showNpm || npmItems.isEmpty()) && !pluginsLoading && !npmLoading) {
-                    DsEmptyState(DsRoundedIcons.Extensions, stringResource(R.string.ext_plaza_empty_results), kind = DsEmptyStateKind.INLINE)
-                }
-            }
+            PlazaExtensionType.SKILLS -> PlazaSkills(
+                q, skillsSource, skillsRegion, installedSkillIds, trendingSkills, trendingError, trendingLoading,
+                onRetry = { scope.launch { loadTrendingSkills() } },
+                showDetail = { activeDetail = it },
+                onInspectSkillRepo = onInspectSkillRepo,
+                onNavigateToInstalled = onNavigateToInstalled
+            )
+            PlazaExtensionType.PLUGINS -> PlazaPlugins(
+                q, pluginAgent, activePluginAgents, unavailable, pluginItems, pluginsLoading, busyKeys,
+                skillsTarget.remoteUrl == null, npmItems, npmLoading,
+                showDetail = { activeDetail = it },
+                addPluginSource = ::addPluginSource,
+                installNativePlugin = ::installNativePlugin,
+                onNpm = { pendingNpm = it },
+                onOpenPlugins = onOpenPlugins
+            )
         }
     }
 }

@@ -54,7 +54,7 @@ data class McpRegistryPage(
     val nextCursor: String? = null
 )
 
-enum class SkillsPlazaCategory { OFFICIAL, CN_DEV }
+enum class SkillsPlazaCategory { OFFICIAL, CN_DEV, COMMUNITY }
 
 data class SkillsPlazaRepoPreset(
     val id: String,
@@ -63,7 +63,8 @@ data class SkillsPlazaRepoPreset(
     val description: String,
     val category: SkillsPlazaCategory,
     val skillCountHint: Int = 0,
-    val starsHint: Int = 0
+    val starsHint: Int = 0,
+    val pinnedSkill: PinnedPlazaSkill? = null
 )
 
 data class SkillsDirectoryItem(
@@ -100,7 +101,8 @@ data class UnifiedPluginItem(
     val codexMarketplacePath: String? = null,
     val codexRemoteMarketplaceName: String? = null,
     val dshRegistry: String? = null,
-    val canInstall: Boolean = true
+    val canInstall: Boolean = true,
+    val nativeVersion: String? = null
 )
 
 data class OpenCodeNpmPluginItem(

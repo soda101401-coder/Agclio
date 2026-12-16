@@ -319,6 +319,7 @@ internal fun OnlineRegistryRow(
 @Composable
 internal fun UnifiedSkillRepoRow(
     repo: SkillsPlazaRepoPreset,
+    installed: Boolean,
     onInstall: () -> Unit,
     onOpenDetail: (() -> Unit)? = null
 ) {
@@ -344,12 +345,16 @@ internal fun UnifiedSkillRepoRow(
                     Text(repo.title, style = AgclioDesign.typography.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(repo.repo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                DsButton(stringResource(R.string.ext_plaza_skills_install_action), onInstall, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
+                PlazaItemAction(installed, onInstall, onInstall)
             }
             Text(repo.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 DsStatusPill(
-                    stringResource(if (repo.category == SkillsPlazaCategory.CN_DEV) R.string.ext_plaza_skills_filter_cn else R.string.ext_plaza_skills_filter_official),
+                    stringResource(when {
+                        repo.pinnedSkill != null -> R.string.ext_plaza_picks
+                        repo.category == SkillsPlazaCategory.CN_DEV -> R.string.ext_plaza_skills_filter_cn
+                        else -> R.string.ext_plaza_skills_filter_official
+                    }),
                     DsStatusTone.NEUTRAL
                 )
                 if (repo.skillCountHint > 0) {

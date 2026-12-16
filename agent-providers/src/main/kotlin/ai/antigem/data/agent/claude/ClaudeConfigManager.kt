@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.claude
 
+import ai.antigem.data.agent.extensions.marketplace.PlazaPicks
 import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -534,7 +535,9 @@ class ClaudeConfigManager(
             check(origin == client.settingsScope()) { "Claude runtime changed" }
             pluginsOrigin = origin
             _plugins.value = before
-            check(body.plugin.isBlank() || before.plugins.installed.none { it.key == body.plugin }) {
+            check(body.plugin.isBlank() || before.plugins.installed.none {
+                PlazaPicks.claudeKey(it.key, it.marketplace) == body.plugin
+            }) {
                 "Plugin already installed"
             }
         }

@@ -13,15 +13,61 @@ class ExtensionsMarketplaceTest {
     private val slugRegex = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
     @Test
-    fun allTwentyNineMcpPresetsBuildValidDefinitions() {
+    fun communityDocsNeedNoCredentialsAndAreNotAssignedByDefault() {
+        val presets = McpPlazaCatalog.allPresets.associateBy { it.id }
+        val endpoints = mapOf(
+            "astro-docs" to "https://mcp.docs.astro.build/mcp",
+            "nuxt-ui" to "https://ui.nuxt.com/mcp"
+        )
+        endpoints.forEach { (id, expected) ->
+            val preset = presets.getValue(id)
+            assertEquals(McpPlazaAuthType.NONE, preset.authType)
+            assertEquals("streamable-http", preset.transport)
+            val definition = McpPlazaCatalog.buildDefinition(preset, "must-not-be-sent")
+            assertEquals(expected, definition.url)
+            assertTrue(definition.assignments.isEmpty())
+            assertTrue(definition.headers.isEmpty() && definition.command.isEmpty())
+        }
+    }
+
+    @Test
+    fun aPickCanOnlyInstallItsReviewedFolderAndRevision() {
+        for (pin in listOf(PlazaPicks.frontendDesign, PlazaPicks.verifyWork)) {
+            assertTrue(pin.revision.matches(Regex("[0-9a-f]{40}")))
+            assertEquals("https://github.com/${pin.repo}/tree/${pin.revision}/skills/${pin.id}", pin.source)
+            assertTrue(pin.matches(pin.repo, pin.revision, pin.path, pin.id))
+            assertFalse(pin.matches(pin.repo, "main", pin.path, pin.id))
+            assertFalse(pin.matches(pin.repo, pin.revision, "other/${pin.id}", pin.id))
+            assertFalse(pin.matches("other/repo", pin.revision, pin.path, pin.id))
+        }
+    }
+
+    @Test
+    fun claudeRecommendationsRequireTheRightAgentAndMarketplace() {
+        for (key in listOf(PlazaPicks.SETUP, PlazaPicks.SIMPLIFIER)) {
+            val name = key.substringBefore('@')
+            assertEquals(key, PlazaPicks.claudeKey(name, PlazaPicks.CLAUDE_MARKET))
+            assertEquals(name, PlazaPicks.claudeKey(name, null))
+            val plugin = UnifiedPluginItem(
+                "claude:$key", name, name, "", "", targetAgent = AgentKind.CLAUDE,
+                sourceLabel = PlazaPicks.CLAUDE_MARKET, installSpec = key
+            )
+            assertTrue(PlazaPicks.isPick(plugin))
+            assertFalse(PlazaPicks.isPick(plugin.copy(installSpec = "$name@another-market")))
+            assertFalse(PlazaPicks.isPick(plugin.copy(targetAgent = AgentKind.CODEX)))
+        }
+    }
+
+    @Test
+    fun allMcpPresetsBuildValidDefinitions() {
         assertEquals(14, McpPlazaCatalog.domesticPresets.size)
-        assertEquals(15, McpPlazaCatalog.globalPresets.size)
-        assertEquals(29, McpPlazaCatalog.allPresets.size)
+        assertEquals(17, McpPlazaCatalog.globalPresets.size)
+        assertEquals(31, McpPlazaCatalog.allPresets.size)
 
         val uniqueIds = McpPlazaCatalog.allPresets.map { it.id }.toSet()
         val uniqueSlugs = McpPlazaCatalog.allPresets.map { it.slug }.toSet()
-        assertEquals(29, uniqueIds.size)
-        assertEquals(29, uniqueSlugs.size)
+        assertEquals(31, uniqueIds.size)
+        assertEquals(31, uniqueSlugs.size)
 
         for (preset in McpPlazaCatalog.allPresets) {
             assertTrue("Invalid slug for ${preset.id}: ${preset.slug}", slugRegex.matches(preset.slug))
