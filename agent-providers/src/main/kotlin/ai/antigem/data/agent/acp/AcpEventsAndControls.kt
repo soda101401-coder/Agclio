@@ -208,12 +208,11 @@ internal fun AcpChatBackend.setOptionImpl(id: String, configId: String, value: J
         withContext(Dispatchers.Main.immediate) {
             if (executors[id] === executor && executor.client === client &&
                 stateOrNull(id)?.transcript?.conversation?.sessionId == sessionId) {
-                val options = result["configOptions"] as? JsonArray
-                if (options == null) {
+                val setup = state(id).transcript.setup.updatedAcpConfigOptions(result)
+                if (setup == null) {
                     controlNotice("ACP 设置已提交，原生配置状态暂未确认。")
                 } else {
                     change(id, persist = true) {
-                        val setup = JsonObject(it.transcript.setup.orEmpty() + ("configOptions" to options))
                         it.copy(transcript = it.transcript.copy(setup = setup, selectedMode = setup.nativeMode()))
                     }
                 }
@@ -574,9 +573,7 @@ internal fun AcpChatBackend.update(id: String, executor: Executor, envelope: Jso
         val sessionId = transcript.conversation.sessionId
         if (envelope.str("method") == "session/update" && !acpEnvelopeHasSession(envelope, sessionId)) return@change state
         val setup = when (update?.str("sessionUpdate")) {
-            "config_option_update" -> if (update["configOptions"] is JsonArray)
-                JsonObject(transcript.setup.orEmpty() + ("configOptions" to update.getValue("configOptions")))
-                else transcript.setup
+            "config_option_update" -> transcript.setup.updatedAcpConfigOptions(update) ?: transcript.setup
             "current_mode_update" -> {
                 val mode = update.str("currentModeId")
                 val modes = transcript.setup?.obj("modes")

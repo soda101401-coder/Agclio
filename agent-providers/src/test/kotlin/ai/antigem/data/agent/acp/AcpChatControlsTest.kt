@@ -117,8 +117,9 @@ class AcpChatControlsTest {
               {"id":"unrecognized","name":"Permission and reasoning mode","currentValue":"a","options":[{"value":"a","name":"Auto"}]}
             ]}
         """).mapControls(true).controls
-        assertEquals(listOf(AgentControlCategory.SPEED, AgentControlCategory.REVIEW,
+        assertEquals(listOf(AgentControlCategory.SPEED, AgentControlCategory.OTHER,
             AgentControlCategory.OTHER, AgentControlCategory.OTHER), mapped.options.map { it.semantic })
+        assertEquals("ask", mapped.options[1].selectedId)
         assertEquals(listOf("custom-speed", "review-policy", "permission", "unrecognized"), mapped.options.map { it.id })
     }
 
@@ -460,6 +461,113 @@ class AcpChatControlsTest {
             "options":[{"value":"build"},{"value":"plan"}]}]}""")
         assertEquals("execution_mode", session.mapControls(true).controls.options.single().id)
         assertEquals("build", session.transcript.setup!!.nativeMode())
+    }
+
+    @Test
+    fun vendorCategoriesDoNotBecomePermissionsOrReasoningButStillUseNativeValues() {
+        val mapped = state("""{"configOptions":[
+            {"id":"permission","name":"Vendor scope","category":"permission","type":"select",
+                "currentValue":"outside","options":[{"value":"outside","name":"Outside"}]},
+            {"id":"reasoning","name":"Native budget","category":"reasoning","type":"select",
+                "currentValue":"unlimited","options":[{"value":"unlimited","name":"Native Max"}]},
+            {"id":"review","name":"Review profile","category":"review","type":"boolean","currentValue":true}
+        ]}""").mapControls(true)
+        assertEquals(List(3) { AgentControlCategory.OTHER }, mapped.controls.options.map { it.semantic })
+        assertEquals(List(3) { AgentControlPlacement.MORE }, mapped.controls.options.map { it.placement })
+        assertEquals(listOf("outside", "unlimited", "true"), mapped.controls.options.map { it.selectedId })
+        assertEquals(JsonPrimitive("outside"), mapped.values.getValue("permission").getValue("outside"))
+        assertEquals(JsonPrimitive(true), mapped.values.getValue("review").getValue("true"))
+    }
+
+    @Test
+    fun modelNamesDoNotDeclareThinkingCapability() {
+        val mapped = state("""{"configOptions":[
+            {"id":"model","category":"model","type":"select","currentValue":"high-speed-flash",
+                "options":[{"value":"high-speed-flash","name":"Fast model"}]},
+            {"id":"effort","category":"thought_level","type":"select","currentValue":"xhigh",
+                "options":[{"value":"low","name":"Low"},{"value":"xhigh","name":"Extra high"}]}
+        ]}""").mapControls(true)
+        assertEquals(false, mapped.controls.models.single().supportsThinking)
+        assertEquals(AgentControlCategory.REASONING, mapped.controls.options.single().semantic)
+        assertEquals("xhigh", mapped.controls.options.single().selectedId)
+    }
+
+    @Test
+    fun stableConfigCategoriesAndAgyAliasesDoNotLeakAcrossProviders() {
+        val generic = state("""{"configOptions":[
+            {"id":"fast","category":"speed","type":"boolean","currentValue":true},
+            {"id":"thinking_level","category":"thinking_level","type":"select","currentValue":"deep",
+                "options":[{"value":"deep","name":"Deep"},{"value":"full","name":"Full"}]},
+            {"id":"cap","category":"model_config","type":"select","currentValue":"wide",
+                "options":[{"value":"normal","name":"Normal"},{"value":"wide","name":"Wide"}]},
+            {"id":"future","type":"slider","currentValue":2}
+        ]}""")
+        val agy = generic.copy(transcript = generic.transcript.copy(
+            provider = AcpProvider("agy", "AGY", listOf("agy", "acp"))))
+        val standard = generic.mapControls(true)
+        val vendor = agy.mapControls(true)
+        assertEquals(listOf(AgentControlCategory.SPEED, AgentControlCategory.OTHER, AgentControlCategory.MODEL_CONFIG),
+            standard.controls.options.map { it.semantic })
+        assertEquals(listOf(AgentControlCategory.SPEED, AgentControlCategory.REASONING, AgentControlCategory.MODEL_CONFIG),
+            vendor.controls.options.map { it.semantic })
+        assertEquals(standard.values, vendor.values)
+        assertNull(vendor.values["future"])
+    }
+
+    @Test
+    fun emptySnapshotRemovesNativeValuesWithoutConfusingMissingOrMalformedCatalogs() {
+        val before = state("""{"configOptions":[{"id":"toggle","type":"boolean","currentValue":true}]}""")
+        val current = before.transcript.setup
+        for (unchanged in listOf("""{}""", """{"configOptions":null}""", """{"configOptions":{}}""")) {
+            assertNull(current.updatedAcpConfigOptions(objectOf(unchanged)))
+        }
+        val empty = current.updatedAcpConfigOptions(objectOf("""{"configOptions":[]}"""))
+        assertEquals(objectOf("""{"configOptions":[]}"""), empty)
+        val cleared = before.copy(transcript = before.transcript.copy(setup = empty)).mapControls(true)
+        assertEquals(emptyList<String>(), cleared.controls.options.map { it.id })
+        assertEquals(emptyMap<String, Map<String, JsonPrimitive>>(), cleared.values)
+    }
+
+    @Test
+    fun newlyRegisteredAcpProviderReusesNativeConfigurationAndCommandsWithoutAnAdapter() {
+        val initial = state(
+            setup = """{"configOptions":[
+                {"id":"engine-id","name":"Model","category":"model","type":"select","currentValue":"aurora",
+                    "options":[{"group":"lab","name":"Lab","options":[{"value":"aurora","name":"Aurora"}]}]},
+                {"id":"speed-pref","name":"Fast","category":"speed","type":"boolean","currentValue":false},
+                {"id":"quality","name":"Quality","category":"thought_level","type":"select","currentValue":"budget:512",
+                    "options":[{"value":"budget:512","name":"Quick"},{"value":"budget:8192","name":"Careful"}]},
+                {"id":"review","name":"Display preference","category":"_new_vendor","type":"select","currentValue":"default",
+                    "options":[{"value":"default","name":"Default"}]},
+                {"id":"new_action","name":"New action","type":"action","_meta":{"rpc":"_vendor/run"}}
+            ]}""",
+            updates = listOf("""{"method":"session/update","params":{"sessionId":"native","update":{
+                "sessionUpdate":"available_commands_update","availableCommands":[{"name":"summarize",
+                    "description":"Summarize findings","input":{"hint":"topic"}}]}}}"""),
+        )
+        val session = initial.copy(transcript = initial.transcript.copy(
+            provider = AcpProvider("provider:new-test", "New ACP", listOf("new-acp"))))
+        val before = session.mapControls(true)
+        assertEquals("aurora", before.controls.modelId)
+        assertEquals("Lab", before.controls.models.single().description)
+        assertEquals(listOf("/summarize"), before.controls.commands.map { it.label })
+        assertEquals("topic", before.controls.commands.single().argumentHint)
+        assertEquals(AgentControlCategory.OTHER, before.controls.options.last().semantic)
+        assertEquals(AgentControlPlacement.MORE, before.controls.options.last().placement)
+        assertNull(before.values["new_action"])
+
+        // These are the typed values setOptionImpl forwards to the known ACP setter.
+        assertEquals(JsonPrimitive("budget:8192"), before.values.getValue("quality").getValue("budget:8192"))
+        assertEquals(JsonPrimitive(true), before.values.getValue("speed-pref").getValue("true"))
+        val actualReply = objectOf("""{"configOptions":[
+            {"id":"quality","name":"Quality","category":"thought_level","type":"select","currentValue":"budget:8192",
+                "options":[{"value":"budget:8192","name":"Careful"}]}
+        ]}""")
+        val newSetup = session.transcript.setup.updatedAcpConfigOptions(actualReply)
+        val after = session.copy(transcript = session.transcript.copy(setup = newSetup)).mapControls(true)
+        assertEquals("budget:8192", after.controls.options.single().selectedId)
+        assertNull(after.values["speed-pref"])
+        assertEquals(before.controls.commands, after.controls.commands)
     }
 
     private fun state(setup: String, updates: List<String> = emptyList()) = AcpChatBackend.SessionState(

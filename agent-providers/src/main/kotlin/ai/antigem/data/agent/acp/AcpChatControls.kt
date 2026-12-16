@@ -75,7 +75,8 @@ internal fun AcpChatBackend.SessionState.mapControls(
             )
         } else entries.mapNotNull { (entry, group) ->
             val value = (entry["value"] as? JsonPrimitive)?.takeIf { it.isString } ?: return@mapNotNull null
-            if (!allowAgySandboxMode && transcript.provider.id == "agy" && (option === mode || option.isAcpModeOption()) && value.content == "auto") return@mapNotNull null
+            if ((option === mode || option.isAcpModeOption()) &&
+                !transcript.provider.allowsAcpSessionMode(value.content, allowAgySandboxMode)) return@mapNotNull null
             AgentControlChoice(value.content, entry.text("name") ?: value.content,
                 description = entry.text("description").orEmpty(), groupLabel = group) to value
         }
@@ -99,11 +100,9 @@ internal fun AcpChatBackend.SessionState.mapControls(
                 id.contains("orchestrator", ignoreCase = true) || display.contains("orchestrator", ignoreCase = true) -> ModelFamily.GEMINI
             else -> ModelFamily.OTHER
         }
-        val thinking = id.contains("thinking", ignoreCase = true) || id.contains("high", ignoreCase = true) ||
-            id.contains("xhigh", ignoreCase = true) || id.contains("medium", ignoreCase = true) ||
-            id.contains("low", ignoreCase = true) || id.contains("max", ignoreCase = true)
+        // ACP model entries do not declare per-model reasoning; the live session option owns that UI.
         return AiModel(id = id, displayName = display, family = family,
-            supportsThinking = thinking, description = listOfNotNull(group, description?.takeIf { it.isNotBlank() }).joinToString(" · "),
+            supportsThinking = false, description = listOfNotNull(group, description?.takeIf { it.isNotBlank() }).joinToString(" · "),
             key = id, baseName = display)
     }
     val models = if (dynamicModels.isNotEmpty()) dynamicModels.map {
@@ -120,19 +119,20 @@ internal fun AcpChatBackend.SessionState.mapControls(
         val isToggle = values[id]?.values?.all { !it.isString && it.booleanOrNull != null } == true
         val selected = selectedChoice(option)
         val declared = option.string("category")
-        val agyThought = transcript.provider.id == "agy" &&
-            (declared == "thinking_level" || (declared == null && id == "thinking_level"))
-        val category = when {
-            isToggle -> if (declared == "speed") "speed" else null
-            option === mode -> "mode"
-            agyThought -> "thought_level"
-            else -> declared
+        // Shared UI also has permission/review semantics, but ACP does not define those categories.
+        val semanticCategory = when (declared) {
+            "model", "model_config", "mode", "thought_level", "speed" -> declared
+            else -> transcript.provider.agyAcpOptionCategory(id, declared)
         }
-        val eligible = when {
-            isToggle -> declared == "speed"
-            declared == "mode" -> option === mode
-            declared == "thought_level" || declared == "model_config" || declared == "speed" -> true
-            else -> agyThought
+        val category = when {
+            isToggle -> semanticCategory?.takeIf { it == "speed" }
+            option === mode -> "mode"
+            else -> semanticCategory
+        }
+        val eligible = when (category) {
+            "mode" -> declared == "mode" && option === mode
+            "thought_level", "model_config", "speed" -> true
+            else -> false
         }
         val compactQuick = isToggle || items.size in 2..4
         val quick = eligible && compactQuick && selected != null && category != null && prominent.add(category)
@@ -145,7 +145,8 @@ internal fun AcpChatBackend.SessionState.mapControls(
     if (mode == null) {
         setup?.obj("modes")?.let { modes ->
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-                .mapNotNull { item -> item.string("id")?.takeUnless { !allowAgySandboxMode && transcript.provider.id == "agy" && it == "auto" }
+                .mapNotNull { item -> item.string("id")
+                    ?.takeIf { transcript.provider.allowsAcpSessionMode(it, allowAgySandboxMode) }
                     ?.let { AgentControlChoice(it, item.string("name") ?: it, description = item.string("description").orEmpty()) } }
             if (choices.isNotEmpty()) {
                 val current = modes.string("currentModeId")?.takeIf { value -> choices.any { it.id == value } }
@@ -227,6 +228,12 @@ private fun JsonObject.acpGroupedSelectEntries(): List<Pair<JsonObject, String?>
                 ?: listOf(group to null)
         }
 
+/** A valid snapshot replaces the catalog, including an empty catalog. Null means no confirmation. */
+internal fun JsonObject?.updatedAcpConfigOptions(response: JsonObject): JsonObject? =
+    (response["configOptions"] as? JsonArray)?.let {
+        JsonObject(orEmpty() + ("configOptions" to it))
+    }
+
 private fun JsonObject.acpConfigOptions(): List<JsonObject> {
     val options = (get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     // A duplicate or reserved ID cannot be written unambiguously by selectOptionImpl.
@@ -258,15 +265,6 @@ internal fun JsonObject.modeOption(): JsonObject? {
             "execution_mode", "executionMode", "session_mode", "sessionMode", "agent_mode", "agentMode"
         ) && option.hasAcpSelectValues() && option.acpSelectEntries().mapNotNull { it.string("value") }.toSet() == legacy
     }
-}
-
-/** AGY's official auto mode requires its terminal sandbox. Do not guess an ID. */
-internal fun JsonObject.agyNonSandboxMode(): String? {
-    val config = modeOption()
-    val ids = if (config != null) config.acpSelectEntries().mapNotNull { it.string("value") }
-        else (obj("modes")?.get("availableModes") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-            .mapNotNull { it.text("id") }
-    return listOf("default", "").firstOrNull { it in ids }
 }
 
 internal const val LEGACY_MODE = "session/set_mode"

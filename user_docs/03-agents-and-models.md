@@ -109,7 +109,7 @@ Each agent authenticates separately:
 
 ### ACP session options
 
-Open the model panel above the keyboard. **More settings** appears when the current Agent offers additional session options. Changes use the Agent's native values, not global permission defaults. A missing selection means the Agent has not confirmed a matching value.
+Open the model panel above the keyboard. **More settings** appears when the current Agent offers additional session options. It uses the Agent's labels and values; an unfamiliar option is not translated into a global permission or reasoning preset. A missing selection means the Agent has not confirmed a matching value.
 
 ## 🛡️ 6. Permission Modes & Approvals
 
