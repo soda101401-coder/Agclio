@@ -1,14 +1,19 @@
 #!/bin/sh
 # Unified Linux guest verification and benchmark entrypoint for PRoot, Crest, and Burrow.
+# --executor only labels the current guest. Verify the active executor and host
+# bindings separately; a local file probe cannot validate CLI chat or restart.
+# Provide existing, empty, disposable directories. For the agent probe, export
+# the active DSH_HOME and use: mktemp -d "$DSH_HOME/.agclio-probe-XXXXXX"
 # Usage:
 #   sh guest-executor-suite.sh --executor <proot|crest|burrow> \
-#       [--bind-dir <empty-dir>] [--ro-dir <ro-dir>] \
+#       [--bind-dir <empty-dir>] [--agent-data-dir <empty-dir>] [--ro-dir <ro-dir>] \
 #       [--skip-bench] [--direct-dns-approved] [--json-out <file>]
 set -u
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 EXECUTOR=""
 BIND_DIR=""
+AGENT_DIR=""
 RO_DIR=""
 SKIP_BENCH=0
 DIRECT_DNS=0
@@ -17,7 +22,7 @@ JSON_OUT=""
 usage() {
     cat >&2 <<'EOF'
 Usage: sh guest-executor-suite.sh --executor <proot|crest|burrow>
-       [--bind-dir <empty-dir>] [--ro-dir <ro-dir>]
+       [--bind-dir <empty-dir>] [--agent-data-dir <empty-dir>] [--ro-dir <ro-dir>]
        [--skip-bench] [--direct-dns-approved] [--json-out <file>]
 EOF
     exit 2
@@ -32,8 +37,13 @@ while [ "$#" -gt 0 ]; do
             ;;
         --bind-dir)
             shift
-            [ "$#" -gt 0 ] || usage
+            [ "$#" -gt 0 ] && [ -n "$1" ] || usage
             BIND_DIR=$1
+            ;;
+        --agent-data-dir)
+            shift
+            [ "$#" -gt 0 ] && [ -n "$1" ] || usage
+            AGENT_DIR=$1
             ;;
         --ro-dir)
             shift
@@ -71,7 +81,16 @@ case "$EXECUTOR" in
 esac
 
 WORK_DIR=$(mktemp -d /tmp/agclio-suite.XXXXXX) || exit 1
-trap 'rm -rf "$WORK_DIR"' EXIT INT TERM
+project_scratch=
+agent_scratch=
+cleanup() {
+    rm -rf "$WORK_DIR"
+    if [ -n "$project_scratch" ]; then rm -rf "$project_scratch"; fi
+    if [ -n "$agent_scratch" ]; then rm -rf "$agent_scratch"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+printf '%s\n' "Executor label: $EXECUTOR; active executor and host mounts not verified." >&2
 BIN_DIR="$WORK_DIR/bin"
 LOG_DIR="$WORK_DIR/logs"
 CHECKS_FILE="$WORK_DIR/checks.tsv"
@@ -264,53 +283,124 @@ else
     emit_check "process" "clone3-trace-clone" "fail"
 fi
 
-# 6. Hardlink shell semantics & cross-boundary probes
-if [ ! -f "$SCRIPT_DIR/guest-hardlink-probe.sh" ]; then
-    emit_check "hardlink" "shell-semantics" "missing"
-else
-    if [ -n "$BIND_DIR" ]; then
-        # guest-hardlink-probe.sh writes into the shared dir; use a clean subdir if BIND_DIR is writable
-        hl_sub="$BIND_DIR/hl-shell-$$"
-        if mkdir -p "$hl_sub" 2>/dev/null; then
-            if sh "$SCRIPT_DIR/guest-hardlink-probe.sh" "$hl_sub" >"$LOG_DIR/hardlink-sh.log" 2>&1; then
-                emit_check "hardlink" "shell-semantics" "pass"
-            else
-                emit_check "hardlink" "shell-semantics" "fail"
-            fi
-            rm -rf "$hl_sub" 2>/dev/null || :
-        else
-            if sh "$SCRIPT_DIR/guest-hardlink-probe.sh" >"$LOG_DIR/hardlink-sh.log" 2>&1; then
-                emit_check "hardlink" "shell-semantics" "pass"
-            else
-                emit_check "hardlink" "shell-semantics" "fail"
-            fi
-        fi
-    else
-        if sh "$SCRIPT_DIR/guest-hardlink-probe.sh" >"$LOG_DIR/hardlink-sh.log" 2>&1; then
-            emit_check "hardlink" "shell-semantics" "pass"
-        else
-            emit_check "hardlink" "shell-semantics" "fail"
-        fi
+# 6. Never retry a failed bind or agent-data check in /tmp. Only clean up
+# directories we created atomically, never a caller's directory or its peers.
+make_scratch() (
+    case "$1" in /*) ;; *) exit 1 ;; esac
+    CDPATH= cd -P -- "$1" || exit 1
+    [ "$(pwd -P)" = "${1%/}" ] || exit 1
+    [ -r . ] || exit 1
+    for name in ./* ./.[!.]* ./..?*; do
+        if [ -e "$name" ] || [ -L "$name" ]; then exit 1; fi
+    done
+    if [ "$2" = agent-data ]; then
+        [ -n "${DSH_HOME:-}" ] && [ "${1%/*}" = "${DSH_HOME%/}" ] || exit 1
+        case "${1##*/}" in .agclio-probe-?*) ;; *) exit 1 ;; esac
     fi
-fi
+    mktemp -d "${1%/}/.agclio-suite.XXXXXX"
+)
 
-if [ -z "$BIND_DIR" ]; then
-    emit_check "hardlink" "boundary" "skipped"
-elif [ ! -f "$SCRIPT_DIR/guest-hardlink-boundary.c" ] || [ "$HAS_CC" -ne 1 ]; then
-    emit_check "hardlink" "boundary" "missing"
-elif compile_c "$SCRIPT_DIR/guest-hardlink-boundary.c" "$BIN_DIR/guest-hardlink-boundary"; then
-    hl_root="$WORK_DIR/hl-root"
-    hl_bind="$BIND_DIR/hl-boundary-$$"
-    mkdir -p "$hl_root" "$hl_bind"
-    if "$BIN_DIR/guest-hardlink-boundary" "$hl_root" "$hl_bind" >"$LOG_DIR/hardlink-boundary.log" 2>&1; then
-        emit_check "hardlink" "boundary" "pass"
-    else
-        emit_check "hardlink" "boundary" "fail"
+# Exercise both absolute publication and relative reads after unlink; a
+# policy that correctly denies external hardlinks still cannot publish here.
+publish_probe() (
+    cd "$1" || exit 1
+    mkdir child &&
+        printf first > payload.tmp &&
+        ln "$1/payload.tmp" "$1/published" &&
+        test ! -L payload.tmp && test ! -L published || exit 1
+    identity=$(stat -c '%d:%i:%h' payload.tmp) || exit 1
+    test "$identity" = "$(stat -c '%d:%i:%h' published)" &&
+        test "$(stat -c %h published)" = 2 &&
+        printf changed > child/../published &&
+        test "$(cat payload.tmp)" = changed &&
+        printf keep > occupied || exit 1
+    if ln payload.tmp occupied; then exit 1; fi
+    test "$(cat occupied)" = keep &&
+        rm payload.tmp &&
+        test "$(cat ./published)" = changed &&
+        test "$(stat -c %h published)" = 1
+)
+
+check_scope() {
+    if [ -z "$2" ]; then
+        emit_check hardlink "$1-publish" skipped
+        emit_check hardlink "$1-cross" skipped
+        return
     fi
-    rm -rf "$hl_bind" 2>/dev/null || :
+    if [ -z "$3" ]; then
+        printf '%s\n' "$1: expected an existing, empty, writable probe directory; no fallback" >&2
+        emit_check hardlink "$1-publish" fail
+        emit_check hardlink "$1-cross" skipped
+        hl_status=fail
+        return
+    fi
+    if ! command -v ln >/dev/null 2>&1; then
+        emit_check hardlink "$1-publish" missing
+        emit_check hardlink "$1-cross" missing
+        hl_status=fail
+        return
+    fi
+    if publish_probe "$3" >"$LOG_DIR/$1-publish.log" 2>&1; then
+        emit_check hardlink "$1-publish" pass
+    else
+        emit_check hardlink "$1-publish" fail
+        hl_status=fail
+    fi
+    # Exclude a plain rootfs directory mislabeled as a bind. Only the C
+    # fixture below checks the exact errno for linkat and renameat.
+    if printf source >"$WORK_DIR/$1-src" && printf target >"$3/target" &&
+       ! ln "$WORK_DIR/$1-src" "$3/cross" 2>/dev/null &&
+       ! ln "$3/target" "$WORK_DIR/$1-cross" 2>/dev/null; then
+        emit_check hardlink "$1-cross" pass
+    else
+        emit_check hardlink "$1-cross" fail
+        hl_status=fail
+    fi
+}
+
+if [ ! -f "$SCRIPT_DIR/guest-hardlink-probe.sh" ]; then
+    hl_status=missing
+elif sh "$SCRIPT_DIR/guest-hardlink-probe.sh" >"$LOG_DIR/hardlink-sh.log" 2>&1; then
+    hl_status=pass
 else
-    emit_check "hardlink" "boundary" "fail"
+    hl_status=fail
 fi
+emit_check hardlink rootfs-shell "$hl_status"
+if [ -n "$BIND_DIR" ]; then project_scratch=$(make_scratch "$BIND_DIR" project) || project_scratch=; fi
+if [ -n "$AGENT_DIR" ]; then agent_scratch=$(make_scratch "$AGENT_DIR" agent-data) || agent_scratch=; fi
+check_scope project "$BIND_DIR" "$project_scratch"
+check_scope agent-data "$AGENT_DIR" "$agent_scratch"
+emit_check hardlink shell-semantics "$hl_status"
+
+boundary_status=missing
+if [ -n "$project_scratch$agent_scratch" ] && [ "$HAS_CC" -eq 1 ] && [ -f "$SCRIPT_DIR/guest-hardlink-boundary.c" ]; then
+    if compile_c "$SCRIPT_DIR/guest-hardlink-boundary.c" "$BIN_DIR/guest-hardlink-boundary"; then
+        boundary_status=ready
+    else
+        boundary_status=fail
+    fi
+fi
+check_boundary() {
+    if [ -z "$2" ]; then
+        emit_check hardlink "$1" skipped
+    elif [ "$boundary_status" != ready ]; then
+        emit_check hardlink "$1" "$boundary_status"
+    elif mkdir "$WORK_DIR/$1" "$2/boundary" &&
+         "$BIN_DIR/guest-hardlink-boundary" "$WORK_DIR/$1" "$2/boundary" >"$LOG_DIR/$1.log" 2>&1; then
+        emit_check hardlink "$1" pass
+    else
+        emit_check hardlink "$1" fail
+    fi
+}
+check_boundary boundary "$project_scratch"
+check_boundary agent-data-boundary "$agent_scratch"
+
+# Downstream probes must not recreate or write to a rejected bind path.
+if [ -n "$BIND_DIR" ] && [ -z "$project_scratch" ]; then
+    emit_check compat openat2-project-hardlink skipped
+    if [ "$SKIP_BENCH" -eq 0 ]; then emit_check bench bind skipped; fi
+fi
+BIND_DIR=$project_scratch
 
 # 7. Network probe (opt-in via --direct-dns-approved)
 if [ "$DIRECT_DNS" -ne 1 ]; then
@@ -340,7 +430,10 @@ elif compile_c "$SCRIPT_DIR/guest-compat-extra.c" "$BIN_DIR/guest-compat-extra" 
     set --
     if [ -n "$RO_DIR" ]; then set -- "$@" --ro-dir "$RO_DIR"; fi
     if [ -n "$BIND_DIR" ]; then set -- "$@" --bind-dir "$BIND_DIR"; fi
-    "$BIN_DIR/guest-compat-extra" "$@" >"$LOG_DIR/compat-extra.log" 2>&1
+    if ! "$BIN_DIR/guest-compat-extra" "$@" >"$LOG_DIR/compat-extra.log" 2>&1 ||
+        ! grep -q '^openat2-hardlink=' "$LOG_DIR/compat-extra.log"; then
+        emit_check compat suite fail
+    fi
     if [ -n "$BIND_DIR" ] && ! grep -q '^openat2-project-hardlink=' "$LOG_DIR/compat-extra.log"; then
         emit_check "compat" "openat2-project-hardlink" "fail"
     fi
@@ -370,7 +463,10 @@ fi
 if [ ! -f "$SCRIPT_DIR/guest-runtime-signals.sh" ]; then
     emit_check "runtime" "suite" "missing"
 else
-    sh "$SCRIPT_DIR/guest-runtime-signals.sh" >"$LOG_DIR/runtime-signals.log" 2>&1
+    if ! sh "$SCRIPT_DIR/guest-runtime-signals.sh" >"$LOG_DIR/runtime-signals.log" 2>&1 ||
+        ! grep -q '^agclio-runtime-signals=complete$' "$LOG_DIR/runtime-signals.log"; then
+        emit_check runtime suite fail
+    fi
     while IFS= read -r line; do
         case "$line" in
             agclio-runtime-signals=*) ;;
@@ -437,6 +533,8 @@ if [ -n "$JSON_OUT" ]; then
         printf '{\n'
         printf '  "schema": 1,\n'
         printf '  "executor": "%s",\n' "$(json_escape "$EXECUTOR")"
+        printf '  "executor_verified": false,\n'
+        printf '  "mounts_verified": false,\n'
         printf '  "timestamp": "%s",\n' "$(json_escape "$ts")"
         printf '  "uname": "%s",\n' "$(json_escape "$un")"
         printf '  "page_size": %s,\n' "$PAGE_SIZE_VAL"
@@ -471,3 +569,4 @@ if [ -n "$JSON_OUT" ]; then
 fi
 
 printf '%s\n' 'agclio-suite:complete'
+[ "$FAIL_COUNT" -eq 0 ]

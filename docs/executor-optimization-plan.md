@@ -44,34 +44,27 @@ cargo xtask apk --mode release-fast \
 
 ## 3. 真机一键验收与横向测速流程
 
-请仅在**隔离的一次性 rootfs** 中运行（不要挂载正式项目目录或账户数据）。先将 `core-platform/src/test/resources/linux/` 目录推送或复制到 guest 内的 `/tmp/agclio-probes`，并准备两个隔离测试目录：
-- `/tmp/agclio-bind`：由外部 bind 挂载进 guest 的**空目录**（用于硬链接跨边界 `EXDEV` 验收）。
-- `/tmp/agclio-ro`：以**只读方式**挂载进 guest 的目录，且内部预先放入至少一个普通文件（例如 `sample.txt`，用于验证 `O_RDONLY|O_CREAT` 在既有文件上放行，同时写/删/改权/重命名返回 `EROFS`）。
-
-随后分别在 **PRoot**、**Crest**、**Burrow** 三种执行器下运行同一条命令：
+只用一次性测试环境、测试项目和独立测试 profile，不挂正式项目、账号或真实会话。把 `core-platform/src/test/resources/linux/` 复制到 guest 的 `/tmp/agclio-probes`。在宿主确认 APK、rootfs、实际启动的执行器（Crest 用常规模式）及项目、当前 profile 的数据挂载。分别启动 PRoot、Crest、Burrow 后运行下例。`--executor` 只是记录标签，不会切换或证明执行器；脚本无法验证宿主来源，JSON 两项 verified 始终为 false。
 
 ```sh
-# 1) PRoot 基线
-sh /tmp/agclio-probes/guest-executor-suite.sh \
-  --executor proot \
-  --bind-dir /tmp/agclio-bind \
-  --ro-dir /tmp/agclio-ro \
-  --json-out /tmp/agclio-result-proot.json
-
-# 2) Crest 执行器
-sh /tmp/agclio-probes/guest-executor-suite.sh \
-  --executor crest \
-  --bind-dir /tmp/agclio-bind \
-  --ro-dir /tmp/agclio-ro \
-  --json-out /tmp/agclio-result-crest.json
-
-# 3) Burrow 执行器
-sh /tmp/agclio-probes/guest-executor-suite.sh \
-  --executor burrow \
-  --bind-dir /tmp/agclio-bind \
-  --ro-dir /tmp/agclio-ro \
-  --json-out /tmp/agclio-result-burrow.json
+(
+  set -eu
+  label=crest  # 按宿主实测填写
+  : "${DSH_HOME:?未取得当前测试 profile 的 DSH_HOME，不要手动补路径}"
+  case "$DSH_HOME" in /opt/agclio/agent-data/profiles/*/dsh) ;; *) exit 1 ;; esac
+  p=$(mktemp -d /opt/agclio/projects/.agclio-probe-XXXXXX)
+  a=
+  trap 'rmdir "$p"; if [ -n "$a" ]; then rmdir "$a"; fi' EXIT
+  a=$(mktemp -d "$DSH_HOME/.agclio-probe-XXXXXX")
+  sh /tmp/agclio-probes/guest-executor-suite.sh --executor "$label" \
+    --bind-dir "$p" --agent-data-dir "$a" --skip-bench \
+    --json-out "/tmp/agclio-result-$label.json"
+)
 ```
+
+- `hardlink.rootfs-shell`、`project-publish`、`agent-data-publish` 分开看。后两项只用各自挂载下已有的独立空目录；数据探针只接受 DSH_HOME 直属的 `.agclio-probe-*`，不创建会话。指定目录不可用即失败，不降级到 /tmp。Shell 的 `*-cross` 只测跨目录拒绝，准确的 EXDEV 要看 C 探针 `boundary` 和 `agent-data-boundary`。缺失、未运行、不支持均不能算通过。
+- 另测只读时用 `--ro-dir` 指定真实只读测试挂载，预置普通文件。还应实测 Go 静态工具、交互 PTY 调整尺寸和中断，并在 PRoot 停机转换前后比对测试文件内容与链接。4 KiB 与 16 KiB 设备分别记录。
+- 上述探针不替代真实验收。用未修改的官方 CLI 从 App 正常发消息、调用工具用合法相对路径修改测试文件，停止并重启后重新打开原对话，核对历史和文件内容。
 
 常用可选参数：
 - `--skip-bench`：仅跑兼容性探针，跳过 64 MB 顺序 I/O 与循环压测（快速回归用）。
@@ -88,10 +81,10 @@ sh /tmp/agclio-probes/guest-executor-suite.sh \
 1. **标准输出协议**：
    - `agclio-suite:<category>.<check>=<pass|fail|unsupported|missing|skipped>`：逐项兼容性结果。
    - `agclio-bench:<metric>=<value>:<unit>`：7 组确定性速度指标（`exec_true_ms`、`stat_10k_ms`、`open_read_close_5k_ms`、`fork_pipe_200_ms`、`tree_walk_ms`、`seq_io_mbps`、`runtime_cold_ms` 及各语言冷启动分项）。
-   - `agclio-suite:complete`：完整执行结束标记（缺失或退出码非 0 视为未完成，不可计入通过）。
+   - `agclio-suite:complete`：仅表示采集结束。缺失、退出码非 0 或关键项未通过均不可作为验收成功。
 2. **JSON 横向对比**：
    - 收集 `/tmp/agclio-result-{proot,crest,burrow}.json` 后，重点核对：
-     - `summary.fail == 0`（无功能回归）；
+     - `summary.fail == 0` 且必测项逐条为 pass；
      - 相比 PRoot 基线，Crest / Burrow 在 `exec_true_ms`、`stat_10k_ms`、`open_read_close_5k_ms`、`fork_pipe_200_ms`、`tree_walk_ms` 上应显著降低耗时（`proot / candidate > 1.0`），在 `seq_io_mbps` 上吞吐不低于基线；
      - 在 16 KB 页大小真机上确认 `page_size == 16384` 且 `page.mapping-tls-dynamic=pass`、`compat.page-16k-extra=pass`。
 3. **Android 侧独立复核**：
