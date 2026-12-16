@@ -27,4 +27,5 @@
     <string name="run_screen_runs">"运行记录"</string>
     <string name="run_screen_a_run_failed">"运行失败"</string>
     <string name="run_screen_runs_finished">"运行完成"</string>
+    <string name="run_screen_template_added">已把「%1$s」添加到项目</string>
 </resources>

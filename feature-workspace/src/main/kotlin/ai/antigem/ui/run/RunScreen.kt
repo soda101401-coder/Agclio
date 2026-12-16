@@ -272,7 +272,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                         scope.launch {
                             val list = projectConfigs.filterNot { it.name.equals(t.name, ignoreCase = true) }
                             if (RunConfigManager.saveProject(folder, list + t.toConfig())) {
-                                ai.antigem.ui.components.AppToastHelper.showToast("已把「${t.name}」添加到项目")
+                                ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.run_screen_template_added, t.name))
                             }
                             refreshKey++
                         }
