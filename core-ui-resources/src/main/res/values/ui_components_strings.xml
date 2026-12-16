@@ -184,6 +184,8 @@
     <string name="local_server_output_dialog_reaped">"Reaped"</string>
     <string name="local_server_output_dialog_failed">"Failed"</string>
     <string name="local_terminal_dialog_restoring_active_terminal_sessions">"Restoring active terminal sessions..."</string>
+    <string name="local_terminal_dialog_session_ended">Terminal session ended</string>
+    <string name="local_terminal_dialog_recreate_session">Recreate session</string>
     <string name="local_terminal_dialog_minimize_restore">"Minimize / Restore"</string>
     <string name="local_terminal_dialog_maximize">"Maximize"</string>
     <string name="local_terminal_dialog_switch_tab">"Switch Tab"</string>

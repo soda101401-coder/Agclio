@@ -184,6 +184,8 @@
     <string name="local_server_output_dialog_reaped">"已回收"</string>
     <string name="local_server_output_dialog_failed">"失败"</string>
     <string name="local_terminal_dialog_restoring_active_terminal_sessions">"正在恢复活动终端会话…"</string>
+    <string name="local_terminal_dialog_session_ended">终端会话已结束</string>
+    <string name="local_terminal_dialog_recreate_session">重建会话</string>
     <string name="local_terminal_dialog_minimize_restore">"最小化/恢复"</string>
     <string name="local_terminal_dialog_maximize">"最大化"</string>
     <string name="local_terminal_dialog_switch_tab">"切换标签页"</string>

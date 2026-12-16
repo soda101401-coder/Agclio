@@ -176,7 +176,7 @@ internal fun LocalTerminalRecoveryStrip(
     activeSession: LocalPtySession,
     context: Context
 ) {
-    val terminalNotice = hostStatus ?: if (isExited) "终端会话已结束" else null
+    val terminalNotice = hostStatus ?: if (isExited) stringResource(R.string.local_terminal_dialog_session_ended) else null
     if (terminalNotice != null) {
         Surface(
             color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
@@ -209,7 +209,7 @@ internal fun LocalTerminalRecoveryStrip(
                         color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.14f)
                     ) {
                         Text(
-                            text = "重建会话",
+                            text = stringResource(R.string.local_terminal_dialog_recreate_session),
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
