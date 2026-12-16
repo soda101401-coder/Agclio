@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import android.util.Log
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
@@ -448,8 +449,14 @@ class AgyChatBackend(
 
     @Volatile internal var currentTrajectoryId: String = ""
 
+    private val monitoringStarted = AtomicBoolean(false)
+
     /** Starts hub monitoring, conversation sync and auth checks (formerly ChatViewModel.init). */
-    fun start() = startImpl()
+    fun start() {
+        // The ViewModel owns these observers. A native Hub stop/start changes
+        // their observed binding, not the lifetime of the observers themselves.
+        if (monitoringStarted.compareAndSet(false, true)) startImpl()
+    }
 
     fun refreshActiveInstances() = refreshActiveInstancesImpl()
 
