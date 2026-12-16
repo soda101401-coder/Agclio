@@ -521,23 +521,3 @@ internal fun paseoStartupLog(context: Context, label: String): File {
     require(label.matches(Regex("[a-zA-Z0-9_-]+")))
     return File(context.cacheDir, "paseo-$label-startup.log")
 }
-
-/**
- * Early app-launch pre-warmer for managed local Paseo daemons.
- * Shares [PaseoLocalDaemonAccess]'s per-runtime startup mutex so [PaseoChatBackend.startOnAppLaunch]
- * attaches immediately once the daemon is ready instead of racing a second launch.
- */
-object PaseoStartupPrewarmer {
-    suspend fun prewarmIfManaged(context: Context) {
-        val app = context.applicationContext
-        val config = PaseoConnectionPreferences(app).load()
-        if (!config.enabled || config.mode != PaseoConnectionMode.AUTO || config.startupPolicy != PaseoStartupPolicy.MANAGED) return
-        if (!RuntimeEnvironments.current(app).isInstalled) return
-        runCatching {
-            PaseoLocalDaemonAccess(app).connect(config, startIfMissing = true)
-        }.onFailure { err ->
-            if (err is kotlinx.coroutines.CancellationException) throw err
-            Log.d("PaseoStartupPrewarmer", "Early Paseo prewarm deferred: ${err.message}")
-        }
-    }
-}

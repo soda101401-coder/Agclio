@@ -284,6 +284,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
 
     internal class Executor {
         var runtime: RuntimeEnvironment? = null
+        var ownerProfile: String? = null
         var steering: Job? = null
         var nativePromptChain: AgyAcpPromptChain? = null
         var sharedAgy: AgyTransport? = null
@@ -329,8 +330,6 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
     }
     internal val agyTransports = mutableMapOf<AgyTransportKey, AgyTransport>()
     internal val agyTransportLocks = mutableMapOf<AgyTransportKey, Mutex>()
-    internal var foregroundAcpActive = false
-    internal var idlePauseJob: Job? = null
 
     internal val mutableAgyAcpAccount = MutableStateFlow<AgyAcpAccount?>(null)
     val agyAcpAccount = mutableAgyAcpAccount.asStateFlow()
@@ -573,8 +572,6 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
     fun rename(id: String, title: String) = editConversation(id) { it.copy(title = title) }
     fun archive(id: String, archived: Boolean) = editConversation(id) { it.copy(archived = archived) }
 
-    /** Pause idle ACP processes shortly after the user switches away, preserving persisted sessions. */
-    fun updateForegroundFocus(active: Boolean) = updateForegroundFocusImpl(active)
 
     fun prepareAgyConnection(selection: String = "") = prepareAgyConnectionImpl(selection)
 
@@ -680,6 +677,13 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
 
     fun ensureConnected(id: String) = ensureConnectedImpl(id)
 
+    fun reconnectByUser(id: String) {
+        if (executionUnavailable(id) != null) return
+        allowExplicitProviderUse(id)
+        val session = stateOrNull(id) ?: return
+        if (!session.connected && !session.connecting && !session.busy) open(id)
+    }
+
     fun send(
         id: String,
         text: String,
@@ -750,7 +754,14 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
     internal fun change(id: String, persist: Boolean = false, transform: (SessionState) -> SessionState) {
         val current = stateOrNull(id) ?: return
         val next = transform(current)
-        if (next != current) mutableSessions.value += id to next
+        if (next != current) {
+            mutableSessions.value += id to next
+            if (next.busy != current.busy || next.connected != current.connected ||
+                next.connecting != current.connecting || next.generating != current.generating ||
+                next.approvals.size != current.approvals.size || next.elicitations.size != current.elicitations.size ||
+                next.turnPhase != current.turnPhase
+            ) ai.antigem.data.local.LocalAgentLifecycleSignal.changed()
+        }
         // Persist requests may flush earlier coalesced changes even if this transform is a no-op.
         if (persist) transcriptStore.save(next.transcript)
     }

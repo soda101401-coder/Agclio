@@ -330,7 +330,8 @@ internal fun OpenCodeChatBackend.settingsRuntimeScope(): String = if (AuthPrefer
 /** Marks an idle, retired local OpenCode daemon as not running instead of showing an error. */
 internal suspend fun OpenCodeChatBackend.markInactiveIfIdleImpl() {
     if (!client.usesRustRuntime()) return
-    if (isFocusedNativeChat() || ai.antigem.data.local.RustOpenCodeRuntime.activeConnections(application).isNotEmpty()) return
+    if ((isFocusedNativeChat() && ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground) ||
+        ai.antigem.data.local.RustOpenCodeRuntime.activeConnections(application).isNotEmpty()) return
     if (_state.value !in setOf(OpenCodeState.DISABLED, OpenCodeState.NOT_INSTALLED, OpenCodeState.OUTDATED)) {
         _state.value = OpenCodeState.INACTIVE
         _status.value = _status.value?.copy(running = false, error = null)
@@ -348,7 +349,8 @@ internal suspend fun OpenCodeChatBackend.refreshStatusImpl(showProgress: Boolean
     if (!native && result.isSuccess) BridgeStartup.markReached()
     result
         .onSuccess { st ->
-            val inactiveIdle = native && !st.running && !st.starting && st.installed && !isFocusedNativeChat()
+            val inactiveIdle = native && !st.running && !st.starting && st.installed &&
+                (!isFocusedNativeChat() || !ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground)
             _status.value = if (inactiveIdle) st.copy(error = null) else st
             _state.value = when {
                 st.starting -> OpenCodeState.CHECKING

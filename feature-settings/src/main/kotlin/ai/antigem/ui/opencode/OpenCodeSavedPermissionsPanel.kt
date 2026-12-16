@@ -46,7 +46,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
         loading = true
         failure = null
         try {
-            val current = backend.client.mcpLocation(directory)
+            val current = backend.client.mcpLocation(directory, existingObservedOnly = true)
             if (current.isNative && !current.isNativeConnected) error(context.getString(R.string.open_code_saved_rules_native_unconnected))
             val result = backend.client.savedPermissions(current).getOrThrow()
             location = current

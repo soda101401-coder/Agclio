@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_runtime_strategy">APP 运行策略</string>
+    <string name="settings_app_runtime_strategy_subtitle">管理本地智能体启动和空闲驻留</string>
+    <string name="settings_app_runtime_strategy_memory">省内存</string>
+    <string name="settings_app_runtime_strategy_balanced">均衡（默认）</string>
+    <string name="settings_app_runtime_strategy_fast">极速</string>
+    <string name="settings_app_runtime_strategy_memory_summary">仅按需启动当前使用的智能体，减少后台驻留和内存占用。切换时可能需要短暂等待。</string>
+    <string name="settings_app_runtime_strategy_balanced_summary">优先保持当前和最近使用的智能体可用，兼顾切换速度与资源占用。</string>
+    <string name="settings_app_runtime_strategy_fast_summary">提前加载支持常驻的已启用智能体，获得更快的切换体验，内存占用和耗电可能增加。</string>
+    <string name="settings_app_runtime_strategy_protected">正在执行任务或等待确认的智能体将继续运行。</string>
+</resources>

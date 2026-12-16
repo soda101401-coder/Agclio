@@ -4,7 +4,9 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.acp.AcpFirstPrompt
+import ai.antigem.data.agent.acp.AcpOpeningSession
 import ai.antigem.data.agent.acp.openingSessionForFirstSend
+import ai.antigem.data.local.LocalAgentLifecycleSignal
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.promptFacts
 import android.app.Application
@@ -60,7 +62,8 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         agent = conv?.agent,
         acpProvider = conv?.acpProvider,
         paseo = paseo,
-        hostKey = hostKey,
+        // An upload/connection started in one profile must never dispatch into the next.
+        hostKey = hostKey + ":" + ai.antigem.data.local.AgentPersistentStorage.activeProfile(app),
         localRuntimeId = localRuntimeId,
         workspaceUri = conv?.workspaceUri,
         cloud = conv?.isCloud == true,
@@ -90,14 +93,63 @@ internal fun ChatViewModel.sendMessageImpl(
     }
     val origin = currentSendOrigin()
     val focus = attachmentFocus()
+    val app = getApplication<Application>()
+    val runtimeIdentity = origin.localRuntimeId?.let { RuntimeEnvironments.current(app).identity }
+    // Capture this particular attempt before suspending for uploads; a replacement
+    // or a later reconnect must not receive the already-submitted message.
+    val opening = if (allowAcpConnectionWait && origin.acpProvider != null) {
+        origin.conversationId?.let { acpBackend.openingSessionForFirstSend(it) }
+    } else null
     val pending = origin.attachmentIds.mapNotNull(uploadJobs::get)
+    val acpUploadKey = origin.conversationId?.takeIf { origin.acpProvider != null }
+    if (acpUploadKey != null && acpUploadKey in pendingAcpUploads) {
+        return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+    }
+    if (pending.isEmpty() && !_isUploadingAttachment.value) {
+        return submitPreparedMessage(content, paseoTurnBehavior, origin, onUndelivered, onOutcome, allowAcpConnectionWait, opening)
+    }
+    if (acpUploadKey != null) pendingAcpUploads.add(acpUploadKey)
+    viewModelScope.launch {
+        try {
+            _isUploadingAttachment.first { !it }
+            if (attachmentFocus() == focus) {
+                for (job in (pending + origin.attachmentIds.mapNotNull(uploadJobs::get)).distinct()) job.join()
+            }
+            val now = currentSendOrigin()
+            if (attachmentFocus() != focus || nativeTerminalOpen ||
+                (runtimeIdentity != null && RuntimeEnvironments.current(app).identity != runtimeIdentity) ||
+                !origin.snapshot().matchesDestination(now.snapshot())) {
+                ai.antigem.ui.components.AppToastHelper.showToast(
+                    getApplication<Application>().getString(R.string.chat_send_changed),
+                    ai.antigem.ui.components.ChatToastType.INFO
+                )
+                onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
+                return@launch
+            }
+            submitPreparedMessage(content, paseoTurnBehavior, origin, onUndelivered, onOutcome, allowAcpConnectionWait, opening)
+        } finally {
+            if (acpUploadKey != null) pendingAcpUploads.remove(acpUploadKey)
+        }
+    }
+    return SendMessageResult.QUEUED_FOR_UPLOAD
+}
+
+
+private fun ChatViewModel.submitPreparedMessage(
+    content: String,
+    paseoTurnBehavior: String?,
+    origin: SendOrigin,
+    onUndelivered: ((String, String) -> Unit)?,
+    onOutcome: ((SendMessageResult) -> Unit)?,
+    allowAcpConnectionWait: Boolean,
+    opening: AcpOpeningSession?,
+): SendMessageResult {
     val acpId = origin.conversationId?.takeIf { origin.acpProvider != null }
     if (acpId != null && pendingAcpFirstSend.value?.conversationId == acpId) {
         return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
     }
     if (acpId != null && allowAcpConnectionWait) {
-        val opening = acpBackend.openingSessionForFirstSend(acpId)
-        if (opening != null && !_isUploadingAttachment.value && pending.none { it.isActive }) {
+        if (opening != null) {
             val result = checkSendOrigin(origin) ?: deferFirstAcpSend(opening, content, origin, onUndelivered, onOutcome)
             if (result != SendMessageResult.QUEUED_FOR_CONNECTION) onOutcome?.invoke(result)
             return result
@@ -109,31 +161,8 @@ internal fun ChatViewModel.sendMessageImpl(
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
     }
-    if (pending.isEmpty() && !_isUploadingAttachment.value) {
-        val result = sendNow(content, paseoTurnBehavior, origin, onUndelivered)
-        onOutcome?.invoke(result)
-        return result
-    }
-    viewModelScope.launch {
-        _isUploadingAttachment.first { !it }
-        if (attachmentFocus() == focus) {
-            for (job in (pending + origin.attachmentIds.mapNotNull(uploadJobs::get)).distinct()) job.join()
-        }
-        val now = currentSendOrigin()
-        if (attachmentFocus() != focus || nativeTerminalOpen || !origin.snapshot().matchesDestination(now.snapshot())) {
-            ai.antigem.ui.components.AppToastHelper.showToast(
-                getApplication<Application>().getString(R.string.chat_send_changed),
-                ai.antigem.ui.components.ChatToastType.INFO
-            )
-            onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
-            return@launch
-        }
-        val result = sendNow(content, paseoTurnBehavior, origin, onUndelivered)
-        onOutcome?.invoke(result)
-    }
-    return SendMessageResult.QUEUED_FOR_UPLOAD
+    return sendNow(content, paseoTurnBehavior, origin, onUndelivered).also { onOutcome?.invoke(it) }
 }
-
 
 internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubmitted: (() -> Unit)? = null) {
     fun declined() {
@@ -240,10 +269,12 @@ internal fun ChatViewModel.sendNow(
         }
     }
     val recoverUnsent: (String) -> Unit = { recoverDraft(it, true) }
-    fun ai.antigem.data.agent.AgentChatBackend.submitChat(prompt: String, accepted: (String) -> Unit): Boolean =
-        if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
+    fun ai.antigem.data.agent.AgentChatBackend.submitChat(prompt: String, accepted: (String) -> Unit): Boolean {
+        markExplicitNativeUse(origin, memoryAgent)
+        return if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
             sendWithDiagnostics(prompt, { recoverDraft(it, false) }, accepted)
         } else sendMessageWithReceipt(prompt, recoverUnsent, accepted)
+    }
     if (origin.acpProvider != null) {
         val id = origin.conversationId ?: return SendMessageResult.REJECTED
         val record = acpBackend.sessions.value[id]
@@ -559,18 +590,29 @@ internal fun ChatViewModel.rememberCopies(
     }
 }
 
+private fun ChatViewModel.markExplicitNativeUse(origin: SendOrigin, agent: AgentKind) {
+    if (origin.acpProvider != null || origin.paseo || origin.cloud) return
+    val runtime = origin.localRuntimeId?.takeIf(String::isNotBlank) ?: return
+    LocalAgentLifecycleSignal.userStart(getApplication<Application>(), agent, runtime)
+}
+
 internal fun ChatViewModel.retryMessageImpl(target: ChatMessage) {
     val conversation = store.currentConversation.value?.takeIf { it.id == target.conversationId } ?: return
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_retry))
         AgentBackendRegistry.Owner.PASEO -> ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.chat_send_paseo_continue), ai.antigem.ui.components.ChatToastType.INFO)
-        AgentBackendRegistry.Owner.NATIVE -> when (nativeAgentForMessage(target.id)) {
-            AgentKind.CLAUDE -> claudeBackend.regenerate(target.id)
-            AgentKind.OPENCODE -> openCodeBackend.regenerate(target.id)
-            AgentKind.CODEX -> codexBackend.regenerate(target.id)
-            AgentKind.AGY -> agyBackend.retryMessage(target.id)
-            AgentKind.DSH -> dshBackend.regenerate(target.id)
-            null -> Unit
+        AgentBackendRegistry.Owner.NATIVE -> {
+            val agent = nativeAgentForMessage(target.id) ?: return
+            val origin = currentSendOrigin()
+            if (origin.conversationId != conversation.id || origin.agent != agent || checkSendOrigin(origin) != null) return
+            markExplicitNativeUse(origin, agent)
+            when (agent) {
+                AgentKind.CLAUDE -> claudeBackend.regenerate(target.id)
+                AgentKind.OPENCODE -> openCodeBackend.regenerate(target.id)
+                AgentKind.CODEX -> codexBackend.regenerate(target.id)
+                AgentKind.AGY -> agyBackend.retryMessage(target.id)
+                AgentKind.DSH -> dshBackend.regenerate(target.id)
+            }
         }
     }
 }

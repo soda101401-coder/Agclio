@@ -123,7 +123,7 @@
     <string name="settings_shared_skills_title">"共享技能"</string>
     <string name="settings_group_personal">"通用与体验"</string>
     <string name="settings_group_agents">"智能体"</string>
-    <string name="settings_group_shared_defaults">"公共能力"</string>
+    <string name="settings_group_shared_defaults">"全局默认与共享"</string>
     <string name="settings_group_environment">"运行环境与 Linux"</string>
     <string name="settings_group_tools">"设备与自动化"</string>
     <string name="settings_group_system">"存储与系统"</string>

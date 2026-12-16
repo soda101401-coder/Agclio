@@ -205,9 +205,6 @@ internal fun AgyCliSettingsRoute(
     val context = LocalContext.current
     val acpMode = !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
         (useAcp ?: (ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"))
-    LaunchedEffect(acpMode) {
-        if (!acpMode) ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(context)
-    }
     var confirmSignOut by remember { mutableStateOf(false) }
     SettingsPageBody {
         if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
@@ -434,6 +431,7 @@ private fun MainSettingsMenu(
             activeAgentRows,
             // 3. Shared capabilities (strictly cross-agent public capabilities)
             listOf(
+                row(SettingsSection.APP_RUNTIME_STRATEGY, DsIconKind.Runtime.vector, c.accentAlt),
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
                 row(

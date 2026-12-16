@@ -1,6 +1,7 @@
 package ai.antigem.data.local
 
 import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.data.preferences.AppRuntimeStrategyPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import android.util.Log
@@ -221,6 +222,16 @@ object DshLocalRuntime {
 
     fun wasExplicitlyStopped(): Boolean = startGate.wasExplicitlyStopped
 
+    private fun explicitlyStopped(context: Context, runtimeId: String): Boolean =
+        LocalAgentLifecycleSignal.key(AgentPersistentStorage.activeProfile(context), runtimeId, AgentKind.DSH) in
+            AppRuntimeStrategyPreferences.explicitlyStopped(context)
+
+    fun mayConnectPassively(context: Context): Boolean {
+        val runtimeId = RuntimeEnvironments.current(context).id
+        return !wasExplicitlyStopped() && !explicitlyStopped(context, runtimeId) &&
+            (daemon.currentSession(runtimeId) != null || LocalAgentLifecycleSignal.isFocused(AgentKind.DSH, runtimeId))
+    }
+
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -373,7 +384,10 @@ object DshLocalRuntime {
         hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
     ): RunningSession? {
         if (!isAgentEnabled(context) || usesRemoteEndpoint(context)) return null
-        return startGate.start(userInitiated = restart) {
+        val runtimeId = RuntimeEnvironments.current(context).id
+        return startGate.start(userInitiated = false, stillRequested = {
+            !explicitlyStopped(context, runtimeId) && RuntimeEnvironments.current(context).id == runtimeId
+        }) {
             daemon.prewarmIfInstalled(
                 context = context,
                 preferredPort = DEFAULT_PORT,
@@ -589,7 +603,10 @@ object DshLocalRuntime {
         autoInstallIfMissing: Boolean = false,
         userInitiated: Boolean = true,
         stillRequested: () -> Boolean = { true },
-    ): RunningSession = startGate.start(userInitiated, stillRequested) {
+    ): RunningSession = startGate.start(userInitiated, {
+        stillRequested() && (userInitiated || mayConnectPassively(context))
+    }) {
+        if (userInitiated) LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, RuntimeEnvironments.current(context).id)
         daemon.ensureStarted(
             context = context,
             preferredPort = preferredPort,
@@ -609,11 +626,20 @@ object DshLocalRuntime {
     )
 
     /** Stops the Rust-hosted local `dsh web` daemon if running. */
-    suspend fun stop(runtimeId: String? = null) =
-        startGate.stop(userInitiated = runtimeId == null) { daemon.stop(runtimeId) }
+    suspend fun stopExplicitly(context: Context) {
+        val runtimeId = RuntimeEnvironments.current(context).id
+        startGate.stop(userInitiated = false) {
+            LocalAgentLifecycleSignal.manualStop(context, AgentKind.DSH, runtimeId)
+            daemon.stop(runtimeId)
+        }
+    }
+
+    internal suspend fun stop(runtimeId: String) =
+        startGate.stop(userInitiated = false) { daemon.stop(runtimeId) }
 
     suspend fun restart(context: Context, preferredPort: Int = DEFAULT_PORT): RunningSession =
         requireNotNull(startGate.start(userInitiated = true) {
+            LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, RuntimeEnvironments.current(context).id)
             daemon.restart(context, preferredPort = preferredPort).toRunningSession()
         })
 

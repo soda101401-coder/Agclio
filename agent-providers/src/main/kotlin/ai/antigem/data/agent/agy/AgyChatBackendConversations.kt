@@ -186,7 +186,7 @@ internal fun AgyChatBackend.selectConfirmedChatOptionImpl(conversationId: String
 
 internal fun AgyChatBackend.startNewChatImpl() {
     if (_messages.value.isEmpty()) _currentConversation.value?.let { unstartedCascadeIds.remove(it.id) }
-    ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(application)
+    // A draft can be reconstructed while the app is hidden. Visible demand is admitted centrally.
     persistentStreamJob?.cancel()
     persistentStreamJob = null
     activeStreamConversationId = null

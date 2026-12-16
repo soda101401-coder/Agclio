@@ -147,7 +147,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             .header("X-Agclio-OpenCode-Generation", connection.generation).build()
     }
 
-    private fun nativeContext(): Context = checkNotNull(app).also {
+    internal fun nativeContext(): Context = checkNotNull(app).also {
         if (!RustOpenCodeRuntime.isAgentEnabled(it)) {
             throw OpenCodeUnavailableException("OpenCode 已在智能体设置中停用。", disabled = true)
         }
@@ -172,21 +172,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
     }
 
-    private suspend fun resolveTargetRuntimeId(context: Context, recordedId: String, sessionId: String? = null): String {
-        if (RustOpenCodeRuntime.activeConnection(context, recordedId) != null) return recordedId
-        val currentId = ai.antigem.data.local.RuntimeEnvironments.current(context).id
-        if (recordedId != currentId &&
-            ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(recordedId, currentId)) {
-            if (sessionId != null) rememberSessionRuntime(sessionId, currentId)
-            return currentId
-        }
-        return recordedId
-    }
-
-    internal suspend fun activeLocations(): List<McpLocation> =
-        if (usesRustRuntime()) RustOpenCodeRuntime.activeConnections(nativeContext()).map {
-            McpLocation(null, it.host.baseUrl, true, it.runtimeId, it)
-        } else listOf(mcpLocation(null))
     private val jsonType = "application/json".toMediaType()
 
     private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/opencode" + path
@@ -335,51 +320,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val isNativeConnected: Boolean get() = native && connection != null
     }
 
-    suspend fun mcpLocation(directory: String?, sessionId: String? = null): McpLocation = withContext(Dispatchers.IO) {
-        require(directory == null || (directory.startsWith("/") && '\u0000' !in directory))
-        val native = usesRustRuntime()
-        val context = if (native) nativeContext() else null
-        val runtimeId = sessionRuntimeId(sessionId)
-        check(!native || sessionId == null || runtimeId != null) {
-            "OpenCode 会话所属运行环境尚未确认，请刷新原生会话列表后重试。"
-        }
-        val targetRuntimeId = if (context != null && runtimeId != null) {
-            resolveTargetRuntimeId(context, runtimeId, sessionId)
-        } else runtimeId
-        val connection = context?.let {
-            if (targetRuntimeId != null) RustOpenCodeRuntime.bindForRuntime(it, targetRuntimeId)
-            else RustOpenCodeRuntime.activeConnection(it)
-        }
-        McpLocation(directory, connection?.host?.baseUrl ?: AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), native,
-            connection?.runtimeId ?: runtimeId ?: context?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id },
-            connection)
-    }
-
-    /** Pin the full catalogue query to one authenticated generation, including cold start.
-     * A caller may capture the selected runtime before scheduling the read. */
-    internal suspend fun catalogLocation(sessionId: String? = null, expectedRuntimeId: String? = null): McpLocation =
-        withContext(Dispatchers.IO) {
-            if (!usesRustRuntime()) {
-                check(expectedRuntimeId == null) { "OpenCode 连接已切换。" }
-                return@withContext mcpLocation(null)
-            }
-            val context = nativeContext()
-            val owner = sessionRuntimeId(sessionId)
-            check(sessionId == null || owner != null) { "OpenCode 会话所属运行环境尚未确认。" }
-            check(owner == null || expectedRuntimeId == null ||
-                ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(owner, expectedRuntimeId)) {
-                "OpenCode 会话所属运行环境已变化。"
-            }
-            val id = when {
-                expectedRuntimeId != null -> expectedRuntimeId.also {
-                    if (sessionId != null && owner != null && owner != it) rememberSessionRuntime(sessionId, it)
-                }
-                owner != null -> resolveTargetRuntimeId(context, owner, sessionId)
-                else -> ai.antigem.data.local.RuntimeEnvironments.current(context).id
-            }
-            val binding = RustOpenCodeRuntime.bindForRuntime(context, id)
-            McpLocation(null, binding.host.baseUrl, true, binding.runtimeId, binding)
-        }
+    suspend fun mcpLocation(directory: String?, sessionId: String? = null,
+        existingObservedOnly: Boolean = false): McpLocation =
+        resolveMcpLocation(directory, sessionId, existingObservedOnly)
 
     internal suspend fun verifyLocation(location: McpLocation) = checkLocation(location, requireRunning = true)
 

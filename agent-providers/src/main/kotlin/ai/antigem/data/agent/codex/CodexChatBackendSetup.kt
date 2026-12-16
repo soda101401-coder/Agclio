@@ -111,12 +111,17 @@ internal fun CodexChatBackend.isFocusedDefaultChatImpl(conversation: Conversatio
 internal fun CodexChatBackend.startImpl() {
     if (loopJob?.isActive == true) return
     loopJob = backendScope.launch {
-        // Local status/account reads can launch app-server. Only the focused
-        // chat requests that initial connection; the UI loads its own catalogue.
+        // The foreground startup wave owns launch. Reread the catalogue once its precise owner
+        // exists; a status refresh while hidden must never resurrect a retired app-server.
         launch {
-            store.currentConversation.map { isFocusedDefaultChat(it) }.distinctUntilChanged().collect { focused ->
-                if (focused && client.usesRustRuntime()) {
+            combine(store.currentConversation, RustCodexRuntime.bindingRevision,
+                ai.antigem.data.local.LocalAgentLifecycleSignal.window) { conversation, _, window ->
+                if (window.foreground && client.usesRustRuntime() && isFocusedDefaultChat(conversation))
+                    RustCodexRuntime.existingBinding(application)?.generation else null
+            }.distinctUntilChanged().collect { generation ->
+                if (generation != null) {
                     refreshStatus()
+                    refreshModels()
                 }
             }
         }
@@ -304,7 +309,8 @@ internal fun CodexChatBackend.onAppForegroundedImpl() {
 
 internal suspend fun CodexChatBackend.markInactiveIfIdleImpl() {
     if (!client.usesRustRuntime()) return
-    if (isFocusedDefaultChat() || RustCodexRuntime.existingBinding(application) != null) return
+    if (ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground && isFocusedDefaultChat()) return
+    if (RustCodexRuntime.activeBindings(application).isNotEmpty()) return
     if (_state.value !in setOf(CodexState.DISABLED, CodexState.NOT_INSTALLED, CodexState.OUTDATED)) {
         _state.value = CodexState.INACTIVE
         _status.value = _status.value?.copy(error = null)

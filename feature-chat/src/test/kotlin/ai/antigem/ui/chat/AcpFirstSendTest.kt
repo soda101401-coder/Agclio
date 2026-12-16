@@ -28,6 +28,20 @@ class AcpFirstSendTest {
         assertFalse(send.beginWire())
     }
 
+    @Test fun aReplacementTransportCannotInheritTheFirstSendAfterUploads() {
+        var connectionRevision = 9
+        val capturedRevision = connectionRevision
+        var uploadsFinished = false
+        val send = AcpFirstSend { uploadsFinished && connectionRevision == capturedRevision }
+
+        // Upload completion may arrive after a disconnect/reconnect. The old
+        // send is cancelled rather than passed to the replacement transport.
+        connectionRevision++
+        uploadsFinished = true
+        assertFalse(send.beginWire())
+        assertFalse(send.confirmWire())
+    }
+
     @Test fun noReceiptWithoutAnActualWireAttempt() {
         val send = AcpFirstSend { true }
         assertFalse(send.confirmWire())

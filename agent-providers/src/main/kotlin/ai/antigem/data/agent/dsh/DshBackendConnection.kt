@@ -89,7 +89,7 @@ private fun DshBackendService.currentLocalRpc(): ReadyDshRpc? {
 }
 
 internal fun DshBackendService.canAutoStartLocal(): Boolean =
-    !userDisconnected.get() && !DshLocalRuntime.wasExplicitlyStopped()
+    !userDisconnected.get() && DshLocalRuntime.mayConnectPassively(context)
 
 internal fun DshBackendService.cancelAutoRestart() {
     synchronized(autoRestartLock) {
@@ -363,7 +363,7 @@ internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean =
     jobsWatchJob?.cancel()
     jobsWatchJob = null
     if (stopLocalEngine) {
-        DshLocalRuntime.stop()
+        DshLocalRuntime.stopExplicitly(context)
     }
 }
 

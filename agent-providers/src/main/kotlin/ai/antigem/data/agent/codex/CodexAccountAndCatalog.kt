@@ -31,6 +31,11 @@ internal suspend fun CodexChatBackend.refreshStatusImpl(showProgress: Boolean) {
     val origin = defaultAccountScope()
     if (showProgress && _state.value != CodexState.READY) _state.value = CodexState.CHECKING
     val usesRust = client.usesRustRuntime()
+    if (usesRust && RustCodexRuntime.existingBinding(application, origin) == null &&
+        !ai.antigem.data.local.LocalAgentLifecycleSignal.isFocused(AgentKind.CODEX, origin)) {
+        markInactiveIfIdle()
+        return
+    }
     val result = BridgeStartup.readStatus(retry = !usesRust, onWaiting = {
         if (_state.value != CodexState.READY) _state.value = CodexState.CHECKING
     }, read = client::status)
@@ -43,7 +48,7 @@ internal suspend fun CodexChatBackend.refreshStatusImpl(showProgress: Boolean) {
                 _state.value = CodexState.NOT_INSTALLED
                 return
             }
-            refreshAccount()
+            if (!usesRust || RustCodexRuntime.existingBinding(application) != null) refreshAccount()
         }
         .onFailure { e ->
             val inactiveIdle = usesRust && !isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null
@@ -64,16 +69,9 @@ internal fun CodexChatBackend.defaultAccountScope() : String =
 
 internal suspend fun CodexChatBackend.refreshAccountImpl(ignoreTransientFailure: Boolean) {
     val origin = defaultAccountScope()
-    val binding = try { client.captureLocalBinding() } catch (cancelled: kotlinx.coroutines.CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        if (origin == defaultAccountScope() && !ignoreTransientFailure) {
-            val inactiveIdle = client.usesRustRuntime() && !isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null
-            _state.value = if (inactiveIdle) CodexState.INACTIVE else CodexState.ERROR
-            _status.value = (_status.value ?: CodexStatus()).copy(error = if (inactiveIdle) null else failure.message)
-        }
-        return
-    }
+    // Status/settings reads must not reacquire a CLI between observing it and issuing the RPC.
+    val binding = if (client.usesRustRuntime()) RustCodexRuntime.existingBinding(application, origin) ?: return
+        else null
     refreshAccountOn(binding, origin, ignoreTransientFailure)
 }
 
@@ -120,9 +118,9 @@ internal fun CodexChatBackend.refreshRateLimitsSoon(binding: RustCodexRuntime.Bi
 
 internal suspend fun CodexChatBackend.refreshRateLimitsImpl() {
     val origin = defaultAccountScope()
-    val binding = try { client.captureLocalBinding() } catch (cancelled: kotlinx.coroutines.CancellationException) {
-        throw cancelled
-    } catch (_: Exception) { return }
+    val binding = if (client.usesRustRuntime()) {
+        RustCodexRuntime.existingBinding(application, origin) ?: return
+    } else null
     refreshRateLimitsOn(binding, origin, _account.value)
 }
 
@@ -353,7 +351,9 @@ internal fun CodexChatBackend.refreshModelsImpl() {
     backendScope.launch {
         _isRefreshingModels.value = true
         try {
-            val binding = client.captureLocalBinding(bindingThreadId)
+            val binding = if (client.usesRustRuntime()) {
+                RustCodexRuntime.existingBinding(application, origin) ?: return@launch
+            } else client.captureLocalBinding(bindingThreadId)
             fun current() = modelReadRevision.get() == revision && modelCatalogScope() == origin &&
                 modelCatalogThreadId() == threadId &&
                 (binding == null || (binding.runtime.id == origin && RustCodexRuntime.isActiveBinding(application, binding)))

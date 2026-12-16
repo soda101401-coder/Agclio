@@ -76,48 +76,6 @@ internal fun AcpChatBackend.isSessionIdle(state: SessionState): Boolean =
         state.approvals.isEmpty() && state.elicitations.isEmpty() &&
         !state.runSnapshot().phase.isActive && state.runSnapshot().allTasksIdle != false
 
-/** Pause idle ACP processes shortly after the user switches away, preserving persisted sessions. */
-internal fun AcpChatBackend.updateForegroundFocusImpl(active: Boolean) {
-    scope.launch {
-        foregroundAcpActive = active
-        if (active) {
-            idlePauseJob?.cancel()
-            idlePauseJob = null
-        } else {
-            scheduleIdlePause()
-        }
-    }
-}
-
-internal fun AcpChatBackend.scheduleIdlePause(delayMs: Long = 60_000L) {
-    if (foregroundAcpActive || idlePauseJob?.isActive == true) return
-    if (executors.isEmpty() && agyTransports.isEmpty()) return
-    idlePauseJob = scope.launch {
-        delay(delayMs)
-        idlePauseJob = null
-        pauseIdleTransports()
-    }
-}
-
-internal fun AcpChatBackend.pauseIdleTransports() {
-    if (foregroundAcpActive || agyAuthBusy(null)) return
-    executors.keys.toList().forEach { id ->
-        val state = stateOrNull(id)
-        if (state == null || isSessionIdle(state)) {
-            disconnect(id)
-        }
-    }
-    agyTransports.values.toList().forEach { transport ->
-        if (transport.setupId == null && transportMembers(transport).isEmpty() &&
-            agyTransports[transport.key] === transport
-        ) {
-            agyTransports.remove(transport.key)
-            transport.feedback?.close()
-            transport.client?.close()
-        }
-    }
-}
-
 internal fun AcpChatBackend.agyTransportKey(runtime: RuntimeEnvironment, selection: String): AgyTransportKey {
     val mount = if (RuntimeEnvironments.independentDistro(runtime) != null &&
         RuntimeEnvironments.projectPathForRuntime(app, runtime, selection) == selection)
@@ -276,12 +234,13 @@ internal fun AcpChatBackend.prepareAgyConnectionImpl(selection: String = "") {
 
 internal fun AcpChatBackend.warmAgyTransport(runtime: RuntimeEnvironment, selection: String) {
     val key = agyTransportKey(runtime, selection)
-    if (agyAuthBusy(runtime.id)) return
+    if (agyAuthBusy(runtime.id) || providerStopped("agy", runtime.id)) return
     if (agyTransports[key]?.client?.isOpen == true && mutableAgyAcpAccount.value?.runtimeId == runtime.id) return
     scope.launch {
         val lock = agyTransportLocks.getOrPut(key) { Mutex() }
         try {
             lock.withLock {
+                if (providerStopped("agy", runtime.id)) return@withLock
                 val transport = getAgyTransport(runtime, key)
                 val client = checkNotNull(transport.client)
                 if (transport.authentication == null) transport.authentication = readAgyAuthStatus(client)
@@ -345,6 +304,10 @@ internal fun AcpChatBackend.runtimeForSession(id: String): RuntimeEnvironment? {
 }
 
 internal fun AcpChatBackend.executionUnavailable(id: String): String? {
+    val ownerProfile = executors[id]?.ownerProfile
+    if (ownerProfile != null && ownerProfile != ai.antigem.data.local.AgentPersistentStorage.activeProfile(app)) {
+        return "此 ACP 连接属于其他配置，请切换回原配置后重试。"
+    }
     val runtime = runtimeForSession(id) ?: return "此 ACP 会话的原运行环境不可用。"
     return executionUnavailable(runtime, stateOrNull(id)?.transcript)
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_runtime_strategy">App runtime strategy</string>
+    <string name="settings_app_runtime_strategy_subtitle">Manage local agent startup and idle retention</string>
+    <string name="settings_app_runtime_strategy_memory">Save memory</string>
+    <string name="settings_app_runtime_strategy_balanced">Balanced (default)</string>
+    <string name="settings_app_runtime_strategy_fast">Fast</string>
+    <string name="settings_app_runtime_strategy_memory_summary">Start only the agent you use, on demand, to reduce background activity and memory use. Switching may take a moment.</string>
+    <string name="settings_app_runtime_strategy_balanced_summary">Keep your current and recently used agents available, balancing switching speed and resource use.</string>
+    <string name="settings_app_runtime_strategy_fast_summary">Preload enabled agents that can safely stay running for faster switching. Memory and battery use may increase.</string>
+    <string name="settings_app_runtime_strategy_protected">Agents running tasks or waiting for confirmation will continue running.</string>
+</resources>

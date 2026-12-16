@@ -485,7 +485,10 @@ internal fun ChatViewModel.forkConversationImpl(id: String) {
 }
 
 internal fun ChatViewModel.reconnectChatControlsImpl() {
-    store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.connect(it.id) }
+    store.currentConversation.value?.let {
+        if (backendRegistry.ownsAcp(it.id)) acpBackend.reconnectByUser(it.id)
+        else backendRegistry.controlBackend(it)?.connect(it.id)
+    }
 }
 
 

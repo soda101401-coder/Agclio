@@ -94,15 +94,17 @@ internal fun AcpChatBackend.createImpl(agent: AgentKind, provider: AcpProvider, 
 }
 
 internal fun AcpChatBackend.connectImpl(conversationId: String) {
-    if (executors[conversationId]?.client?.isOpen != true) open(conversationId)
+    ensureConnectedImpl(conversationId)
 }
 
 internal fun AcpChatBackend.ensureConnectedImpl(id: String) {
     val session = stateOrNull(id) ?: return
-    if (session.connected || session.connecting || session.busy) return
+    if (session.connected || session.connecting || session.busy ||
+        session.transcript.conversation.sessionId.isBlank()) return
     val err = session.error.orEmpty()
     if (err.contains("Executable not found", ignoreCase = true) || err.contains("Executable not accessible", ignoreCase = true)) return
-    if (executionUnavailable(id) != null) return
+    val runtime = runtimeForSession(id) ?: return
+    if (providerStopped(session.transcript.provider.id, runtime.id) || executionUnavailable(id) != null) return
     open(id)
 }
 
@@ -292,9 +294,11 @@ internal fun AcpChatBackend.changeWorkingDirectoryImpl(id: String, selection: St
 }
 
 internal fun AcpChatBackend.disconnectProviderImpl(providerId: String) {
+    val affected = sessions.value.values.filter { it.transcript.provider.id == providerId }
+    val runtimeIds = affected.mapNotNull { it.transcript.runtimeId }.toSet() + RuntimeEnvironments.current(app).id
+    for (runtimeId in runtimeIds) setProviderStopped(providerId, runtimeId, true)
     if (providerId == "agy") closeAgyTransports()
-    sessions.value.values.filter { it.transcript.provider.id == providerId }
-        .forEach { disconnect(it.transcript.conversation.id) }
+    affected.forEach { disconnect(it.transcript.conversation.id) }
 }
 
 internal fun AcpChatBackend.disconnectAllImpl() {
@@ -409,6 +413,7 @@ internal fun AcpChatBackend.deleteImpl(id: String, onDeleted: () -> Unit = {}) {
         }
     }
     executor.turn = job
+    job.invokeOnCompletion { ai.antigem.data.local.LocalAgentLifecycleSignal.changed() }
     job.start()
 }
 
@@ -443,6 +448,9 @@ internal fun AcpChatBackend.run(
         return false
     }
     val executor = executors.getOrPut(id) { Executor() }
+    if (executor.ownerProfile == null) {
+        executor.ownerProfile = ai.antigem.data.local.AgentPersistentStorage.activeProfile(app)
+    }
     if (executor.turn?.isActive == true) return false
     if (executor.steering?.isActive == true) return false
     var retained = false
@@ -456,6 +464,7 @@ internal fun AcpChatBackend.run(
         executor.lastCheckpoint = android.os.SystemClock.elapsedRealtime()
         var completedNormally = false
         try {
+            executionUnavailable(id)?.let { error(it) }
             if (state(id).transcript.provider.usesManagedAgyAccount && state(id).transcript.provider.id != "agy") checkAccount(id, refreshAgy = true)
             resolveDirectory(selectedDirectory(state(id).transcript.conversation),
                 checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" })
@@ -519,6 +528,7 @@ internal fun AcpChatBackend.run(
         }
     }
     executor.turn = job
+    job.invokeOnCompletion { ai.antigem.data.local.LocalAgentLifecycleSignal.changed() }
     onStarted?.invoke()
     if (!job.start()) {
         onRollback?.invoke()
@@ -545,7 +555,6 @@ internal fun AcpChatBackend.finishTurn(id: String, connected: Boolean, preserveN
             }),
         )
     }
-    if (!foregroundAcpActive && connected) scheduleIdlePause()
 }
 
 internal suspend fun AcpChatBackend.connect(id: String, executor: Executor): AcpClient {
@@ -701,11 +710,8 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
                 check(executors[id] === executor && executor.connectionRevision == revision) {
                     "ACP 会话连接已失效"
                 }
-                val returnedId = response.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
-                require(!returnedId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
-                check(record.provider.id != "agy" || !executor.restoring || returnedId == conversation.sessionId) {
-                    "AGY 恢复返回了不同的原生会话标识"
-                }
+                val returnedId = resolveAcpSessionIdentity(response.str("sessionId"),
+                    conversation.sessionId.takeIf { executor.restoring })
                 if (record.provider.id == "agy") {
                     val projection = executor.subagents ?: newSubagentProjection(id, returnedId, AcpChildSetup.NEW)
                         .also { executor.subagents = it }
@@ -724,11 +730,8 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
         var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers,
             onSetupResponse = onSetupResponse)
             else client.newSession(directory, mcpServers, onSetupResponse = onSetupResponse)
-        val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
-        require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
-        check(record.provider.id != "agy" || !executor.restoring || sessionId == conversation.sessionId) {
-            "AGY 恢复返回了不同的原生会话标识，已停止连接，不会自动替换会话。"
-        }
+        val sessionId = resolveAcpSessionIdentity(setup.str("sessionId"),
+            conversation.sessionId.takeIf { executor.restoring })
         // Restored sessions use the Agent's current configuration.
         // Apply launch preferences only when creating a new native session.
         if (record.provider.id == "agy" && setup.nativeMode() == "auto" && !ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)) {

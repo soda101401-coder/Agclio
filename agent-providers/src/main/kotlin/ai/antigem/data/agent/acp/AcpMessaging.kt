@@ -92,7 +92,9 @@ internal fun AcpChatBackend.sendPromptWithReceiptImpl(conversationId: String, co
     } else {
         if (executor?.turn?.isActive == true || executor?.steering?.isActive == true) return false
         return sendImpl(conversationId, content, attachments, onNotSent, firstPrompt = firstPrompt,
-            onDispatched = onDispatched, showDeliveryFeedback = true)
+            onDispatched = onDispatched, showDeliveryFeedback = true).also {
+                if (it) allowExplicitProviderUse(conversationId)
+            }
     }
 }
 

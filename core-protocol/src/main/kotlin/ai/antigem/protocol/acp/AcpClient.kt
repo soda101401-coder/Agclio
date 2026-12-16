@@ -16,6 +16,8 @@ class AcpClient private constructor(
     private val connection: AcpConnection,
     val initialization: JsonObject,
 ) : Closeable {
+    val hasInFlightRequests: Boolean get() = connection.hasInFlightRequests
+
     val isOpen: Boolean get() = connection.isOpen
 
     fun pendingRequestScope(id: JsonElement?): Pair<String, String?>? = connection.pendingRequestScope(id)

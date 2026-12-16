@@ -38,6 +38,8 @@ object RustOpenCodeRuntime {
     private class Binding(val componentVersion: String?, val connection: Connection, val terminal: TerminalTarget,
         val exited: AtomicBoolean,
         val observationEnded: AtomicBoolean) {
+        val policyProtected = AtomicBoolean()
+        val observedByChat = AtomicBoolean()
         val host get() = connection.host
         val executable get() = terminal.executable
         val live get() = host.isAlive && !exited.get()
@@ -196,9 +198,78 @@ object RustOpenCodeRuntime {
                 binding.live }?.connection
         }
 
+    /** Passive history/model observers must not attach to a speculative warmup. */
+    fun activeChatConnections(context: Context): List<Connection> = activeConnections(context).filter { connection ->
+        instances[connection.runtimeId]?.binding?.let {
+            it.connection == connection && it.observedByChat.get()
+        } == true
+    }
+
+    private suspend fun Connection.admitChatUse(): Connection = withContext(Dispatchers.IO) {
+        val connection = this@admitChatUse
+        val instance = instances.instance(connection.runtimeId)
+        instance.lock.withLock {
+            val binding = instance.binding ?: error("OpenCode runtime changed")
+            check(binding.connection == connection && binding.live &&
+                LocalServerManager.ownsRustHostProcess(binding.host)) { "OpenCode runtime changed" }
+            if (!binding.observedByChat.get()) {
+                pinDirectAccess(connection)
+                binding.observedByChat.set(true)
+                instances.changed()
+            }
+        }
+        connection
+    }
+
     internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> = instances.recoveryRuntimeIds(host)
 
     internal suspend fun retireHostBindings(host: RustLocalBridge.Session?) = instances.retireHostBindings(host)
+
+    private fun ownerRequest(connection: Connection) = JSONObject()
+        .put("runtime_id", connection.runtimeId).put("generation", connection.generation)
+
+    private fun pinDirectAccess(connection: Connection) {
+        check(connection.host.call("/api/local/opencode/pin", ownerRequest(connection))
+            .optBoolean("pinned")) { "OpenCode runtime changed" }
+        instances[connection.runtimeId]?.binding?.takeIf { it.connection == connection }?.policyProtected?.set(true)
+    }
+
+    /** A positive veto is permanent only for this generation; failed queries are not cached. */
+    suspend fun isPolicyProtected(connection: Connection): Boolean = withContext(Dispatchers.IO) {
+        val binding = instances[connection.runtimeId]?.binding
+            ?.takeIf { it.connection == connection && it.live } ?: return@withContext true
+        if (binding.policyProtected.get()) return@withContext true
+        try {
+            val reply = connection.host.call("/api/local/opencode/policy-protection", ownerRequest(connection),
+                timeoutSeconds = 6)
+            if (!reply.has("protected")) return@withContext true
+            val protected = reply.getBoolean("protected")
+            if (protected) binding.policyProtected.set(true)
+            protected
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    /** Only the native owner can prove the instance has not accepted potentially active work. */
+    suspend fun stopPolicyIdle(connection: Connection, stillEligible: () -> Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            val instance = instances[connection.runtimeId] ?: return@withContext false
+            instance.lock.withLock {
+                val current = instance.binding ?: return@withLock false
+                if (current.connection != connection || !current.live || instance.starting ||
+                    !LocalServerManager.ownsRustHostProcess(current.host) || !stillEligible()) return@withLock false
+                if (current.policyProtected.get()) return@withLock false
+                val reply = current.host.call("/api/local/opencode/stop-idle", ownerRequest(connection),
+                    timeoutSeconds = 65)
+                if (reply.optBoolean("protected")) current.policyProtected.set(true)
+                val stopped = reply.optBoolean("stopped")
+                if (stopped && instance.binding === current) instances.setBinding(instance, null)
+                stopped
+            }
+        }
 
     /** Native PTY socket tickets are single-use and scoped to the current process/location.
      * HTTP remains on the authenticated Rust relay; WebSocket uses its exact private loopback
@@ -214,6 +285,7 @@ object RustOpenCodeRuntime {
             check(binding.connection == connection && binding.host.isAlive && binding.live &&
                 managesLocal(context) && isAgentEnabled(context) &&
                 LocalServerManager.ownsRustHostProcess(binding.host)) { "OpenCode runtime changed" }
+            pinDirectAccess(connection)
             val endpoint = binding.terminal.serverUrl.toHttpUrl()
             check(endpoint.host == "127.0.0.1" && endpoint.scheme == "http")
             val url = endpoint.newBuilder().addPathSegments("api/pty").addPathSegment(id)
@@ -225,12 +297,6 @@ object RustOpenCodeRuntime {
 
     suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
         stopNativeInstances { !isAgentEnabled(context) }
-    }
-
-    /** Gracefully retires idle local OpenCode daemons when not focused and not running a task. */
-    suspend fun stopIdle(shouldStop: () -> Boolean) = withContext(Dispatchers.IO) {
-        runCatching { stopNativeInstances(shouldStop) }
-            .onFailure { android.util.Log.w("RustOpenCodeRuntime", "Idle OpenCode cleanup failed", it) }
     }
 
     private suspend fun stopNativeInstances(shouldStop: () -> Boolean) =
@@ -307,18 +373,19 @@ object RustOpenCodeRuntime {
                 LocalServerManager.isCurrentRustHost(binding.host)) {
                 "OpenCode 服务实例已切换，请重试。"
             }
+            pinDirectAccess(connection)
             binding.terminal
         }
     }
 
     suspend fun session(context: Context, restart: Boolean = false): Connection =
-        bind(context, restart, runtimeId = null)
+        bind(context, restart, runtimeId = null).admitChatUse()
 
     suspend fun bindForNewSession(context: Context): Connection =
-        bind(context, restart = false, runtimeId = null)
+        bind(context, restart = false, runtimeId = null).admitChatUse()
 
     suspend fun bindForRuntime(context: Context, runtimeId: String, restart: Boolean = false): Connection =
-        bind(context, restart = restart, runtimeId = runtimeId)
+        bind(context, restart = restart, runtimeId = runtimeId).admitChatUse()
 
     internal suspend fun bind(context: Context, restart: Boolean, runtimeId: String?,
         warmupHost: (suspend () -> RustLocalBridge.Session)? = null,

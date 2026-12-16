@@ -11,7 +11,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -394,7 +393,21 @@ internal fun LocalServerManager.startServerImpl(context: Context, forceRestart: 
 private suspend fun LocalServerManager.startLocalServices(context: Context, forceRestart: Boolean) {
     check(rustHostAvailable(context)) { "Rust local bridge is unavailable in this APK" }
     val runtime = RuntimeEnvironments.current(context)
-    startHostAndEnabledLocalServices(context.applicationContext, runtime, forceRestart)
+    startHostForRuntime(context.applicationContext, runtime)
+    // Explicit restart is not a preload. Restart only an already running provider in this runtime.
+    if (forceRestart) {
+        val app = context.applicationContext
+        if (currentAgyHubRpcBinding(runtime.id) != null) launchAgyHubStart(app, runtime.id, true)
+        if (RustCodexRuntime.existingBinding(app, runtime.id) != null) {
+            managerScope.launch { runCatching { RustCodexRuntime.bind(app, true, runtime.id) } }
+        }
+        if (RustOpenCodeRuntime.activeConnections(app).any { it.runtimeId == runtime.id }) {
+            managerScope.launch { runCatching { RustOpenCodeRuntime.bind(app, true, runtime.id) } }
+        }
+        if (DshLocalRuntime.selectedSession(app) != null && !DshLocalRuntime.wasExplicitlyStopped()) {
+            managerScope.launch { runCatching { DshLocalRuntime.prewarmIfInstalled(app, restart = true) } }
+        }
+    }
     if (!localAgyEnabled(context)) managerScope.launch {
         // A disabled Agent must not delay another Agent's startup.
         stopAllAgyHubs { !localAgyEnabled(context) }
@@ -477,209 +490,30 @@ private fun LocalServerManager.refreshLocalServicesForNetworkChange(app: Context
     reconcileDeadLocalDaemons(app)
 }
 
-/** Start the shared host and prepare enabled CLI launches concurrently.
- * Native admission still waits for the same authenticated host generation. */
-private suspend fun LocalServerManager.startHostAndEnabledLocalServices(
-    app: Context, runtime: RuntimeEnvironment, restart: Boolean = false
-) {
+/** A worker or public-host action may need the bridge without a visible chat.
+ * Admission is scoped to the current UI, never inferred from enabled provider flags. */
+private suspend fun LocalServerManager.startHostForRuntime(app: Context, runtime: RuntimeEnvironment) {
     ensureNetworkObserver(app)
-    // Host startup runs on managerScope so a subsequent scheduleLocalOperation()
-    // cancellation does not abort in-flight concurrent Agent warmups awaiting it.
-    val host = managerScope.async(Dispatchers.IO) {
-        rustHostLock.withLock {
-            rustHostPaused = false
-            startRustHostLocked(app, runtime.id)
-        }
+    rustHostLock.withLock {
+        rustHostPaused = false
+        startRustHostLocked(app, runtime.id)
     }
-    startEnabledLocalServices(app, runtime, restart, pendingHost = host)
-    host.await()
+    LocalAgentLifecycleSignal.requestAdmission()
 }
 
-/**
- * Re-warms enabled local daemons (currently DSH) that exited unexpectedly while the
- * shared Rust host remained alive (e.g. Android LMK or background process sweeps).
- */
 private fun LocalServerManager.reconcileDeadLocalDaemons(app: Context) {
-    if (AuthPreferences.isRemoteEndpoint() || !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
-    val runtime = RuntimeEnvironments.current(app)
-    if (!runtime.isInstalled || !runtime.supportsStdio) return
-    if (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) {
-        val focusedAgent = ai.antigem.data.agent.AgentPreferences.lastFocusedAgentSync(app)
-        if (focusedAgent == ai.antigem.domain.model.AgentKind.CODEX &&
-            RustCodexRuntime.managesLocal(app) &&
-            RustCodexRuntime.isAgentEnabled(app) &&
-            RustCodexRuntime.existingBinding(app, runtime.id) == null
-        ) {
-            managerScope.launch {
-                try {
-                    RustCodexRuntime.bind(app, restart = false, runtimeId = runtime.id, preparedRuntime = runtime)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (missing: RustCodexRuntime.CliNotInstalled) {
-                    Log.d(TAG, "Codex is not installed in ${runtime.id}")
-                } catch (failure: Exception) {
-                    Log.w(TAG, "Codex foreground recovery failed in ${runtime.id}", failure)
-                }
-            }
-        }
-        if (focusedAgent == ai.antigem.domain.model.AgentKind.OPENCODE &&
-            RustOpenCodeRuntime.isAgentEnabled(app) &&
-            RustOpenCodeRuntime.activeConnections(app).none { it.runtimeId == runtime.id }
-        ) {
-            managerScope.launch {
-                try {
-                    RustOpenCodeRuntime.bind(app, restart = false, runtimeId = runtime.id, preparedRuntime = runtime)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    Log.w(TAG, "OpenCode foreground recovery failed in ${runtime.id}", failure)
-                }
-            }
-        }
-        if (DshLocalRuntime.isAgentEnabled(app) &&
-            !DshLocalRuntime.usesRemoteEndpoint(app) &&
-            !DshLocalRuntime.wasExplicitlyStopped()
-        ) {
-            val phase = DshLocalRuntime.status.value.phase
-            if (DshLocalRuntime.currentSession() == null &&
-                phase != DshLocalRuntime.Phase.STARTING &&
-                phase != DshLocalRuntime.Phase.INSTALLING &&
-                phase != DshLocalRuntime.Phase.RUNNING
-            ) {
-                managerScope.launch {
-                    try {
-                        DshLocalRuntime.prewarmIfInstalled(app, restart = false)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        Log.w(TAG, "DSH background recovery failed in ${runtime.id}", failure)
-                    }
-                }
-            }
-        }
+    if (!AuthPreferences.isRemoteEndpoint() && ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) {
+        LocalAgentLifecycleSignal.requestAdmission()
     }
 }
 
-/** Restore only persistent services previously bound in each runtime. */
-private fun LocalServerManager.restoreLocalServices(app: Context, targets: RetiredLocalServices, skipRuntimeId: String? = null) {
-    for (id in targets.hubs + targets.codex + targets.openCode + targets.dsh) {
-        if (id == skipRuntimeId) continue
-        val runtime = RuntimeEnvironments.byId(app, id) ?: continue
-        val services = buildSet {
-            if (id in targets.hubs) add(RuntimeExecutionAgent.AGY)
-            if (id in targets.codex) add(RuntimeExecutionAgent.CODEX)
-            if (id in targets.openCode) add(RuntimeExecutionAgent.OPENCODE)
-            if (id in targets.dsh) add(RuntimeExecutionAgent.DSH)
-        }
-        startEnabledLocalServices(app, runtime, services = services, selectedOnly = false)
-    }
-}
-
-/** Warm the selected environment's persistent services independently. Each
- * native runtime keeps its existing per-environment startup gate and binding.
- * Session-scoped CLIs (e.g. Claude) remain on demand. No downloads here. */
-private fun LocalServerManager.startEnabledLocalServices(app: Context, runtime: RuntimeEnvironment, restart: Boolean = false,
-    services: Set<RuntimeExecutionAgent> = setOf(RuntimeExecutionAgent.AGY, RuntimeExecutionAgent.CODEX, RuntimeExecutionAgent.OPENCODE, RuntimeExecutionAgent.DSH),
-    selectedOnly: Boolean = true, pendingHost: Deferred<RustLocalBridge.Session>? = null) {
-    if (!runtime.isInstalled || AuthPreferences.isRemoteEndpoint() ||
-        !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
-    val existingHost = activeRustHost()
-    if (pendingHost == null && existingHost == null) return
-    // Await the shared host only when admitting a prepared CLI launch.
-    val warmupHost: suspend () -> RustLocalBridge.Session = {
-        val host = pendingHost?.await() ?: checkNotNull(existingHost)
-        if (rustHostPaused || !isCurrentRustHost(host) ||
-            (selectedOnly && RuntimeEnvironments.current(app).id != runtime.id)) {
-            throw CancellationException("CLI warmup scope changed")
-        }
-        host
-    }
-    val startingAgyHub = RuntimeExecutionAgent.AGY in services && supportsAgyHub(app, runtime)
-    val supportsStdio = runtime.supportsStdio
-    val startingCodex = supportsStdio && RuntimeExecutionAgent.CODEX in services &&
-        RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)
-    val startingOpenCode = supportsStdio && RuntimeExecutionAgent.OPENCODE in services &&
-        (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
-        RustOpenCodeRuntime.isAgentEnabled(app)
-    val startingDsh = supportsStdio && RuntimeExecutionAgent.DSH in services &&
-        (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
-        DshLocalRuntime.isAgentEnabled(app) &&
-        !DshLocalRuntime.usesRemoteEndpoint(app)
-
-    val focusedExec = when (ai.antigem.data.agent.AgentPreferences.lastFocusedAgentSync(app)) {
-        ai.antigem.domain.model.AgentKind.AGY -> RuntimeExecutionAgent.AGY
-        ai.antigem.domain.model.AgentKind.CODEX -> RuntimeExecutionAgent.CODEX
-        ai.antigem.domain.model.AgentKind.OPENCODE -> RuntimeExecutionAgent.OPENCODE
-        ai.antigem.domain.model.AgentKind.DSH -> RuntimeExecutionAgent.DSH
-        else -> null
-    }
-    val defaultOrder = buildList {
-        if (startingAgyHub) add(RuntimeExecutionAgent.AGY)
-        if (startingDsh) add(RuntimeExecutionAgent.DSH)
-        if (startingCodex) add(RuntimeExecutionAgent.CODEX)
-        if (startingOpenCode) add(RuntimeExecutionAgent.OPENCODE)
-    }
-    // Start the last focused Agent immediately (0ms) so it gets clean CPU/IO on launch,
-    // and stagger remaining enabled daemons by 1.5s each so switching Agents stays warm without reconnects.
-    val ordered = if (focusedExec != null && focusedExec in defaultOrder) {
-        listOf(focusedExec) + defaultOrder.filterNot { it == focusedExec }
-    } else {
-        defaultOrder
-    }
-    ordered.forEachIndexed { index, agent ->
-        val delayMs = index * 1_500L
-        when (agent) {
-            RuntimeExecutionAgent.AGY -> {
-                if (delayMs == 0L) {
-                    launchAgyHubStart(app, runtime.id, restart, warmupHost, runtime)
-                } else {
-                    managerScope.launch {
-                        delay(delayMs)
-                        launchAgyHubStart(app, runtime.id, restart, warmupHost, runtime)
-                    }
-                }
-            }
-            RuntimeExecutionAgent.CODEX -> {
-                managerScope.launch {
-                    try {
-                        if (delayMs > 0L) delay(delayMs)
-                        RustCodexRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (missing: RustCodexRuntime.CliNotInstalled) {
-                        Log.d(TAG, "Codex is not installed in ${runtime.id}")
-                    } catch (failure: Exception) {
-                        Log.w(TAG, "Codex startup failed in ${runtime.id}", failure)
-                    }
-                }
-            }
-            RuntimeExecutionAgent.OPENCODE -> {
-                managerScope.launch {
-                    try {
-                        if (delayMs > 0L) delay(delayMs)
-                        RustOpenCodeRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        Log.w(TAG, "OpenCode startup failed in ${runtime.id}", failure)
-                    }
-                }
-            }
-            RuntimeExecutionAgent.DSH -> {
-                managerScope.launch {
-                    try {
-                        if (delayMs > 0L) delay(delayMs)
-                        DshLocalRuntime.prewarmIfInstalled(app, restart = restart, hostProvider = warmupHost)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        Log.w(TAG, "DSH prewarm failed in ${runtime.id}", failure)
-                    }
-                }
-            }
-            else -> Unit
-        }
-    }
+/** A recovered bridge is not authority to reboot all previously attached environments. */
+private fun LocalServerManager.restoreLocalServices(
+    app: Context, targets: RetiredLocalServices, skipRuntimeId: String? = null
+) {
+    val id = RuntimeEnvironments.current(app).id
+    if (id != skipRuntimeId && (id in targets.hubs || id in targets.codex ||
+            id in targets.openCode || id in targets.dsh)) reconcileDeadLocalDaemons(app)
 }
 
 internal fun LocalServerManager.stopServerImpl() {
@@ -693,12 +527,12 @@ internal fun LocalServerManager.stopServerImpl() {
 internal suspend fun LocalServerManager.applyLocalRuntimeSelectionImpl(context: Context, apply: suspend () -> Unit) {
     check(!AuthPreferences.currentRemoteMode)
     val app = context.applicationContext
-    val previousRuntimeId = runCatching { RuntimeEnvironments.current(app).id }.getOrNull()
     apply()
     val runtime = RuntimeEnvironments.current(app)
-    if (previousRuntimeId != null && previousRuntimeId != runtime.id) {
-        releaseEnvironment(previousRuntimeId)
-    }
+    // Choosing a new default is not consent to terminate existing work in the old environment.
+    // Generation-bound idle retirement handles eligible owners; explicit executor replacement
+    // still uses its separate, confirmed releaseEnvironment flow.
+    LocalAgentLifecycleSignal.changed()
     selectHub(app, runtime.id)
     if (runtime.isInstalled && rustHostAvailable(app)) startServer(app)
 }
@@ -713,6 +547,9 @@ internal suspend fun LocalServerManager.leaveLocalRuntimeImpl(context: Context, 
         hasInitialAutoStarted.set(true)
         apply()
     }
+    // An endpoint change cannot prove that another local session/PTY is finished.
+    if (RuntimeBindingInventory.isEvictionProtected() || LocalCliJobs.hasActiveOperations() ||
+        LocalTerminalManager.sessions.value.any { !it.isExited.value }) return
     // Remote mode releases the former local Agent bindings asynchronously.
     managerScope.launch {
         if (AuthPreferences.currentRemoteMode) {

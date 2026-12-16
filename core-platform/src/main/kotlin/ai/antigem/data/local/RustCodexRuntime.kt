@@ -128,18 +128,38 @@ object RustCodexRuntime {
         stopNativeInstances { !isAgentEnabled(context) }
     }
 
-    /** Gracefully retires idle local Codex daemons when not focused and not running a task. */
-    suspend fun stopIdle(shouldStop: () -> Boolean) = withContext(Dispatchers.IO) {
-        instances.stopIdle(shouldStop, LocalServerManager::localHostForCleanup) { host, binding ->
-            try {
-                host.call("/api/local/codex/stop-idle", org.json.JSONObject().put("generation", binding.generation),
-                    timeoutSeconds = 65).optBoolean("stopped")
-            } catch (failure: Exception) {
-                android.util.Log.w("RustCodexRuntime", "Idle Codex cleanup failed", failure)
-                false
-            }
+    /** Revalidate the specific projection that the runtime policy evaluated, not its successor. */
+    suspend fun stopIdleGeneration(
+        runtimeId: String,
+        generation: Long,
+        shouldStop: () -> Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val target = instances[runtimeId]?.binding?.takeIf {
+            it.generation == generation && it.sharedServerUrl == null
+        } ?: return@withContext false
+        var stopped = false
+        instances.stopIdle({
+            shouldStop() && !RuntimeBindingInventory.isEvictionProtected() &&
+                instances[runtimeId]?.binding === target
+        }, LocalServerManager::localHostForCleanup) { host, binding ->
+            if (binding !== target) return@stopIdle false
+            stopIdleBinding(host, binding).also { stopped = it }
         }
+        stopped
     }
+
+    private fun stopIdleBinding(host: RustLocalBridge.Session, binding: Binding): Boolean = try {
+        host.call(
+            "/api/local/codex/stop-idle", org.json.JSONObject().put("generation", binding.generation),
+            timeoutSeconds = 65,
+        ).optBoolean("stopped")
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        android.util.Log.w("RustCodexRuntime", "Idle Codex cleanup failed", failure)
+        false
+    }
+
 
     private suspend fun stopNativeInstances(shouldStop: () -> Boolean) =
         instances.stopAll(shouldStop, LocalServerManager::localHostForCleanup) { host ->

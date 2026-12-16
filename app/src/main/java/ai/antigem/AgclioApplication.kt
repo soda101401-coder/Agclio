@@ -170,8 +170,8 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(this) }
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(this) }
-        // Pre-warm the shared Rust host and enabled local Agent services (AGY/Codex/OpenCode)
-        // in parallel with MainActivity creation and first-frame rendering.
+        ai.antigem.data.local.LocalAgentLifecycleSignal.install(this)
+        // The bridge may serve workers before there is a window. Only the UI admits CLI preloads.
         applicationScope.launch {
             runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(applicationContext) }
             runStartupStep("LocalAutomationScheduler") {
@@ -180,12 +180,6 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             runStartupStep("NativeTeamEvents") { ai.antigem.data.agent.team.NativeTeamRuntime.get(this@AgclioApplication) }
             runStartupStep("LocalServerManagerPrewarm") {
                 ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
-            }
-            // Pre-warm managed local Paseo daemon in parallel with first-frame UI startup.
-            try {
-                ai.antigem.data.agent.paseo.PaseoStartupPrewarmer.prewarmIfManaged(applicationContext)
-            } catch (t: Throwable) {
-                android.util.Log.e("AgclioApplication", "Non-critical startup step 'PaseoPrewarm' failed", t)
             }
         }
     }
@@ -215,15 +209,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             runCatching { ai.antigem.ui.components.CodeBlockCache.trimMemory() }
             runCatching { ai.antigem.ui.components.MarkdownTextCache.trimMemory() }
             runCatching { ai.antigem.ui.components.trimNativeMathCache() }
-            // Android 14+ dispatches TRIM_MEMORY_BACKGROUND immediately upon backgrounding.
-            // Only trim caches on routine background transitions; evict idle local daemons only
-            // under severe memory pressure when no agent turn, pending approval, or OpenCode PTY is live.
-            val isSevereMemoryPressure =
-                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
-                    level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
-            if (isSevereMemoryPressure && !ai.antigem.data.local.RuntimeBindingInventory.isEvictionProtected()) {
-                ai.antigem.data.local.LocalAgentLifecycleSignal.notifyTrimMemory(level)
-            }
+            ai.antigem.data.local.LocalAgentLifecycleSignal.notifyTrimMemory(level)
             applicationScope.launch {
                 runCatching { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext) }
             }

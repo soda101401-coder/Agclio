@@ -119,7 +119,8 @@ internal fun LocalServerManager.launchAgyHubStart(
             val instance = hubInstance(runtimeId)
             instance.operation.withLock {
                 if (activeRustHost() != null) warmupHost?.invoke()
-                if (!localAgyEnabled(app) || (warmupHost == null && rustHostPaused)) return@withLock
+                if (!localAgyEnabled(app) || (warmupHost == null && rustHostPaused) ||
+                    LocalAgentLifecycleSignal.isStopped(app, ai.antigem.domain.model.AgentKind.AGY, runtimeId)) return@withLock
                 val runtime = preparedRuntime ?: RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
                 selectHub(app, runtimeId)
                 if (!restart && recoverPendingHub(instance)) {

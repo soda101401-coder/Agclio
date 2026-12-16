@@ -505,7 +505,17 @@ class CodexBridgeClient(
     // ---- bridge endpoints
 
     suspend fun status(): Result<CodexStatus> = runCatching {
-        val binding = try { direct() } catch (_: RustCodexRuntime.CliNotInstalled) {
+        val binding = try {
+            if (usesRustRuntime()) {
+                val app = checkNotNull(context)
+                val id = ai.antigem.data.local.RuntimeEnvironments.current(app).id
+                RustCodexRuntime.existingBinding(app, id) ?: run {
+                    check(ai.antigem.data.local.LocalAgentLifecycleSignal.isFocused(
+                        ai.antigem.domain.model.AgentKind.CODEX, id)) { "Codex is not active" }
+                    direct()
+                }
+            } else direct()
+        } catch (_: RustCodexRuntime.CliNotInstalled) {
             return@runCatching CodexStatus(success = true, installed = false)
         }
         CodexJson.decodeFromString<CodexStatus>(execute(Request.Builder().url(url("/status")).get().build(),

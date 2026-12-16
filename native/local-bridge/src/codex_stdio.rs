@@ -69,6 +69,7 @@ struct Session {
     calls: BTreeMap<u64, (String, Option<String>, oneshot::Sender<Value>)>,
     pending: BTreeMap<String, (Value, Value)>,
     reply_writes: usize,
+    turns: idle::TurnGate,
     // Keep correlation for replies admitted to the writer, without presenting
     // them as pending or permitting a second answer.
     answered: VecDeque<(Value, String)>,
@@ -472,6 +473,10 @@ impl Codex {
             let (tx, rx) = oneshot::channel();
             let login_id = (method == "account/login/cancel")
                 .then(|| params["loginId"].as_str().map(str::to_owned)).flatten();
+            if method == "turn/start" {
+                session.turns.admit(id, &params);
+            }
+            session.turns.admit_goal(id, method, &params);
             session.calls.insert(id, (method.to_owned(), login_id, tx));
             (id, rx)
         };
@@ -579,6 +584,9 @@ impl Codex {
     async fn receive(&self, mut value: Value) {
         let mut session = self.inner.lock().await;
         let Some(method) = value["method"].as_str() else {
+            if let Some(id) = value["id"].as_u64() {
+                session.turns.reply(id, &value);
+            }
             if let Some((method, login_id, tx)) = value["id"]
                 .as_u64()
                 .and_then(|id| session.calls.remove(&id))
@@ -609,6 +617,9 @@ impl Codex {
             }
             return;
         };
+        if value.get("id").is_none() {
+            session.turns.event(method, &value["params"]);
+        }
         let seq = session.next_seq;
         let mut frame = json!({"type": "bridge_line", "seq": seq});
         if let Some(id) = value.get("id") {

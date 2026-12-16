@@ -562,6 +562,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     internal val recallSendGate = Mutex()
+    internal val pendingAcpUploads = mutableSetOf<String>()
     internal val pendingAcpFirstSend = MutableStateFlow<PendingAcpFirstSend?>(null)
     fun sendMessage(
         content: String,

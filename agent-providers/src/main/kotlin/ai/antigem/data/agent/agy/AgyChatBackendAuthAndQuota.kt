@@ -370,6 +370,9 @@ internal fun AgyChatBackend.loginToAgyHubImpl() {
             if (!current()) return@launch
             if (requestedRuntime != null) {
                 if (LocalServerManager.currentAgyHubRpcBinding(requestedRuntime) == null) {
+                    ai.antigem.data.local.LocalAgentLifecycleSignal.userStart(
+                        application, ai.antigem.domain.model.AgentKind.AGY, requestedRuntime,
+                    )
                     _authFeedbackMessage.tryEmit("正在启动 AGY 原生服务…")
                     val ready = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
                         val startup = LocalServerManager.ensureAgyHubStarted(application, requestedRuntime)

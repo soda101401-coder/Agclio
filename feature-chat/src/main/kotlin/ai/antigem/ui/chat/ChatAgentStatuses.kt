@@ -348,7 +348,10 @@ internal fun rememberChatAgentStatuses(
     LaunchedEffect(currentConv?.id, agyAcpSessionRuntimeId, agyAcpAccount?.email) {
         onResetNativeChildren()
     }
-    val shouldPrepareAgyAcp = agyAcpMode && (isAgyAcpChat || AgentKind.AGY in enabledAgents)
+    val draftAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
+    val foreground by ai.antigem.data.local.LocalAgentLifecycleSignal.window.collectAsStateWithLifecycle()
+    val shouldPrepareAgyAcp = isVisible && foreground.foreground && agyAcpMode &&
+        (isAgyAcpChat || (currentConv == null && draftAgent == AgentKind.AGY))
     LaunchedEffect(shouldPrepareAgyAcp, runtimeSelection.id, runtimeSelection.isInstalled,
         currentConv?.id, observedAgyAcpAccount?.state) {
         if (!shouldPrepareAgyAcp) return@LaunchedEffect

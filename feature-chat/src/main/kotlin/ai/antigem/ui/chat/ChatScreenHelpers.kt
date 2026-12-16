@@ -655,6 +655,11 @@ internal fun ChatScreenGlobalEffects(
 
     LaunchedEffect(isVisible) {
         if (!isVisible) drawerState.snapTo(DrawerValue.Closed)
+        else {
+            withFrameNanos { }
+            withFrameNanos { }
+            ai.antigem.data.local.LocalAgentLifecycleSignal.rendered()
+        }
     }
     val drawerScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val drawerValueBeforeResize = remember(drawerScreenWidthDp) { drawerState.targetValue }

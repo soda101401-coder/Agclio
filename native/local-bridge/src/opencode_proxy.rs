@@ -26,15 +26,52 @@ type OAuthKey = (Option<String>, String);
 
 const PREFIX: &str = "/api/opencode/x";
 const GENERATION_HEADER: &str = "x-agclio-opencode-generation";
+// OpenCode exposes no app-wide proof that every location, background
+// task and approval is idle. Only generations never handed to a potentially
+// active client are eligible. This latch belongs to the native generation.
+#[derive(Default)]
+struct IdleAdmission {
+    reads: usize,
+    used: bool,
+    closed: bool,
+}
+struct ReadLease<'a>(&'a std::sync::Mutex<IdleAdmission>);
+impl Drop for ReadLease<'_> {
+    fn drop(&mut self) { self.0.lock().unwrap().reads -= 1; }
+}
+
 #[derive(Deserialize)]
 struct Endpoint {
     port: u16,
     password: String,
     #[serde(default)]
     generation: Option<String>,
+    #[serde(skip)]
+    idle: std::sync::Mutex<IdleAdmission>,
 }
 
 impl Endpoint {
+    fn admit_read(&self) -> Option<ReadLease<'_>> {
+        let mut idle = self.idle.lock().unwrap();
+        if idle.closed { return None; }
+        idle.reads += 1;
+        Some(ReadLease(&self.idle))
+    }
+
+    fn pin(&self) -> bool {
+        let mut idle = self.idle.lock().unwrap();
+        if idle.closed { return false; }
+        idle.used = true;
+        true
+    }
+
+    fn close_unused(&self) -> bool {
+        let mut idle = self.idle.lock().unwrap();
+        if idle.closed || idle.used || idle.reads != 0 { return false; }
+        idle.closed = true;
+        true
+    }
+
     fn read(path: &Path) -> Option<Self> {
         let file = OpenOptions::new()
             .read(true)
@@ -94,7 +131,7 @@ impl OpenCodeProxy {
         Self::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
             port,
             password: password.to_owned(),
-            generation: None,
+            generation: None, idle: Default::default(),
         })))
     }
 
@@ -168,16 +205,31 @@ impl OpenCodeProxy {
     }
 
     pub(crate) async fn startup_version(&self, port: u16, password: &str) -> Option<String> {
-        probe_version(&self.client, &Endpoint { port, password: password.to_owned(), generation: None }).await
+        probe_version(&self.client, &Endpoint { port, password: password.to_owned(), generation: None, idle: Default::default() }).await
     }
 
     pub(crate) fn publish(&self, port: u16, password: &str, generation: &str) -> std::io::Result<()> {
         let Upstream::Instances(instances) = &self.upstream else {
             return Err(std::io::Error::other("OpenCode managed upstream unavailable"));
         };
-        let endpoint = Arc::new(Endpoint { port, password: password.to_owned(), generation: Some(generation.to_owned()) });
+        let endpoint = Arc::new(Endpoint { port, password: password.to_owned(), generation: Some(generation.to_owned()), idle: Default::default() });
         instances.lock().unwrap().insert(generation.to_owned(), endpoint);
         Ok(())
+    }
+
+    pub(crate) fn pin_managed(&self, generation: &str) -> bool {
+        self.manages_instances() && self.endpoint(Some(generation)).is_some_and(|e| e.pin())
+    }
+
+    pub(crate) fn policy_protected(&self, generation: &str) -> bool {
+        !self.manages_instances() || self.endpoint(Some(generation)).is_none_or(|e| {
+            let idle = e.idle.lock().unwrap();
+            idle.used || idle.closed
+        })
+    }
+
+    pub(crate) fn close_unused_generation(&self, generation: &str) -> bool {
+        self.manages_instances() && self.endpoint(Some(generation)).is_some_and(|e| e.close_unused())
     }
 
     pub(crate) fn unpublish(&self, generation: &str) {
@@ -197,6 +249,7 @@ impl OpenCodeProxy {
 
     pub(crate) async fn reload(&self, headers: &HeaderMap) -> Result<(), StatusCode> {
         let endpoint = self.request_endpoint(headers)?;
+        if !endpoint.pin() { return Err(StatusCode::CONFLICT); }
         let response = self.client
             .post(format!("http://127.0.0.1:{}/api/location/reload", endpoint.port))
             .basic_auth("opencode", Some(&endpoint.password))
@@ -232,7 +285,7 @@ pub(crate) async fn start_owned(core: &Path, binary: &Path, home: &Path, config:
         "serve","--hostname","127.0.0.1","--port",&port.to_string()],
         "env":env,"owned_tree":true}))?;
     if frame.len()>256*1024 { return Err("OpenCode launch environment too large".into()); }
-    let endpoint = Arc::new(Endpoint {port,password,generation:None});
+    let endpoint = Arc::new(Endpoint {port,password,generation:None,idle:Default::default()});
     let live = Arc::new(AtomicBool::new(false));
     let mut proxy = OpenCodeProxy::with_upstream(Upstream::Owned(endpoint.clone(),live.clone()))?;
     let (mut child, input, mut output, mut errors) = launch_runtime(core,home,&frame,None).await?;
@@ -328,6 +381,9 @@ async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Re
         Ok(endpoint) => endpoint,
         Err(status) => return failure(status, "OpenCode binding is unavailable"),
     };
+    let Some(_lease) = endpoint.admit_read() else {
+        return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
+    };
     match upstream.observed_version(&endpoint).await {
         Some(version) => Json(json!({"success":true,"installed":true,"running":true,"version":version})).into_response(),
         None => failure(StatusCode::SERVICE_UNAVAILABLE,"OpenCode did not return native status"),
@@ -353,6 +409,9 @@ async fn credentials(State(upstream):State<OpenCodeProxy>, headers: HeaderMap)->
     let endpoint = match upstream.request_endpoint(&headers) {
         Ok(endpoint) => endpoint,
         Err(status) => return failure(status, "OpenCode binding is unavailable"),
+    };
+    let Some(_lease) = endpoint.admit_read() else {
+        return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
     };
     let result=async{
         let mut response=upstream.client.get(format!("http://127.0.0.1:{}/api/credential",endpoint.port))
@@ -385,6 +444,11 @@ async fn oauth_callback(State(upstream):State<OpenCodeProxy>,headers:HeaderMap,J
         Ok(endpoint) => endpoint,
         Err(status) => return failure(status, "OpenCode binding is unavailable"),
     };
+    // Unknown requests (including streaming GETs) can attach native work.
+    // Leave this generation out of automatic cleanup permanently.
+    if !endpoint.pin() {
+        return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
+    }
     let Ok(mut target)=Url::parse(req.url.trim()) else{return failure(StatusCode::BAD_REQUEST,"Invalid OAuth callback");};
     if target.scheme()!="http" || !matches!(target.host_str(),Some("127.0.0.1"|"localhost"|"[::1]")) ||
         !target.username().is_empty() || target.password().is_some() ||
@@ -422,6 +486,11 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
         Ok(endpoint) => endpoint,
         Err(status) => return failure(status, "OpenCode binding is unavailable"),
     };
+    // Unknown requests (including streaming GETs) can attach native work.
+    // Leave this generation out of automatic cleanup permanently.
+    if !endpoint.pin() {
+        return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
+    }
     let Some(target) = target(&request, endpoint.port) else {
         return failure(StatusCode::BAD_REQUEST, "Invalid OpenCode API path");
     };
@@ -553,6 +622,23 @@ async fn wait_oauth_status(proxy: &OpenCodeProxy, endpoint: &Endpoint, target: U
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn passive_reads_and_active_admission_exclude_idle_close() {
+        let proxy = OpenCodeProxy::managed().unwrap();
+        proxy.publish(12345, "test", "read-only").unwrap();
+        let endpoint = proxy.endpoint(Some("read-only")).unwrap();
+        let lease = endpoint.admit_read().unwrap();
+        assert!(!proxy.close_unused_generation("read-only"));
+        drop(lease);
+        assert!(proxy.close_unused_generation("read-only"));
+        assert!(endpoint.admit_read().is_none());
+        assert!(!endpoint.pin());
+
+        proxy.publish(12346, "test", "used").unwrap();
+        assert!(proxy.pin_managed("used"));
+        assert!(!proxy.close_unused_generation("used"));
+    }
+
     #[tokio::test]
     async fn native_oauth_start_forwards_every_explicit_request() {
         use std::sync::atomic::AtomicUsize;
@@ -571,7 +657,7 @@ mod tests {
                     .delete(|| async { Json(json!({"data":true})) }));
         let task = tokio::spawn(async move { axum::serve(listener, native).await.unwrap(); });
         let proxy = OpenCodeProxy::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
-            port, password: "test".into(), generation: None,
+            port, password: "test".into(), generation: None, idle: Default::default(),
         }))).unwrap();
         let start = |method: &str, account: &str| {
             Request::builder().method("POST")

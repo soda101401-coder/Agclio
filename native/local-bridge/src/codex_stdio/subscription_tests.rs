@@ -266,3 +266,18 @@ async fn idle_eviction_waits_for_reply_but_not_completed_correlation_history() {
         assert!(codex.stop_if_idle().await.unwrap());
     }
 }
+
+#[tokio::test]
+async fn idle_retirement_preserves_turn_after_rpc_acknowledgement() {
+    let mut server = test_codex();
+    server.reaped = watch::channel(true).1;
+    server.inner.lock().await.turns.admit(17, &json!({"threadId": "history"}));
+    server.receive(json!({"id": 17, "result": {"turn": {"id": "current"}}})).await;
+    server.receive(json!({"method": "turn/completed",
+        "params": {"threadId": "history", "turn": {"id": "previous"}}})).await;
+    assert!(!server.stop_if_idle().await.unwrap());
+    assert!(!*server.stop_requested.borrow());
+    server.receive(json!({"method": "turn/completed",
+        "params": {"threadId": "history", "turn": {"id": "current"}}})).await;
+    assert!(server.stop_if_idle().await.unwrap());
+}

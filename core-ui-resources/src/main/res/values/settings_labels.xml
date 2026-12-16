@@ -123,7 +123,7 @@
     <string name="settings_shared_skills_title">"Shared skills"</string>
     <string name="settings_group_personal">"Experience"</string>
     <string name="settings_group_agents">"Agents"</string>
-    <string name="settings_group_shared_defaults">"Shared capabilities"</string>
+    <string name="settings_group_shared_defaults">"Global defaults &amp; sharing"</string>
     <string name="settings_group_environment">"Runtime &amp; Linux"</string>
     <string name="settings_group_tools">"Device &amp; automation"</string>
     <string name="settings_group_system">"Storage &amp; system"</string>

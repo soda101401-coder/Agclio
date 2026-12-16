@@ -129,6 +129,13 @@ struct Stop {
     generation: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExactBinding {
+    runtime_id: String,
+    generation: String,
+}
+
 impl Host {
     pub(crate) fn new(core: PathBuf, config: ConfigState, proxy: OpenCodeProxy,
         shutdown: watch::Receiver<bool>) -> Self {
@@ -278,6 +285,42 @@ impl Host {
         Ok(json!({"success": true}))
     }
 
+    async fn pin(&self, request: ExactBinding) -> bool {
+        let slot = self.instances.lock().unwrap().get(&request.runtime_id).cloned();
+        let Some(slot) = slot else { return false; };
+        let current = slot.lock().await;
+        current.as_ref().is_some_and(|running| running.live() &&
+            running.generation == request.generation &&
+            self.proxy.pin_managed(&request.generation))
+    }
+
+    async fn policy_protected(&self, request: &ExactBinding) -> bool {
+        let slot = self.instances.lock().unwrap().get(&request.runtime_id).cloned();
+        let Some(slot) = slot else { return true; };
+        let current = slot.lock().await;
+        current.as_ref().is_none_or(|running| !running.live() ||
+            running.generation != request.generation ||
+            self.proxy.policy_protected(&request.generation))
+    }
+
+    async fn stop_idle(&self, request: ExactBinding) -> io::Result<Value> {
+        let slot = self.instances.lock().unwrap().get(&request.runtime_id).cloned();
+        if let Some(slot) = slot {
+            let mut current = slot.lock().await;
+            if current.as_ref().is_some_and(|running| running.live() &&
+                running.generation == request.generation)
+            {
+                if self.proxy.close_unused_generation(&request.generation) {
+                    Self::retire(&mut current, Some(&request.generation)).await?;
+                    return Ok(json!({"success": true, "stopped": true}));
+                }
+                return Ok(json!({"success": true, "stopped": false,
+                    "protected": self.proxy.policy_protected(&request.generation)}));
+            }
+        }
+        Ok(json!({"success": true, "stopped": false, "protected": true}))
+    }
+
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let slots: Vec<_> = self.instances.lock().unwrap().values().cloned().collect();
         futures_util::future::join_all(slots.into_iter().map(|slot| async move {
@@ -314,6 +357,9 @@ impl Host {
             .route("/api/local/opencode/binding", post(binding))
             .route("/api/local/opencode/inventory", get(inventory))
             .route("/api/local/opencode/stop", post(stop))
+            .route("/api/local/opencode/pin", post(pin))
+            .route("/api/local/opencode/policy-protection", post(policy_protection))
+            .route("/api/local/opencode/stop-idle", post(stop_idle))
             .route("/api/local/opencode/stop-all", post(stop_all))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
             .with_state(self)
@@ -345,6 +391,18 @@ async fn inventory(State(host): State<Host>) -> Json<Value> {
 
 async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) -> Json<Value> {
     Json(host.binding(&request.runtime_id).await)
+}
+
+async fn pin(State(host): State<Host>, Json(request): Json<ExactBinding>) -> Json<Value> {
+    Json(json!({"success": true, "pinned": host.pin(request).await}))
+}
+
+async fn policy_protection(State(host): State<Host>, Json(request): Json<ExactBinding>) -> Json<Value> {
+    Json(json!({"success": true, "protected": host.policy_protected(&request).await}))
+}
+
+async fn stop_idle(State(host): State<Host>, Json(request): Json<ExactBinding>) -> impl IntoResponse {
+    result(tokio::spawn(async move { host.stop_idle(request).await }).await.map_err(io::Error::other).and_then(|value| value))
 }
 
 async fn stop_all(State(host): State<Host>) -> impl IntoResponse {
@@ -390,6 +448,31 @@ mod lifecycle_tests {
             version: "test".into(), stop, done: completion };
         host.instances.lock().unwrap().insert(runtime.into(), Arc::new(AsyncMutex::new(Some(running))));
         (stopping, done)
+    }
+
+    #[tokio::test]
+    async fn idle_stop_only_retires_an_unused_exact_generation() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let (mut idle_stop, idle_done) = insert_running(&host, "app:termux", "idle");
+        let (used_stop, _used_done) = insert_running(&host, "app:linux:ubuntu", "used");
+        host.proxy.publish(12345, "test", "idle").unwrap();
+        host.proxy.publish(12346, "test", "used").unwrap();
+        let choose = |runtime: &str, generation: &str| ExactBinding {
+            runtime_id: runtime.to_owned(), generation: generation.to_owned(),
+        };
+        assert_eq!(host.stop_idle(choose("app:termux", "old")).await.unwrap()["stopped"], false);
+        assert!(host.pin(choose("app:linux:ubuntu", "used")).await);
+        assert_eq!(host.stop_idle(choose("app:linux:ubuntu", "used")).await.unwrap()["stopped"], false);
+        assert!(!*used_stop.borrow());
+        let owner = host.clone();
+        let task = tokio::spawn(async move { owner.stop_idle(choose("app:termux", "idle")).await });
+        tokio::time::timeout(Duration::from_secs(5), idle_stop.wait_for(|stopping| *stopping))
+            .await.unwrap().unwrap();
+        assert!(!host.proxy.pin_managed("idle"));
+        idle_done.send_replace(Some(Ok(())));
+        assert_eq!(task.await.unwrap().unwrap()["stopped"], true);
+        assert!(!*used_stop.borrow());
     }
 
     #[tokio::test]

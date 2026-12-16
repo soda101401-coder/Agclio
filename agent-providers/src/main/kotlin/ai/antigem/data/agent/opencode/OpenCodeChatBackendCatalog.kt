@@ -88,6 +88,9 @@ internal fun OpenCodeChatBackend.refreshModelCatalog(sessionId: String?, nativeU
         else { focusedCatalogPending = false; focusedCatalogJob?.cancel() }
         val job = backendScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             if (!current()) return@launch
+            if (!AuthPreferences.isRemoteEndpoint() && sessionId == null &&
+                ai.antigem.data.local.RustOpenCodeRuntime.activeChatConnections(application).none { it.runtimeId == origin }
+            ) return@launch
             if (sessionId == null) _isRefreshingModels.value = true else {
                 focusedCatalogLoading.value = sessionId
                 focusedCatalogError.value = null
@@ -102,7 +105,7 @@ internal fun OpenCodeChatBackend.refreshModelCatalog(sessionId: String?, nativeU
             }
             try {
                 val location = client.catalogLocation(sessionId,
-                    expectedRuntimeId = origin.takeUnless { it.startsWith("remote:") })
+                    expectedRuntimeId = origin.takeUnless { it.startsWith("remote:") }, existingOnly = sessionId == null)
                 if (!current() || (location.native && location.runtimeId != origin)) return@launch
                 coroutineScope {
                     val oldFocus = focusedCatalog.value?.takeIf { it.sessionId == sessionId && client.sameServer(it.location, location) }

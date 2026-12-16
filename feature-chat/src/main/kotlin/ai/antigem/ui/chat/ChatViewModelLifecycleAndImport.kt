@@ -27,31 +27,9 @@ import ai.antigem.ui.chat.ChatViewModel.*
 
 internal fun ChatViewModel.initAcpAndControlObservers() {
     viewModelScope.launch {
-        displayRoute.collect { (owner, _, id) ->
-            val focused = store.currentConversation.value ?: return@collect
-            if (focused.id != id || backendRegistry.ownerOf(focused) != owner) return@collect
-            backendRegistry.controlBackend(focused)?.connect(focused.id)
-        }
-    }
-    viewModelScope.launch {
         activeAcp.map { it?.transcript?.conversation }.distinctUntilChanged().collect { conversation ->
             if (conversation != null && store.currentConversation.value?.id == conversation.id) {
                 store.currentConversation.value = conversation
-            }
-        }
-    }
-    viewModelScope.launch {
-        combine(displayRoute, claudePrefs.newChatAgent) { (owner, _, _), draftAgent ->
-            val acpDraft = store.currentConversation.value == null &&
-                draftAgent == AgentKind.AGY &&
-                ai.antigem.data.agent.acp.AcpPreferences.get(getApplication<Application>()).selection(AgentKind.AGY) == "acp"
-            owner == AgentBackendRegistry.Owner.ACP || acpDraft
-        }.distinctUntilChanged().collect { acpActive ->
-            acpBackend.updateForegroundFocus(acpActive)
-            if (acpActive) {
-                store.currentConversation.value
-                    ?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }
-                    ?.id?.let(acpBackend::ensureConnected)
             }
         }
     }
@@ -73,6 +51,11 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
     val onlyIndependentAgentsChanged = !firstChoice &&
         (before - independentAgents) == (agents - independentAgents)
     agentPrefs.setEnabled(agents)
+    if (!AuthPreferences.isRemoteEndpoint()) {
+        for (agent in agents - before) {
+            ai.antigem.data.local.LocalAgentLifecycleSignal.reenable(app, agent, RuntimeEnvironments.current(app).id)
+        }
+    }
     if (newChatAgent.value !in agents) claudePrefs.setNewChatAgent(if (AgentKind.AGY in agents) AgentKind.AGY else agents.first())
     if (AgentKind.AGY in agents && AgentKind.AGY !in before) agyBackend.start()
     if (AgentKind.CLAUDE in agents) {
@@ -84,7 +67,10 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
     if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
     if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
     if (AgentKind.DSH in agents) {
-        dshBackend.start(userInitiated = firstChoice || AgentKind.DSH !in before)
+        if (ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app) ||
+            store.currentConversation.value?.agent == AgentKind.DSH) {
+            dshBackend.start(userInitiated = firstChoice || AgentKind.DSH !in before)
+        }
     } else dshBackend.stop(stopLocalEngine = true)
     val cur = store.currentConversation.value
     if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
@@ -163,9 +149,13 @@ internal fun ChatViewModel.onAppReturnedFromBackgroundImpl(awayMs: Long) {
 }
 
 internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false) {
-    if (isAgyEnabled) agyBackend.onAppForegrounded()
+    fun shouldRestore(agent: AgentKind): Boolean = AuthPreferences.isRemoteEndpoint() ||
+        ai.antigem.data.local.LocalAgentLifecycleSignal.focus.value?.let {
+            ai.antigem.data.local.LocalAgentLifecycleSignal.isFocused(agent, it.runtimeId)
+        } == true
+    if (isAgyEnabled && shouldRestore(AgentKind.AGY)) agyBackend.onAppForegrounded()
     paseoBackend.refreshIfInUse()
-    if (isClaudeEnabled) {
+    if (isClaudeEnabled && shouldRestore(AgentKind.CLAUDE)) {
         claudeBackend.onAppForegrounded()
         // the CLI may have been installed or signed in from a terminal meanwhile
         if (claudeAccount.state.value != ai.antigem.data.agent.claude.ClaudeStatus.READY) claudeAccount.refreshStatus()
@@ -173,21 +163,24 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
         else if (System.currentTimeMillis() - claudeAccount.usageUpdatedAt.value > 30 * 60_000L)
             claudeAccount.refreshUsage(force = true, recheckSignIn = true)
     }
-    if (isOpenCodeEnabled) {
+    if (isOpenCodeEnabled && shouldRestore(AgentKind.OPENCODE)) {
         val openCodeHealthyLiveStream = !forceReconnect &&
             openCodeBackend.state.value == ai.antigem.data.agent.opencode.OpenCodeState.READY &&
             (openCodeBackend.isCurrentChatActivelyRunning.value || openCodeBackend.conversations.value.any { it.isRunning })
         if (!openCodeHealthyLiveStream) openCodeBackend.onAppForegrounded()
     }
-    if (isCodexEnabled) {
+    if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) {
         val codexHealthyLiveStream = !forceReconnect &&
             codexBackend.state.value == ai.antigem.data.agent.codex.CodexState.READY &&
             (codexBackend.isCurrentChatActivelyRunning.value || codexBackend.conversations.value.any { it.isRunning })
         if (!codexHealthyLiveStream) codexBackend.onAppForegrounded()
     }
-    if (isDshEnabled) dshBackend.onAppForegrounded()
-    store.currentConversation.value?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }
-        ?.id?.let(acpBackend::ensureConnected)
+    if (isDshEnabled && shouldRestore(AgentKind.DSH)) dshBackend.onAppForegrounded()
+    // Normal returns are handled by observeAgentResidency; a network change may not change focus.
+    if (forceReconnect && ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground) {
+        store.currentConversation.value?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }
+            ?.id?.let(acpBackend::ensureConnected)
+    }
 }
 
 internal fun ChatViewModel.checkpointKey(conversation: Conversation, message: ChatMessage): String? =
@@ -334,7 +327,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     if (isClaudeEnabled) claudeBackend.start()
     if (isOpenCodeEnabled) openCodeBackend.start()
     if (isCodexEnabled) codexBackend.start()
-    if (isDshEnabled) dshBackend.start(userInitiated = false)
+    if (isDshEnabled && ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(getApplication())) dshBackend.start(userInitiated = false)
     // Create the initial chat through the selected backend, not AGY's constructor.
     if (store.currentConversation.value == null) startNewChat()
     claudeAccount.onAccountChanged = {
@@ -418,7 +411,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
                 codexBackend.retryConnections()
             if (isClaudeEnabled) {
                 val defaultAvailable = ai.antigem.data.local.RustClaudeRuntime.managesLocal()
-                if (defaultAvailable) claudeAccount.refreshStatus()
+                if (defaultAvailable && focused?.agent == AgentKind.CLAUDE) claudeAccount.refreshStatus()
                 // Keep cold startup lightweight: only connect Claude automatically when Claude is focused or recovering.
                 if (focused?.agent == AgentKind.CLAUDE && (defaultAvailable || claudeBackend.nativeRuntimeId(focused.id) != null))
                     claudeBackend.retryConnections()
@@ -437,65 +430,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
             ai.antigem.data.local.RuntimeBindingInventory.setPendingApprovalsActive(pending)
         }
     }
-    // Lightweight single-active-window process pool: retire idle, non-focused local Agent daemons
-    // after an idle grace window (3 min) or on severe Android memory-trim pressure when genuinely idle.
-    viewModelScope.launch {
-        fun canEvictOpenCode(): Boolean =
-            backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.OPENCODE &&
-                openCodeBackend.conversations.value.none { it.isRunning } &&
-                !openCodeBackend.isCurrentChatActivelyRunning.value &&
-                openCodeBackend.pendingPermissions.value.isEmpty() &&
-                openCodeBackend.pendingForms.value.isEmpty() &&
-                openCodeBackend.childInteractions.value.none { it.needsApproval || it.needsInput } &&
-                !ai.antigem.data.local.RuntimeBindingInventory.hasActiveOpenCodePty() &&
-                acpBackend.sessions.value.values.none { session ->
-                    session.transcript.provider.id == "opencode" &&
-                        (session.busy || session.generating || session.approvals.isNotEmpty() || session.elicitations.isNotEmpty())
-                }
-
-        fun canEvictCodex(): Boolean =
-            backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.CODEX &&
-                codexBackend.conversations.value.none { it.isRunning } &&
-                !codexBackend.isCurrentChatActivelyRunning.value &&
-                codexBackend.pendingApprovals.value.isEmpty() &&
-                acpBackend.sessions.value.values.none { session ->
-                    session.transcript.provider.id == "codex" &&
-                        (session.busy || session.generating || session.approvals.isNotEmpty() || session.elicitations.isNotEmpty())
-                }
-
-        suspend fun evictIdleBackgroundDaemons() {
-            if (AuthPreferences.isRemoteEndpoint()) return
-            if (canEvictOpenCode()) {
-                ai.antigem.data.local.RustOpenCodeRuntime.stopIdle { canEvictOpenCode() }
-                openCodeBackend.markInactiveIfIdle()
-            }
-            if (canEvictCodex()) {
-                ai.antigem.data.local.RustCodexRuntime.stopIdle { canEvictCodex() }
-                codexBackend.markInactiveIfIdle()
-            }
-        }
-        launch {
-            store.currentConversation
-                .map { backendRegistry.nativeAgentOf(it) }
-                .distinctUntilChanged()
-                .collectLatest { focusedAgent ->
-                    if (focusedAgent != null) {
-                        ai.antigem.data.agent.AgentPreferences.recordFocusedAgent(getApplication(), focusedAgent)
-                    }
-                    kotlinx.coroutines.delay(180_000L)
-                    evictIdleBackgroundDaemons()
-                }
-        }
-        launch {
-            ai.antigem.data.local.LocalAgentLifecycleSignal.trimMemoryEvents.collect { level ->
-                val isSevere = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
-                    level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
-                if (isSevere && !ai.antigem.data.local.RuntimeBindingInventory.isEvictionProtected()) {
-                    evictIdleBackgroundDaemons()
-                }
-            }
-        }
-    }
+    observeAgentResidency()
     // A local default changes settings targets, not the ownership of existing sessions.
     viewModelScope.launch {
         runtimeSelection.map { runtime ->

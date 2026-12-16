@@ -72,7 +72,10 @@ internal fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRev
         failure = null
         skills = null
         try {
-            val location = backend.client.mcpLocation(directory)
+            val location = backend.client.mcpLocation(directory, existingObservedOnly = true)
+            if (location.isNative && !location.isNativeConnected) {
+                error(context.getString(ai.antigem.core.resources.R.string.agclio_settings_not_connected))
+            }
             val registered = backend.client.get("/skill", location).getOrThrow().obj()?.a("data")
                 ?: error("OpenCode 未返回技能目录。")
             skills = registered.mapNotNull { entry ->

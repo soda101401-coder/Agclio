@@ -372,8 +372,15 @@ internal fun AgyHubOwnerControls() {
                 } else {
                     pageOperation.launch(scope, onStart = { error = null }) {
                         try {
-                            if (requested == "stop") LocalServerManager.stopSelectedAgyHub(currentRuntime.id)
-                            else LocalServerManager.restartSelectedAgyHub(context, currentRuntime)
+                            val lifecycle = ai.antigem.data.local.LocalAgentLifecycleSignal
+                            val agent = ai.antigem.domain.model.AgentKind.AGY
+                            if (requested == "stop") {
+                                lifecycle.manualStop(context, agent, currentRuntime.id)
+                                LocalServerManager.stopSelectedAgyHub(currentRuntime.id)
+                            } else {
+                                lifecycle.userStart(context, agent, currentRuntime.id)
+                                LocalServerManager.restartSelectedAgyHub(context, currentRuntime)
+                            }
                         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (failure: Exception) {
                             error = failure.message?.take(200) ?: resources.getString(R.string.agclio_hub_controls_hub_action_unconfirmed)

@@ -15,6 +15,8 @@ object LocalCliJobs {
     @Volatile private var app: Context? = null
     private val _states = MutableStateFlow<Map<Pair<String, String>, JobState>>(emptyMap())
     private val jobs get() = _states.value
+    fun hasActiveOperations(): Boolean = jobs.values.any { it.running || it.activationPending }
+    val busy = _states.map { states -> states.values.any { it.running || it.activationPending } }.distinctUntilChanged()
 
     fun observe(context: Context) = combine(RuntimeEnvironments.observeCurrent(context), _states) { runtime, states ->
         states.filterKeys { it.first == runtime.id }.mapKeys { it.key.second }

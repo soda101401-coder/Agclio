@@ -67,6 +67,8 @@ class AcpConnection(
     private val acceptedUrlIds = linkedSetOf<String>()
     private val nextId = AtomicLong()
     private val closed = AtomicBoolean()
+    val hasInFlightRequests: Boolean get() = pending.isNotEmpty() || incoming.isNotEmpty()
+
     val isOpen: Boolean get() = !closed.get() && transport.isOpen
 
     init {

@@ -348,8 +348,7 @@ class PaseoChatBackend(
             }
         }
         val config = _connectionConfig.value
-        if (config.startupPolicy == PaseoStartupPolicy.MANAGED) startOnAppLaunch()
-        else if (config.mode == PaseoConnectionMode.AUTO && config != PaseoConnectionConfig.default()) {
+        if (config.mode == PaseoConnectionMode.AUTO && config != PaseoConnectionConfig.default()) {
             // Restore an already-running local service without launching one in on-demand mode.
             scope.launch(Dispatchers.IO) {
                 if (runCatching { localDaemon.hasRunningDaemon() }.getOrDefault(false)) {
