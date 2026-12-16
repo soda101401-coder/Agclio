@@ -492,7 +492,7 @@ internal suspend fun DshBackendService.establishConnection(
     }
 
     val muxClient = DshMuxClient(conn, scope)
-    muxClient.awaitReady()
+    muxClient.awaitInitialReady()
     val rpcClient = DshRpcClient(conn, muxClient)
 
     mux = muxClient

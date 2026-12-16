@@ -43,10 +43,15 @@ import java.util.concurrent.atomic.AtomicReference
  * - Broadcast [hostEvents] (`emit`, `waterfall` approvals/questions, `cancel`).
  * - Exponential backoff reconnect on link loss.
  */
-class DshMuxClient(
-    private val connection: DshConnection,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+class DshMuxClient internal constructor(
+    private val openWebSocket: (WebSocketListener) -> WebSocket,
+    private val scope: CoroutineScope,
 ) {
+    constructor(
+        connection: DshConnection,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    ) : this(connection::openMuxWebSocket, scope)
+
     enum class ConnectionState { IDLE, CONNECTING, CONNECTED, UNAUTHORIZED, CLOSED }
 
     data class Generation(
@@ -112,6 +117,16 @@ class DshMuxClient(
         return withTimeout(timeoutMs) { deferred.await() }
     }
 
+    /** A failed initial handshake has no installed owner to cancel its reconnect loop. */
+    internal suspend fun awaitInitialReady(timeoutMs: Long = 15_000L): Generation {
+        var ready = false
+        try {
+            return awaitReady(timeoutMs).also { ready = true }
+        } finally {
+            if (!ready) close(abort = true)
+        }
+    }
+
     /** Opens a logical mux stream on the active ready generation. */
     suspend fun openStream(endpoint: String, args: JsonObject = buildJsonObject {}): StreamHandle {
         val generation = awaitReady()
@@ -160,7 +175,9 @@ class DshMuxClient(
         ensureConnecting()
     }
 
-    fun close() {
+    fun close() = close(abort = false)
+
+    private fun close(abort: Boolean) {
         val oldSocket = synchronized(socketLock) {
             if (closed) return
             closed = true
@@ -173,7 +190,7 @@ class DshMuxClient(
         val err = IOException("DshMuxClient closed")
         if (!readyDeferred.isCompleted) readyDeferred.completeExceptionally(err)
         failAllStreams(err)
-        oldSocket?.close(1000, "closed")
+        if (abort) oldSocket?.cancel() else oldSocket?.close(1000, "closed")
     }
 
     private fun isCurrentSocket(webSocket: WebSocket): Boolean = synchronized(socketLock) {
@@ -192,7 +209,7 @@ class DshMuxClient(
             }
 
             try {
-                val ws = connection.openMuxWebSocket(object : WebSocketListener() {
+                val ws = openWebSocket(object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         if (!isCurrentSocket(webSocket)) {
                             webSocket.close(1000, "superseded")
