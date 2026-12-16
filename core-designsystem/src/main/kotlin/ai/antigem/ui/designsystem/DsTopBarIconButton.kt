@@ -27,26 +27,28 @@ fun DsTopBarIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    enabled: Boolean = true,
 ) {
-    val navInteraction = remember { MutableInteractionSource() }
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .size(AgclioDesign.sizes.touchTarget)
             .clickable(
-                interactionSource = navInteraction,
+                interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
+                enabled = enabled,
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
     ) {
-        val navTactileEnabled = !dsMaterialHasBackdrop() && !AgclioDesign.reducedMotion
-        val navTactile = rememberDsTactileState(DsTactilePreset.CAPSULE)
+        val tactileEnabled = enabled && !dsMaterialHasBackdrop() && !AgclioDesign.reducedMotion
+        val tactile = rememberDsTactileState(DsTactilePreset.CAPSULE)
         Box(
             modifier = Modifier
                 .size(AgclioDesign.sizes.primaryPillHeight)
-                .zIndex(if (navTactileEnabled && navTactile.isActive) 1f else 0f)
-                .dsTactilePointer(navTactile, enabled = navTactileEnabled),
+                .zIndex(if (tactileEnabled && tactile.isActive) 1f else 0f)
+                .dsTactilePointer(tactile, enabled = tactileEnabled),
             contentAlignment = Alignment.Center,
         ) {
             DsTopBarCapsuleSurface(
@@ -55,19 +57,20 @@ fun DsTopBarIconButton(
                 backdropBase = dsGroupedCardColor(),
                 modifier = Modifier
                     .matchParentSize()
-                    .dsTactileShell(navTactile, CircleShape, enabled = navTactileEnabled)
+                    .dsTactileShell(tactile, CircleShape, enabled = tactileEnabled)
             )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)
-                    .dsTactileContent(navTactile, enabled = navTactileEnabled),
+                    .dsTactileContent(tactile, enabled = tactileEnabled),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     icon,
                     contentDescription = contentDescription,
-                    tint = dsReadableForeground(dsGroupedCardColor(), contentColor, 3f),
+                    tint = if (enabled) dsReadableForeground(dsGroupedCardColor(), contentColor, 3f)
+                        else contentColor.copy(alpha = minOf(contentColor.alpha, AgclioDesign.alpha.disabled)),
                     modifier = Modifier.size(AgclioDesign.iconSizes.md)
                 )
             }

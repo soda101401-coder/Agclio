@@ -60,6 +60,9 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRadioButton
 import kotlinx.coroutines.launch
@@ -536,14 +539,28 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
         containerColor = dsGroupedCanvasColor(),
         insets = WindowInsets.statusBars,
         header = {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                DsIconButton(icon = DsRoundedIcons.Back, label = stringResource(R.string.agent_approval_panel_back), onClick = onBack)
-                Column(Modifier.weight(1f)) {
-                    Text(project.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.project_checkpoints_screen_checkpoints, (items?.size ?: project.count).toString(), (formatBytes(project.sizeBytes)).toString()), fontSize = 12.sp, color = muted)
+            DsTopBar(
+                title = project.name,
+                navigationIcon = DsRoundedIcons.Back,
+                navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                onNavigateBack = onBack,
+                centerContent = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(project.name, style = AgclioDesign.typography.pageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            stringResource(R.string.project_checkpoints_screen_checkpoints, (items?.size ?: project.count).toString(), formatBytes(project.sizeBytes).toString()),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = muted
+                        )
+                    }
                 }
-                DsIconButton(icon = DsRoundedIcons.ClearList, label = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean)
-                DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_delete_all), tint = AppColors.danger, onClick = onDeleteAll)
+            ) {
+                DsTopBarActionCapsule(
+                    actions = listOf(
+                        DsTopBarCapsuleAction(DsRoundedIcons.ClearList, stringResource(R.string.project_checkpoints_screen_clean_old), onClean),
+                        DsTopBarCapsuleAction(DsRoundedIcons.Delete, stringResource(R.string.browser_screen_delete_all), onDeleteAll, tint = AppColors.danger)
+                    )
+                )
             }
         }
     ) {

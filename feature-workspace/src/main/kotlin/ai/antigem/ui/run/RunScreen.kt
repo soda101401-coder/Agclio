@@ -2,8 +2,6 @@ package ai.antigem.ui.run
 
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -11,12 +9,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.ide.RunConfigManager
@@ -36,7 +31,8 @@ import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
-import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsTopBarSelector
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -312,50 +308,17 @@ private fun RunModeToggle(
     onShowCommands: () -> Unit,
     onShowRuns: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(AgclioDesign.radii.md))
-            .background(dsGroupedCardColor())
-            .border(
-                AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                RoundedCornerShape(AgclioDesign.radii.md)
+    DsTopBarSelector(
+        options = listOf(
+            DsSegmentOption(false, stringResource(R.string.main_ui_commands)),
+            DsSegmentOption(
+                true,
+                if (runningCount > 0) stringResource(R.string.run_screen_running_count, runningCount)
+                else stringResource(R.string.run_screen_history_count, runCount),
+                enabled = runCount > 0
             )
-    ) {
-        Row(
-            Modifier.padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            SegmentButton("命令", selected = !showRuns, onClick = onShowCommands)
-            SegmentButton(
-                if (runningCount > 0) "运行中 · $runningCount" else "记录 ($runCount)",
-                selected = showRuns,
-                enabled = runCount > 0,
-                onClick = onShowRuns
-            )
-        }
-    }
-}
-
-@Composable
-private fun SegmentButton(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-            .background(if (selected) dsSoftSelectedFill() else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick)
-    ) {
-        Text(
-            label,
-            fontSize = 12.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = when {
-                selected -> MaterialTheme.colorScheme.onSurface
-                enabled -> MaterialTheme.colorScheme.onSurfaceVariant
-                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
-            },
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-        )
-    }
+        ),
+        selected = showRuns,
+        onSelect = { if (it) onShowRuns() else onShowCommands() }
+    )
 }

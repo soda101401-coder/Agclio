@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="run_screen_running_count">"运行中 · %1$d"</string>
+    <string name="run_screen_history_count">"记录 (%1$d)"</string>
     <string name="run_screen_ide_only_command_s_hidden_they_use">"%1$s 隐藏 IDE 专用命令（它们使用 IDE 的打开文件）。"</string>
     <string name="run_screen_new_command">"新命令"</string>
     <string name="run_screen_choose_a_folder">"选择一个文件夹"</string>

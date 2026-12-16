@@ -6,8 +6,8 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.settings.AgentWebConsoleHeader
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -30,7 +30,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +37,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,8 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -108,62 +104,28 @@ internal fun DshWebConsoleDialog(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                DsIconButton(
-                    icon = DsRoundedIcons.Close,
-                    label = stringResource(R.string.accounts_ui_cancel),
-                    onClick = onDismiss,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.agclio_dsh_ui_web_console_title),
-                        style = AgclioDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = session.baseUrl,
-                        style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (canGoBack) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Back,
-                        label = stringResource(R.string.agclio_dsh_ui_web_console_back),
-                        onClick = { webViewRef?.goBack() },
-                    )
-                }
-                DsIconButton(
-                    icon = DsRoundedIcons.Refresh,
-                    label = stringResource(R.string.agclio_dsh_native_refresh_engine),
+            AgentWebConsoleHeader(
+                title = stringResource(R.string.agclio_dsh_ui_web_console_title),
+                baseUrl = session.baseUrl,
+                onDismiss = onDismiss,
+                webBack = if (canGoBack) DsTopBarCapsuleAction(
+                    DsRoundedIcons.Back,
+                    stringResource(R.string.agclio_dsh_ui_web_console_back),
+                    onClick = { webViewRef?.goBack() }
+                ) else null,
+                refresh = DsTopBarCapsuleAction(
+                    DsRoundedIcons.Refresh,
+                    stringResource(R.string.agclio_dsh_native_refresh_engine),
                     onClick = ::refresh,
-                    enabled = supported,
-                )
-                DsIconButton(
-                    icon = DsRoundedIcons.External,
-                    label = stringResource(R.string.agclio_dsh_ui_web_console_external),
-                    onClick = { if (session.isCurrent()) openAgentSignInBrowser(context, initialUrl) },
-                )
-            }
-
-            if (loadProgress in 1..99) {
-                LinearProgressIndicator(
-                    progress = { loadProgress / 100f },
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                )
-            } else {
-                DsHairlineDivider()
-            }
+                    enabled = supported
+                ),
+                external = DsTopBarCapsuleAction(
+                    DsRoundedIcons.External,
+                    stringResource(R.string.agclio_dsh_ui_web_console_external),
+                    onClick = { if (session.isCurrent()) openAgentSignInBrowser(context, initialUrl) }
+                ),
+                loadProgress = loadProgress
+            )
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (supported) key(session, attempt) {

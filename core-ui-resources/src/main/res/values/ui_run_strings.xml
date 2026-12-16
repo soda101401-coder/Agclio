@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="run_screen_running_count">"Running · %1$d"</string>
+    <string name="run_screen_history_count">"History (%1$d)"</string>
     <string name="run_screen_ide_only_command_s_hidden_they_use">"%1$s IDE-only command(s) hidden (they use the IDE's open file)."</string>
     <string name="run_screen_new_command">"New command"</string>
     <string name="run_screen_choose_a_folder">"Choose a folder"</string>
