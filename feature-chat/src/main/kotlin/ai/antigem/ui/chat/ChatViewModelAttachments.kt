@@ -27,6 +27,7 @@ internal fun ChatViewModel.saveCurrentAttachments() {
 
 
 internal fun ChatViewModel.restoreAttachmentsFor(conversationId: String?) {
+    cancelPendingAcpFirstSend()
     attachmentFocusVersion++
     attachmentPreparations = 0
     _isUploadingAttachment.value = false
@@ -358,6 +359,12 @@ internal fun ChatViewModel.editableText(raw: String): String =
 
 
 internal fun ChatViewModel.removeAttachmentImpl(attachmentId: String) {
+    val pending = pendingAcpFirstSend.value?.takeIf { attachmentId in it.attachmentIds }
+    if (pending != null) {
+        // Once the write starts, its files must remain available to the original request.
+        if (!pending.message.canDelete) return
+        cancelPendingAcpFirstSend(pending.conversationId, pending.message.id)
+    }
     val target = _attachments.value.find { it.id == attachmentId }
     _attachments.value = _attachments.value.filter { it.id != attachmentId }
     if (target != null) discardAttachment(target)

@@ -14,6 +14,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
@@ -90,6 +92,7 @@ class AcpConnection(
         params: JsonObject,
         timeoutMillis: Long? = 30_000,
         onDispatched: (() -> Unit)? = null,
+        beforeWrite: (() -> Unit)? = null,
         beforeReply: (suspend (JsonElement) -> Unit)? = null,
     ): JsonElement {
         if (closed.get()) throw EOFException("ACP connection is closed")
@@ -104,9 +107,17 @@ class AcpConnection(
         try {
             // Shutdown may have raced with registration after the initial check.
             if (closed.get()) throw EOFException("ACP connection is closed")
-            write(message(method, params, id))
-            writeDeadline.cancel()
-            onDispatched?.invoke()
+            val payload = message(method, params, id)
+            if (beforeWrite == null) {
+                write(payload)
+                writeDeadline.cancel()
+                onDispatched?.invoke()
+            } else {
+                write(payload, beforeWrite) {
+                    writeDeadline.cancel()
+                    onDispatched?.invoke()
+                }
+            }
             return if (timeoutMillis == null) reply.await()
             else withTimeout(timeoutMillis) { reply.await() }
         } catch (failure: TimeoutCancellationException) {
@@ -136,10 +147,22 @@ class AcpConnection(
         if (id != null) put("id", id)
     }
 
-    private suspend fun write(message: JsonObject) = withContext(Dispatchers.IO) {
-        if (closed.get()) throw EOFException("ACP connection is closed")
-        val encoded = message.toString()
-        transport.send(encoded)
+    private suspend fun write(
+        message: JsonObject,
+        beforeWrite: (() -> Unit)? = null,
+        onWritten: (() -> Unit)? = null,
+    ) {
+        val caller = currentCoroutineContext()
+        withContext(Dispatchers.IO) {
+            val encoded = message.toString()
+            if (beforeWrite != null) withContext(caller) { beforeWrite() }
+            ensureActive()
+            if (closed.get()) throw EOFException("ACP connection is closed")
+            transport.send(encoded)
+            // After a successful write, cancellation must not turn the same
+            // payload into an unsent, retryable draft. Report on the caller's dispatcher.
+            if (onWritten != null) withContext(caller + NonCancellable) { onWritten() }
+        }
     }
 
     private suspend fun receive(line: String) {

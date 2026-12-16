@@ -49,6 +49,7 @@
     <string name="chat_send_terminal">Finish the terminal handoff before sending.</string>
     <string name="chat_send_changed">Chat, runtime, attachment, or terminal changed. Check and send again.</string>
     <string name="chat_send_permission">Wait for permission confirmation, then send again.</string>
+    <string name="chat_send_acp_wait_draft">The message stayed in your draft. Check the connection before sending again.</string>
     <string name="chat_send_draft">Not sent. Your draft was restored.</string>
     <string name="chat_send_acp_owner">ACP session changed or unavailable. Reopen the chat.</string>
     <string name="chat_send_paseo_model">Choose a model this Paseo service supports.</string>

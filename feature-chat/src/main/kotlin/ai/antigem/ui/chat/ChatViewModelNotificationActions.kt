@@ -14,6 +14,7 @@ internal fun ChatViewModel.stopConversationFromNotificationImpl(conversationId: 
         val target = allConversations.value.firstOrNull { it.id == conversationId }
             ?: store.currentConversation.value?.takeIf { it.id == conversationId }
             ?: return@launch
+        cancelPendingAcpFirstSend(conversationId = target.id)
         backendRegistry.stopStreaming(target)
     }
 }

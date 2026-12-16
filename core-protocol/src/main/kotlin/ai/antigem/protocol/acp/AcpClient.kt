@@ -164,10 +164,18 @@ class AcpClient private constructor(
     }, onResponse = onSetupResponse)
 
     suspend fun prompt(sessionId: String, content: JsonArray, onDispatched: (() -> Unit)? = null): JsonObject =
-        requestObject("session/prompt", buildJsonObject {
-            put("sessionId", sessionId)
-            put("prompt", content)
-        }, timeoutMillis = null, onDispatched = onDispatched)
+        requestObject("session/prompt", promptParams(sessionId, content), timeoutMillis = null, onDispatched = onDispatched)
+
+    /** Same wire operation, with a final admission check and cancellation-safe local write receipt. */
+    suspend fun guardedFirstPrompt(
+        sessionId: String, content: JsonArray, beforeWrite: () -> Unit, onDispatched: () -> Unit,
+    ): JsonObject = requestObject("session/prompt", promptParams(sessionId, content), timeoutMillis = null,
+        onDispatched = onDispatched, beforeWrite = beforeWrite)
+
+    private fun promptParams(sessionId: String, content: JsonArray): JsonObject = buildJsonObject {
+        put("sessionId", sessionId)
+        put("prompt", content)
+    }
 
     /** AGY 1.5+ documents another prompt as its native in-flight steering operation. */
     private val agentVersion: String?
@@ -220,7 +228,8 @@ class AcpClient private constructor(
         timeoutMillis: Long? = 30_000,
         onDispatched: (() -> Unit)? = null,
         onResponse: (suspend (JsonObject) -> Unit)? = null,
-    ) = connection.request(method, params, timeoutMillis, onDispatched,
+        beforeWrite: (() -> Unit)? = null,
+    ) = connection.request(method, params, timeoutMillis, onDispatched, beforeWrite = beforeWrite,
         beforeReply = if (onResponse != null) { result ->
             onResponse(result as? JsonObject ?: throw IOException("Expected a JSON object from $method"))
         } else null) as? JsonObject

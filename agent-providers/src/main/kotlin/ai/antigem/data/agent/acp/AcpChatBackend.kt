@@ -654,6 +654,11 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         onNotSent: (String) -> Unit,
     ): Boolean = sendPromptWithReceiptImpl(conversationId, content, attachments, onNotSent)
 
+    fun sendPromptWithReceipt(
+        conversationId: String, content: String, attachments: List<ChatAttachment>,
+        onNotSent: (String) -> Unit, firstPrompt: AcpFirstPrompt?, onDispatched: (() -> Unit)?,
+    ): Boolean = sendPromptWithReceiptImpl(conversationId, content, attachments, onNotSent, firstPrompt, onDispatched)
+
     /** ACP v1: invoke the advertised command in this live root session, never as a steer or resumed draft. */
     fun requestContextCompaction(id: String, nativeId: String, onNotSent: (String) -> Unit): Boolean {
         val state = stateOrNull(id) ?: return false

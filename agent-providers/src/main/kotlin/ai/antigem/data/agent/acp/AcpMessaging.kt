@@ -76,7 +76,8 @@ import ai.antigem.data.agent.acp.AcpChatBackend.Companion.int
 import ai.antigem.data.agent.acp.AcpChatBackend.Companion.replaceLast
 
 internal fun AcpChatBackend.sendPromptWithReceiptImpl(conversationId: String, content: String, attachments: List<ChatAttachment>,
-    onNotSent: (String) -> Unit): Boolean {
+    onNotSent: (String) -> Unit, firstPrompt: AcpFirstPrompt? = null, onDispatched: (() -> Unit)? = null,
+): Boolean {
     if (hasLocalTeamOwner(conversationId)) return false // A team owns its child turn until it settles.
     val session = stateOrNull(conversationId) ?: return false
     if (session.elicitations.isNotEmpty() || (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty()) ||
@@ -84,12 +85,13 @@ internal fun AcpChatBackend.sendPromptWithReceiptImpl(conversationId: String, co
     if (session.transcript.provider.usesManagedAgyAccount && agyAuthBusy(session.transcript.runtimeId)) return false
     val executor = executors[conversationId]
     if (executor?.cancel?.isActive == true) return false
+    if (firstPrompt != null && (session.busy || !firstPrompt.ownsConnection())) return false
     if (session.busy) {
         if (!session.canSteer || attachments.isNotEmpty() || executor?.steering?.isActive == true) return false
         return steer(conversationId, content, onNotSent)
     } else {
         if (executor?.turn?.isActive == true || executor?.steering?.isActive == true) return false
-        return send(conversationId, content, attachments, onNotSent)
+        return sendImpl(conversationId, content, attachments, onNotSent, firstPrompt = firstPrompt, onDispatched = onDispatched)
     }
 }
 
@@ -110,6 +112,7 @@ internal suspend fun AcpChatBackend.agyWirePrompt(id: String, text: String): Str
 internal fun AcpChatBackend.sendImpl(
     id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {},
     compactClient: AcpClient? = null, compactSession: String = "",
+    firstPrompt: AcpFirstPrompt? = null, onDispatched: (() -> Unit)? = null,
 ): Boolean {
     val optimisticUser = ChatMessage(
         conversationId = id,
@@ -127,7 +130,7 @@ internal fun AcpChatBackend.sendImpl(
     return run(
         id = id,
         generating = true,
-        requiredClient = compactClient,
+        requiredClient = firstPrompt?.client ?: compactClient,
         onNotSent = onNotSent,
         onStarted = {
             change(id, persist = false) {
@@ -137,7 +140,9 @@ internal fun AcpChatBackend.sendImpl(
                     error = null,
                     turnPhase = AgentRunPhase.WAITING_MODEL,
                     transcript = it.transcript.copy(
-                        messages = it.transcript.messages + listOf(optimisticUser, optimisticAssistant)
+                        messages = if (firstPrompt == null) {
+                            it.transcript.messages + listOf(optimisticUser, optimisticAssistant)
+                        } else it.transcript.messages
                     )
                 )
             }
@@ -306,35 +311,66 @@ internal fun AcpChatBackend.sendImpl(
             blocks != compactPromptBlocks() ||
             state(id).approvals.isNotEmpty() || state(id).elicitations.isNotEmpty() ||
             executor.cancel?.isActive == true)) return@run
-    change(id, persist = true) {
-        val conversation = it.transcript.conversation
-        val withoutOptimistic = it.transcript.messages.filterNot { message -> message.id in optimisticIds }
-        // A native wake may have emitted narration while attachments were prepared.
-        // Close that presentation segment without terminating its native tools.
-        val history = if (current.provider.id == "agy") withoutOptimistic.map { message ->
-            if (message.id == executor.backgroundMessageId) finishAcpMessage(message, terminateUnfinishedWork = false)
-            else message
-        } else withoutOptimistic
-        it.copy(transcript = it.transcript.copy(
-            conversation = conversation.copy(
-                title = if (conversation.title == "New Chat") text.take(60).ifBlank { "ACP" } else conversation.title,
-                updatedAt = System.currentTimeMillis(),
-            ),
-            messages = history + listOf(
-                checkpointUser,
-                optimisticAssistant,
-            ),
-        ))
+    fun retainSubmittedUser() {
+        change(id, persist = true) {
+            val conversation = it.transcript.conversation
+            val assistant = it.transcript.messages.firstOrNull { message -> message.id == optimisticAssistant.id }
+                ?: optimisticAssistant
+            val withoutOptimistic = it.transcript.messages.filterNot { message -> message.id in optimisticIds }
+            // A native wake may have emitted narration while attachments were prepared.
+            // Close that presentation segment without terminating its native tools.
+            val history = if (current.provider.id == "agy") withoutOptimistic.map { message ->
+                if (message.id == executor.backgroundMessageId) finishAcpMessage(message, terminateUnfinishedWork = false)
+                else message
+            } else withoutOptimistic
+            it.copy(transcript = it.transcript.copy(
+                conversation = conversation.copy(
+                    title = if (conversation.title == "New Chat") text.take(60).ifBlank { "ACP" } else conversation.title,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+                messages = history + listOf(
+                    checkpointUser,
+                    assistant,
+                ),
+            ))
+        }
+        // Once retained, a later response error must not also resurrect an unsent draft.
+        retained()
+        executor.backgroundMessageId = null
     }
-    // The original user message is now retained in the transcript. A later
-    // transport error must not also resurrect it as an unsent draft.
-    retained()
-    executor.backgroundMessageId = null
+    var firstWritten = false
+    suspend fun submitNative(content: JsonArray, onNativeDispatched: (() -> Unit)? = null): JsonObject {
+        val pendingPrompt = firstPrompt?.takeUnless { firstWritten }
+            ?: return client.prompt(current.conversation.sessionId, content, onNativeDispatched)
+        return client.guardedFirstPrompt(current.conversation.sessionId, content,
+            beforeWrite = {
+                if (!pendingPrompt.ownsConnection() || !pendingPrompt.beginWire()) {
+                    throw CancellationException("ACP first send was cancelled before dispatch")
+                }
+                // Prepare the streaming buffer, but keep the user message in the queue until the write.
+                change(id) { state -> state.copy(transcript = state.transcript.copy(
+                    messages = state.transcript.messages + optimisticAssistant
+                )) }
+            },
+            onDispatched = {
+                firstWritten = true
+                retained()
+                try {
+                    if (executors[id] === executor && stateOrNull(id)?.transcript?.conversation?.sessionId ==
+                        current.conversation.sessionId) retainSubmittedUser()
+                } finally {
+                    onDispatched?.invoke()
+                }
+                onNativeDispatched?.invoke()
+            },
+        )
+    }
+    if (firstPrompt == null) retainSubmittedUser()
     val promptStartedAt = android.os.SystemClock.elapsedRealtime()
     val result = if (current.provider.id == "agy" && client.supportsAgyPromptSteering) coroutineScope {
         val chain = AgyAcpPromptChain(
             scope = this,
-            send = { content, dispatched -> client.prompt(current.conversation.sessionId, content, dispatched) },
+            send = { content, dispatched -> submitNative(content, dispatched) },
             onReady = { ready ->
                 if (executors[id] === executor) change(id) {
                     it.copy(canSteer = ready && executor.cancel?.isActive != true)
@@ -361,7 +397,7 @@ internal fun AcpChatBackend.sendImpl(
         }
     } else {
         change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
-        client.prompt(current.conversation.sessionId, blocks)
+        submitNative(blocks)
     }
     // ACP v1 ends the foreground turn when session/prompt returns.
     // Measure the whole visible turn, including steering and permission waits.

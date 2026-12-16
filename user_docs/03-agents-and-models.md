@@ -107,6 +107,10 @@ Each agent authenticates separately:
 
 ---
 
+### First send on an ACP connection
+
+If the current chat is already connecting, you can tap Send once without waiting for setup to finish. One message waits in the existing queue card and still belongs to your draft. Tap its close button to cancel. It only sends through that conversation's connection once ready. A connection failure, timeout, or change of chat, workspace, account, or runtime leaves the draft and attachments in place; nothing is automatically sent after reconnecting.
+
 ### ACP session options
 
 Open the model panel above the keyboard. **More settings** appears when the current Agent offers additional session options. It uses the Agent's labels and values; an unfamiliar option is not translated into a global permission or reasoning preset. A missing selection means the Agent has not confirmed a matching value.

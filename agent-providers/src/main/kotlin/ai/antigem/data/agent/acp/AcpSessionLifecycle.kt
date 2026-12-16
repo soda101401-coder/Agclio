@@ -10,7 +10,6 @@ import ai.antigem.data.local.promptFacts
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeLaunchRequest
 import ai.antigem.data.local.RustAcpSocket
-import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.validateNativeAgyConfig
@@ -822,11 +821,9 @@ internal fun JsonObject.nativeMode(): String? {
 
 internal suspend fun AcpChatBackend.restoreMode(client: AcpClient, record: Transcript, sessionId: String, setup: JsonObject,
     preferredMode: String? = null): JsonObject {
-    val preferred = preferredMode ?: record.selectedMode ?: RustPermissionManager.acpLaunchPermissions(
-        context = app,
-        providerId = record.provider.id,
-        applyPermissionMode = true
-    ).getOrNull()?.restoreModeId ?: return setup
+    // The launch permission lookup only supplies a mode for an explicit Codex mode,
+    // which ACP does not pass here. Apply only a real saved or caller-selected mode.
+    val preferred = preferredMode ?: record.selectedMode ?: return setup
     val config = setup.modeOption()
     if (config != null) {
         val supported = config.acpSelectEntries().any { it.string("value") == preferred }

@@ -540,6 +540,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (nativeTerminalOpen != open) {
             nativeTerminalOpen = open
             terminalBoundary++
+            if (open) cancelPendingAcpFirstSend()
         }
     }
 
@@ -560,12 +561,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     internal val recallSendGate = Mutex()
+    internal val pendingAcpFirstSend = MutableStateFlow<PendingAcpFirstSend?>(null)
     fun sendMessage(
         content: String,
         paseoTurnBehavior: String? = null,
         onUndelivered: ((String, String) -> Unit)? = null,
+        allowAcpConnectionWait: Boolean = false,
         onOutcome: ((SendMessageResult) -> Unit)? = null
-    ): SendMessageResult = sendMessageImpl(content, paseoTurnBehavior, onUndelivered, onOutcome)
+    ): SendMessageResult = sendMessageImpl(content, paseoTurnBehavior, onUndelivered, onOutcome, allowAcpConnectionWait)
     fun retryMessage(target: ChatMessage) = retryMessageImpl(target)
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) = revertAndEditLastUserMessageImpl(targetMsg, onRestored)
     /** Sidebar export / share of a Claude chat that is not open. */
@@ -594,7 +597,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private val _showArchivedChats = MutableStateFlow(false)
     val showArchivedChats: StateFlow<Boolean> = _showArchivedChats.asStateFlow()
     fun setShowArchivedChats(on: Boolean) { _showArchivedChats.value = on }
-    fun stopStreaming() = backendRegistry.stopStreaming(store.currentConversation.value)
+    fun stopStreaming() {
+        store.currentConversation.value?.id?.let { cancelPendingAcpFirstSend(conversationId = it) }
+        backendRegistry.stopStreaming(store.currentConversation.value)
+    }
     override fun stopConversationFromNotification(conversationId: String) = stopConversationFromNotificationImpl(conversationId)
     override fun respondApprovalFromNotification(conversationId: String, approve: Boolean) = respondApprovalFromNotificationImpl(conversationId, approve)
 

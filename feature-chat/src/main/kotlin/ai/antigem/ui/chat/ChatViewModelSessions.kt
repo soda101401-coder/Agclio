@@ -126,6 +126,9 @@ internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daem
         agentUiHooks.onErrorMessage(failure ?: "当前会话的工作区无法切换，请新建会话或使用原生工作目录设置。")
         return false
     }
+    if (conversation?.workspaceUri != store.currentConversation.value?.workspaceUri) {
+        conversation?.id?.let { cancelPendingAcpFirstSend(conversationId = it) }
+    }
     ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
     return true
 }

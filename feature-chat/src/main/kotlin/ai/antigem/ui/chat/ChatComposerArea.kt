@@ -220,6 +220,8 @@ internal fun ChatComposerArea(
     val messages = state.messages
     val attachments = state.attachments
     val queuedMessages by viewModel.queuedMessages.collectAsStateWithLifecycle()
+    val pendingAcpSend by viewModel.pendingAcpFirstSend.collectAsStateWithLifecycle()
+    val acpQueuedMessage = pendingAcpSend?.takeIf { it.conversationId == currentConv?.id }?.message
     val paseoTurnBehavior = state.paseoTurnBehavior
     val activeConversationKey = state.activeConversationKey
     val latestConversationKey by rememberUpdatedState(activeConversationKey)
@@ -327,6 +329,9 @@ internal fun ChatComposerArea(
     val panelWidth = (configuration.screenWidthDp.dp - 24.dp).coerceIn(1.dp, 400.dp)
 
     val availability = resolveComposerAvailability(state, activeControls, hasBackendControls)
+    val allowAcpConnectionWait = currentConv?.acpProvider != null && !isActivelyRunning && !state.serverRestarting &&
+        activeControls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING &&
+        activeControls.approval == null && acpComposer?.first == null
 
     ChatComposerLiveStrips(
         viewModel = viewModel,
@@ -363,7 +368,7 @@ internal fun ChatComposerArea(
         contextState = if (state.showContextUsage) state.activeContextState else null,
         contextAtTop = state.contextAtComposerTop,
         onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
-        isOnline = availability.isOnline,
+        isOnline = availability.isOnline || allowAcpConnectionWait,
         isAuth = availability.isAuth,
         offlineMessage = availability.offlineMessage(context),
         selectedModel = state.currentModel,
@@ -467,8 +472,10 @@ internal fun ChatComposerArea(
             viewModel.sendMessage(
                 content = text,
                 paseoTurnBehavior = paseoTurnBehavior.takeIf { isPaseoChat && isActivelyRunning },
+                allowAcpConnectionWait = allowAcpConnectionWait,
                 onUndelivered = { failedId, failedText ->
-                    val visible = latestConversationKey == failedId
+                    val visible = latestConversationKey == failedId &&
+                        (!allowAcpConnectionWait || viewModel.currentConversation.value?.id == failedId)
                     val liveDraft = if (visible) androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
                     val recovered = viewModel.restoreFailedDraft(failedId, failedText, liveDraft)
                     if (visible) inputState.edit {
@@ -492,7 +499,7 @@ internal fun ChatComposerArea(
         onRemoveAttachment = { viewModel.removeAttachment(it) },
         onAttachClick = { callbacks.onOpenAttachmentSelector() },
         focusRequester = chatInputFocusRequester,
-        queuedMessages = queuedMessages,
+        queuedMessages = if (acpQueuedMessage == null) queuedMessages else queuedMessages + acpQueuedMessage,
         onSendQueuedNow = { viewModel.sendQueuedNow(currentConv?.id, it) },
         onDeleteQueued = { viewModel.deleteQueued(currentConv?.id, it) },
         isDictating = state.isDictating,

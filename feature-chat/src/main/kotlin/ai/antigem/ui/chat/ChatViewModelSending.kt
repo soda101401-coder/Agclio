@@ -2,6 +2,9 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
+import ai.antigem.data.agent.AgentConnection
+import ai.antigem.data.agent.acp.AcpFirstPrompt
+import ai.antigem.data.agent.acp.openingSessionForFirstSend
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.promptFacts
 import android.app.Application
@@ -78,7 +81,8 @@ internal fun ChatViewModel.sendMessageImpl(
     content: String,
     paseoTurnBehavior: String? = null,
     onUndelivered: ((String, String) -> Unit)? = null,
-    onOutcome: ((SendMessageResult) -> Unit)? = null
+    onOutcome: ((SendMessageResult) -> Unit)? = null,
+    allowAcpConnectionWait: Boolean = false,
 ): SendMessageResult {
     if (nativeTerminalOpen) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_terminal))
@@ -87,6 +91,24 @@ internal fun ChatViewModel.sendMessageImpl(
     val origin = currentSendOrigin()
     val focus = attachmentFocus()
     val pending = origin.attachmentIds.mapNotNull(uploadJobs::get)
+    val acpId = origin.conversationId?.takeIf { origin.acpProvider != null }
+    if (acpId != null && pendingAcpFirstSend.value?.conversationId == acpId) {
+        return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+    }
+    if (acpId != null && allowAcpConnectionWait) {
+        val opening = acpBackend.openingSessionForFirstSend(acpId)
+        if (opening != null && !_isUploadingAttachment.value && pending.none { it.isActive }) {
+            val result = checkSendOrigin(origin) ?: deferFirstAcpSend(opening, content, origin, onUndelivered, onOutcome)
+            if (result != SendMessageResult.QUEUED_FOR_CONNECTION) onOutcome?.invoke(result)
+            return result
+        }
+        // A stale connecting indicator must not implicitly launch a new connection.
+        val live = acpBackend.controls(acpId)
+        if (live?.connection != AgentConnection.READY || !live.canSend) {
+            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_wait_draft))
+            return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+        }
+    }
     if (pending.isEmpty() && !_isUploadingAttachment.value) {
         val result = sendNow(content, paseoTurnBehavior, origin, onUndelivered)
         onOutcome?.invoke(result)
@@ -138,7 +160,7 @@ internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubm
     if (accepted) onSubmitted?.invoke() else declined()
 }
 
-private fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResult? {
+internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResult? {
     if (nativeTerminalOpen || !origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) {
         return SendMessageResult.CANCELLED_ORIGIN_CHANGED
     }
@@ -162,7 +184,9 @@ internal fun ChatViewModel.sendNow(
     content: String,
     paseoTurnBehavior: String? = null,
     origin: SendOrigin = currentSendOrigin(),
-    onUndelivered: ((String, String) -> Unit)? = null
+    onUndelivered: ((String, String) -> Unit)? = null,
+    firstAcpPrompt: AcpFirstPrompt? = null,
+    onDeferredOutcome: ((SendMessageResult) -> Unit)? = null,
 ): SendMessageResult {
     checkSendOrigin(origin)?.let { return it }
     val sendBackend = nativeChatOptionsBackend(store.currentConversation.value, newChatAgent.value)
@@ -230,11 +254,34 @@ internal fun ChatViewModel.sendNow(
         val prompt = if (stagedThreadBlock != null && !basePrompt.trimStart().startsWith("/")) {
             "$stagedThreadBlock\n\n$basePrompt"
         } else basePrompt
-        consumeStagedThreadContexts()
+        if (firstAcpPrompt == null) consumeStagedThreadContexts()
         val ok = runCatching {
-            acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments, recoverUnsent)
+            acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments,
+                onNotSent = if (firstAcpPrompt == null) recoverUnsent else { _ ->
+                    viewModelScope.launch(Dispatchers.Main.immediate) {
+                        onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
+                    }
+                },
+                firstPrompt = firstAcpPrompt,
+                onDispatched = if (firstAcpPrompt == null) null else {
+                    {
+                        // Nothing was removed before the write; a pre-wire failure needs no rollback.
+                        try {
+                            if (store.currentConversation.value?.id == id) {
+                                _pendingThreadContexts.update { current -> current - stagedThreadContexts.toSet() }
+                            }
+                            armMemory(id)
+                            rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
+                            origin.attachmentIds.forEach { attachmentId -> updatePreparedAttachment(attachmentId) { null } }
+                        } finally {
+                            onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
+                        }
+                    }
+                },
+            )
         }.getOrDefault(false)
         if (!ok) return SendMessageResult.REJECTED
+        if (firstAcpPrompt != null) return SendMessageResult.QUEUED_FOR_CONNECTION
         armMemory(id)
         rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
         return finishDirectSubmission(origin.attachmentIds)
@@ -595,6 +642,10 @@ internal fun ChatViewModel.sendQueuedNowImpl(conversationId: String?, id: String
 
 
 internal fun ChatViewModel.deleteQueuedImpl(conversationId: String?, id: String) {
+    if (conversationId != null && pendingAcpFirstSend.value?.message?.id == id) {
+        cancelPendingAcpFirstSend(conversationId, id)
+        return
+    }
     val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
     if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
         paseoBackend.deleteQueued(id)

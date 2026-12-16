@@ -49,6 +49,7 @@
     <string name="chat_send_terminal">请先结束原生终端交接，再发送消息。</string>
     <string name="chat_send_changed">会话、运行环境、附件或终端状态已变化，已取消自动发送，请确认后重新发送。</string>
     <string name="chat_send_permission">权限正在确认，请确认完成后重新发送。</string>
+    <string name="chat_send_acp_wait_draft">消息仍在草稿中，请确认连接后重新发送。</string>
     <string name="chat_send_draft">消息未发送，原内容已恢复到草稿。</string>
     <string name="chat_send_acp_owner">ACP 会话归属已变化或记录不可用，请重新打开该会话。</string>
     <string name="chat_send_paseo_model">请先选择当前 Paseo 服务支持的模型。</string>

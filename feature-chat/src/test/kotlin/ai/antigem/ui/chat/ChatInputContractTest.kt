@@ -176,6 +176,7 @@ class ChatInputContractTest {
         assertEquals("pending message", store.get(originKey).text)
 
         assertEquals("pending message", applyOutcome(SendMessageResult.QUEUED_FOR_UPLOAD, originKey, "pending message"))
+        assertEquals("pending message", applyOutcome(SendMessageResult.QUEUED_FOR_CONNECTION, originKey, "pending message"))
         assertEquals("pending message", store.get(originKey).text)
 
         // Submitted on same conversation -> clears draft and editor

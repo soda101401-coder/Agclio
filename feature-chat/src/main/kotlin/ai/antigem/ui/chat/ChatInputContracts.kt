@@ -15,6 +15,8 @@ enum class SendMessageResult {
     SUBMITTED,
     /** Message is waiting for in-flight attachment uploads; final outcome will be reported asynchronously. */
     QUEUED_FOR_UPLOAD,
+    /** An explicit ACP first send is waiting for its current connection and is not yet on the wire. */
+    QUEUED_FOR_CONNECTION,
     /** Message was rejected before dispatch (e.g. blank payload with no attachments or backend failure). */
     REJECTED,
     /** In-flight attachment upload finished, but conversation/agent/host changed so auto-send was cancelled. */
