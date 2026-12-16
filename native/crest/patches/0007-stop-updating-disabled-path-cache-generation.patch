@@ -1,0 +1,16 @@
+diff --git a/src/monitor/dispatch.c b/src/monitor/dispatch.c
+--- a/src/monitor/dispatch.c
++++ b/src/monitor/dispatch.c
+@@ -2542,10 +2542,10 @@
+ };
+
+ static struct cng_pcache_entry g_pcache[CNG_PCACHE_N];
+-static unsigned int g_pcache_gen = 1;
+
+ static inline void pcache_invalidate(void) {
+-    __atomic_add_fetch(&g_pcache_gen, 1, __ATOMIC_RELEASE);
++    /* Lookup and insertion are disabled. No generation is consumed, so a
++     * fork or a namespace edit need not dirty a page for an atomic bump. */
+ }
+
+ void cng_pcache_fork_child(void) {
