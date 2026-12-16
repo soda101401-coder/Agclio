@@ -4,7 +4,7 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 
 | Find it in Settings | Use it for |
 | --- | --- |
-| **Appearance** | Theme, colors, chat font size and preview. **Chat pet · Crimson Iris** is off by default. Turn it on to see the current task above the message box; tap the pet to interact. It stays inside the app. |
+| **Appearance** | Theme, colors, interface material, capsule selector style, **Popup & card motion** (`Crisp`, `Bouncy`, or `Soft jelly` with an inline **Try bounce** preview), and chat font size with preview. **Chat pet · Crimson Iris** is off by default. Turn it on to see the current task above the message box; tap the pet to interact. It stays inside the app. |
 | **Chat** | Message display, execution records, history grouping, charts and diagrams. Under **Notifications & Feedback**, switch **Live updates and Dynamic Island** on or off. Regular notifications remain available. Android and Xiaomi control eligibility. |
 | **Where agents run** | Choose independent Linux on this phone or [connect to a server](12-server-mode-and-remote-access.md). |
 | **Agents & ACP** | Enable Agents and configure the protocol or a custom ACP Provider. Sign in and manage models on the relevant Agent page. |
