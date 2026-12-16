@@ -11,7 +11,6 @@ internal object LinuxImageSources {
     )
     data class Candidate(
         val source: Source, val url: String, val digest: String, val size: Long,
-        val sampleNanos: Long, val sampleBytes: Int,
     )
 
     const val NPM_MIRROR_REGISTRY = "https://registry.npmmirror.com"
@@ -114,6 +113,16 @@ internal object LinuxImageSources {
                 ?.lowercase()
         }.distinct().toList().singleOrNull()?.let { "sha256:$it" }
     }
+
+    fun archiveHeader(source: Source, sample: ByteArray): Boolean = when {
+        source.filename.endsWith(".gz") -> gzipHeader(sample)
+        source.filename.endsWith(".xz") -> sample.take(6).toByteArray().contentEquals(
+            byteArrayOf(0xfd.toByte(), 0x37, 0x7a, 0x58, 0x5a, 0x00))
+        else -> false
+    }
+
+    fun gzipHeader(sample: ByteArray): Boolean = sample.size >= 3 &&
+        sample[0] == 0x1f.toByte() && sample[1] == 0x8b.toByte() && sample[2] == 8.toByte()
 
     fun archiveImage(distro: LinuxTerminalRuntime, hash: String): String =
         distro.image.substringBefore('@') + "@" + hash
