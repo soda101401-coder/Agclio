@@ -39,6 +39,10 @@ internal fun mayRestoreEditorBookmark(
     sameWorkspace: Boolean, currentTab: String?, previousTab: String?, explicitLocation: Boolean
 ): Boolean = sameWorkspace && !explicitLocation && currentTab == previousTab
 
+internal fun canRestoreRetainedEditorTab(
+    hadWorkspaceBinding: Boolean, activeTab: String?, savedOpenTab: String?,
+): Boolean = !hadWorkspaceBinding && activeTab != null && activeTab == savedOpenTab
+
 /** Metadata only. Never stores editor text, terminal output, credentials or a command to replay. */
 private val bookmarkIo = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 private const val BOOKMARK_LIMIT = 48
@@ -69,30 +73,34 @@ internal fun EditorWorkspaceResume(
             return@LaunchedEffect
         }
         if (lastProject == path && previousBinding == owner) return@LaunchedEffect
-        binding = path to owner
-        lastProject = path
-        if (!mayRestoreEditorBookmark(true, IdeDaemonManager.activeTabPath.value, previousTab,
-                IdeDaemonManager.sourceLocation.value != null)) return@LaunchedEffect
         val connection = RustPublicServices.editorConnectionScope()
-        val opening = withContext(Dispatchers.IO) {
-            if (previousTab != null && (previousBinding?.relativeFile(app, previousTab) == null ||
-                    owner.relativeFile(app, previousTab) != null)) return@withContext null
+        val opening = if (mayRestoreEditorBookmark(true, IdeDaemonManager.activeTabPath.value, previousTab,
+                IdeDaemonManager.sourceLocation.value != null)) withContext(Dispatchers.IO) {
             val saved = runCatching {
                 val raw = prefs.getString(owner.key, null)?.let(::JSONObject) ?: return@runCatching null
                 EditorBookmark.checked(raw.getString("file"), raw.getInt("line"), raw.getInt("column"))
             }.getOrNull() ?: return@withContext null
             val target = owner.editorPath(app, saved.relative) ?: return@withContext null
             val tab = IdeDaemonManager.openTabs.value.find { it.path == target }
+            // An Activity can be recreated while its process still owns the same open tab.
+            val retainedTab = canRestoreRetainedEditorTab(previousBinding != null, previousTab, tab?.path)
+            if (previousTab != null && !retainedTab &&
+                (previousBinding?.relativeFile(app, previousTab) == null ||
+                    owner.relativeFile(app, previousTab) != null)) return@withContext null
             if (tab != null && (tab.isExternal || tab.isDiff || tab.editorScope != connection)) return@withContext null
             val file = if (tab == null) IdeApiClient.readFileDetailed(target) else null
             if (tab == null && (file?.category != "text" || file.editorScope != connection)) return@withContext null
             if (LocalEditorWorkspace.capture(app, path) != owner || owner.editorPath(app, saved.relative) != target)
                 return@withContext null
             Triple(target, saved, file)
-        } ?: return@LaunchedEffect
-        if (!mayRestoreEditorBookmark(
-                IdeDaemonManager.activeProject.value?.path == path && RustPublicServices.editorConnectionScope() == connection,
-                IdeDaemonManager.activeTabPath.value, previousTab, IdeDaemonManager.sourceLocation.value != null
+        } else null
+        if (IdeDaemonManager.activeProject.value?.path != path ||
+            RustPublicServices.editorConnectionScope() != connection) return@LaunchedEffect
+        // Do not let the new editor's initial caret replace the bookmark before it is read.
+        binding = path to owner
+        lastProject = path
+        if (opening == null || !mayRestoreEditorBookmark(
+                true, IdeDaemonManager.activeTabPath.value, previousTab, IdeDaemonManager.sourceLocation.value != null
             )) return@LaunchedEffect
         val (target, saved, file) = opening
         val live = IdeDaemonManager.openTabs.value.find { it.path == target }

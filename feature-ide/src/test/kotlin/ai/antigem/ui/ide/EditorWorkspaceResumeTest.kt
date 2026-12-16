@@ -11,6 +11,13 @@ class EditorWorkspaceResumeTest {
         assertNull(EditorBookmark.checked("src/main/Foo.kt", 0, 1))
     }
 
+    @Test fun sameProcessRecreationRestoresOnlyTheRetainedBookmarkTab() {
+        assertTrue(canRestoreRetainedEditorTab(false, "same", "same"))
+        assertFalse(canRestoreRetainedEditorTab(false, "other", "same"))
+        assertFalse(canRestoreRetainedEditorTab(false, "same", null))
+        assertFalse(canRestoreRetainedEditorTab(true, "same", "same"))
+    }
+
     @Test fun explicitNavigationOrNonmatchingScopeDoesNotRestore() {
         assertTrue(mayRestoreEditorBookmark(true, null, null, false))
         assertFalse(mayRestoreEditorBookmark(false, null, null, false))
