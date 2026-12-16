@@ -190,7 +190,8 @@ fun DsSheetScrollColumn(
         derivedStateOf { scroll.viewportSize > 0 && scroll.maxValue > 0 }
     }
     val base = dsGroupedCanvasColor()
-    DsMaterialHost(enabled = overflow) {
+    // Keep the material host stable from Frame 1 so overflowing sheets never flip materials on Frame 2.
+    DsMaterialHost(enabled = true) {
         Box(modifier.fillMaxWidth()) {
             val source = if (dsMaterialHasBackdrop()) Modifier.dsMaterialSource().background(base) else Modifier
             DsClearMaterialBackdrop {

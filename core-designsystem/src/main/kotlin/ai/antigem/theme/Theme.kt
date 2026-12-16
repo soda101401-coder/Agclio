@@ -140,14 +140,19 @@ fun GeminiTheme(
                 else -> colorScheme.background
             }
             val navigationBarSurface = navigationBarSurfaces.current ?: barSurface
+            val barSurfaceArgb = barSurface.toArgb()
+            val lastWindowBgArgb = remember(activity) { mutableIntStateOf(0) }
+            val hasAppliedWindowBg = remember(activity) { androidx.compose.runtime.mutableStateOf(false) }
             SideEffect {
                 // A single owner for system bars. Android draws the gesture handle, the screen draws behind it.
                 applyEdgeToEdgeBars(activity.window, view, barSurface, navigationBarSurface)
-            }
-            LaunchedEffect(activity, barSurface) {
-                activity.window.setBackgroundDrawable(
-                    android.graphics.drawable.ColorDrawable(barSurface.toArgb())
-                )
+                if (!hasAppliedWindowBg.value || lastWindowBgArgb.intValue != barSurfaceArgb) {
+                    hasAppliedWindowBg.value = true
+                    lastWindowBgArgb.intValue = barSurfaceArgb
+                    activity.window.setBackgroundDrawable(
+                        android.graphics.drawable.ColorDrawable(barSurfaceArgb)
+                    )
+                }
             }
         }
     }
@@ -215,6 +220,7 @@ fun ApplyDialogSystemBars(surface: Color) {
     if (view.isInEditMode) return
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
@@ -230,16 +236,14 @@ fun ApplyDialogSystemBars(surface: Color) {
 fun ApplyDialogSystemBarContrast(surface: Color) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    androidx.compose.runtime.DisposableEffect(view, surface) {
-        val window = (view.parent as? DialogWindowProvider)?.window
-        if (window != null) {
-            window.statusBarColor = android.graphics.Color.TRANSPARENT
-            window.isStatusBarContrastEnforced = false
-            window.navigationBarColor = android.graphics.Color.TRANSPARENT
-            window.isNavigationBarContrastEnforced = false
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightNavigationBars = surface.luminance() > 0.179f
-        }
-        onDispose {}
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.isStatusBarContrastEnforced = false
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.isNavigationBarContrastEnforced = false
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightNavigationBars = surface.luminance() > 0.179f
     }
 }

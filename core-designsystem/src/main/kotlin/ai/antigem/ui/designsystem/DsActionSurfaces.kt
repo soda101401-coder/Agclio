@@ -234,7 +234,11 @@ fun DsButtonAnchoredPopup(
     val placed = remember(waitForFirstPlacement) {
         if (waitForFirstPlacement) mutableStateOf(false) else null
     }
-    val provider = remember(anchor, motionAnchor, edge, horizontalAlignment, placed) {
+    val currentAnchor by rememberUpdatedState(anchor)
+    val currentMotionAnchor by rememberUpdatedState(motionAnchor)
+    val currentEdge by rememberUpdatedState(edge)
+    val currentHorizontalAlignment by rememberUpdatedState(horizontalAlignment)
+    val provider = remember(placed) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -242,15 +246,17 @@ fun DsButtonAnchoredPopup(
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize
             ): IntOffset {
+                val activeAnchor = currentAnchor
+                val activeEdge = currentEdge
                 val width = popupContentSize.width
                 val height = popupContentSize.height
-                val cardWidth = (width - 2 * edge).coerceAtLeast(0)
-                val x = anchor.left + horizontalAlignment.align(cardWidth, anchor.width, layoutDirection) - edge
+                val cardWidth = (width - 2 * activeEdge).coerceAtLeast(0)
+                val x = activeAnchor.left + currentHorizontalAlignment.align(cardWidth, activeAnchor.width, layoutDirection) - activeEdge
                 val offset = IntOffset(
                     x.coerceIn(0, (windowSize.width - width).coerceAtLeast(0)),
-                    (anchor.top - height + edge).coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
+                    (activeAnchor.top - height + activeEdge).coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
                 )
-                origin.value = popupAnchorOrigin(motionAnchor, offset, popupContentSize)
+                origin.value = popupAnchorOrigin(currentMotionAnchor, offset, popupContentSize)
                 if (width > 0 && height > 0) placed?.value = true
                 return offset
             }
@@ -501,30 +507,44 @@ fun DsAnchoredPopup(
     val density = LocalDensity.current
     val padding = 18.dp
     val edge = with(density) { padding.roundToPx() }
-    val topInset = WindowInsets.statusBars.getTop(density)
-    val bottomInset = WindowInsets.navigationBars.union(WindowInsets.ime).getBottom(density)
-    val provider = remember(edge, preferAbove, belowAnchor, topInset, bottomInset) {
+    val statusBarsInsets = WindowInsets.statusBars
+    val bottomSafeInsets = WindowInsets.navigationBars.union(WindowInsets.ime)
+    val currentDensity by rememberUpdatedState(density)
+    val currentEdge by rememberUpdatedState(edge)
+    val currentPreferAbove by rememberUpdatedState(preferAbove)
+    val currentBelowAnchor by rememberUpdatedState(belowAnchor)
+    val currentStatusBars by rememberUpdatedState(statusBarsInsets)
+    val currentBottomSafe by rememberUpdatedState(bottomSafeInsets)
+    val provider = remember {
         object : PopupPositionProvider {
-            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
-                layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val activeDensity = currentDensity
+                val activeEdge = currentEdge
+                val topInset = currentStatusBars.getTop(activeDensity)
+                val bottomInset = currentBottomSafe.getBottom(activeDensity)
                 val width = popupContentSize.width
                 val height = popupContentSize.height
                 val x = (when {
-                    belowAnchor -> anchorBounds.center.x - width / 2
-                    anchorBounds.center.x < windowSize.width / 2 -> anchorBounds.left - edge
-                    else -> anchorBounds.right - width + edge
+                    currentBelowAnchor -> anchorBounds.center.x - width / 2
+                    anchorBounds.center.x < windowSize.width / 2 -> anchorBounds.left - activeEdge
+                    else -> anchorBounds.right - width + activeEdge
                 }).coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
-                val minY = (topInset - edge).coerceAtLeast(0)
-                val maxY = (windowSize.height - bottomInset - height + edge)
+                val minY = (topInset - activeEdge).coerceAtLeast(0)
+                val maxY = (windowSize.height - bottomInset - height + activeEdge)
                     .coerceAtMost(windowSize.height - height)
                     .coerceAtLeast(minY)
-                val below = anchorBounds.top - edge
-                val above = anchorBounds.bottom - height + edge
-                val y = (if (belowAnchor) anchorBounds.bottom - edge
-                else if (preferAbove) {
-                    val aboveAnchor = anchorBounds.top - height + edge
-                    if (aboveAnchor >= minY) aboveAnchor else anchorBounds.bottom - edge
-                } else if (below + height - edge <= windowSize.height - bottomInset) below else above)
+                val below = anchorBounds.top - activeEdge
+                val above = anchorBounds.bottom - height + activeEdge
+                val y = (if (currentBelowAnchor) anchorBounds.bottom - activeEdge
+                else if (currentPreferAbove) {
+                    val aboveAnchor = anchorBounds.top - height + activeEdge
+                    if (aboveAnchor >= minY) aboveAnchor else anchorBounds.bottom - activeEdge
+                } else if (below + height - activeEdge <= windowSize.height - bottomInset) below else above)
                     .coerceIn(minY, maxY)
                 val offset = IntOffset(x, y)
                 val pivot = popupAnchorOrigin(anchorBounds, offset, popupContentSize)
@@ -553,7 +573,9 @@ fun DsAnchoredPopup(
                 CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) {
                     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
                     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                    val insetHeight = with(density) { (topInset + bottomInset).toDp() }
+                    val insetHeight = with(density) {
+                        (statusBarsInsets.getTop(density) + bottomSafeInsets.getBottom(density)).toDp()
+                    }
                     val maxHeight = (screenHeight - insetHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
                     val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                     DsFloatingPopover(

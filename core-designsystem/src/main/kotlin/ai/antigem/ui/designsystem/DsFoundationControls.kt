@@ -57,6 +57,12 @@ fun DsModalDialog(
     content: @Composable () -> Unit
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        SideEffect {
+            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+        }
         DsClearMaterialBackdrop {
             if (useModalWindowMotion) ApplyModalWindowMotion()
             val modalSnackbarState = remember { SnackbarHostState() }
@@ -97,6 +103,7 @@ fun DsFullScreenDialog(
             (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.apply {
                 setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                 setDimAmount(0f)
+                clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             }
         }
         ai.antigem.theme.ApplyDialogSystemBars(systemBarSurfaceColor)

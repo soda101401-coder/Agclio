@@ -580,8 +580,8 @@ fun DsPopupBackHeader(
  * Render-layer send-enter spring for user chat messages and in-turn supplement cards.
  *
  * Driven purely inside [graphicsLayer] so text never reflows mid-flight and list tail-anchoring
- * never fights layout height changes. When [animate] is false or system Reduced Motion is active,
- * returns [this] untouched with zero layer overhead.
+ * never fights layout height changes. Keeps [graphicsLayer] structurally present with identity
+ * transforms when settled so flipping [animate] from true to false never detaches the render layer.
  */
 @Composable
 fun Modifier.dsMessageSendEnter(
@@ -591,28 +591,33 @@ fun Modifier.dsMessageSendEnter(
 ): Modifier {
     val reducedMotion = AgclioDesign.reducedMotion
     val latestOnFinished by rememberUpdatedState(onFinished)
-
-    if (!animate || reducedMotion) {
-        if (animate) {
-            LaunchedEffect(Unit) { latestOnFinished() }
-        }
-        return this
-    }
+    val shouldAnimate = animate && !reducedMotion
 
     val density = LocalDensity.current
-    val progress = remember { Animatable(0f) }
+    val progress = remember { Animatable(if (shouldAnimate) 0f else 1f) }
 
-    DisposableEffect(Unit) {
-        onDispose { latestOnFinished() }
+    DisposableEffect(shouldAnimate) {
+        onDispose {
+            if (shouldAnimate) {
+                latestOnFinished()
+            }
+        }
     }
-    LaunchedEffect(Unit) {
-        try {
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = AppMotion.MessageEnter.springSpec(reducedMotion = false)
-            )
-        } finally {
+    LaunchedEffect(shouldAnimate, animate, reducedMotion) {
+        if (animate && reducedMotion) {
+            progress.snapTo(1f)
             latestOnFinished()
+        } else if (shouldAnimate) {
+            try {
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = AppMotion.MessageEnter.springSpec(reducedMotion = false)
+                )
+            } finally {
+                latestOnFinished()
+            }
+        } else if (progress.value != 1f) {
+            progress.snapTo(1f)
         }
     }
 
@@ -634,15 +639,24 @@ fun Modifier.dsMessageSendEnter(
     }
 
     return this.graphicsLayer {
-        val p = progress.value
-        val clamped = p.coerceAtLeast(0f)
-        val scale = startScale + (1f - startScale) * clamped
-        transformOrigin = origin
-        scaleX = scale
-        scaleY = scale
-        translationX = offsetXPx * (1f - p)
-        translationY = offsetYPx * (1f - p)
-        alpha = (clamped / AppMotion.MessageEnter.ALPHA_RAMP).coerceIn(0f, 1f)
+        if (!shouldAnimate && progress.value >= 1f) {
+            transformOrigin = origin
+            scaleX = 1f
+            scaleY = 1f
+            translationX = 0f
+            translationY = 0f
+            alpha = 1f
+        } else {
+            val p = progress.value
+            val clamped = p.coerceAtLeast(0f)
+            val scale = startScale + (1f - startScale) * clamped
+            transformOrigin = origin
+            scaleX = scale
+            scaleY = scale
+            translationX = offsetXPx * (1f - p)
+            translationY = offsetYPx * (1f - p)
+            alpha = (clamped / AppMotion.MessageEnter.ALPHA_RAMP).coerceIn(0f, 1f)
+        }
     }
 }
 

@@ -9,15 +9,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
@@ -47,38 +42,57 @@ fun DsPageFrame(
 ) {
     Surface(modifier.fillMaxSize(), color = containerColor, contentColor = contentColor) {
         if (overlayHeader) {
-            var headerHeight by remember { mutableStateOf<Dp>(0.dp) }
-            val density = LocalDensity.current
             DsMaterialHost {
-                CompositionLocalProvider(LocalPageHeaderHeight provides headerHeight) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                    ) {
-                        Box(Modifier.fillMaxSize().dsMaterialSource(visible = true)) {
-                            DsClearMaterialBackdrop {
-                                content()
-                            }
-                        }
-                        header?.let { headerContent ->
+                SubcomposeLayout(
+                    Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                ) { constraints ->
+                    val layoutWidth = constraints.maxWidth
+                    val layoutHeight = constraints.maxHeight
+                    val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+                    val headerPlaceables = if (header != null) {
+                        subcompose(DsPageFrameSlot.Header) {
                             Box(
                                 Modifier
-                                    .align(Alignment.TopCenter)
                                     .fillMaxWidth()
                                     .dsTopEdgeMaterial(base = containerColor, backdrop = true)
-                                    .onSizeChanged { size ->
-                                        headerHeight = with(density) { size.height.toDp() }
-                                    }
                                     .windowInsetsPadding(insets.only(WindowInsetsSides.Top))
                             ) {
                                 CompositionLocalProvider(LocalDsTopBarEdgeMaterialProvided provides true) {
-                                    headerContent()
+                                    header()
+                                }
+                            }
+                        }.map { it.measure(looseConstraints) }
+                    } else {
+                        emptyList()
+                    }
+                    val headerHeightDp = (headerPlaceables.maxOfOrNull { it.height } ?: 0).toDp()
+
+                    val footerPlaceables = if (footer != null) {
+                        subcompose(DsPageFrameSlot.Footer) {
+                            footer()
+                        }.map { it.measure(looseConstraints) }
+                    } else {
+                        emptyList()
+                    }
+
+                    val contentPlaceables = subcompose(DsPageFrameSlot.Content) {
+                        CompositionLocalProvider(LocalPageHeaderHeight provides headerHeightDp) {
+                            Box(Modifier.fillMaxSize().dsMaterialSource(visible = true)) {
+                                DsClearMaterialBackdrop {
+                                    content()
                                 }
                             }
                         }
-                        footer?.let { footerContent ->
-                            Box(Modifier.align(Alignment.BottomCenter)) { footerContent() }
+                    }.map { it.measure(constraints) }
+
+                    layout(layoutWidth, layoutHeight) {
+                        contentPlaceables.forEach { it.placeRelative(0, 0) }
+                        headerPlaceables.forEach { it.placeRelative((layoutWidth - it.width) / 2, 0) }
+                        footerPlaceables.forEach {
+                            it.placeRelative((layoutWidth - it.width) / 2, layoutHeight - it.height)
                         }
                     }
                 }
@@ -162,3 +176,5 @@ fun DsMetricBar(
         if (fraction != null && fraction.isFinite() && fraction in 0f..1f) DsProgress(fraction, tone = tone)
     }
 }
+
+private enum class DsPageFrameSlot { Header, Footer, Content }
