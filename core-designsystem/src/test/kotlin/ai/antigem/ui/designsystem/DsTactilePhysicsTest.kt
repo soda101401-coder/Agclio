@@ -1,5 +1,7 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.AppMotion
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,5 +83,15 @@ class DsTactilePhysicsTest {
         assertTrue(positive > 0f && positive <= 16f * 18f)
         assertEquals(-positive, negative, 1e-4f)
         assertEquals(0f, DsTactilePhysics.dampedReleaseVelocity(Float.NaN, 120f, 16f), 1e-5f)
+    }
+
+    @Test
+    fun globalThreeTierPressTokensEnforceInstantResponseAndNoButtonDimming() {
+        assertEquals(0, AppMotion.Durations.PRESS_HIGHLIGHT_IN)
+        assertTrue(AppMotion.Durations.PRESS_HIGHLIGHT_OUT in 120..240)
+        assertEquals(1.0f, AppMotion.Press.CONTROL_ALPHA, 1e-4f)
+        assertTrue(AppMotion.Press.TEXT_ICON_ALPHA in 0.25f..0.45f)
+        assertTrue(AppMotion.Press.HIGHLIGHT_ALPHA_DARK in 0.04f..0.14f)
+        assertTrue(AppMotion.Press.HIGHLIGHT_ALPHA_LIGHT in 0.03f..0.10f)
     }
 }

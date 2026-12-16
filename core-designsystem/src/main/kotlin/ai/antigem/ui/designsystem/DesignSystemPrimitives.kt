@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -340,11 +342,25 @@ fun DsSettingsRow(
         !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val rowInteraction = remember { MutableInteractionSource() }
+    val rowClickable = onClick != null && enabled
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = AgclioDesign.sizes.settingsRowMinHeight)
-            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+            .dsRowPressHighlight(enabled = rowClickable)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = rowInteraction,
+                        indication = null,
+                        enabled = enabled,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

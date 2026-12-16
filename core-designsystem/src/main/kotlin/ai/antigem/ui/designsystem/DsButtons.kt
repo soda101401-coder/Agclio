@@ -4,10 +4,8 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.ThemeTokens
 import androidx.compose.ui.graphics.compositeOver
 import ai.antigem.theme.LocalReducedMotion
-import ai.antigem.theme.pressScaleFeedback
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.zIndex
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -115,7 +113,7 @@ fun DsButton(
         modifier = modifier
             .heightIn(min = resolvedMinHeight)
             .zIndex(if (tactileEnabled && tactile.isActive) 1f else 0f)
-            .then(if (!tactileEnabled) Modifier.pressScaleFeedback(interaction) else Modifier)
+            .then(if (!tactileEnabled) Modifier.dsOpacityPressFeedback(enabled = clickableEnabled) else Modifier)
             .dsTactilePointer(tactile, enabled = tactileEnabled),
         contentAlignment = Alignment.Center,
         propagateMinConstraints = true,
@@ -132,7 +130,7 @@ fun DsButton(
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = interaction,
-                        indication = if (tactileEnabled) null else LocalIndication.current,
+                        indication = null,
                         enabled = clickableEnabled,
                         role = Role.Button,
                         onClick = onClick

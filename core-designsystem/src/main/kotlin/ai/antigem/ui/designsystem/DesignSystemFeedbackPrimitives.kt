@@ -7,10 +7,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.getValue
-import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.LocalReducedMotion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -42,8 +41,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -164,38 +165,55 @@ fun DsPresetChip(
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) 0.65f else 0.65f * AgclioDesign.alpha.disabled)
     }
-    Surface(
-        shape = RoundedCornerShape(AgclioDesign.radii.pill),
-        color = fill,
-        contentColor = content,
-        border = BorderStroke(
-            width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
-            color = borderColor
-        ),
-        modifier = modifier.semantics { this.selected = selected }.pressScaleFeedback(interaction)
+    val chipShape = RoundedCornerShape(AgclioDesign.radii.pill)
+    val tactileEnabled = enabled && !LocalReducedMotion.current
+    val tactileState = rememberDsTactileState(DsTactilePreset.BUTTON)
+    Box(
+        modifier = modifier
+            .semantics { this.selected = selected }
+            .zIndex(if (tactileEnabled && tactileState.isActive) 1f else 0f)
+            .dsTactilePointer(tactileState, enabled = tactileEnabled),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
+        Surface(
+            shape = chipShape,
+            color = fill,
+            contentColor = content,
+            border = BorderStroke(
+                width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
+                color = borderColor
+            ),
             modifier = Modifier
-                .clickable(
-                    interactionSource = interaction,
-                    indication = LocalIndication.current,
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onClick
+                .matchParentSize()
+                .dsTactileShell(tactileState, chipShape, enabled = tactileEnabled),
+            content = {}
+        )
+        CompositionLocalProvider(LocalContentColor provides content) {
+            Row(
+                modifier = Modifier
+                    .clip(chipShape)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onClick
+                    )
+                    .dsTactileContent(tactileState, enabled = tactileEnabled)
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                if (leadingIcon != null) {
+                    Icon(leadingIcon, contentDescription = null, tint = iconTint,
+                        modifier = Modifier.size(AgclioDesign.iconSizes.sm))
+                }
+                Text(
+                    text = label,
+                    style = AgclioDesign.typography.sectionTitle.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                    color = content
                 )
-                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-        ) {
-            if (leadingIcon != null) {
-                Icon(leadingIcon, contentDescription = null, tint = iconTint,
-                    modifier = Modifier.size(AgclioDesign.iconSizes.sm))
             }
-            Text(
-                text = label,
-                style = AgclioDesign.typography.sectionTitle.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-                color = content
-            )
         }
     }
 }
@@ -434,11 +452,11 @@ fun DsHintBanner(
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
-                                    .pressScaleFeedback(toggleInteraction)
+                                    .dsOpacityPressFeedback(enabled = true)
                                     .clip(CircleShape)
                                     .clickable(
                                         interactionSource = toggleInteraction,
-                                        indication = LocalIndication.current,
+                                        indication = null,
                                         onClick = { detailExpanded = !detailExpanded }
                                     ),
                                 contentAlignment = Alignment.Center

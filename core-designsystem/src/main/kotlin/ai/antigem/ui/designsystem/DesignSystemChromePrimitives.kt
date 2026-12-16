@@ -1,7 +1,7 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.LocalReducedMotion
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.heading
@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
@@ -69,7 +69,6 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.LocalDarkWorkspaceUi
-import androidx.compose.foundation.LocalIndication
 
 /**
  * Transparent placeholder border for floating glass controls; edge definition is owned by the
@@ -128,17 +127,65 @@ fun DsCircleIconButton(
         else -> Modifier
     }
     val interaction = remember { MutableInteractionSource() }
-    val pressModifier = if (animatePress && !glass) Modifier.pressScaleFeedback(interaction) else Modifier
-    if (onLongClick != null) {
-        Surface(
-            shape = CircleShape, color = surfaceColor, shadowElevation = 0.dp, border = border,
-            modifier = modifier.size(size).then(pressModifier).then(elevationMod).then(backdropMod)
+    val reducedMotion = LocalReducedMotion.current
+    val tactileCapsule = useLiquidCapsulePress && !glass && animatePress && !reducedMotion
+    val tactileState = rememberDsTactileState(DsTactilePreset.CAPSULE)
+    val opacityPressMod = if (!useLiquidCapsulePress && animatePress) {
+        Modifier.dsOpacityPressFeedback(enabled = true)
+    } else {
+        Modifier
+    }
+    val clickMod = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onLongClickLabel = longClickLabel,
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onClick = onClick,
+        )
+    }
+    if (tactileCapsule) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .zIndex(if (tactileState.isActive) 1f else 0f)
+                .dsTactilePointer(tactileState, enabled = true),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.fillMaxSize().combinedClickable(
-                interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
-                onClick = onClick, onLongClick = onLongClick, onLongClickLabel = longClickLabel
-            ), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription, tint = foreground, modifier = Modifier.size(iconSize))
+            Surface(
+                shape = CircleShape,
+                color = surfaceColor,
+                shadowElevation = 0.dp,
+                border = border,
+                modifier = Modifier
+                    .matchParentSize()
+                    .dsTactileShell(tactileState, CircleShape, enabled = true)
+                    .then(elevationMod)
+                    .then(backdropMod),
+                content = {},
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .then(clickMod)
+                    .dsTactileContent(tactileState, enabled = true),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = foreground,
+                    modifier = Modifier.size(iconSize),
+                )
             }
         }
         return
@@ -148,17 +195,12 @@ fun DsCircleIconButton(
         color = surfaceColor,
         shadowElevation = 0.dp,
         border = border,
-        modifier = modifier.size(size).then(pressModifier).then(elevationMod).then(backdropMod)
+        modifier = modifier.size(size).then(opacityPressMod).then(elevationMod).then(backdropMod)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(
-                    interactionSource = interaction,
-                    indication = LocalIndication.current,
-                    role = Role.Button,
-                    onClick = onClick
-                ),
+                .then(clickMod),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -275,11 +317,15 @@ fun DsTopBarActionCapsule(
                 } else {
                     baseTint.copy(alpha = minOf(baseTint.alpha, AgclioDesign.alpha.disabled))
                 }
+                val slotInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .size(slotSize)
                         .clip(CircleShape)
+                        .dsOpacityPressFeedback(enabled = action.enabled)
                         .clickable(
+                            interactionSource = slotInteraction,
+                            indication = null,
                             enabled = action.enabled,
                             role = Role.Button,
                             onClick = action.onClick,
@@ -432,17 +478,28 @@ private fun DsTopBarLayout(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    DsTopBarCapsuleSurface(
-                        color = buttonFill,
-                        border = buttonBorder,
-                        backdropBase = dsGroupedCardColor(),
-                        modifier = Modifier.size(40.dp)
+                    val navTactileEnabled = !dsMaterialHasBackdrop() && !reduced
+                    val navTactile = rememberDsTactileState(DsTactilePreset.CAPSULE)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .zIndex(if (navTactileEnabled && navTactile.isActive) 1f else 0f)
+                            .dsTactilePointer(navTactile, enabled = navTactileEnabled),
+                        contentAlignment = Alignment.Center,
                     ) {
+                        DsTopBarCapsuleSurface(
+                            color = buttonFill,
+                            border = buttonBorder,
+                            backdropBase = dsGroupedCardColor(),
+                            modifier = Modifier
+                                .matchParentSize()
+                                .dsTactileShell(navTactile, CircleShape, enabled = navTactileEnabled)
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(CircleShape)
-                                .indication(navInteraction, LocalIndication.current),
+                                .dsTactileContent(navTactile, enabled = navTactileEnabled),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -490,35 +547,50 @@ private fun DsTopBarLayout(
                         if (onTitleClick != null) {
                             val titleInteraction = remember { MutableInteractionSource() }
                             val glassTitleCapsule = dsMaterialHasBackdrop()
-                            DsTopBarCapsuleSurface(
-                                color = buttonFill,
-                                border = buttonBorder,
-                                backdropBase = dsGroupedCardColor(),
+                            val titleTactileEnabled = !glassTitleCapsule && !reduced
+                            val titleTactile = rememberDsTactileState(DsTactilePreset.CAPSULE)
+                            Box(
                                 modifier = Modifier
                                     .then(
                                         if (glassTitleCapsule) Modifier
                                         else Modifier.animateContentSize(AppMotion.Springs.snappy(reduced))
                                     )
-                                    .clip(CircleShape)
-                                    .clickable(
-                                        interactionSource = titleInteraction,
-                                        indication = LocalIndication.current,
-                                        role = Role.Button,
-                                        onClick = onTitleClick
-                                    )
-                                    .semantics {
-                                        heading()
-                                        titleClickDescription?.let { contentDescription = it }
-                                    }
+                                    .zIndex(if (titleTactileEnabled && titleTactile.isActive) 1f else 0f)
+                                    .dsTactilePointer(titleTactile, enabled = titleTactileEnabled),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                titleBody(
-                                    Modifier.padding(
-                                        start = AgclioDesign.spacing.md,
-                                        end = if (titleTrailing != null) AgclioDesign.spacing.sm else AgclioDesign.spacing.md,
-                                        top = AgclioDesign.spacing.xs,
-                                        bottom = AgclioDesign.spacing.xs
-                                    )
+                                DsTopBarCapsuleSurface(
+                                    color = buttonFill,
+                                    border = buttonBorder,
+                                    backdropBase = dsGroupedCardColor(),
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .dsTactileShell(titleTactile, CircleShape, enabled = titleTactileEnabled)
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            interactionSource = titleInteraction,
+                                            indication = null,
+                                            role = Role.Button,
+                                            onClick = onTitleClick
+                                        )
+                                        .dsTactileContent(titleTactile, enabled = titleTactileEnabled)
+                                        .semantics {
+                                            heading()
+                                            titleClickDescription?.let { contentDescription = it }
+                                        }
+                                ) {
+                                    titleBody(
+                                        Modifier.padding(
+                                            start = AgclioDesign.spacing.md,
+                                            end = if (titleTrailing != null) AgclioDesign.spacing.sm else AgclioDesign.spacing.md,
+                                            top = AgclioDesign.spacing.xs,
+                                            bottom = AgclioDesign.spacing.xs
+                                        )
+                                    )
+                                }
                             }
                         } else {
                             titleBody(Modifier.semantics { heading() })
@@ -753,11 +825,11 @@ fun DsIconButton(
         modifier = modifier
             .defaultMinSize(minWidth = AgclioDesign.sizes.touchTarget, minHeight = AgclioDesign.sizes.touchTarget)
             .semantics { contentDescription = label }
-            .pressScaleFeedback(interactionSource)
+            .dsOpacityPressFeedback(enabled = canClick)
             .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = null,
                 enabled = canClick,
                 role = Role.Button,
                 onClick = onClick

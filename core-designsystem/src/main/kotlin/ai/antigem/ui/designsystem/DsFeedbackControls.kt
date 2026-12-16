@@ -9,9 +9,7 @@ import androidx.compose.foundation.border
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.ChatToastType
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -128,7 +126,6 @@ fun DsNotificationCard(
 
     DsFloatingPopover(
         modifier = modifier
-            .then(if (headerClick != null) Modifier.pressScaleFeedback(cardInteraction) else Modifier)
             .widthIn(min = 180.dp, max = 420.dp)
             .heightIn(min = 48.dp),
         contentPadding = PaddingValues(0.dp),
@@ -141,11 +138,12 @@ fun DsNotificationCard(
                     .widthIn(min = 180.dp)
                     .heightIn(min = 48.dp)
                     .clip(capsuleShape)
+                    .dsRowPressHighlight(enabled = headerClick != null)
                     .then(
                         if (headerClick != null) {
                             Modifier.clickable(
                                 interactionSource = cardInteraction,
-                                indication = LocalIndication.current,
+                                indication = null,
                                 onClick = headerClick
                             )
                         } else {
@@ -244,11 +242,11 @@ fun DsNotificationCard(
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .pressScaleFeedback(toggleInteraction)
+                            .dsOpacityPressFeedback(enabled = true)
                             .clip(CircleShape)
                             .clickable(
                                 interactionSource = toggleInteraction,
-                                indication = LocalIndication.current,
+                                indication = null,
                                 onClick = toggleExpanded
                             ),
                         contentAlignment = Alignment.Center
@@ -395,11 +393,11 @@ fun DsConnectionNotice(
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
-                                .pressScaleFeedback(toggleInteraction)
+                                .dsOpacityPressFeedback(enabled = true)
                                 .clip(CircleShape)
                                 .clickable(
                                     interactionSource = toggleInteraction,
-                                    indication = LocalIndication.current,
+                                    indication = null,
                                     onClick = { detailExpanded = !detailExpanded }
                                 ),
                             contentAlignment = Alignment.Center

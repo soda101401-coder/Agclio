@@ -105,15 +105,17 @@ object BackTransitionStylePrefs {
 @Immutable
 object AppMotion {
     object Press {
-        /** 悬浮胶囊、主按钮、圆形图标按钮等控制层的按压缩放。 */
-        const val CONTROL_SCALE = 0.95f
-        /** 大面积卡片/选择行等容器按压缩放（克制微缩，不晃眼）。 */
-        const val SURFACE_SCALE = 0.98f
-        /** 悬浮控制层按压时的轻透明度收敛（类 iOS 质感）。 */
-        const val CONTROL_ALPHA = 0.88f
-        /** 列表行与通用表面按下时的柔光高亮不透明度（深色 / 浅色，供 DsPressIndication 共享）。 */
+        /** 单层控制组件在非壳/字分离场景下的克制按压回落（不再出现老式缩瘪）。 */
+        const val CONTROL_SCALE = 0.985f
+        /** 大面积卡片等容器按压缩放（与 DsTactilePreset.CARD 对齐）。 */
+        const val SURFACE_SCALE = 0.992f
+        /** 实体按钮/胶囊按压保持不透明不发暗；透明轻暗仅归属二档纯字/纯图标按钮。 */
+        const val CONTROL_ALPHA = 1.0f
+        /** 二档（纯文字 / 纯图标按钮）按下时的瞬时轻暗不透明度（iOS 原生 plain button 手感）。 */
+        const val TEXT_ICON_ALPHA = 0.36f
+        /** 一档（列表行 / 设置行）与通用表面按下时的满铺底色高亮不透明度（深色 / 浅色）。 */
         const val HIGHLIGHT_ALPHA_DARK = 0.08f
-        const val HIGHLIGHT_ALPHA_LIGHT = 0.06f
+        const val HIGHLIGHT_ALPHA_LIGHT = 0.055f
         /** 复合玻璃胶囊按下时的表面微高光不透明度。 */
         const val CAPSULE_HIGHLIGHT_ALPHA = 0.055f
     }
@@ -121,8 +123,8 @@ object AppMotion {
     object Durations {
         const val INSTANT = 0
         const val MICRO = 110
-        const val PRESS_HIGHLIGHT_IN = 50
-        const val PRESS_HIGHLIGHT_OUT = 150
+        const val PRESS_HIGHLIGHT_IN = 0
+        const val PRESS_HIGHLIGHT_OUT = 170
         const val FAST = 160
         const val NORMAL = 220
         const val EMPHASIZED = 300
@@ -910,11 +912,14 @@ private class PressScaleFeedbackNode(
             if (snap || reduced) {
                 scaleAnim.snapTo(targetScale)
             } else {
-                scaleAnim.animateTo(targetScale, AppMotion.Springs.pressFeedback())
+                scaleAnim.animateTo(
+                    targetScale,
+                    if (pressed) AppMotion.Springs.tactilePressIn() else AppMotion.Springs.tactileRelease(),
+                )
             }
         }
         alphaJob = coroutineScope.launch {
-            if (snap || reduced) {
+            if (snap || reduced || (pressed && AppMotion.Durations.PRESS_HIGHLIGHT_IN == 0)) {
                 alphaAnim.snapTo(targetAlpha)
             } else {
                 alphaAnim.animateTo(

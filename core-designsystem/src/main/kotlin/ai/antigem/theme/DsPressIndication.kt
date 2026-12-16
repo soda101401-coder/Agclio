@@ -5,21 +5,20 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.currentValueOf
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Uniform press highlight with rounded corners, clipped further by the host where applicable.
- * Finger-anchored glow is owned by liquid-glass controls, not this shared indication.
+ * Global Tier 1 fallback indication: 0ms instant full-bleed surface tint on press,
+ * smooth fade-out on release, clipped naturally by the host shape without heuristic
+ * inner rounded-rect patches.
  */
 class DsPressIndication(
     private val color: Color,
@@ -45,8 +44,6 @@ private class DsPressIndicationNode(
 ) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
     private val highlightProgress = Animatable(0f, 0.001f)
-    private val pressInSpec = AppMotion.Springs.tactileHighlightEnter()
-    private val pressOutSpec = AppMotion.Springs.tactileHighlightExit()
     private var animJob: Job? = null
     private var pressCount: Int = 0
 
@@ -87,34 +84,30 @@ private class DsPressIndicationNode(
 
     private fun animateHighlight(target: Float, pressing: Boolean, reduced: Boolean) {
         animJob?.cancel()
-        animJob = coroutineScope.launch {
-            if (reduced) {
+        animJob = coroutineScope.launch(start = if (pressing) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
+            if (reduced || pressing) {
                 highlightProgress.snapTo(target)
             } else {
                 highlightProgress.animateTo(
                     targetValue = target,
-                    animationSpec = if (pressing) pressInSpec else pressOutSpec
+                    animationSpec = AppMotion.standardTween(
+                        durationMs = AppMotion.Durations.PRESS_HIGHLIGHT_OUT,
+                        reducedMotion = false,
+                    )
                 )
             }
         }
     }
 
     override fun ContentDrawScope.draw() {
-        drawContent()
-        if (!isAttached) return
-        val progress = highlightProgress.value
-        if (progress > 0.001f && size.width > 0f && size.height > 0f) {
-            val minDim = minOf(size.width, size.height)
-            val maxDim = maxOf(size.width, size.height)
-            val cornerPx = when {
-                maxDim <= 64.dp.toPx() && maxDim <= minDim * 1.25f -> minDim / 2f
-                minDim <= 56.dp.toPx() -> minOf(minDim / 2f, 14.dp.toPx())
-                else -> minOf(minDim / 2f, 16.dp.toPx())
+        if (isAttached) {
+            val progress = highlightProgress.value
+            if (progress > 0.001f && size.width > 0f && size.height > 0f) {
+                drawRect(
+                    color = color.copy(alpha = (pressedAlpha * progress).coerceIn(0f, 1f)),
+                )
             }
-            drawRoundRect(
-                color = color.copy(alpha = (pressedAlpha * progress).coerceIn(0f, 1f)),
-                cornerRadius = CornerRadius(cornerPx),
-            )
         }
+        drawContent()
     }
 }

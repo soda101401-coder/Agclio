@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
@@ -11,7 +12,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -29,6 +29,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -1073,27 +1074,69 @@ fun DsChoiceSurface(
     val dark = isAppInDarkTheme()
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
-        color = if (selected) dsSoftSelectedFill() else if (question) Color.Transparent else dsGroupedCardColor(),
-        border = BorderStroke(
-            width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
-            color = if (selected) colors.onSurface.copy(alpha = if (question) 0.22f else 0.2f)
-            else colors.outlineVariant.copy(alpha = if (question) 0.5f else if (dark) 0.55f else 0.25f)
-        ),
-        shadowElevation = if (question || dark || selected) 0.dp else 0.5.dp
+    val cardShape = RoundedCornerShape(AgclioDesign.radii.md)
+    val cardColor = if (selected) dsSoftSelectedFill() else if (question) Color.Transparent else dsGroupedCardColor()
+    val cardBorder = BorderStroke(
+        width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
+        color = if (selected) colors.onSurface.copy(alpha = if (question) 0.22f else 0.2f)
+        else colors.outlineVariant.copy(alpha = if (question) 0.5f else if (dark) 0.55f else 0.25f)
+    )
+    val cardShadow = if (question || dark || selected) 0.dp else 0.5.dp
+    val tactileEnabled = !question && enabled && !LocalReducedMotion.current
+    if (!tactileEnabled) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = cardShape,
+            color = cardColor,
+            border = cardBorder,
+            shadowElevation = cardShadow
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dsRowPressHighlight(enabled = enabled)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onClick
+                    )
+            ) {
+                content()
+            }
+        }
+        return
+    }
+    val tactileState = rememberDsTactileState(DsTactilePreset.CARD)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(if (tactileState.isActive) 1f else 0f)
+            .dsTactilePointer(tactileState, enabled = true),
     ) {
+        Surface(
+            modifier = Modifier
+                .matchParentSize()
+                .dsTactileShell(tactileState, cardShape, enabled = true),
+            shape = cardShape,
+            color = cardColor,
+            border = cardBorder,
+            shadowElevation = cardShadow,
+            content = {}
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(cardShape)
                 .clickable(
                     interactionSource = interaction,
-                    indication = LocalIndication.current,
+                    indication = null,
                     enabled = enabled,
                     role = Role.Button,
                     onClick = onClick
                 )
+                .dsTactileContent(tactileState, enabled = true)
         ) {
             content()
         }
