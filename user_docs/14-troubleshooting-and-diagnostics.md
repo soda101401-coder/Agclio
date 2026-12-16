@@ -59,6 +59,10 @@ Before troubleshooting, check the status indicators across the app:
 
 ---
 
+### ❌ Symptom: “Shared Agent storage unavailable”.
+
+The app stopped a launch that explicitly requested a shared profile, rather than using an unrelated copy inside Linux. Check free space and the active profile, then retry. Do not clear app data, reinstall the CLI, or create a second session directory to work around this message.
+
 ### ❌ Symptom: DSH reports `EXDEV` while creating a session under Burrow.
 
 On independent glibc Linux, open the DSH row under **Agent CLI**, then expand **DSH session write test**. **Prepare test version** downloads the pinned official distribution, checks temporary files on the device’s shared storage, and keeps the official version selected. If this check fails, the test package is not published.

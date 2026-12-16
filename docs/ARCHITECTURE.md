@@ -59,7 +59,7 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 - 当前支持独立 Linux 和远程环境；本机提供 Burrow、Crest、PRoot。自动模式保留已有执行器归属和硬链接格式；无归属且格式中性的环境依次预检 Burrow、Crest、PRoot。Termux 和 rooted chroot 已退役，旧环境数据仍须保留或迁移。环境管理位于 `core-platform`，受管 daemon 按 `runtimeId` 隔离。
 - Crest 的受限 `openat2` 在内核直接解析和逐级解析时均保留目录范围。末项指向当前 rootfs 私有硬链接存储时，校验普通文件、inode 与计数标记后通过固定的描述符打开。
 - Burrow 在同一可写项目挂载内优先使用原生硬链接。宿主拒绝时，普通文件复用 rootfs 的 `/.l2s` 存储。项目目录只保留成员，环境更换前由 `recoverPersistentLinks` 还原。跨挂载仍返回 `EXDEV`。
-- `AgentPersistentStorage` 按 profile 管理 Agent 持久数据，与 rootfs、执行器和 CLI 安装独立；`AttachedFiles` 管理会话附件，`CacheJanitor` 管理临时缓存。缓存清理与环境重装不触碰持久数据。附件按原生能力直接输入，必要时复用所属环境文件服务，不向 CLI 暴露 APP 私有路径。
+- `AgentPersistentStorage` 按 profile 管理 Agent 持久数据，与 rootfs、执行器和 CLI 安装独立；`AttachedFiles` 管理会话附件，`CacheJanitor` 管理临时缓存。缓存清理与环境重装不触碰持久数据。独立 Linux 启动请求显式指定共享卷内的 Agent HOME、配置或 XDG 数据路径时，挂载准备失败即保留原因并中止启动，不能把同名路径当成 rootfs 内的另一份数据。普通维护终端仍可用于排查。附件按原生能力直接输入，必要时复用所属环境文件服务，不向 CLI 暴露 APP 私有路径。
 - 聊天音视频由 core-ui-components 的 AgclioMedia3 统一播放，复用 HubMediaResolver 和所属连接的文件服务。单文件按环境缓存，HLS 分片按实际地址鉴权，不继承清单的请求头。
 
 ### 本机 Linux 与 Shizuku

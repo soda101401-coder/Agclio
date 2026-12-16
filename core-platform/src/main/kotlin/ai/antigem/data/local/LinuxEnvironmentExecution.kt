@@ -710,52 +710,13 @@ internal fun LinuxEnvironmentManager.launchPlan(
     }?.path.orEmpty()
     val projects = sharedProjects(context)
     val activeProfile = AgentPersistentStorage.activeProfile(context)
-    val agentMounts = runCatching {
-        val (dataRoot, cacheRoot) = AgentPersistentStorage.prepareForLinuxLaunch(context, distro, activeProfile)
-        val agyGemini = AgentPersistentStorage.hostAgyGeminiDir(context, activeProfile)
-        val qwenDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.QWEN, activeProfile)
-        val kimiDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.KIMI, activeProfile)
-        val sharedMemoryRoot = AgentPersistentStorage.hostMemoryRoot(context, activeProfile)
-        // Ensure /root/.{gemini,qwen,kimi} and /root/.agclio/memory mountpoints exist before bind-mounting.
-        LinuxRootfsIdentity.resolve(root, "/root")?.let { guestRootHome ->
-            for (dotDir in listOf(".gemini", ".qwen", ".kimi", ".agclio", ".agclio/memory")) {
-                val mountPoint = File(guestRootHome, dotDir)
-                if (Files.notExists(mountPoint.toPath(), NOFOLLOW_LINKS)) mountPoint.mkdirs()
-            }
-        }
-        listOf(
-            dataRoot.absolutePath to AgentPersistentStorage.GUEST_AGENT_DATA,
-            cacheRoot.absolutePath to AgentPersistentStorage.GUEST_AGENT_CACHE,
-            agyGemini.absolutePath to "/root/.gemini",
-            qwenDir.absolutePath to "/root/.qwen",
-            kimiDir.absolutePath to "/root/.kimi",
-            sharedMemoryRoot.absolutePath to "/root/.agclio/memory",
-        )
-    }.onFailure { failure ->
-        android.util.Log.w("LinuxEnvironmentManager", "Persistent agent volume setup degraded", failure)
-    }.getOrDefault(emptyList())
+    val agentMounts = request.linuxAgentMounts(context, distro, root, activeProfile)
     // Executors rewrite hardlinks found in these bind sources into the
     // rootfs store, so remember every source. A later rootfs replacement
     // restores them while the backing still exists.
     rememberBindRoots(context, distro,
         listOf(File(projects)) + agentMounts.map { File(it.first) } +
             (if (workspace.isEmpty()) emptyList() else listOf(File(workspace))))
-    val persistentEnv = if (agentMounts.isNotEmpty()) {
-        val profileRoot = "${AgentPersistentStorage.GUEST_AGENT_DATA}/profiles/$activeProfile"
-        mapOf(
-            "XDG_CONFIG_HOME" to "$profileRoot/xdg/config",
-            "XDG_DATA_HOME" to "$profileRoot/xdg/data",
-            "XDG_STATE_HOME" to "$profileRoot/xdg/state",
-            "XDG_CACHE_HOME" to AgentPersistentStorage.GUEST_AGENT_CACHE,
-            "CODEX_HOME" to "$profileRoot/codex",
-            "CLAUDE_CONFIG_DIR" to "$profileRoot/claude",
-            "DSH_HOME" to "$profileRoot/dsh",
-            "PASEO_HOME" to "$profileRoot/paseo",
-            "CODEBUDDY_CONFIG_DIR" to "$profileRoot/codebuddy",
-            "GH_CONFIG_DIR" to "$profileRoot/xdg/config/gh",
-            "GIT_CONFIG_GLOBAL" to "$profileRoot/xdg/config/git/config",
-        )
-    } else emptyMap()
     val guestEnv = buildMap {
         putAll(systemProxy)
         putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
@@ -765,7 +726,7 @@ internal fun LinuxEnvironmentManager.launchPlan(
             android.util.Log.w("LinuxEnvironmentManager", "Guest CA fallback unavailable: " + failure.javaClass.simpleName)
         }
         put("HOME", "/root")
-        putAll(persistentEnv)
+        if (agentMounts.isNotEmpty()) putAll(linuxAgentEnvironment(activeProfile))
         put("PATH", tools.path(GUEST_PATH))
         put("TERM", "xterm-256color")
         put("TMPDIR", "/tmp")
