@@ -234,14 +234,6 @@ object MarkdownTextCache {
         fontScale = density?.fontScale ?: 0f
     )
 
-    fun prewarm(
-        text: String,
-        isDark: Boolean = true,
-        palette: ChatContentColors = ChatPaletteSettings.colors(isDark)
-    ) {
-        getOrCompute(text, isStrikethrough = false, isDark = isDark, density = null, fileLinkHandler = null, palette = palette)
-    }
-
     fun peek(
         text: String,
         isStrikethrough: Boolean = false,

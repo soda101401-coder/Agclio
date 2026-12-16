@@ -18,7 +18,15 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.theme.*
+import ai.antigem.ui.components.CodeBlockCache
+import ai.antigem.ui.components.MarkdownBlock
+import ai.antigem.ui.designsystem.LocalMaterialPageActive
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.conflate
 
@@ -191,10 +199,12 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
     val feedInputs by rememberUpdatedState(
         input
     )
+    val codeToWarm = remember(convKey) { MutableStateFlow<List<MarkdownBlock.Code>>(emptyList()) }
     val feedItems = key(convKey) {
         produceState(emptyList<ChatFeedItem>()) {
             val parser = ChatFeedCache.SessionParser()
             var previousInput: FeedInput? = null
+            var previousWindow = emptyList<ChatMessage>()
             var previousFeed: List<ChatFeedItem> = emptyList()
             snapshotFlow { feedInputs }.conflate().collect { input ->
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -203,6 +213,13 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
                         previous.model == input.model && previous.names === input.names) previousFeed
                     else ChatFeedCache.buildFeedItems(input.messages, input.model, dividers = true,
                         modelName = input.names, parser = parser)
+                    if (previous?.messages !== input.messages) {
+                        val recent = ChatFeedCache.prewarmWindow(input.messages)
+                        if (recent != previousWindow) {
+                            codeToWarm.value = parser.completedCode(recent)
+                            previousWindow = recent
+                        }
+                    }
                     previousInput = input
                     previousFeed = items
                     parser.applyDisplayPolicy(
@@ -217,20 +234,24 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
             }
         }
     }
-    val isDarkTheme = ai.antigem.theme.isAppInDarkTheme()
-
-    // Only completed message revisions require prewarming. Use the actual display theme.
-    LaunchedEffect(convKey, isDarkTheme) {
-        var previous = emptyList<ChatMessage>()
-        snapshotFlow { ChatFeedCache.prewarmWindow(feedInputs.messages) }.conflate().collect { recent ->
-            val changed = recent.filterNot { it in previous }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                ChatFeedCache.prewarm(changed, isDark = isDarkTheme)
+    // Inline text keys include actual display density and handlers. A null-density warmup
+    // cannot hit those entries. Only syntax highlighting is independent of the rendered row.
+    if (LocalMaterialPageActive.current != false) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val isDarkTheme = ai.antigem.theme.isAppInDarkTheme()
+        LaunchedEffect(codeToWarm, lifecycle, isDarkTheme) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    codeToWarm.collect { blocks ->
+                        for (block in blocks) {
+                            ensureActive()
+                            CodeBlockCache.prewarm(block.code, block.language)
+                        }
+                    }
+                }
             }
-            previous = recent
         }
     }
-
 
     return feedItems
 }

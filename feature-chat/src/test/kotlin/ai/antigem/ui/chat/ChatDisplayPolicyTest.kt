@@ -338,6 +338,27 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun warmingUsesOnlyTheProjectedRevisionAndTrimKeepsTheLiveParser() {
+        val parser = ChatFeedCache.SessionParser()
+        val done = ChatMessage(id = "code", conversationId = "c", role = MessageRole.ASSISTANT,
+            content = "Notes\n\n```kotlin\nval x = 42\n```")
+        val recent = listOf(done)
+        assertTrue(parser.completedCode(recent).isEmpty())
+        val rows = parser.getOrParse(done)
+        val code = rows.filterIsInstance<ChatFeedItem.AssistantBlock>()
+            .map { it.block }.filterIsInstance<MarkdownBlock.Code>().single()
+        assertSame(code, parser.completedCode(recent).single())
+        assertTrue(parser.completedCode(listOf(done.copy(content = "changed"))).isEmpty())
+        assertTrue(parser.completedCode(listOf(done.copy(conversationId = "other"))).isEmpty())
+        assertTrue(parser.completedCode(listOf(done.copy(isStreaming = true))).isEmpty())
+        ChatFeedCache.clear()
+        assertSame(rows, parser.getOrParse(done))
+        assertNotSame(rows, ChatFeedCache.getOrParse(done))
+        parser.retain(emptyList())
+        assertTrue(parser.completedCode(recent).isEmpty())
+    }
+
+    @Test
     fun prewarmWindowIgnoresStreamingRevisionsButIncludesCompletion() {
         val prompt = ChatMessage(id = "prompt", conversationId = "c", role = MessageRole.USER, content = "Run")
         val live = ChatMessage(id = "reply", conversationId = "c", role = MessageRole.ASSISTANT,

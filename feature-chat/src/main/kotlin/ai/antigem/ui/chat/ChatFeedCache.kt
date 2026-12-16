@@ -13,8 +13,6 @@ import ai.antigem.ui.components.MarkdownBlock
 import ai.antigem.ui.components.diagnosticText
 import ai.antigem.ui.components.diagnosticOnlyFooterText
 import ai.antigem.ui.components.parseMarkdownBlocks
-import ai.antigem.ui.components.CodeBlockCache
-import ai.antigem.ui.components.MarkdownTextCache
 
 @Immutable
 sealed class ChatFeedItem(val key: String, val contentType: String) {
@@ -136,6 +134,19 @@ object ChatFeedCache {
         internal fun retain(messages: List<ChatMessage>) {
             val keys = messages.mapTo(HashSet(), ::keyOf)
             items.keys.retainAll(keys)
+        }
+
+        /** Snapshot immutable blocks on the parser's dispatcher; never parse again just to warm a cache. */
+        internal fun completedCode(recent: List<ChatMessage>): List<MarkdownBlock.Code> = buildList {
+            for (message in recent) {
+                if (message.isStreaming) continue
+                val cached = items[keyOf(message)] ?: continue
+                if (cached.message != message) continue
+                for (item in cached.items) {
+                    val block = (item as? ChatFeedItem.AssistantBlock)?.block
+                    if (block is MarkdownBlock.Code) add(block)
+                }
+            }
         }
 
         internal fun getOrParse(msg: ChatMessage): List<ChatFeedItem> {
@@ -391,27 +402,6 @@ object ChatFeedCache {
     /** Recent completed rows only; stream deltas are rendered by the session parser. */
     internal fun prewarmWindow(messages: List<ChatMessage>, windowSize: Int = 12): List<ChatMessage> =
         messages.takeLast(windowSize).filterNot { it.isStreaming }
-
-    /** Prewarm completed markdown on the display layer's background dispatcher. */
-    fun prewarm(messages: List<ChatMessage>, windowSize: Int = 12, isDark: Boolean = true) {
-        for (msg in prewarmWindow(messages, windowSize)) {
-            val items = getOrParse(msg)
-            for (item in items) {
-                if (item is ChatFeedItem.AssistantBlock) {
-                    when (val block = item.block) {
-                        is MarkdownBlock.Code -> CodeBlockCache.prewarm(block.code, block.language)
-                        is MarkdownBlock.Paragraph -> MarkdownTextCache.prewarm(block.text, isDark)
-                        is MarkdownBlock.Header -> MarkdownTextCache.prewarm(block.text, isDark)
-                        is MarkdownBlock.Bullet -> MarkdownTextCache.prewarm(block.text, isDark)
-                        is MarkdownBlock.Numbered -> MarkdownTextCache.prewarm(block.text, isDark)
-                        is MarkdownBlock.Blockquote -> MarkdownTextCache.prewarm(block.text, isDark)
-                        is MarkdownBlock.Task -> MarkdownTextCache.prewarm(block.text, isDark)
-                        else -> {}
-                    }
-                }
-            }
-        }
-    }
 
     /**
      * The chat as list items. With [dividers], a divider goes before the first prompt of each new day ("Sat, Oct 10")

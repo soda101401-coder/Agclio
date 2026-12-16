@@ -204,6 +204,8 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         ) {
             runCatching { ai.antigem.data.remote.HubMediaResolver.clearRamCache() }
+            // Only release shared projections. A live chat retains its own parsed rows.
+            runCatching { ai.antigem.ui.chat.ChatFeedCache.clear() }
             runCatching { ai.antigem.ui.components.CodeBlockCache.trimMemory() }
             runCatching { ai.antigem.ui.components.MarkdownTextCache.trimMemory() }
             runCatching { ai.antigem.ui.components.trimNativeMathCache() }
