@@ -5,5 +5,7 @@
     <string name="fixed_termux_unsupported">Requires the ARM64 release of Agclio on Android 17 or later</string>
     <string name="fixed_termux_importing">Checking and importing the original Termux archive…</string>
     <string name="fixed_termux_failed">Import failed. Check the original ZIP, available storage and existing Termux data.</string>
+    <string name="fixed_termux_startup_failed">The Termux shell did not start. The new files were removed so you can retry.</string>
+    <string name="fixed_termux_cleanup_unconfirmed">Termux startup could not be confirmed. Existing files were kept; nothing will be overwritten.</string>
     <string name="fixed_termux_description">Android 17 ARM64 runtime published on December 7. Terminal only, not an Agent environment.</string>
 </resources>

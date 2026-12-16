@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.zip.ZipFile
 import java.io.File
+import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -25,6 +26,11 @@ object FixedTermuxArchive {
     private const val MARKER = ".agclio-termux-pinned"
     private const val LIMIT = 3L * 1024 * 1024 * 1024
     private val installLock = Mutex()
+
+    class StartupCheckFailed internal constructor(
+        val cleanupUnconfirmed: Boolean = false,
+        cause: Exception? = null,
+    ) : IOException("The Termux shell did not pass its startup check.", cause)
 
     fun supported(context: Context): Boolean =
         Build.VERSION.SDK_INT >= 37 && Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" &&
@@ -56,6 +62,27 @@ object FixedTermuxArchive {
             "The Termux home directory is unavailable."
         }
         return home
+    }
+
+    internal suspend fun activateVerifiedPrefix(staged: Path, prefix: Path, verify: suspend () -> Unit) {
+        check(Files.notExists(prefix, NOFOLLOW_LINKS))
+        Files.move(staged, prefix, ATOMIC_MOVE)
+        try {
+            verify()
+            coroutineContext.ensureActive()
+            val verified = Files.writeString(staged.parent.resolve(MARKER), SHA, java.nio.file.StandardOpenOption.CREATE_NEW)
+            Files.move(verified, prefix.resolve(MARKER), ATOMIC_MOVE)
+        } catch (failure: Exception) {
+            if (failure is StartupCheckFailed && failure.cleanupUnconfirmed) throw failure
+            try {
+                // Only this install's prefix moved here; the caller owns the maintenance lease.
+                Files.move(prefix, staged, ATOMIC_MOVE)
+            } catch (rollback: IOException) {
+                failure.addSuppressed(rollback)
+                if (failure !is kotlinx.coroutines.CancellationException) throw StartupCheckFailed(true, failure)
+            }
+            throw failure
+        }
     }
 
     suspend fun install(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
@@ -151,10 +178,19 @@ object FixedTermuxArchive {
                     }
                 }
                 Files.createDirectories(staged.resolve("tmp"))
-                Files.writeString(staged.resolve(MARKER), SHA, java.nio.file.StandardOpenOption.CREATE_NEW)
-                coroutineContext.ensureActive()
-                check(Files.notExists(prefix, NOFOLLOW_LINKS))
-                Files.move(staged, prefix, ATOMIC_MOVE)
+                val lease = LinuxEnvironmentLease.prepareTermuxPersistenceLease(context)
+                LinuxEnvironmentLease.maintenanceDirectory(lease).use {
+                    coroutineContext.ensureActive()
+                    check(Files.notExists(prefix, NOFOLLOW_LINKS)) { "An existing Termux directory was left unchanged." }
+                    val home = prepareTerminalHome(context.filesDir)
+                    val projects = File(home, "projects").toPath()
+                    if (Files.notExists(projects, NOFOLLOW_LINKS)) {
+                        try { Files.createDirectory(projects) } catch (_: FileAlreadyExistsException) {}
+                    }
+                    activateVerifiedPrefix(staged, prefix) {
+                        TermuxBootstrapHealth.verify(context, prefix.toFile(), home)
+                    }
+                }
             } finally {
                 // Kotlin File.deleteRecursively follows directory links; use the non-following NIO walk.
                 Files.walk(work.toPath()).use { paths ->

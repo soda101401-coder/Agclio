@@ -24,19 +24,22 @@ internal fun FixedTermuxTerminalSettings(cardBg: Color, onOpenTerminal: () -> Un
     val supported = FixedTermuxArchive.supported(context)
     var installed by remember { mutableStateOf(LocalEnvironmentManager.isTermuxInstalled(context)) }
     var importing by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
+    var failureMessage by remember { mutableStateOf<Int?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !importing && !installed && supported) {
             importing = true
-            failed = false
+            failureMessage = null
             scope.launch {
                 try {
                     FixedTermuxArchive.install(context, uri)
                     installed = LocalEnvironmentManager.isTermuxInstalled(context)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (failure: FixedTermuxArchive.StartupCheckFailed) {
+                    failureMessage = if (failure.cleanupUnconfirmed) R.string.fixed_termux_cleanup_unconfirmed
+                    else R.string.fixed_termux_startup_failed
                 } catch (_: Exception) {
-                    failed = true
+                    failureMessage = R.string.fixed_termux_failed
                 } finally {
                     importing = false
                 }
@@ -50,8 +53,7 @@ internal fun FixedTermuxTerminalSettings(cardBg: Color, onOpenTerminal: () -> Un
             subtitle = stringResource(when {
                 !supported -> R.string.fixed_termux_unsupported
                 importing -> R.string.fixed_termux_importing
-                failed -> R.string.fixed_termux_failed
-                else -> R.string.fixed_termux_description
+                else -> failureMessage ?: R.string.fixed_termux_description
             }),
             icon = DsRoundedIcons.Download,
             enabled = supported && !importing,
