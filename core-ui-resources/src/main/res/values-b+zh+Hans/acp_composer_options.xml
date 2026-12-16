@@ -4,4 +4,7 @@
     <string name="acp_composer_scope">仅对当前会话生效。</string>
     <string name="acp_composer_unconfirmed">当前选项尚未确认。</string>
     <string name="acp_composer_session_settings">ACP 会话设置</string>
+    <string name="acp_composer_option_model">模型</string>
+    <string name="acp_composer_no_extra_options">当前会话没有更多设置。</string>
+    <string name="acp_composer_option_model_config">模型配置</string>
 </resources>

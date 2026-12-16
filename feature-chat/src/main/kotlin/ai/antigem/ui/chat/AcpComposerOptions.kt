@@ -61,16 +61,88 @@ internal fun acpControlText(context: Context, control: AgentControl): AgentContr
     }
 }
 
-/** Share the same native reads, labels and writes between the model card and the session page. */
+/** The standalone page can localize a known option without renaming its native neighbors. */
+internal fun acpSessionSettingsControlText(context: Context, control: AgentControl): AgentControl {
+    val label = control.label.trim().lowercase()
+    val titleRes = when (control.semantic) {
+        AgentControlCategory.MODE -> R.string.agent_control_mode.takeIf { label in setOf("mode", "session/set_mode", "模式") }
+        AgentControlCategory.REASONING -> R.string.agent_control_reasoning.takeIf { label in setOf("thought_level", "thought level", "推理档位") }
+        AgentControlCategory.MODEL_CONFIG -> R.string.acp_composer_option_model_config.takeIf { label in setOf("model_config", "model config", "model configuration", "模型配置") }
+        AgentControlCategory.SPEED -> R.string.agent_control_speed.takeIf { label == "speed" || label == "速度" }
+        AgentControlCategory.MODEL -> R.string.acp_composer_option_model.takeIf { label == "model" || label == "模型" }
+        else -> null
+    }
+    val localizedTitle = titleRes ?: when (label) {
+        "审批策略" -> R.string.agent_control_approval_policy
+        "沙箱" -> R.string.agent_control_sandbox
+        "网络访问" -> R.string.agent_control_network
+        "网页搜索" -> R.string.agent_control_web_search
+        "自动批准" -> R.string.agent_control_auto_accept
+        else -> null
+    }
+    val standardTitle = localizedTitle?.let { context.getString(it) }
+    if (control.semantic == AgentControlCategory.MODEL) return control.copy(label = standardTitle ?: control.label)
+
+    val knownPolicyTitle = label in setOf("permission", "permissions", "permission mode", "permission policy",
+        "tool approval", "approval policy", "sandbox", "sandbox mode", "network access", "web search", "auto accept",
+        "权限", "审批策略", "沙箱", "网络访问", "网页搜索", "自动批准")
+    val knownControl = control.semantic != AgentControlCategory.OTHER || knownPolicyTitle
+    val display = AgentControlText.localize(context, control.copy(choices = control.choices.map { choice ->
+        val alias = when (control.semantic) {
+            AgentControlCategory.REASONING -> when (choice.label.trim()) {
+                "低" -> "low"
+                "中" -> "medium"
+                "高" -> "high"
+                else -> null
+            }
+            AgentControlCategory.SPEED -> when (choice.label.trim()) {
+                "标准" -> "standard"
+                "快速" -> "fast"
+                else -> null
+            }
+            else -> null
+        }
+        if (alias == null) choice else choice.copy(label = alias)
+    }))
+    val knownCategoryTitle = when (control.semantic) {
+        AgentControlCategory.MODE -> label in setOf("execution mode", "agent mode", "session mode", "collaboration mode")
+        AgentControlCategory.REASONING -> label in setOf("推理", "reasoning", "reasoning effort", "thinking level", "thinking", "effort")
+        AgentControlCategory.MODEL_CONFIG -> label in setOf("模型变体", "model variant", "variant")
+        AgentControlCategory.SPEED -> label in setOf("service tier", "fast", "fast mode")
+        else -> false
+    }
+    val title = standardTitle ?: if (knownPolicyTitle || knownCategoryTitle) display.label else control.label
+    if (control.type == AgentControlType.TOGGLE) {
+        // The protocol supplies real booleans; keep the existing synthetic On/Off labels.
+        return acpControlText(context, control).copy(
+            label = title,
+            description = if (knownControl) display.description else control.description,
+        )
+    }
+    if (!knownControl) return control
+    val nativeLabels = control.choices.map { it.displayLabel }.toSet()
+    val translatedCounts = display.choices.groupingBy { it.displayLabel }.eachCount()
+    val choices = display.choices.zip(control.choices) { translated, raw ->
+        // Preserve the native labels only for rows that would become indistinguishable.
+        val text = translated.displayLabel
+        if (text != raw.displayLabel && (translatedCounts.getValue(text) > 1 || text in nativeLabels)) {
+            translated.copy(label = raw.label)
+        } else translated
+    }
+    return display.copy(label = title, choices = choices)
+}
+
+/** Share the same native reads and writes; each surface chooses its own display labels. */
 internal fun projectAcpSessionControlGroups(
     context: Context,
     viewModel: ChatViewModel,
     controls: AgentChatControls,
     provider: String,
     nativeSession: String?,
+    localize: (AgentControl) -> AgentControl = { acpControlText(context, it) },
 ): List<ComposerOptionGroup> {
     val id = controls.conversationId
-    return projectComposerControlGroups(controls.options, { acpControlText(context, it) }, acpSessionKey = "$id:$nativeSession") { option, choice ->
+    return projectComposerControlGroups(controls.options, localize, acpSessionKey = "$id:$nativeSession") { option, choice ->
         val current = viewModel.acpBackend.sessions.value[id]?.transcript
         val latest = viewModel.acpBackend.controls(id)
         if (nativeSession != null && nativeSession == current?.conversation?.sessionId &&
@@ -102,13 +174,17 @@ internal fun AcpSessionSettingsPage(
     val liveControls = controls?.takeIf { it.conversationId == target.conversationId }
     val context = LocalContext.current
     val groups = liveControls?.let {
-        projectAcpSessionControlGroups(context, viewModel, it, target.providerId, target.sessionId)
-            .acpAdvancedSessionGroups()
+        projectAcpSessionControlGroups(
+            context, viewModel, it, target.providerId, target.sessionId,
+            localize = { control -> acpSessionSettingsControlText(context, control) },
+        ).acpAdvancedSessionGroups()
     }.orEmpty()
     val enabled = liveControls?.connection == AgentConnection.READY
     SettingsSubPage(title = stringResource(R.string.acp_composer_session_settings), onBack = onBack) {
         if (groups.isEmpty() || !enabled) {
-            DsSectionFooter(text = stringResource(R.string.acp_composer_unconfirmed))
+            DsSectionFooter(text = stringResource(
+                if (enabled) R.string.acp_composer_no_extra_options else R.string.acp_composer_unconfirmed
+            ))
         }
         groups.forEach { group ->
             key(group.id) { AcpSessionSettingsGroup(group, enabled) }

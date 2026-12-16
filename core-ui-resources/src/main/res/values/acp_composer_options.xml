@@ -4,4 +4,7 @@
     <string name="acp_composer_scope">Only affects this session.</string>
     <string name="acp_composer_unconfirmed">Current selection not confirmed.</string>
     <string name="acp_composer_session_settings">ACP session settings</string>
+    <string name="acp_composer_option_model">Model</string>
+    <string name="acp_composer_no_extra_options">No additional settings for this session.</string>
+    <string name="acp_composer_option_model_config">Model configuration</string>
 </resources>
