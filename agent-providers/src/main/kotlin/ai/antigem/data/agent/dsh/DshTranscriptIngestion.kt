@@ -108,7 +108,7 @@ private fun DshTranscript.applyInboxProjection(inboxObj: JsonObject?) {
 private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Boolean = false) {
     val seq = event.int("seq") ?: ((if (durableEvents.isEmpty()) 0 else durableEvents.lastKey()) + 1)
     val isNewEvent = fromSnapshot || seq !in durableEvents
-    val fresh = !fromSnapshot && seq > cursorSeq
+    val fresh = !fromSnapshot && isNewEvent && seq > cursorSeq
     durableEvents[seq] = event
     if (fresh) {
         cursorSeq = seq
@@ -121,6 +121,7 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
             data.int("contextWindow")?.takeIf { it > 0 }?.let { contextWindowTokens = it }
         }
         "turn/start" -> {
+            if (fresh) liveFailures?.beginTurn(conversationId)
             running = true
             terminalPhase = AgentRunPhase.IDLE
             turnStartedAtMs = event.long("timestamp") ?: System.currentTimeMillis()
@@ -156,14 +157,23 @@ private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Bo
         "turn/end" -> {
             running = false
             compacting = false
-            val status = event.str("status")?.lowercase()
+            val status = (data.str("status") ?: event.str("status"))?.lowercase()
+            val failure = event.dshFailure()
+            if (fresh && failure != null) {
+                liveFailures?.recordDshFailure(conversationId, failure.message, "turn/end", seq, failure.code)
+            }
             terminalPhase = when {
-                event["error"] != null || event["failure"] != null || status == "error" || status == "failed" -> AgentRunPhase.FAILED
+                failure != null -> AgentRunPhase.FAILED
                 status == "cancelled" || status == "canceled" -> AgentRunPhase.CANCELED
                 status == "interrupted" || status == "aborted" -> AgentRunPhase.INTERRUPTED
                 else -> AgentRunPhase.COMPLETED
             }
             clearDraft()
+        }
+        "turn/error", "session/error" -> if (fresh) {
+            event.dshFailure()?.let { failure ->
+                liveFailures?.recordDshFailure(conversationId, failure.message, event.str("type").orEmpty(), seq, failure.code)
+            }
         }
         "assistant/message" -> clearDraft()
         "session/title" -> (data.str("title") ?: event.str("title"))?.takeIf { it.isNotBlank() }?.let { title = it }

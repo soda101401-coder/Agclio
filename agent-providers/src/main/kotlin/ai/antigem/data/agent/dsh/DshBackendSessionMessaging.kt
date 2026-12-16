@@ -340,6 +340,7 @@ internal suspend fun DshBackendService.loadSessionMessagesImpl(sessionId: String
 }
 
 internal fun DshBackendService.resetForNewChatImpl() {
+    runtimeFailures.entries.value[""]?.let { runtimeFailures.dismiss("", it) }
     followJob?.cancel()
     followJob = null
     activeTranscript = null
@@ -395,10 +396,12 @@ internal suspend fun DshBackendService.sendMessageImpl(
     text: String,
     images: List<DshPromptImage> = emptyList(),
     fileReceiptIds: List<String> = emptyList(),
-    mode: String = "queue"
-): Result<String> = withRpc { client ->
+    mode: String = "queue",
+    expectedSession: String? = null,
+): Result<String> = withRpc(replaySafe = false) { client ->
+    check(expectedSession == null || _currentConversation.value?.id == expectedSession) { "SESSION_CHANGED" }
     _error.value = null
-    val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
+    val sessionId = expectedSession ?: _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
     if (images.isNotEmpty()) {
         val queue = pendingLocalSentImages.getOrPut(sessionId) { ArrayDeque() }
         synchronized(queue) { queue.addLast(images) }
@@ -417,6 +420,7 @@ internal suspend fun DshBackendService.sendMessageImpl(
         }
         throw e
     }
+    if (sessionId != _currentConversation.value?.id) return@withRpc reqId
     val now = System.currentTimeMillis()
     _isStreaming.value = true
     _runState.value = AgentRunSnapshot(
@@ -428,7 +432,7 @@ internal suspend fun DshBackendService.sendMessageImpl(
     )
     reqId
 }.onFailure { e ->
-    reportError(e.message)
+    if (expectedSession == null) reportError(e.message)
 }
 
 internal suspend fun DshBackendService.sendQueuedNowImpl(itemId: String): Result<Unit> =

@@ -23,6 +23,8 @@ class AgentBackendRegistry(
     val acp: AcpChatBackend,
     private val dsh: AgentChatBackend? = null
 ) {
+    internal val fallbackFailures = RuntimeFailureJournal()
+
     private val legacyBackends: List<AgentChatBackend> = listOfNotNull(agy, claude, openCode, codex, dsh)
 
     /** Combines run states across every registered native backend without hardcoding agent kinds. */

@@ -11,7 +11,6 @@ import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.data.agent.ChatSessionStore
-import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.QueuedMessage
@@ -25,9 +24,6 @@ import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.protocol.dsh.DshAgentPreset
 import ai.antigem.protocol.dsh.DshPermissionPreset
 import ai.antigem.protocol.dsh.DshQuestionAnswer
-import ai.antigem.protocol.dsh.DshPromptImage
-import android.util.Base64
-import java.io.File
 import ai.antigem.protocol.dsh.DshApprovalRequest
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.data.remote.SlashCommandItem
@@ -79,7 +75,7 @@ class DshChatBackend(
     parentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val store: ChatSessionStore? = null,
     private val onCurrentConversationChanged: (Conversation?) -> Unit = {}
-) : AgentChatBackend, AgentChatOptionsBackend {
+) : AgentChatBackend, AgentChatOptionsBackend, ai.antigem.data.agent.AgentRuntimeFailureBackend {
 
     private val scope: CoroutineScope = CoroutineScope(
         parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[kotlinx.coroutines.Job]) + Dispatchers.IO
@@ -618,133 +614,16 @@ class DshChatBackend(
         refreshSlashCommands()
     }
 
-    override fun sendMessageWithReceipt(
-        content: String,
-        onNotSent: (String) -> Unit,
-        onAccepted: (String) -> Unit
-    ): Boolean {
-        val text = content.trim()
-        val atts = store?.attachments?.value.orEmpty()
-        if (text.isEmpty() && atts.isEmpty()) return false
-        val targetConversationId = store?.currentConversation?.value?.id
-            ?: service.currentConversation.value?.id.orEmpty()
-        if (store != null && atts.isNotEmpty()) {
-            store.attachments.value = emptyList()
-        }
-        val firstToken = text.substringBefore(' ').substringBefore('\n')
-        fun isKnownHostSlash() = firstToken.startsWith("/") && (
-            firstToken.equals("/compact", ignoreCase = true) ||
-                service.slashCommands.value.any { it.type == "command" && it.command.equals(firstToken, ignoreCase = true) }
-            )
-        val isLikelyHostSlash = atts.isEmpty() && isKnownHostSlash()
-        val optimisticId = if (!isLikelyHostSlash && !service.isStreaming.value) {
-            service.stageOptimisticUserMessage(
-                sessionId = targetConversationId,
-                text = text,
-                attachments = atts
-            )
-        } else null
-        scope.launch {
-            fun failSend(message: String) {
-                optimisticId?.let { service.clearOptimisticUserMessage(it) }
-                if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty()) {
-                    store.attachments.value = atts
-                }
-                service.reportError(message)
-                onNotSent(service.currentConversation.value?.id ?: targetConversationId)
-            }
-            if (!service.connected.value) {
-                val conn = service.connectLocal(userInitiated = true)
-                if (conn.isFailure) {
-                    failSend(conn.exceptionOrNull()?.message ?: "DSH 本地引擎未连接")
-                    return@launch
-                }
-            }
-            if (atts.isEmpty() && isKnownHostSlash()) {
-                if (text == "/compact" && targetConversationId != service.currentConversation.value?.id) {
-                    onNotSent(targetConversationId)
-                    return@launch
-                }
-                service.slashCommandUnavailableReason(text)?.let { reason ->
-                    failSend(reason)
-                    return@launch
-                }
-            }
-            val sessionId = service.ensureActiveSessionId().getOrElse { err ->
-                failSend(err.message ?: "创建 DSH 会话失败")
-                return@launch
-            }
-            val images = atts.filter { it.isImage && !it.reference }.mapNotNull { it.toDshPromptImage() }
-            val nonImageFiles = atts.filter { !it.isImage && !it.reference }
-            val fileReceiptIds = ArrayList<String>(nonImageFiles.size)
-            if (nonImageFiles.isNotEmpty()) {
-                for (att in nonImageFiles) {
-                    val file = File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(app, att.path))
-                    if (!file.isFile) {
-                        failSend("无法读取附件：${att.name}")
-                        return@launch
-                    }
-                    val bytes = runCatching { file.readBytes() }.getOrElse { err ->
-                        failSend("读取附件失败（${att.name}）：${err.message}")
-                        return@launch
-                    }
-                    val receiptId = service.uploadFile(sessionId, bytes, att.name).getOrElse { err ->
-                        failSend("上传附件失败（${att.name}）：${err.message}")
-                        return@launch
-                    }
-                    fileReceiptIds += receiptId
-                }
-            }
-            val refs = ai.antigem.data.files.AttachedFiles.refsOf(atts)
-            val wireText = if (refs.isEmpty()) text else listOf(text, ai.antigem.data.files.AttachedFiles.block(refs))
-                .filter { it.isNotBlank() }.joinToString("\n\n")
-            val isHostSlashCommand = images.isEmpty() && fileReceiptIds.isEmpty() && refs.isEmpty() &&
-                isKnownHostSlash()
-            if (!isHostSlashCommand) {
-                val conv = service.currentConversation.value
-                val workspaceUri = conv?.workspaceUri
-                val checkpointRuntime = if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) null else service.nativeRuntimeId()
-                val checkpointStorage = if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || checkpointRuntime != null) {
-                    ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(checkpointRuntime)
-                } else null
-                if (checkpointStorage != null && ai.antigem.data.checkpoint.ProjectCheckpoints.mayCheckpoint(workspaceUri, checkpointStorage)) {
-                    val afterSeq = service.messages.value.lastOrNull { it.role == ai.antigem.domain.model.MessageRole.USER }?.sequence ?: 0
-                    val tempKey = "dsh-pending-${java.util.UUID.randomUUID()}"
-                    val checkpoint = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(
-                            AgentKind.DSH, sessionId, workspaceUri, tempKey, text, storage = checkpointStorage
-                        )
-                    }
-                    if (checkpoint != null) {
-                        service.registerPendingCheckpoint(sessionId, workspaceUri, afterSeq, checkpoint)
-                    }
-                }
-            }
-            val result = if (isHostSlashCommand) {
-                service.executeSlashCommand(text).map { "cmd-${System.currentTimeMillis()}" }
-            } else {
-                service.sendMessage(wireText, images = images, fileReceiptIds = fileReceiptIds)
-            }
-            result.onSuccess { onAccepted(sessionId) }
-                .onFailure { err ->
-                    failSend(err.message ?: "发送给 DSH 失败")
-                }
-        }
-        return true
-    }
+    private val submission = DshChatSubmission(service, scope, store, app)
+    override val runtimeFailures get() = service.runtimeFailures
 
-    private fun ChatAttachment.toDshPromptImage(): DshPromptImage? {
-        if (!isImage) return null
-        val encoded = base64?.takeIf { it.isNotBlank() } ?: runCatching {
-            val file = File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(app, path))
-            if (file.isFile) Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) else null
-        }.getOrNull() ?: return null
-        return DshPromptImage(
-            mediaType = mimeType?.takeIf { it.isNotBlank() } ?: "image/png",
-            base64Data = encoded,
-            name = name.takeIf { it.isNotBlank() }
-        )
-    }
+    override fun sendMessageWithReceipt(
+        content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit
+    ): Boolean = submission.submit(content, onNotSent, onAccepted)
+
+    override fun sendWithDiagnostics(
+        content: String, recoverDraft: (String) -> Unit, onAccepted: (String) -> Unit
+    ): Boolean = submission.submit(content, recoverDraft, onAccepted, diagnosed = true)
 
     override fun checkpointKey(message: ChatMessage): String? =
         message.id.takeIf { it.startsWith("dsh-u-") }

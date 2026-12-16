@@ -26,3 +26,7 @@ internal fun dshSaveFailure(id: String, message: String, code: String? = null): 
 
 internal fun dshDisplayError(message: String): String =
     if (dshSessionSaveFailed(message)) "$SAVE_TITLE：$SAVE_MESSAGE\n$message" else message
+
+/** Keep the original diagnostic in the backend, not in a shareable message card. */
+internal fun StructuredBlock.ErrorDetail.safeSaveCard() =
+    copy(fullError = "EXDEV: cross-device link not permitted, link: session.v4.jsonl.zstd.*.tmp → session.v4.jsonl.zstd")

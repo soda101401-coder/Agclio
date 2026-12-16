@@ -1,0 +1,13 @@
+<resources>
+    <string name="chat_runtime_send">%1$s 消息未发出</string>
+    <string name="chat_runtime_send_hint">请检查连接和草稿后再试。</string>
+    <string name="chat_runtime_unconfirmed">%1$s 未确认收件</string>
+    <string name="chat_runtime_unconfirmed_hint">请先核对聊天记录，避免重复发送。未自动重发。</string>
+    <string name="chat_runtime_run">%1$s 执行失败</string>
+    <string name="chat_runtime_run_hint">请查看错误详情并核对已完成的操作。</string>
+    <string name="chat_runtime_save">%1$s 会话保存失败</string>
+    <string name="chat_runtime_save_hint">创建会话文件硬链接失败，本轮消息可能未保存。请先复制重要内容。</string>
+    <string name="chat_runtime_details">查看详情</string>
+    <string name="chat_runtime_recent">%1$s · 查看详情</string>
+    <string name="chat_runtime_clear">不再显示本条提示</string>
+</resources>

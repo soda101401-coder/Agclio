@@ -220,7 +220,7 @@ internal fun ChatViewModel.sendNow(
         }
     }
     val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
-    val recoverUnsent: (String) -> Unit = { failedId ->
+    fun recoverDraft(failedId: String, notify: Boolean) {
         if (recovered.compareAndSet(false, true)) viewModelScope.launch(Dispatchers.Main) {
             ai.antigem.data.agent.MemorySync.disarm(failedId, memoryStartedAt)
             val focused = store.currentConversation.value?.id == failedId
@@ -236,9 +236,14 @@ internal fun ChatViewModel.sendNow(
             }
             if (onUndelivered != null) onUndelivered(failedId, content)
             else restoreFailedDraft(failedId, content, null)
-            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_draft))
+            if (notify) agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_draft))
         }
     }
+    val recoverUnsent: (String) -> Unit = { recoverDraft(it, true) }
+    fun ai.antigem.data.agent.AgentChatBackend.submitChat(prompt: String, accepted: (String) -> Unit): Boolean =
+        if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
+            sendWithDiagnostics(prompt, { recoverDraft(it, false) }, accepted)
+        } else sendMessageWithReceipt(prompt, recoverUnsent, accepted)
     if (origin.acpProvider != null) {
         val id = origin.conversationId ?: return SendMessageResult.REJECTED
         val record = acpBackend.sessions.value[id]
@@ -433,7 +438,7 @@ internal fun ChatViewModel.sendNow(
                     if (memoryAgent == AgentKind.DSH) "$prompt\n\n$hidden" else "$hidden\n\n$prompt"
                 } else prompt
                 val ok = runCatching {
-                    backend.sendMessageWithReceipt(finalPrompt, onNotSent = recoverUnsent) { acceptedId ->
+                    backend.submitChat(finalPrompt) { acceptedId ->
                         armMemory(acceptedId)
                         if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                             gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
@@ -488,7 +493,7 @@ internal fun ChatViewModel.sendNow(
                     if (agent == AgentKind.DSH) "$prompt\n\n$hiddenMem" else "$hiddenMem\n\n$prompt"
                 } else prompt
                 val ok = runCatching {
-                    backendRegistry.backendOf(agent).sendMessageWithReceipt(finalPrompt, onNotSent = recoverUnsent) { acceptedId ->
+                    backendRegistry.backendOf(agent).submitChat(finalPrompt) { acceptedId ->
                         armMemory(acceptedId)
                         if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                             gc.markAccepted(
@@ -506,7 +511,7 @@ internal fun ChatViewModel.sendNow(
         return SendMessageResult.SUBMITTED
     }
     val dispatched = runCatching {
-        backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt, onNotSent = recoverUnsent) { acceptedId ->
+        backendRegistry.backendOf(origin.agent).submitChat(prompt) { acceptedId ->
             armMemory(acceptedId)
             if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                 gc.markAccepted(

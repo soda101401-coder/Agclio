@@ -120,7 +120,7 @@ class DshTranscriptTest {
         val finalMsgs = transcript.toChatMessages()
         assertEquals(2, finalMsgs.size)
         assertFalse(finalMsgs[1].isStreaming)
-        assertEquals(AgentRunPhase.IDLE, transcript.currentPhase())
+        assertEquals(AgentRunPhase.COMPLETED, transcript.currentPhase())
         assertEquals("测试 DeepSeek", transcript.sessionTitle)
     }
 

@@ -65,6 +65,7 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
         sessionCwd = sessionCwd,
         resolveCachedImagePath = { attId -> resolveHydratedImagePath(sessionId, attId) }
     )
+    transcript.liveFailures = runtimeFailures
     activeTranscript = transcript
     val opt = pendingOptimisticMessage
     if (opt != null && (opt.sessionId.isBlank() || opt.sessionId == sessionId)) {
@@ -102,6 +103,7 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
                 try {
                     val handle = client.openSessionFollow(sessionId)
                     handle.asFlow().collect { frame ->
+                        if (activeTranscript !== transcript || rpc !== client || _currentConversation.value?.id != sessionId) return@collect
                         receivedFrame = true
                         reconnectBackoffMs = 500L
                         val frameType = (frame as? JsonObject)

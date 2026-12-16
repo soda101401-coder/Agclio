@@ -225,6 +225,7 @@ class DshBackendService(
     @Volatile
     internal var sessionStatusWatchJob: Job? = null
 
+    internal val runtimeFailures = ai.antigem.data.agent.RuntimeFailureJournal()
     internal val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 

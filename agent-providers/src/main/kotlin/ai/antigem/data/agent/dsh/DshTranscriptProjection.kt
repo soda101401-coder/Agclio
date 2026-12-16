@@ -197,30 +197,11 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                 turnStartTime = null
                 val reason = data["reason"] as? JsonObject
                 val kind = reason?.str("kind")
-                val status = (data.str("status") ?: event.str("status"))?.lowercase()
-                val fallbackErrObj = (reason?.get("error") as? JsonObject)
-                    ?: (data["error"] as? JsonObject)
-                    ?: (data["failure"] as? JsonObject)
-                    ?: (event["error"] as? JsonObject)
-                    ?: (event["failure"] as? JsonObject)
-                val isError = kind == "error" ||
-                    fallbackErrObj != null ||
-                    data["error"] != null ||
-                    data["failure"] != null ||
-                    event["error"] != null ||
-                    event["failure"] != null ||
-                    status == "error" ||
-                    status == "failed"
-                if (isError) {
-                    val code = fallbackErrObj?.str("code")?.takeIf { it.isNotBlank() }
-                    val msg = fallbackErrObj?.str("message")?.takeIf { it.isNotBlank() }
-                        ?: reason?.str("message")?.takeIf { it.isNotBlank() }
-                        ?: data.str("error")?.takeIf { it.isNotBlank() }
-                        ?: data.str("failure")?.takeIf { it.isNotBlank() }
-                        ?: event.str("error")?.takeIf { it.isNotBlank() }
-                        ?: event.str("failure")?.takeIf { it.isNotBlank() }
-                        ?: "本轮请求执行失败"
-                    val detail = dshSaveFailure("dsh-err-$seq", msg, code)
+                val failure = event.dshFailure()
+                if (failure != null) {
+                    val code = failure.code
+                    val msg = failure.message
+                    val detail = dshSaveFailure("dsh-err-$seq", msg, code)?.safeSaveCard()
                         ?: StructuredBlock.ErrorDetail("dsh-err-$seq", title = code?.let { "执行失败（$it）" } ?: "执行失败", userMessage = msg)
                     result += ChatMessage(
                         id = "dsh-err-$seq",
@@ -319,9 +300,9 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                 }
             }
             "turn/error", "session/error" -> {
-                val errObj = (data["error"] as? JsonObject) ?: data
-                val msg = errObj.str("message") ?: data.str("reason") ?: "会话发生错误"
-                val detail = dshSaveFailure("dsh-err-$seq", msg, errObj.str("code"))
+                val failure = requireNotNull(event.dshFailure())
+                val msg = failure.message
+                val detail = dshSaveFailure("dsh-err-$seq", msg, failure.code)?.safeSaveCard()
                     ?: StructuredBlock.ErrorDetail("dsh-err-$seq", title = "执行失败", userMessage = msg)
                 result += ChatMessage(
                     id = "dsh-err-$seq",

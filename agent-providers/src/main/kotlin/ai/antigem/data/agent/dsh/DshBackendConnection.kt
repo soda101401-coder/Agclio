@@ -337,6 +337,7 @@ internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean =
     connectedLocalSessionKey = null
     mux?.close()
     mux = null
+    runtimeFailures.clear()
     rpc = null
     activeTranscript = null
     localCompactingSessionId = null
@@ -460,7 +461,7 @@ private suspend fun DshBackendService.ensureRpcBinding(): ReadyDshRpc? {
 
 internal suspend fun DshBackendService.ensureLocalRpcReady(): DshRpcClient? = ensureRpcBinding()?.client
 
-internal suspend fun <T> DshBackendService.withRpc(block: suspend (DshRpcClient) -> T): Result<T> {
+internal suspend fun <T> DshBackendService.withRpc(replaySafe: Boolean = true, block: suspend (DshRpcClient) -> T): Result<T> {
     val binding = ensureRpcBinding() ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
     val client = binding.client
     val origin = binding.runtimeId
@@ -469,7 +470,7 @@ internal suspend fun <T> DshBackendService.withRpc(block: suspend (DshRpcClient)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (e: Exception) {
-        if (origin != null && !DshLocalRuntime.usesRemoteEndpoint(context) &&
+        if (replaySafe && origin != null && !DshLocalRuntime.usesRemoteEndpoint(context) &&
             canAutoStartLocal() && rpc === client &&
             isRecoverableLocalTransportFailure(e) &&
             ai.antigem.data.local.RuntimeEnvironments.current(context).id == origin
@@ -631,7 +632,11 @@ internal fun DshBackendService.observeHostEvents(muxClient: DshMuxClient) {
                     val args = ev.payload as? JsonArray
                     val errSid = (args?.getOrNull(0) as? JsonPrimitive)?.contentOrNull
                     val errMsg = (args?.getOrNull(1) as? JsonPrimitive)?.contentOrNull
-                    if (!errMsg.isNullOrBlank() && (errSid.isNullOrBlank() || errSid == _currentConversation.value?.id)) {
+                    if (mux !== muxClient || errMsg.isNullOrBlank()) return@collect
+                    // A host may also report a background session. Never attribute an
+                    // unscoped event to whichever chat happened to open most recently.
+                    if (!errSid.isNullOrBlank()) runtimeFailures.recordDshFailure(errSid, errMsg, "api-session/error")
+                    if (errSid.isNullOrBlank() || errSid == _currentConversation.value?.id) {
                         reportError(errMsg)
                         if (
                             errMsg.contains("ACCOUNT_QUOTA", ignoreCase = true) ||

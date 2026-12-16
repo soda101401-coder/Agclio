@@ -1,0 +1,13 @@
+<resources>
+    <string name="chat_runtime_send">%1$s did not send the message</string>
+    <string name="chat_runtime_send_hint">Check the connection and your draft before trying again.</string>
+    <string name="chat_runtime_unconfirmed">%1$s delivery unconfirmed</string>
+    <string name="chat_runtime_unconfirmed_hint">Check the conversation before resending. Nothing was retried automatically.</string>
+    <string name="chat_runtime_run">%1$s execution failed</string>
+    <string name="chat_runtime_run_hint">Check the error details and any work already done.</string>
+    <string name="chat_runtime_save">%1$s session save failed</string>
+    <string name="chat_runtime_save_hint">The session file could not be linked. This turn may not have been saved. Copy important content first.</string>
+    <string name="chat_runtime_details">Error details</string>
+    <string name="chat_runtime_recent">%1$s · Details</string>
+    <string name="chat_runtime_clear">Dismiss this notice</string>
+</resources>

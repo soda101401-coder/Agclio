@@ -228,7 +228,7 @@ val LocalDiagnosticActionsInFooter = androidx.compose.runtime.staticCompositionL
 
 /** Complete diagnostic content, bounded on screen and copyable without truncation. */
 @Composable
-internal fun ExecutionDiagnosticDetails(details: String, compactActions: Boolean = false) {
+fun ExecutionDiagnosticDetails(details: String, compactActions: Boolean = false) {
     val showActions = !LocalDiagnosticActionsInFooter.current && details.isNotBlank()
     if (compactActions && showActions) {
         Row(verticalAlignment = Alignment.CenterVertically) {

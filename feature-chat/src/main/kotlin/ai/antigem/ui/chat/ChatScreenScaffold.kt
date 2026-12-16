@@ -369,6 +369,10 @@ internal fun ChatScreenScaffold(
                                     .imePadding()
                                     .onSizeChanged { composerContentHeight = it.height }
                             ) {
+                                if (!isReadOnlyChat) {
+                                    ChatRuntimeFailure(viewModel, currentConv,
+                                        isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
+                                }
                                 ChatComposerArea(
                                     viewModel = viewModel,
                                     inputState = draftState.inputState,
