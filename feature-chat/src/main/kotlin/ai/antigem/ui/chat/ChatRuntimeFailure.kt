@@ -52,67 +52,68 @@ internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversa
             }
         }
         val entries by journal.entries.collectAsStateWithLifecycle()
-        val failure = entries[session] ?: return@key
-        val (summary, advice) = when (failure.stage) {
-            RuntimeFailureStage.SEND -> R.string.chat_runtime_send to R.string.chat_runtime_send_hint
-            RuntimeFailureStage.UNKNOWN -> R.string.chat_runtime_unconfirmed to R.string.chat_runtime_unconfirmed_hint
-            RuntimeFailureStage.RUN -> R.string.chat_runtime_run to R.string.chat_runtime_run_hint
-            RuntimeFailureStage.SAVE -> R.string.chat_runtime_save to R.string.chat_runtime_save_hint
-        }
-        val title = stringResource(summary, label) +
-            if (failure.code == "UNKNOWN") "" else " (${failure.code})"
-        val hint = stringResource(advice)
-        val details = stringResource(R.string.chat_runtime_details)
-        var expanded by remember(failure.id) { mutableStateOf(false) }
-        val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-        fun current(): Boolean {
-            val active = viewModel.currentConversation.value
-            return active?.id == id && registry.ownerOf(active) == owner && active.agent == conversation.agent &&
-                journal.entries.value[session] == failure
-        }
-        LaunchedEffect(visible, lifecycle, failure.id) {
-            if (visible && lifecycle == Lifecycle.State.RESUMED && current() && journal.claim(session, failure)) {
-                AppToastHelper.showNotice(
-                    message = title,
-                    type = ChatToastType.ERROR,
-                    subtitle = hint,
-                    longDuration = true,
-                    actionLabel = details,
-                    onAction = { if (current()) expanded = true },
-                    showDismiss = true,
-                    dedupeKey = "runtime:${label}:${failure.id}",
-                )
+        entries[session]?.let { failure ->
+            val (summary, advice) = when (failure.stage) {
+                RuntimeFailureStage.SEND -> R.string.chat_runtime_send to R.string.chat_runtime_send_hint
+                RuntimeFailureStage.UNKNOWN -> R.string.chat_runtime_unconfirmed to R.string.chat_runtime_unconfirmed_hint
+                RuntimeFailureStage.RUN -> R.string.chat_runtime_run to R.string.chat_runtime_run_hint
+                RuntimeFailureStage.SAVE -> R.string.chat_runtime_save to R.string.chat_runtime_save_hint
             }
-        }
-        DsButton(
-            stringResource(R.string.chat_runtime_recent, title),
-            onClick = { expanded = true },
-            kind = DsButtonKind.TEXT,
-            size = DsButtonSize.COMPACT,
-            contentColor = MaterialTheme.colorScheme.error,
-        )
-        if (expanded && visible) {
-            val report = buildString {
-                appendLine(title)
-                appendLine(hint)
-                appendLine(Instant.ofEpochMilli(failure.timestamp))
-                append("${label} / ${failure.stage} / ${failure.source} / ${failure.code}")
-                failure.sequence?.let { append(" / seq=$it") }
-                if (failure.stage == RuntimeFailureStage.SAVE && failure.code == "EXDEV") {
-                    append("\nlink: session.v4.jsonl.zstd.*.tmp → session.v4.jsonl.zstd")
+            val title = stringResource(summary, label) +
+                if (failure.code == "UNKNOWN") "" else " (${failure.code})"
+            val hint = stringResource(advice)
+            val details = stringResource(R.string.chat_runtime_details)
+            var expanded by remember(failure.id) { mutableStateOf(false) }
+            val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+            fun current(): Boolean {
+                val active = viewModel.currentConversation.value
+                return active?.id == id && registry.ownerOf(active) == owner && active.agent == conversation.agent &&
+                    journal.entries.value[session] == failure
+            }
+            LaunchedEffect(visible, lifecycle, failure.id) {
+                if (visible && lifecycle == Lifecycle.State.RESUMED && current() && journal.claim(session, failure)) {
+                    AppToastHelper.showNotice(
+                        message = title,
+                        type = ChatToastType.ERROR,
+                        subtitle = hint,
+                        longDuration = true,
+                        actionLabel = details,
+                        onAction = { if (current()) expanded = true },
+                        showDismiss = true,
+                        dedupeKey = "runtime:${label}:${failure.id}",
+                    )
                 }
             }
-            DsBottomSheet(onDismiss = { expanded = false }) {
-                Column(
-                    Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-                ) {
-                    Text(details, style = MaterialTheme.typography.titleMedium)
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                        ExecutionDiagnosticDetails(report)
+            DsButton(
+                stringResource(R.string.chat_runtime_recent, title),
+                onClick = { expanded = true },
+                kind = DsButtonKind.TEXT,
+                size = DsButtonSize.COMPACT,
+                contentColor = MaterialTheme.colorScheme.error,
+            )
+            if (expanded && visible) {
+                val report = buildString {
+                    appendLine(title)
+                    appendLine(hint)
+                    appendLine(Instant.ofEpochMilli(failure.timestamp))
+                    append("${label} / ${failure.stage} / ${failure.source} / ${failure.code}")
+                    failure.sequence?.let { append(" / seq=$it") }
+                    if (failure.stage == RuntimeFailureStage.SAVE && failure.code == "EXDEV") {
+                        append("\nlink: session.v4.jsonl.zstd.*.tmp → session.v4.jsonl.zstd")
                     }
-                    DsButton(stringResource(R.string.chat_runtime_clear), { journal.dismiss(session, failure) },
-                        modifier = Modifier.fillMaxWidth(), kind = DsButtonKind.SECONDARY)
+                }
+                DsBottomSheet(onDismiss = { expanded = false }) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                    ) {
+                        Text(details, style = MaterialTheme.typography.titleMedium)
+                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                            ExecutionDiagnosticDetails(report)
+                        }
+                        DsButton(stringResource(R.string.chat_runtime_clear), { journal.dismiss(session, failure) },
+                            modifier = Modifier.fillMaxWidth(), kind = DsButtonKind.SECONDARY)
+                    }
                 }
             }
         }
