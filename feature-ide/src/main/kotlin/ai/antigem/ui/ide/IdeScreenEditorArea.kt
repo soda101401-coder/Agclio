@@ -565,7 +565,7 @@ internal fun IdeRunnerTerminalOverlay(
     runnerHeightFraction: Float,
     onRunnerMaximizedChange: (Boolean) -> Unit,
     onRunnerHeightFractionChange: (Float) -> Unit,
-    onRetry: () -> Unit,
+    onRetry: (() -> Unit)?,
     onClose: () -> Unit
 ) {
     BoxWithConstraints(

@@ -1,6 +1,10 @@
 package ai.antigem.ui.ide
 
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.rosemoe.sora.event.SelectionChangeEvent
 
 import android.content.Context
 import android.graphics.Typeface
@@ -19,6 +23,15 @@ class CodeEditorView(
 ) : FrameLayout(context) {
 
     private var currentFile: String? = null
+    internal data class Position(val path: String, val line: Int, val column: Int)
+    internal var editorBookmark by mutableStateOf<Position?>(null)
+        private set
+
+    private fun updateBookmark() {
+        val file = currentFile ?: return
+        val cursor = editor.cursor
+        editorBookmark = Position(file, cursor.leftLine + 1, cursor.leftColumn + 1)
+    }
     private var searchKey: Pair<String, Boolean>? = null
     private var isSettingContentProgrammatically = false
     private var knownContent: String? = null
@@ -135,6 +148,10 @@ class CodeEditorView(
         editor.getComponent(EditorAutoCompletion::class.java).isEnabled = false
         editor.searcher.setCyclicJumping(true)
         editor.searcher.setEnsureOccurrenceVisible(true)
+
+        editor.subscribeEvent(SelectionChangeEvent::class.java) { _, _ ->
+            if (!isSettingContentProgrammatically) updateBookmark()
+        }
 
         editor.subscribeEvent(ContentChangeEvent::class.java) { _, _ ->
             if (isSettingContentProgrammatically) return@subscribeEvent
@@ -276,6 +293,7 @@ class CodeEditorView(
             } finally {
                 isSettingContentProgrammatically = false
             }
+            updateBookmark()
         } else {
             updateContentIfDifferent(content)
         }

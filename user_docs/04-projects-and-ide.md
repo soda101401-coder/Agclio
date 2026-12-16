@@ -206,3 +206,8 @@ To review changes, choose **Select lines**, tap one line or two endpoints within
 ### ❌ Symptom: Opening a file displays garbled text.
 - **What to check**: The file may be a compiled binary, archive, or media asset.
 - **How to fix**: When the **Non-Text File Warning** dialog appears, tap **Cancel** to avoid corrupting binary files.
+
+
+### Return to an editor location
+
+For registered projects in independent Linux, the IDE remembers the last open source file and cursor location per worktree. On return it restores the position if the project still belongs to the same local tool environment and you haven't explicitly opened another file. Closed files are not reopened by this feature. This remembers the location, not unsaved file contents or a command. A Run launched from the IDE in that worktree can show its existing terminal again while the app still has that exact run attempt. If the attempt or runtime is gone, nothing is started or replayed.

@@ -85,6 +85,7 @@ fun IdeScreen(
     var conflictDialogTab by remember { mutableStateOf<OpenTab?>(null) }
     var autoUpdateNotification by remember { mutableStateOf<String?>(null) }
     var currentEditorView by remember { mutableStateOf<CodeEditorView?>(null) }
+    val resumeOwner = EditorWorkspaceResume(activeProject, isVisible, activeTabPath, currentEditorView)
     var canUndo by remember { mutableStateOf(false) }
     var canRedo by remember { mutableStateOf(false) }
     var showFindBar by remember { mutableStateOf(false) }
@@ -99,12 +100,21 @@ fun IdeScreen(
     var selectedProfileName by remember { mutableStateOf<String?>(null) }
     var runConfigurations by remember { mutableStateOf<List<RunConfiguration>>(emptyList()) }
     // The IDE's run goes through RunManager (so the Run panel shows it too); closing the runner here still stops it
-    var ideRunId by remember { mutableStateOf<String?>(null) }
+    var currentRun by remember { mutableStateOf<IdeRunSelection.Visible?>(null) }
     val allRuns by ai.antigem.data.run.RunManager.runs.collectAsState()
-    val runnerSession: LocalPtySession? = allRuns.find { it.id == ideRunId }?.session
+    val projectPath = activeProject?.path
+    val shownConnection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+    val launchedHere = currentRun?.takeIf { it.projectPath == projectPath &&
+        it.workspaceKey == resumeOwner?.key && it.connection == shownConnection }?.run
+    val shownRun = launchedHere?.let { launch -> allRuns.firstOrNull { it.session === launch.session && it.id == launch.id } }
+        ?: resumeOwner?.let { IdeRunSelection.previous(it, allRuns) }
+    val runnerSession: LocalPtySession? = shownRun?.session
     fun closeIdeRun() {
-        ideRunId?.let { ai.antigem.data.run.RunManager.remove(it) }
-        ideRunId = null
+        shownRun?.let {
+            IdeRunSelection.forget(it)
+            ai.antigem.data.run.RunManager.remove(it.id)
+        }
+        currentRun = null
     }
     var runnerHeightFraction by remember { mutableFloatStateOf(0.5f) }
     var isRunnerMaximized by remember { mutableStateOf(true) }
@@ -144,9 +154,21 @@ fun IdeScreen(
         val resolvedCwd = RunConfigManager.resolveWorkingDir(profile.cwd, activeTabPath, projectPath)
 
         closeIdeRun()
-        ideRunId = ai.antigem.data.run.RunManager.start(
+        val run = ai.antigem.data.run.RunManager.start(
             context, profile.name, RunConfigManager.commandWithOptions(resolvedCmd, profile.args, profile.env), resolvedCwd.orEmpty(), origin = "ide"
-        ).id
+        )
+        currentRun = IdeRunSelection.Visible(activeProject?.path, resumeOwner?.key, shownConnection, run)
+        val project = activeProject?.path
+        val owner = resumeOwner
+        if (owner != null && project != null) coroutineScope.launch {
+            val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ai.antigem.data.local.LocalEditorWorkspace.capture(context, project) == owner &&
+                    owner.ownsDirectory(context, run.folder)
+            }
+            if (verified && ai.antigem.data.run.RunManager.find(run.id)?.session === run.session) {
+                IdeRunSelection.remember(owner, run)
+            }
+        }
     }
 
     val findFocusRequester = remember { FocusRequester() }
@@ -454,6 +476,7 @@ fun IdeScreen(
 
                 // In-IDE Full Working Isolated Terminal Overlay (Bottom Sheet / Maximize)
                 runnerSession?.let { session ->
+                    val retryProfile = lastExecutedProfile?.takeIf { launchedHere?.session === session }
                     IdeRunnerTerminalOverlay(
                         session = session,
                         isVisible = isVisible,
@@ -461,10 +484,7 @@ fun IdeScreen(
                         runnerHeightFraction = runnerHeightFraction,
                         onRunnerMaximizedChange = { isRunnerMaximized = it },
                         onRunnerHeightFractionChange = { runnerHeightFraction = it },
-                        onRetry = {
-                            closeIdeRun()
-                            lastExecutedProfile?.let { executeRun(it) }
-                        },
+                        onRetry = retryProfile?.let { profile -> { executeRun(profile) } },
                         onClose = { closeIdeRun() }
                     )
                 }

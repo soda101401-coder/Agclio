@@ -340,7 +340,11 @@ object IdeDaemonManager {
         }
     }
 
+    private val _closedEditorTabs = MutableSharedFlow<String>(extraBufferCapacity = 24)
+    val closedEditorTabs = _closedEditorTabs.asSharedFlow()
+
     fun closeTab(path: String) {
+        if (_openTabs.value.any { it.path == path && !it.isDiff && !it.isExternal }) _closedEditorTabs.tryEmit(path)
         val updated = _openTabs.value.filterNot { it.path == path }
         _openTabs.value = updated
         if (_activeTabPath.value == path) {
