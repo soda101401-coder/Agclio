@@ -161,6 +161,11 @@ class AcpClient private constructor(
         }, timeoutMillis = null, onDispatched = onDispatched)
 
     /** AGY 1.5+ documents another prompt as its native in-flight steering operation. */
+    val supportsAgyEmbeddedBlobs: Boolean
+        get() = supportsNativeAgyEmbeddedBlobs(
+            ((initialization["agentInfo"] as? JsonObject)?.get("version") as? JsonPrimitive)?.contentOrNull
+        )
+
     val supportsAgyPromptSteering: Boolean
         get() = supportsNativeAgyPromptSteering(
             ((initialization["agentInfo"] as? JsonObject)?.get("version") as? JsonPrimitive)?.contentOrNull
@@ -271,4 +276,12 @@ internal fun supportsNativeAgyPromptSteering(version: String?): Boolean {
     val major = match.groupValues[1].toIntOrNull() ?: return false
     val minor = match.groupValues[2].toIntOrNull() ?: return false
     return major > 1 || (major == 1 && minor >= 5)
+}
+
+/** Antigravity CLI 1.5.27 adds PDF/video; embeddedContext alone also covers text. */
+internal fun supportsNativeAgyEmbeddedBlobs(version: String?): Boolean {
+    val match = Regex("""^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)""")
+        .find(version?.trim().orEmpty()) ?: return false
+    val (major, minor, patch) = (1..3).map { match.groupValues[it].toIntOrNull() ?: return false }
+    return major > 1 || (major == 1 && (minor > 5 || (minor == 5 && patch >= 27)))
 }

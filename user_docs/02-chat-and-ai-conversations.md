@@ -74,6 +74,7 @@ The bottom input bar is packed with productivity controls:
 Tap the paperclip icon (**Add attachments**) to open the bottom sheet titled **Add to Chat**:
 - **Photo / Image**: *"Attach an image for multimodal vision & analysis"* — opens device image picker for screenshots, photos, and UI diagrams.
 - **Document / File**: *"Attach a PDF, text, or binary file from your device"* — opens device file picker for documents, code files, logs, and PDFs.
+- **Antigravity ACP**: On this phone, supported Antigravity CLI versions (1.5.27 or newer) can send selected PDFs and videos as part of your prompt when the session announces support. Large files still use the existing attachment reference when one is available.
 - **Attachment Preview Strip**: Selected attachments appear as cards above the input bar:
   - Tap any card (**Open [name]**) to preview its contents.
   - Tap the cross button (**Remove**) on a card to detach it before sending.

@@ -151,7 +151,9 @@ internal fun AcpChatBackend.forkImpl(id: String, onCreated: (String) -> Unit) {
             }
         }
         verify()
-        val mcpServers = effectiveMcpServers(record.provider, record.conversation.agent, client, runtime.id)
+        val mcpServers = effectiveMcpServers(
+            record.provider, record.conversation.agent, client, runtime.id, readOnly = record.conversation.readOnly,
+        )
         verify()
         val result = client.forkSession(nativeId, cwd, mcpServers)
         val forkId = result.str("sessionId")?.takeIf { it.isNotBlank() && it != nativeId }
@@ -669,9 +671,9 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
         if (newNativeSession || conversation.sessionId.isBlank()) executor.pendingSessionUpdates = emptyList()
         executor.replay.clear()
         executor.replayedPlanRemovals.clear()
-        // AGY owns its tools, MCP configuration and permissions. Do not send
-        // third-party filter metadata or inject client tools, even on restore.
-        val mcpServers = effectiveMcpServers(record.provider, record.conversation.agent, client, runtime.id)
+        val mcpServers = effectiveMcpServers(
+            record.provider, record.conversation.agent, client, runtime.id, readOnly = conversation.readOnly,
+        )
         // RESUME does not replay history. Keep its early events for the live reducer.
         // LOAD replays until its successful response, which is observed on the
         // transport reader before any following notification.

@@ -355,8 +355,9 @@ internal suspend fun AcpChatBackend.effectiveMcpServers(
     client: AcpClient,
     runtimeId: String,
     teamMcpEndpoint: ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint? = null,
+    readOnly: Boolean = false,
 ): JsonArray {
-    if (provider.id == "agy") return JsonArray(emptyList())
+    if (provider.id == "agy") return agyHttpMcpServers(provider, agent, client, runtimeId, readOnly, teamMcpEndpoint)
     val withShared = if (AuthPreferences.isRemoteEndpoint()) provider.mcpServers
     else ai.antigem.data.agent.extensions.SharedMcpManager.loadGenericAcpServers(
         context = app,

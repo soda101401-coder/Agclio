@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -720,4 +721,12 @@ class AcpConnectionTest {
     }
 
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()
+    @Test
+    fun nativeAgyPdfAndVideoRequireVersion1_5_27OrNewer() {
+        assertFalse(supportsNativeAgyEmbeddedBlobs(null))
+        assertFalse(supportsNativeAgyEmbeddedBlobs("agy_acp_server_1.5.26"))
+        assertTrue(supportsNativeAgyEmbeddedBlobs("agy_acp_server_1.5.27"))
+        assertTrue(supportsNativeAgyEmbeddedBlobs("v1.5.31"))
+    }
+
 }

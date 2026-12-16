@@ -155,10 +155,14 @@ internal fun AcpChatBackend.sendImpl(
     val current = state(id).transcript
     val wireText = if (compactClient == null && current.provider.id == "agy") agyWirePrompt(id, text) else text
     val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
-    val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(runtime, it, client.capabilities) } }
+    val allowEmbeddedBlobs = allowsAgyEmbeddedBlobs(id, client)
+    val prepared = withContext(Dispatchers.IO) {
+        attachments.map { prepareAttachment(runtime, it, client.capabilities, allowEmbeddedBlobs) }
+    }
     val embedded = if (client.capabilities.obj("promptCapabilities")?.get("embeddedContext") == JsonPrimitive(true)) {
         withContext(Dispatchers.IO) {
             var remaining = 1024 * 1024
+            var remainingBlob = MAX_EMBEDDED_BLOB_BYTES
             // Reserve the existing inline budget for pathless inputs first; referenced files
             // can still be read by the CLI if the remaining embedded budget is exhausted.
             val blocks = MutableList<JsonObject?>(prepared.size) { null }
@@ -167,6 +171,11 @@ internal fun AcpChatBackend.sendImpl(
                 if (block != null) {
                     remaining -= block.second
                     blocks[index] = block.first
+                } else if (allowEmbeddedBlobs) {
+                    nativeBlobResource(runtime, prepared[index], remainingBlob)?.let { (resource, size) ->
+                        blocks[index] = resource
+                        remainingBlob -= size
+                    }
                 }
             }
             blocks
@@ -272,6 +281,9 @@ internal fun AcpChatBackend.sendImpl(
         }
     }
     require(blocks.isNotEmpty()) { "请输入消息或选择受支持的附件" }
+    check(embedded.none { it?.obj("resource")?.get("blob") != null } || allowsAgyEmbeddedBlobs(id, client)) {
+        app.getString(R.string.chat_send_changed)
+    }
     checkAccount(id)
     executionUnavailable(id)?.let { error(it) }
     val user = optimisticUser.copy(
@@ -531,13 +543,15 @@ internal fun AcpChatBackend.steerImpl(id: String, text: String, onNotSent: (Stri
 
 /** Use the live negotiated catalogue, not a remembered model/provider assumption. */
 internal fun AcpChatBackend.supportsDirectAttachmentImpl(id: String?, mime: String): Boolean {
-    val prompt = id?.let { executors[it]?.client }?.takeIf { it.isOpen }
-        ?.capabilities?.obj("promptCapabilities") ?: return false
+    val conversationId = id ?: return false
+    val client = executors[conversationId]?.client?.takeIf { it.isOpen } ?: return false
+    val prompt = client.capabilities.obj("promptCapabilities") ?: return false
     return when {
         mime.startsWith("image/") -> prompt["image"] == JsonPrimitive(true)
         mime.startsWith("audio/") -> prompt["audio"] == JsonPrimitive(true)
         ai.antigem.data.files.AttachedFiles.isInlineTextMime(mime) ->
             prompt["embeddedContext"] == JsonPrimitive(true)
+        isEmbeddedBlobMime(mime) -> allowsAgyEmbeddedBlobs(conversationId, client)
         else -> false
     }
 }
@@ -594,13 +608,19 @@ internal fun AcpChatBackend.readableAttachment(runtime: RuntimeEnvironment, path
             File(path).takeIf { it.isFile && it.canRead() } else null
 
 /** Native prompt content first; existing shared paths remain the compatibility input. */
-internal fun AcpChatBackend.prepareAttachment(runtime: RuntimeEnvironment, attachment: ChatAttachment, capabilities: JsonObject): ChatAttachment {
+internal fun AcpChatBackend.prepareAttachment(
+    runtime: RuntimeEnvironment,
+    attachment: ChatAttachment,
+    capabilities: JsonObject,
+    allowEmbeddedBlobs: Boolean,
+): ChatAttachment {
     val prompt = capabilities.obj("promptCapabilities")
     val inline = ((attachment.isImage || attachment.mimeType?.startsWith("image/") == true) && prompt?.get("image") == JsonPrimitive(true)) ||
         ((attachment.isAudio || attachment.mimeType?.startsWith("audio/") == true) && prompt?.get("audio") == JsonPrimitive(true))
     if (inline && !attachment.base64.isNullOrBlank()) return attachment
     if (prompt?.get("embeddedContext") == JsonPrimitive(true) &&
-        ai.antigem.data.files.AttachedFiles.decodeInlineText(attachment) != null) return attachment
+        (ai.antigem.data.files.AttachedFiles.decodeInlineText(attachment) != null ||
+            (allowEmbeddedBlobs && isEmbeddedBlobMime(attachment.mimeType) && !attachment.base64.isNullOrBlank()))) return attachment
     require(attachment.path.isNotBlank()) { "无法读取附件：${attachment.name}" }
     val file = if (inline) readableAttachment(runtime, attachment.path) else null
     val encoded = if (file != null && file.length() <= 10 * 1024 * 1024)
