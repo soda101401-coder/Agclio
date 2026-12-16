@@ -671,7 +671,7 @@ fun DsExpandableContent(
     val reduced = AgclioDesign.reducedMotion
     AnimatedVisibility(
         visible = expanded,
-        modifier = modifier,
+        modifier = modifier.dsCollapsibleGap(),
         enter = AppMotion.Transitions.expand(reduced),
         exit = AppMotion.Transitions.collapse(reduced)
     ) {

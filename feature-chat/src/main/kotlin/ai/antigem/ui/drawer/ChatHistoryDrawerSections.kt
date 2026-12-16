@@ -110,6 +110,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
 internal fun ChatHistoryDrawerTopBar(
@@ -310,9 +311,9 @@ internal fun ChatHistoryDrawerStickyHeader(
             1f to Color.Transparent
         )
     }
-    Column(
+    DsSpacedColumn(
         Modifier.fillMaxWidth().background(stickyScrim).padding(top = 2.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalSpacing = 2.dp
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import java.io.File
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
 internal fun GitConfigDialog(
@@ -246,12 +247,12 @@ internal fun GitExecutionOutputDialog(
         onDismiss = { if (!running) onDismissError() },
         skipPartiallyExpanded = true
     ) {
-        Column(
+        DsSpacedColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalSpacing = 12.dp
         ) {
             DsMorphingContent(
                 targetState = running,

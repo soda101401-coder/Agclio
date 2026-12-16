@@ -59,6 +59,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
 internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId: String,
@@ -502,7 +503,7 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                         key(tool.id) {
                             var expanded by remember(child.sessionId, targetHistory, message.id, tool.id) { mutableStateOf(false) }
                             DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                DsSpacedColumn(Modifier.padding(12.dp), verticalSpacing = 4.dp) {
                                     val summary = stringResource(R.string.agclio_agy_native_history_native_report, tool.status, tool.id)
                                     if (tool.command.isBlank() && tool.output.isBlank()) {
                                         Text(tool.name, style = AgclioDesign.typography.rowTitle)

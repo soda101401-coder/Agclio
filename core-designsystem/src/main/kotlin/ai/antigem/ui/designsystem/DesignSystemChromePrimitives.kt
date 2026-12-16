@@ -689,9 +689,9 @@ fun DsFloatingPopover(
                 alignment = Alignment.TopStart
             )
         } else Modifier
-        Column(
+        DsSpacedColumn(
             modifier = sizeModifier.padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalSpacing = 2.dp,
             content = content
         )
     }

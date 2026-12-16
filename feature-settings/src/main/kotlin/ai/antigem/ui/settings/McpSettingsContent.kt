@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.animateContentSize
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 private data class McpPreset(
     val name: String,
@@ -273,9 +274,9 @@ internal fun McpSubScreen(
                         }
                     }
 
-                    Column(
+                    DsSpacedColumn(
                         Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                        verticalSpacing = AgclioDesign.spacing.xs
                     ) {
                         HubMcpOAuthPanel(server, onRefreshAll)
                         if (cmdText.isNotBlank()) {

@@ -48,6 +48,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 private class FolderListingRequest(val path: String?, val external: Boolean)
 
@@ -380,7 +381,7 @@ fun WorkspaceFolderBrowserDialog(
             },
             onDismiss = { showNewFolderDialog = false }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
                 DsTextField(
                     value = newFolderName,
                     onValueChange = { newFolderName = it },

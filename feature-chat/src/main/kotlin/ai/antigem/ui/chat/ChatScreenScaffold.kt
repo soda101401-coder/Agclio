@@ -382,6 +382,7 @@ internal fun ChatScreenScaffold(
                                     onDockedQuestionChanged = onDockedQuestionChanged,
                                     onTurnStatusChanged = onTurnStatusChanged,
                                     workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
+                                    onExpandComposer = scrollState.onResumeFollowTail,
                                     petEnabled = petEnabled,
                                     petVisible = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen,
                                     workspacePicker = { close ->

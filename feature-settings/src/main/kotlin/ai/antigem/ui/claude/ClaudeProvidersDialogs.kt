@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -379,9 +380,9 @@ internal fun ModelsMappingDialog(
                 direction = { from, to -> paginationOrder.indexOf(to).compareTo(paginationOrder.indexOf(from)) },
                 label = "claude_models_pagination"
             ) { pagination ->
-                Column(
+                DsSpacedColumn(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalSpacing = 8.dp
                 ) {
                     Text(
                         when (pagination) {

@@ -52,8 +52,8 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
         }
         LaunchedEffect(Unit) { operation { reload() } }
         DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DsSpacedColumn(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp), verticalSpacing = 12.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.agy_native_terminals_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), enabled = !busy,

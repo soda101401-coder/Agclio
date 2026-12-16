@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
 internal fun ScriptExecutionDialog(
@@ -163,12 +164,12 @@ private fun ExecutionStatusDialog(
                 modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                Column(
+                DsSpacedColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                    verticalSpacing = AgclioDesign.spacing.md
                 ) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center)

@@ -70,6 +70,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 data class ProjectBackupManifestItem(
     val name: String,
@@ -554,11 +555,11 @@ internal fun ProjectsBackupRestorePage(
                     // ==========================================
                     // TAB 1: RESTORE PROJECTS
                     // ==========================================
-                    Column(
+                    DsSpacedColumn(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalSpacing = 12.dp
                     ) {
                         // File Picker Input
                         DsTextField(

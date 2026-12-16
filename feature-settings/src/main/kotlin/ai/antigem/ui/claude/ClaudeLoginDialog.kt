@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.data.agent.claude.ClaudeAccountManager
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 /**
  * Claude sign-in: the bridge starts the CLI's OAuth flow. The browser link redirects to the CLI's local callback
@@ -107,9 +108,9 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
             direction = { from, to -> to.compareTo(from) },
             label = "claude_login_step"
         ) { step ->
-            Column(
+            DsSpacedColumn(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalSpacing = 10.dp
             ) {
                 when (step) {
                     0 -> {

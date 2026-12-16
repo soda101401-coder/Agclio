@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
 internal fun DshPluginsPageContent(backend: DshChatBackend) {
@@ -490,7 +491,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 }
 
                 if (builtinReadOnly.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                    DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
                         DsGroupedCard {
                             DsDisclosureHeader(
                                 title = resources.getString(R.string.agclio_dsh_plugins_builtin_count, builtinReadOnly.size),

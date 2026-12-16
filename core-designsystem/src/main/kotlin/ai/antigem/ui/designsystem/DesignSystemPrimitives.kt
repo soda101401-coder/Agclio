@@ -134,9 +134,9 @@ fun DsCard(
         tonalElevation = AgclioDesign.elevation.flat,
         shadowElevation = dsStaticCardShadow(isDark, containerColor, flat)
     ) {
-        Column(
+        DsSpacedColumn(
             modifier = Modifier.padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            verticalSpacing = AgclioDesign.spacing.sm,
             content = content
         )
     }

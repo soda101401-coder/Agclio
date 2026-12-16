@@ -76,6 +76,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import ai.antigem.ui.designsystem.dsCollapsibleGap
 
 /**
  * 扩展页顶栏右上角 40dp 玻璃胶囊「+」按钮：点击后旋转 45° 并切换高对比态，触发展开顶部外部添加大卡片。
@@ -164,7 +165,7 @@ internal fun ExternalExtensionAddCard(
         animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
     )
     val exitSpec = shrinkVertically(
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         shrinkTowards = Alignment.Top
     ) + fadeOut(tween(160)) + scaleOut(
         targetScale = 0.96f,
@@ -174,6 +175,7 @@ internal fun ExternalExtensionAddCard(
 
     AnimatedVisibility(
         visible = visible,
+        modifier = Modifier.dsCollapsibleGap(),
         enter = enterSpec,
         exit = exitSpec,
         label = "external_extension_add_card"

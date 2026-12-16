@@ -83,6 +83,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import ai.antigem.ui.designsystem.DsSpacedColumn
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 
 /** A question an agent is waiting on (Claude's AskUserQuestion, Antigravity's ask-choice step). */
 class PendingQuestion(val agent: AgentKind, val toolCall: ToolCall, val messageId: String)
@@ -426,9 +429,9 @@ internal fun QuestionnaireRequestPanel(
                 }
                 val useTwoColChips = optionEntries.size in 2..6 &&
                     optionEntries.all { (meta, _) -> meta.second.isNullOrBlank() && meta.first.trim().length <= 18 }
-                Column(
+                DsSpacedColumn(
                     modifier = if (q.isMultiSelect) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                    verticalSpacing = AgclioDesign.spacing.sm
                 ) {
                     if (useTwoColChips) {
                         optionEntries.chunked(2).forEach { pair ->
@@ -578,8 +581,7 @@ fun QuestionOptionCard(
             .then(selectionModifier)
             .heightIn(min = 44.dp)
             .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
             modifier = Modifier.weight(1f),
@@ -604,14 +606,18 @@ fun QuestionOptionCard(
         }
         AnimatedVisibility(
             visible = selected,
-            enter = AppMotion.Transitions.selectionEnter(reduced),
-            exit = AppMotion.Transitions.selectionExit(reduced)
+            enter = AppMotion.Transitions.selectionEnter(reduced) +
+                expandHorizontally(AppMotion.Springs.disclosureSize(reduced), expandFrom = Alignment.End),
+            exit = AppMotion.Transitions.selectionExit(reduced) +
+                shrinkHorizontally(AppMotion.Springs.disclosureSize(reduced), shrinkTowards = Alignment.End)
         ) {
             Icon(
                 imageVector = DsRoundedIcons.Check,
                 contentDescription = null,
                 tint = titleColor,
-                modifier = Modifier.size(AgclioDesign.iconSizes.sm)
+                modifier = Modifier
+                    .padding(start = AgclioDesign.spacing.sm)
+                    .size(AgclioDesign.iconSizes.sm)
             )
         }
     }

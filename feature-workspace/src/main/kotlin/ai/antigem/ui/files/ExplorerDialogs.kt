@@ -66,6 +66,7 @@ import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.dsTextFieldColors
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 // ---------------- places ----------------
 
@@ -669,7 +670,7 @@ internal fun ViewOptionsContent(
     rememberedCount: Int,
     showTitle: Boolean = true
 ) {
-    Column(Modifier.widthIn(min = 220.dp), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+    DsSpacedColumn(Modifier.widthIn(min = 220.dp), verticalSpacing = AgclioDesign.spacing.xs) {
         if (showTitle) {
             Text(stringResource(R.string.explorer_dialogs_sort_view),
                 style = AgclioDesign.typography.rowTitle,

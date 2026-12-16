@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 /**
  * Interactive inspector for DeepSeek Harness (`ui-trajectory`):
@@ -372,12 +373,12 @@ private fun TrajectoryRecordRow(
         else -> stringResource(R.string.agclio_dsh_trajectory_event) to DsStatusTone.NEUTRAL
     }
 
-    Column(
+    DsSpacedColumn(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalSpacing = 6.dp
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

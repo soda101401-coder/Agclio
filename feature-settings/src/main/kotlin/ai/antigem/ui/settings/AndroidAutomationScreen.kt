@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 /**
  * Android Automation has no on/off switch: it is "on" once the user grants the Accessibility service here,
@@ -201,9 +202,9 @@ fun AndroidAutomationScreen(
                     )
                 }
                 DsHairlineDivider()
-                Column(
+                DsSpacedColumn(
                     Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                    verticalSpacing = AgclioDesign.spacing.sm
                 ) {
                 Hint(shizuku.label)
                 shizukuError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }

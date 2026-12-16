@@ -7,8 +7,10 @@ import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.animatedProgress
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
+import ai.antigem.ui.designsystem.rememberDsScrollDockCollapseState
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import androidx.activity.compose.BackHandler
@@ -29,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -252,6 +255,13 @@ private fun FileExplorerBody(
     val topOverlayHeight = with(density) { topOverlayHeightPx.toDp() }
     val bottomOverlayHeight = with(density) { bottomOverlayHeightPx.toDp() }
 
+    val dockLockedExpanded = !state.showFloatingBottomDock || state.selecting || state.searching
+    val dockCollapse = rememberDsScrollDockCollapseState(lockedExpanded = dockLockedExpanded)
+    val dockCollapseProgress by dockCollapse.animatedProgress(lockedExpanded = dockLockedExpanded)
+    LaunchedEffect(state.path, state.side, state.dockPage) {
+        dockCollapse.expand()
+    }
+
     val materialVisible = LocalMaterialPageActive.current ?: isVisible
     DsMaterialHost(enabled = materialVisible) {
         Box(
@@ -262,6 +272,7 @@ private fun FileExplorerBody(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .nestedScroll(dockCollapse.connection)
                     .dsMaterialSource(materialVisible)
             ) {
                 ai.antigem.ui.designsystem.DsClearMaterialBackdrop {
@@ -354,7 +365,9 @@ private fun FileExplorerBody(
                     FileExplorerBottomBar(
                         state = state,
                         folderName = folderName,
-                        confirmLabel = confirmLabel
+                        confirmLabel = confirmLabel,
+                        dockCollapseProgress = { dockCollapseProgress },
+                        onExpandDock = { dockCollapse.expand() }
                     )
                 }
             }

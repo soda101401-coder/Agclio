@@ -177,7 +177,7 @@ internal fun AgyNativeConfigScreen(
                     )
                 }
                 DsGroupedCard {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DsSpacedColumn(Modifier.padding(12.dp), verticalSpacing = 8.dp) {
                         Text("${state.runtimeId} · ${state.path}", style = MaterialTheme.typography.bodySmall)
                         Text(if (state.exists) stringResource(R.string.agclio_agy_native_loaded) else stringResource(R.string.agclio_agy_native_create_on_save),
                             style = MaterialTheme.typography.bodySmall)

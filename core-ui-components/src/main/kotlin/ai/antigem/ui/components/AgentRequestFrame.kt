@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 /**
  * Shared request surface for approval and questions, placed above the composer by its existing
@@ -62,11 +63,11 @@ fun AgentRequestFrame(
         .takeIf { it.isNotBlank() }
 
     DsGroupedCard(modifier = modifier) {
-        Column(
+        DsSpacedColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            verticalSpacing = AgclioDesign.spacing.md
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),

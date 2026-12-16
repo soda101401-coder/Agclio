@@ -73,4 +73,7 @@
     <string name="live_agent_many">%1$s 等 %2$d 个</string>
     <string name="agy_reply_fork_from_here">从这条分叉</string>
     <string name="agy_reply_fork_unavailable">这条 Antigravity 回复已没有可确认的分叉位置。</string>
+    <string name="composer_scroll_pill_running">正在运行…</string>
+    <string name="composer_scroll_pill_reply">继续输入</string>
+    <string name="drawer_running_session_view">查看</string>
 </resources>

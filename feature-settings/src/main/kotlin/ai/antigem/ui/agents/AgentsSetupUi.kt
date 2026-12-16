@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 private data class AgentOption(val agent: AgentKind, val title: String, @androidx.annotation.StringRes val description: Int)
 
@@ -292,12 +293,12 @@ fun AgentsSettingsPage(
         Triple(AgentKind.DSH, SettingsSection.DSH, "DeepSeek Harness"),
     )
 
-    Column(
+    DsSpacedColumn(
         modifier.fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(top = LocalPageHeaderHeight.current)
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+        verticalSpacing = SettingsDesign.GroupSpacing
     ) {
         ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.settings_group_agents))
         DsSettingsGroup(count = builtInRows.size + 1, containerColor = cardBg) { index ->

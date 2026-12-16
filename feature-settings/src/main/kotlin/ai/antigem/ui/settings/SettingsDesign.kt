@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 object SettingsDesign {
     val PageGutter: Dp @Composable get() = AgclioDesign.spacing.lg
@@ -164,7 +165,7 @@ internal fun SettingsPageBody(
 ) {
     val headerHeight = LocalPageHeaderHeight.current
     val layoutDirection = LocalLayoutDirection.current
-    Column(
+    DsSpacedColumn(
         modifier = modifier
             .fillMaxSize()
             .bouncyVerticalScroll(scrollState)
@@ -175,7 +176,7 @@ internal fun SettingsPageBody(
                 end = contentPadding.calculateEndPadding(layoutDirection),
                 bottom = contentPadding.calculateBottomPadding()
             ),
-        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+        verticalSpacing = verticalSpacing,
         content = content
     )
 }
@@ -245,12 +246,12 @@ fun SettingsSubPage(
                 }
             }
         ) {
-            Column(
+            DsSpacedColumn(
                 Modifier.fillMaxWidth()
                     .then(if (scrollContent) Modifier.bouncyVerticalScroll(scrollState) else Modifier.fillMaxSize())
                     .padding(top = LocalPageHeaderHeight.current)
                     .padding(SettingsDesign.PageGutter),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                verticalSpacing = AgclioDesign.spacing.md
             ) {
                 CompositionLocalProvider(LocalPageHeaderHeight provides 0.dp) {
                     content()

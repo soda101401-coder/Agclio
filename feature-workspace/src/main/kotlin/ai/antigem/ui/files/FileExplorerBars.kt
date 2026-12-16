@@ -517,7 +517,9 @@ internal fun FileExplorerTopBar(
 internal fun FileExplorerBottomBar(
     state: FileExplorerState,
     folderName: String,
-    confirmLabel: String
+    confirmLabel: String,
+    dockCollapseProgress: () -> Float = { 0f },
+    onExpandDock: () -> Unit = {}
 ) {
     val context = state.context
     val reducedMotion = AgclioDesign.reducedMotion
@@ -545,14 +547,22 @@ internal fun FileExplorerBottomBar(
                 animationSpec = tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.Standard)
             )
     }
-    Column(Modifier.fillMaxWidth()) {
+    val collapseFraction = if (state.showFloatingBottomDock) dockCollapseProgress().coerceIn(0f, 1f) else 0f
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         DsExpandableContent(expanded = state.busy != null) {
             Box(
                 modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
                     .fillMaxWidth()
+                    .dsDockCollapseUpperStatus(progress = { collapseFraction }, sinkDistanceDp = 62.dp),
+                contentAlignment = Alignment.Center
+            ) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .fillMaxWidth(1f - 0.24f * collapseFraction)
                     .clip(RoundedCornerShape(AgclioDesign.radii.md))
                     .background(MaterialTheme.colorScheme.inverseSurface)
+                    .clickable(enabled = collapseFraction > 0.2f) { onExpandDock() }
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     DsActivityIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
@@ -573,6 +583,7 @@ internal fun FileExplorerBottomBar(
                     }
                 }
             }
+            }
         }
         Box(
             modifier = Modifier.fillMaxWidth(),
@@ -583,7 +594,13 @@ internal fun FileExplorerBottomBar(
             enter = swapEnter,
             exit = swapExit,
         ) {
-            FileExplorerFloatingBottomDock(state = state)
+            FileExplorerFloatingBottomDock(
+                state = state,
+                modifier = Modifier.dsDockCollapseLowerLayer(
+                    progress = dockCollapseProgress,
+                    slideDistanceDp = 72.dp
+                )
+            )
         }
         DsOverlayVisibility(
             visible = state.selecting && state.onPickFiles == null,
@@ -667,20 +684,29 @@ internal fun FileExplorerBottomBar(
                 // files from the other tab can be pasted here only where that tab exists (and not into a picker)
                 val clipSide = lastClipSide
                 val pasteable = clipSide == state.side || state.phoneTab
-                ClipboardBar(
-                    count = lastClipCount,
-                    firstName = lastClipFirstName,
-                    move = lastClipMove,
-                    enabled = state.busy == null && state.loaded && pasteable,
-                    fromLabel = if (clipSide == state.side) null else if (clipSide == ExplorerSide.PHONE) stringResource(R.string.workspace_file_from_phone) else stringResource(R.string.workspace_file_from_bridge, bridgeTabName(context)),
-                    onPaste = {
-                        if (!ExplorerClipboard.isCurrent()) {
-                            ExplorerClipboard.clear()
-                            state.snack("剪贴板所属连接或 HOME 已切换，请重新选择文件。")
-                        } else state.transfer(ExplorerClipboard.entries.toList(), state.path, ExplorerClipboard.move, null, from = clipSide, to = state.side)
-                    },
-                    onCancel = { ExplorerClipboard.clear() }
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .dsDockCollapseUpperStatus(progress = { collapseFraction }, sinkDistanceDp = 64.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ClipboardBar(
+                        count = lastClipCount,
+                        firstName = lastClipFirstName,
+                        move = lastClipMove,
+                        enabled = state.busy == null && state.loaded && pasteable,
+                        fromLabel = if (clipSide == state.side) null else if (clipSide == ExplorerSide.PHONE) stringResource(R.string.workspace_file_from_phone) else stringResource(R.string.workspace_file_from_bridge, bridgeTabName(context)),
+                        collapseProgress = collapseFraction,
+                        onExpandDock = onExpandDock,
+                        onPaste = {
+                            if (!ExplorerClipboard.isCurrent()) {
+                                ExplorerClipboard.clear()
+                                state.snack("剪贴板所属连接或 HOME 已切换，请重新选择文件。")
+                            } else state.transfer(ExplorerClipboard.entries.toList(), state.path, ExplorerClipboard.move, null, from = clipSide, to = state.side)
+                        },
+                        onCancel = { ExplorerClipboard.clear() }
+                    )
+                }
             }
         }
         val onSave = state.onSave
@@ -872,9 +898,20 @@ internal fun SearchBar(
 }
 
 @Composable
-internal fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled: Boolean, fromLabel: String? = null, onPaste: () -> Unit, onCancel: () -> Unit) {
+internal fun ClipboardBar(
+    count: Int,
+    firstName: String,
+    move: Boolean,
+    enabled: Boolean,
+    fromLabel: String? = null,
+    collapseProgress: Float = 0f,
+    onExpandDock: () -> Unit = {},
+    onPaste: () -> Unit,
+    onCancel: () -> Unit
+) {
     val isDark = ai.antigem.theme.isAppInDarkTheme()
-    val barShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
+    val p = collapseProgress.coerceIn(0f, 1f)
+    val barShape = RoundedCornerShape(AgclioDesign.radii.cardGroup + 6.dp * p)
     val barBase = dsGroupedCardColor()
     val barGlass = dsMaterialHasBackdrop()
     val barBackdropMod = if (barGlass) {
@@ -889,11 +926,20 @@ internal fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled:
         shadowElevation = AgclioDesign.elevation.flat,
         modifier = Modifier
             .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 6.dp)
-            .fillMaxWidth()
+            .fillMaxWidth(1f - 0.28f * p)
             .dsFloatingControlElevation(shape = barShape, isDark = isDark)
             .then(barBackdropMod)
+            .clickable(enabled = p > 0.25f) { onExpandDock() }
     ) {
-        Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(
+                start = 14.dp,
+                end = 10.dp,
+                top = (10f - 2f * p).dp,
+                bottom = (10f - 2f * p).dp
+            ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Icon(if (move) DsRoundedIcons.Cut else DsRoundedIcons.Copy, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -901,18 +947,25 @@ internal fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled:
                     "${if (move) "移动" else "复制"} ${if (count == 1) "「$firstName」" else "$count 项"}",
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis
                 )
-                Text(
-                    if (fromLabel != null) stringResource(R.string.file_explorer_open_the_destination_then_paste, (fromLabel.replaceFirstChar { it.uppercase() }).toString()) else stringResource(R.string.file_explorer_open_the_destination_then_paste_2),
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
+                if (p < 0.7f) {
+                    Text(
+                        if (fromLabel != null) stringResource(R.string.file_explorer_open_the_destination_then_paste, (fromLabel.replaceFirstChar { it.uppercase() }).toString()) else stringResource(R.string.file_explorer_open_the_destination_then_paste_2),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = (1f - p * 1.6f).coerceIn(0f, 1f)),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            DsButton(
-                text = stringResource(R.string.accounts_ui_cancel),
-                onClick = onCancel,
-                kind = DsButtonKind.TEXT,
-                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
-            )
-            Spacer(Modifier.width(AgclioDesign.spacing.xs))
+            if (p < 0.65f) {
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_cancel),
+                    onClick = onCancel,
+                    kind = DsButtonKind.TEXT,
+                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
+                )
+                Spacer(Modifier.width(AgclioDesign.spacing.xs))
+            }
             DsButton(
                 text = stringResource(R.string.paste_text),
                 leadingIcon = DsRoundedIcons.Paste,

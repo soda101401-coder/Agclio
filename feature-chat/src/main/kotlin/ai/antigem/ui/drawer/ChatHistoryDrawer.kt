@@ -21,7 +21,15 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
+import ai.antigem.ui.designsystem.animatedProgress
+import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
+import ai.antigem.ui.designsystem.dsDockCollapseUpperStatus
+import ai.antigem.ui.designsystem.dsFloatingControlBorder
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsMaterialCardColor
+import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
+import ai.antigem.ui.designsystem.rememberDsScrollDockCollapseState
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsObjectItemMotion
@@ -91,7 +99,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -497,7 +507,27 @@ fun ChatHistoryDrawer(
                         filtered.isEmpty() -> "empty"
                         else -> "content"
                     }
-                    val drawerSourceModifier = Modifier.fillMaxSize().dsMaterialSource(isOpen)
+                    val drawerDockLocked = searchActive || !isOpen || workspaceHistory != null
+                    val drawerDockCollapse = rememberDsScrollDockCollapseState(lockedExpanded = drawerDockLocked)
+                    val drawerDockCollapseProgress by drawerDockCollapse.animatedProgress(lockedExpanded = drawerDockLocked)
+                    LaunchedEffect(listState) {
+                        androidx.compose.runtime.snapshotFlow {
+                            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                        }.collect { atTop ->
+                            if (atTop) drawerDockCollapse.expand()
+                        }
+                    }
+                    val activeRunningConv = remember(scopedConversations, runStates, currentConversationId, systemConnectionState) {
+                        scopedConversations.firstOrNull { conv ->
+                            if (conv.id == currentConversationId) return@firstOrNull false
+                            val phase = runStates[conv.id]?.phase?.takeUnless { it == AgentRunPhase.IDLE }
+                            phase?.isActive ?: (conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY))
+                        }
+                    }
+                    val drawerSourceModifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(drawerDockCollapse.connection)
+                        .dsMaterialSource(isOpen)
                     DsClearMaterialBackdrop {
                     Box(
                         modifier = drawerSourceModifier
@@ -863,6 +893,65 @@ fun ChatHistoryDrawer(
                             .height(bottomEdgeHeight)
                             .dsEdgeMaterial(base = canvas, edge = DsEdge.Bottom, backdrop = false)
                     )
+                    activeRunningConv?.let { runningConv ->
+                        val p = drawerDockCollapseProgress.coerceIn(0f, 1f)
+                        val isDarkDrawer = ai.antigem.theme.isAppInDarkTheme()
+                        val runGlass = dsMaterialHasBackdrop()
+                        val pulseAlpha = AppMotion.statusPulseAlpha(active = true)
+                        Surface(
+                            onClick = {
+                                dismissKeyboard()
+                                onSelectConversation(runningConv.id)
+                            },
+                            shape = CircleShape,
+                            color = if (runGlass) Color.Transparent else dsMaterialCardColor(card),
+                            border = dsFloatingControlBorder(),
+                            shadowElevation = 0.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .then(bottomControlInsets)
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .padding(bottom = 54.dp)
+                                .fillMaxWidth(1f - 0.28f * p)
+                                .dsDockCollapseUpperStatus(progress = { p }, sinkDistanceDp = 54.dp)
+                                .dsFloatingControlElevation(shape = CircleShape, isDark = isDarkDrawer)
+                                .then(
+                                    if (runGlass) Modifier.dsMaterialBackdrop(CircleShape, card, pressedScale = 1.03f)
+                                    else Modifier.dsSubtleSpecularHighlight(CircleShape, enabled = true)
+                                )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 42.dp)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(ai.antigem.theme.AppColors.success.copy(alpha = pulseAlpha))
+                                )
+                                Text(
+                                    text = runningConv.title.ifBlank { runningConv.id },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = stringResource(R.string.drawer_running_session_view),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.primary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                     DsCircleIconButton(
                         icon = DsRoundedIcons.Settings,
                         contentDescription = stringResource(R.string.chat_history_drawer_settings),
@@ -875,6 +964,10 @@ fun ChatHistoryDrawer(
                         },
                         modifier = Modifier.align(Alignment.BottomStart).then(bottomControlInsets)
                             .padding(start = 16.dp, bottom = 10.dp)
+                            .dsDockCollapseLowerLayer(
+                                progress = { drawerDockCollapseProgress },
+                                slideDistanceDp = 64.dp
+                            )
                     )
                     val newChatInteraction = remember { MutableInteractionSource() }
                     val newChatGlass = dsMaterialHasBackdrop()
@@ -895,6 +988,10 @@ fun ChatHistoryDrawer(
                         modifier = Modifier.align(Alignment.BottomEnd).then(bottomControlInsets)
                             .padding(end = 16.dp, bottom = 10.dp)
                             .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
+                            .dsDockCollapseLowerLayer(
+                                progress = { drawerDockCollapseProgress },
+                                slideDistanceDp = 64.dp
+                            )
                             .then(newChatMaterial)
                     ) {
                         Row(

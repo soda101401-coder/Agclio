@@ -122,6 +122,7 @@ import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 
 /**
@@ -491,9 +492,9 @@ private fun AppearanceInlineControl(
     value: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
+    DsSpacedColumn(
         Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        verticalSpacing = AgclioDesign.spacing.sm
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))

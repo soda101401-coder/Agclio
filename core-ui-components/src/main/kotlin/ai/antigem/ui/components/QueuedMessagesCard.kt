@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 
 /** Shared pending-message presentation. The agent owns delivery and action availability. */
 @Composable
@@ -38,13 +39,14 @@ fun QueuedMessagesCard(
     messages: List<QueuedMessage>,
     onSendNow: (String) -> Unit,
     onDelete: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bottomSpacing: Dp = 0.dp
 ) {
     DsExpandableContent(
         expanded = messages.isNotEmpty(),
         modifier = modifier
     ) {
-        DsGroupedCard {
+        DsGroupedCard(modifier = if (bottomSpacing > 0.dp) Modifier.padding(bottom = bottomSpacing) else Modifier) {
             Column(
                 modifier = Modifier.padding(
                     start = AgclioDesign.spacing.md,

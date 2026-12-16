@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
 private fun PlazaItemAction(
@@ -106,12 +107,12 @@ internal fun UnifiedMcpPresetRow(
 ) {
     var apiKey by remember(preset.id, prefilledKey) { mutableStateOf(prefilledKey) }
 
-    Column(
+    DsSpacedColumn(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        verticalSpacing = AgclioDesign.spacing.xs
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -213,12 +214,12 @@ internal fun OnlineRegistryRow(
     var customUrl by remember(entry.id) { mutableStateOf(firstRemote?.url.orEmpty()) }
     val headerMap = remember(entry.id) { mutableStateMapOf<String, String>() }
 
-    Column(
+    DsSpacedColumn(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        verticalSpacing = AgclioDesign.spacing.xs
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

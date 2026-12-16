@@ -59,6 +59,7 @@ import ai.antigem.ui.designsystem.DsFullScreenDialog
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.delay
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 internal val Amber: Color get() = AppColors.warning
 
@@ -335,7 +336,7 @@ internal fun StepCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+        DsSpacedColumn(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalSpacing = AgclioDesign.spacing.md) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 badge?.let { DsStatusPill(label = it, dotColor = badgeColor) }
@@ -348,7 +349,7 @@ internal fun StepCard(
 @Composable
 private fun PairingSteps() {
     var expanded by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+    DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.xs) {
         DsDisclosureHeader(title = "配对步骤", expanded = expanded, onToggle = { expanded = !expanded }, compact = true)
         DsExpandableContent(expanded = expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {

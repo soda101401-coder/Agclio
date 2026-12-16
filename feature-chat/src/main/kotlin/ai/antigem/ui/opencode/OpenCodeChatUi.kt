@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 /**
  * OpenCode's permission requests as approval-panel items: allow once, always allow (OpenCode remembers the pattern
@@ -255,9 +256,9 @@ fun OpenCodeNativeContextActions(
             loading = false
         }
     }
-    Column(
+    DsSpacedColumn(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        verticalSpacing = AgclioDesign.spacing.sm
     ) {
         val currentSnapshot = snapshot
         ai.antigem.ui.chat.ContextCompactButton(

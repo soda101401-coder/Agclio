@@ -1,5 +1,8 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
@@ -163,6 +166,8 @@ fun ChatInputBar(
     onComposerBoundsChanged: ((IntRect) -> Unit)? = null,
     workspaceCapsuleVisible: Boolean = true,
     workspaceStatus: (@Composable () -> Unit)? = null,
+    scrollCollapseComposer: Boolean = false,
+    onExpandComposer: (() -> Unit)? = null,
     isDictating: Boolean = false,
     onToggleDictation: (() -> Unit)? = null,
     onStartVoiceMode: (() -> Unit)? = null
@@ -201,7 +206,7 @@ fun ChatInputBar(
                 messages = queuedMessages,
                 onSendNow = onSendQueuedNow,
                 onDelete = onDeleteQueued,
-                modifier = Modifier.padding(bottom = 4.dp)
+                bottomSpacing = 4.dp
             )
 
             // Only the optional companion paints its feet over the composer edge.
@@ -246,9 +251,30 @@ fun ChatInputBar(
             val readableComposerFill = composerFill.copy(
                 alpha = composerFill.alpha.coerceAtLeast(if (isDark) 0.90f else 0.95f)
             )
+            val composerCollapsed = scrollCollapseComposer &&
+                !hasText &&
+                attachments.isEmpty() &&
+                !isAttachmentMenuOpen &&
+                !isDictating &&
+                isOnline &&
+                isAuth
+            val composerCollapseProgress by animateFloatAsState(
+                targetValue = if (composerCollapsed) 1f else 0f,
+                animationSpec = if (AgclioDesign.reducedMotion) androidx.compose.animation.core.snap()
+                else androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 420f),
+                label = "chat_composer_scroll_collapse"
+            )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.BottomCenter
+            ) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .dsDockCollapseLowerLayer(
+                        progress = { composerCollapseProgress },
+                        slideDistanceDp = 96.dp
+                    )
                     .dsReportButtonAnchor(onComposerBoundsChanged)
                     .then(if (onComposerWidthChanged != null) Modifier.onSizeChanged {
                         onComposerWidthChanged(it.width)
@@ -796,6 +822,79 @@ fun ChatInputBar(
                             .semantics { onClick { openDetails(); true } })
                     }
                     }
+            }
+            if (composerCollapseProgress > 0.04f) {
+                val pillAlpha = ((composerCollapseProgress - 0.14f) / 0.86f).coerceIn(0f, 1f)
+                val pillGlass = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
+                val pillBase = ai.antigem.ui.designsystem.dsGroupedCardColor()
+                val pillRunning = isStreaming || isBackgroundActive
+                val pulseAlpha = AppMotion.statusPulseAlpha(active = pillRunning)
+                Surface(
+                    onClick = { onExpandComposer?.invoke() },
+                    shape = CircleShape,
+                    color = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase),
+                    border = ai.antigem.ui.designsystem.dsFloatingControlBorder(),
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .padding(bottom = 6.dp)
+                        .graphicsLayer {
+                            alpha = pillAlpha
+                            translationY = (1f - composerCollapseProgress) * 18.dp.toPx()
+                            val s = 0.92f + 0.08f * composerCollapseProgress
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
+                        .then(
+                            if (pillGlass) Modifier.dsMaterialBackdrop(CircleShape, pillBase, pressedScale = 1.04f)
+                            else Modifier.dsSubtleSpecularHighlight(CircleShape, enabled = true)
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 42.dp)
+                            .padding(start = 14.dp, end = if (pillRunning) 8.dp else 16.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (pillRunning) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(ai.antigem.theme.AppColors.success.copy(alpha = pulseAlpha))
+                            )
+                            Text(
+                                text = stringResource(R.string.composer_scroll_pill_running),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            ai.antigem.ui.designsystem.DsButton(
+                                text = stringResource(R.string.chat_input_bar_stop),
+                                onClick = onStop,
+                                kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
+                                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
+                            )
+                        } else {
+                            Icon(
+                                imageVector = DsRoundedIcons.Edit,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.composer_scroll_pill_reply),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
             }
         }
     }

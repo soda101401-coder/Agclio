@@ -156,6 +156,7 @@ internal fun ChatComposerArea(
     onTurnStatusChanged: (AgentRunSnapshot?) -> Unit,
     onDockedQuestionChanged: (String?) -> Unit,
     workspaceCapsuleVisible: Boolean = true,
+    onExpandComposer: (() -> Unit)? = null,
     petEnabled: Boolean = false,
     petVisible: Boolean = false,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
@@ -375,6 +376,8 @@ internal fun ChatComposerArea(
         quota = if (state.showModelQuota) state.currentQuota else null,
         showModelSelector = true,
         workspaceCapsuleVisible = workspaceCapsuleVisible || workspaceExpanded || WindowInsets.isImeVisible || !availability.isOnline || !availability.isAuth,
+        scrollCollapseComposer = !workspaceCapsuleVisible && !workspaceExpanded && !WindowInsets.isImeVisible && !state.isModelPopoverOpen && !state.isAttachmentMenuOpen && !petEnabled,
+        onExpandComposer = onExpandComposer,
         workspaceStatusOverhang = petEnabled,
         workspaceStatus = if (petEnabled || latestPlan != null) {
             {

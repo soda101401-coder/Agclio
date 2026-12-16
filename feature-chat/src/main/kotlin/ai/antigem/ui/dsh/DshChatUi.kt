@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 /**
  * Projects pending DeepSeek Harness (`dsh web`) tool approval requests into shared
@@ -430,13 +431,13 @@ private fun DshJobsDialog(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
     ) {
-        Column(
+        DsSpacedColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .dsSheetHeightCap(0.82f)
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            verticalSpacing = AgclioDesign.spacing.md
         ) {
             AgentSheetHeader(
                 agent = AgentKind.DSH,

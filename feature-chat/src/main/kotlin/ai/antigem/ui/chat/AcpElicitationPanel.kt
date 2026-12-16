@@ -31,6 +31,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.*
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.expandHorizontally
 
 @Composable
 internal fun AcpElicitationPanel(
@@ -516,8 +518,7 @@ private fun ElicitationChoiceRow(
             )
             .heightIn(min = 44.dp)
             .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
             modifier = Modifier.weight(1f),
@@ -540,14 +541,18 @@ private fun ElicitationChoiceRow(
         }
         AnimatedVisibility(
             visible = selected,
-            enter = AppMotion.Transitions.selectionEnter(reduced),
-            exit = AppMotion.Transitions.selectionExit(reduced)
+            enter = AppMotion.Transitions.selectionEnter(reduced) +
+                expandHorizontally(AppMotion.Springs.disclosureSize(reduced), expandFrom = Alignment.End),
+            exit = AppMotion.Transitions.selectionExit(reduced) +
+                shrinkHorizontally(AppMotion.Springs.disclosureSize(reduced), shrinkTowards = Alignment.End)
         ) {
             Icon(
                 imageVector = DsRoundedIcons.Check,
                 contentDescription = null,
                 tint = titleColor,
-                modifier = Modifier.size(AgclioDesign.iconSizes.sm)
+                modifier = Modifier
+                    .padding(start = AgclioDesign.spacing.sm)
+                    .size(AgclioDesign.iconSizes.sm)
             )
         }
     }

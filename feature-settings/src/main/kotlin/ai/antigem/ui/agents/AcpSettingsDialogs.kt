@@ -69,6 +69,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
 internal fun AcpDeleteProviderDialog(
@@ -130,8 +131,8 @@ internal fun AcpEditProviderDialog(
             )
         }
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        DsSpacedColumn(
+            verticalSpacing = 8.dp,
         ) {
             DsTextField(
                 value = name,
@@ -329,9 +330,9 @@ internal fun AcpAccountDialog(
             modifier = Modifier.fillMaxWidth(),
             label = "acp_account_dialog_state"
         ) { phase ->
-            Column(
+            DsSpacedColumn(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                verticalSpacing = AgclioDesign.spacing.md
             ) {
         when (phase) {
             0 -> {

@@ -44,6 +44,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import java.text.NumberFormat
 import java.util.Locale
+import ai.antigem.ui.designsystem.DsSpacedColumn
 
 // Pick one source for counters, timing and payload. A supplement is not a turn boundary.
 internal fun latestTelemetryReply(conversationId: String?, messages: List<ChatMessage>): ChatMessage? {
@@ -172,11 +173,11 @@ fun ChatTelemetryContent(
         else -> "本轮"
     }
 
-    Column(
+    DsSpacedColumn(
         modifier = Modifier
             .fillMaxWidth()
             .padding(AgclioDesign.spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        verticalSpacing = AgclioDesign.spacing.md
     ) {
         // Dialog Header (no redundant high-contrast close button; dismiss via scrim/back)
         Row(
