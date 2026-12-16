@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 
 /** 悬浮菜单与选择器内的标准选项行（柔和灰选中高亮 + 右侧勾选）。 */
 @Composable
@@ -443,7 +445,7 @@ fun DsHintBanner(
                             ) {
                                 Icon(
                                     imageVector = DsRoundedIcons.Right,
-                                    contentDescription = if (detailExpanded) "收起详情" else "展开详情",
+                                    contentDescription = stringResource(if (detailExpanded) R.string.notice_collapse_details else R.string.notice_expand_details),
                                     tint = readableMuted,
                                     modifier = Modifier
                                         .size(DsRoundedIcons.popoverSize)
