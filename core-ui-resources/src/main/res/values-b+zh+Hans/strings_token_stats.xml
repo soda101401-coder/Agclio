@@ -32,7 +32,7 @@
     <string name="token_stats_detail_requests">请求次数</string>
     <string name="token_stats_detail_cost">估算花费</string>
     <string name="token_stats_empty_title">该时段暂无 Token 记录</string>
-    <string name="token_stats_empty_subtitle">在聊天中使用 Claude、Codex、OpenCode、Antigravity 或 DeepSeek 后会自动累计统计。</string>
+    <string name="token_stats_empty_subtitle">开启本机记录后，仅统计当前会话上报的 Token 用量。</string>
     <string name="token_stats_clear_action">清空统计</string>
     <string name="token_stats_clear_confirm_title">清空 Token 统计？</string>
     <string name="token_stats_clear_confirm_message">将清除本地记录的全部日/周/月 Token 统计数据，不会影响聊天记录。</string>

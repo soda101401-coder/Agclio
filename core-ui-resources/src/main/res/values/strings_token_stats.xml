@@ -32,7 +32,7 @@
     <string name="token_stats_detail_requests">Requests</string>
     <string name="token_stats_detail_cost">Est. cost</string>
     <string name="token_stats_empty_title">No token usage in this period</string>
-    <string name="token_stats_empty_subtitle">Usage across Claude, Codex, OpenCode, Antigravity and DeepSeek is recorded automatically as you chat.</string>
+    <string name="token_stats_empty_subtitle">When local recording is on, only usage reported by the active chat is counted.</string>
     <string name="token_stats_clear_action">Clear statistics</string>
     <string name="token_stats_clear_confirm_title">Clear token statistics?</string>
     <string name="token_stats_clear_confirm_message">This removes all locally recorded daily, weekly and monthly token statistics. Your chat history is not affected.</string>
