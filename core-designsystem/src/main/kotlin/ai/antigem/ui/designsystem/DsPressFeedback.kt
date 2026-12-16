@@ -18,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -30,8 +32,8 @@ import kotlin.math.hypot
  * 0ms instant full-bleed surface highlight on touch-down (bypassing Compose's 100ms
  * scrollable tap-indication delay), smooth fade-out on release, zero scale or stretch.
  *
- * Observes [PointerEventPass.Final] without consuming pointer events so parent scrollables
- * and child controls (such as [DsSwitch]) retain full gesture ownership.
+ * Apply after the row's clickable. Main visits children first, then this observer, then the
+ * row's clickable. A nested action therefore wins without the row filtering out its own down.
  */
 @Composable
 fun Modifier.dsRowPressHighlight(
@@ -63,32 +65,17 @@ fun Modifier.dsRowPressHighlight(
             awaitEachGesture {
                 val down = awaitFirstDown(
                     requireUnconsumed = false,
-                    pass = PointerEventPass.Final,
+                    pass = PointerEventPass.Main,
                 )
                 if (down.isConsumed) return@awaitEachGesture
 
-                val slop = viewConfiguration.touchSlop
-                val origin = down.position
                 animJob?.cancel()
                 animJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     progress.snapTo(1f)
                 }
 
                 try {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || !change.pressed || change.isConsumed) break
-                        val dx = change.position.x - origin.x
-                        val dy = change.position.y - origin.y
-                        val outOfBounds = change.position.x < 0f ||
-                            change.position.y < 0f ||
-                            change.position.x > size.width.toFloat() ||
-                            change.position.y > size.height.toFloat()
-                        if (hypot(dx.toDouble(), dy.toDouble()).toFloat() > slop || outOfBounds) {
-                            break
-                        }
-                    }
+                    awaitPressEnd(down)
                 } finally {
                     animJob?.cancel()
                     animJob = scope.launch {
@@ -146,12 +133,11 @@ fun Modifier.dsOpacityPressFeedback(
             awaitEachGesture {
                 val down = awaitFirstDown(
                     requireUnconsumed = false,
-                    pass = PointerEventPass.Final,
+                    // Plain action feedback can wrap the clickable on a child layout.
+                    pass = PointerEventPass.Initial,
                 )
                 if (down.isConsumed) return@awaitEachGesture
 
-                val slop = viewConfiguration.touchSlop
-                val origin = down.position
                 val targetPressed = pressedAlpha.coerceIn(0.1f, 1f)
                 animJob?.cancel()
                 animJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -159,20 +145,7 @@ fun Modifier.dsOpacityPressFeedback(
                 }
 
                 try {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || !change.pressed || change.isConsumed) break
-                        val dx = change.position.x - origin.x
-                        val dy = change.position.y - origin.y
-                        val outOfBounds = change.position.x < 0f ||
-                            change.position.y < 0f ||
-                            change.position.x > size.width.toFloat() ||
-                            change.position.y > size.height.toFloat()
-                        if (hypot(dx.toDouble(), dy.toDouble()).toFloat() > slop || outOfBounds) {
-                            break
-                        }
-                    }
+                    awaitPressEnd(down)
                 } finally {
                     animJob?.cancel()
                     animJob = scope.launch {
@@ -194,4 +167,25 @@ fun Modifier.dsOpacityPressFeedback(
         .graphicsLayer {
             alpha = alphaAnim.value
         }
+}
+
+private suspend fun AwaitPointerEventScope.awaitPressEnd(down: PointerInputChange) {
+    // The owner consumes this same down in Main. Only later events can cancel the press.
+    awaitPointerEvent(PointerEventPass.Final)
+    val slop = viewConfiguration.touchSlop
+    val origin = down.position
+    while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Final)
+        val change = event.changes.firstOrNull { it.id == down.id }
+        if (change == null || !change.pressed || change.isConsumed) break
+        val dx = change.position.x - origin.x
+        val dy = change.position.y - origin.y
+        val outOfBounds = change.position.x < 0f ||
+            change.position.y < 0f ||
+            change.position.x > size.width.toFloat() ||
+            change.position.y > size.height.toFloat()
+        if (hypot(dx.toDouble(), dy.toDouble()).toFloat() > slop || outOfBounds) {
+            break
+        }
+    }
 }

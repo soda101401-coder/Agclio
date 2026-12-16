@@ -477,7 +477,6 @@ fun DsChoiceSurface(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .dsRowPressHighlight(enabled = enabled)
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
@@ -485,6 +484,7 @@ fun DsChoiceSurface(
                         role = Role.Button,
                         onClick = onClick
                     )
+                    .dsRowPressHighlight(enabled = enabled)
             ) {
                 content()
             }

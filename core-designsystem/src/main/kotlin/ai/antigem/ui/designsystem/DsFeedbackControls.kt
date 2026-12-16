@@ -138,7 +138,6 @@ fun DsNotificationCard(
                     .widthIn(min = 180.dp)
                     .heightIn(min = 48.dp)
                     .clip(capsuleShape)
-                    .dsRowPressHighlight(enabled = headerClick != null)
                     .then(
                         if (headerClick != null) {
                             Modifier.clickable(
@@ -150,6 +149,7 @@ fun DsNotificationCard(
                             Modifier
                         }
                     )
+                    .dsRowPressHighlight(enabled = headerClick != null)
                     .padding(horizontal = AgclioDesign.spacing.lg, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)

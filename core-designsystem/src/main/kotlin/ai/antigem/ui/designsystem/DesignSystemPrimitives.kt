@@ -344,7 +344,6 @@ fun DsSettingsRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = AgclioDesign.sizes.settingsRowMinHeight)
-            .dsRowPressHighlight(enabled = rowClickable)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -357,6 +356,7 @@ fun DsSettingsRow(
                     Modifier
                 }
             )
+            .dsRowPressHighlight(enabled = rowClickable)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
