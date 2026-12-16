@@ -499,6 +499,8 @@ class ChatDisplayPolicyTest {
         val edit1 = ChatFeedItem.AssistantBlock(
             messageId = "a1",
             blockIndex = 0,
+            isFirst = true,
+            isLast = false,
             block = MarkdownBlock.AgentTool(
                 ToolCall(
                     id = "e1",
@@ -514,6 +516,8 @@ class ChatDisplayPolicyTest {
         val edit2 = ChatFeedItem.AssistantBlock(
             messageId = "a1",
             blockIndex = 1,
+            isFirst = false,
+            isLast = false,
             block = MarkdownBlock.AgentTool(
                 ToolCall(
                     id = "e2",
