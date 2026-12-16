@@ -39,21 +39,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 
-sealed class DiffLineType {
-    object HunkHeader : DiffLineType()
-    object Addition : DiffLineType()
-    object Deletion : DiffLineType()
-    object Context : DiffLineType()
-    object Meta : DiffLineType()
-}
-
-data class ParsedDiffLine(
-    val type: DiffLineType,
-    val text: String,
-    val oldLineNum: Int? = null,
-    val newLineNum: Int? = null
-)
-
 @Composable
 internal fun UnifiedDiffViewer(
     filePath: String,
@@ -345,77 +330,4 @@ private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp, onSelect: (() -> Uni
             modifier = Modifier.padding(start = 4.dp, end = 16.dp)
         )
     }
-}
-
-internal fun parseUnifiedDiff(diffText: String): List<ParsedDiffLine> {
-    if (diffText.isBlank()) return emptyList()
-
-    val result = mutableListOf<ParsedDiffLine>()
-    val lines = diffText.split("\n")
-
-    var insideHunk = false
-    var oldLineTracker = 0
-    var newLineTracker = 0
-
-    val hunkRegex = Regex("""^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@(.*)""")
-
-    for (raw in lines.dropLastWhile { it.isEmpty() }) {
-        // Ignore git special escape markers like "\ No newline at end of file"
-        if (raw.startsWith("\\")) {
-            continue
-        }
-
-        if (raw.startsWith("diff --git ")) insideHunk = false
-
-        val hunkMatch = hunkRegex.find(raw)
-        if (hunkMatch != null) {
-            insideHunk = true
-            oldLineTracker = hunkMatch.groupValues[1].toIntOrNull() ?: 1
-            newLineTracker = hunkMatch.groupValues[2].toIntOrNull() ?: 1
-            result.add(ParsedDiffLine(type = DiffLineType.HunkHeader, text = raw))
-            continue
-        }
-
-        if (!insideHunk || raw.firstOrNull() !in listOf(' ', '+', '-')) {
-            result.add(ParsedDiffLine(type = DiffLineType.Meta, text = raw))
-            continue
-        }
-        if (raw.startsWith("+")) {
-            val content = raw.removePrefix("+")
-            result.add(
-                ParsedDiffLine(
-                    type = DiffLineType.Addition,
-                    text = content,
-                    oldLineNum = null,
-                    newLineNum = newLineTracker
-                )
-            )
-            newLineTracker++
-        } else if (raw.startsWith("-")) {
-            val content = raw.removePrefix("-")
-            result.add(
-                ParsedDiffLine(
-                    type = DiffLineType.Deletion,
-                    text = content,
-                    oldLineNum = oldLineTracker,
-                    newLineNum = null
-                )
-            )
-            oldLineTracker++
-        } else {
-            val content = if (raw.startsWith(" ")) raw.removePrefix(" ") else raw
-            result.add(
-                ParsedDiffLine(
-                    type = DiffLineType.Context,
-                    text = content,
-                    oldLineNum = if (oldLineTracker > 0) oldLineTracker else null,
-                    newLineNum = if (newLineTracker > 0) newLineTracker else null
-                )
-            )
-            if (oldLineTracker > 0) oldLineTracker++
-            if (newLineTracker > 0) newLineTracker++
-        }
-    }
-
-    return result
 }

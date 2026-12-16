@@ -3,18 +3,22 @@ package ai.antigem.ui.ide
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.DiffReviewDrafts
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +34,7 @@ internal class DiffReviewControls(
     val toolbar: @Composable () -> Unit
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun rememberDiffReviewControls(
     target: DiffReviewTarget,
@@ -58,7 +63,7 @@ internal fun rememberDiffReviewControls(
             title = stringResource(R.string.diff_review_note),
             message = "$path · $coords",
             confirmLabel = stringResource(R.string.diff_review_add),
-            dismissLabel = stringResource(android.R.string.cancel),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = note.isNotBlank(),
             onDismiss = { noteDialog = false },
             onConfirm = {
@@ -79,12 +84,14 @@ internal fun rememberDiffReviewControls(
             title = stringResource(R.string.diff_review_draft),
             message = stringResource(if (origin == null) R.string.diff_review_copy_hint else R.string.diff_review_target_hint),
             confirmLabel = stringResource(if (origin == null) R.string.diff_review_copy else R.string.diff_review_queue),
-            dismissLabel = stringResource(android.R.string.cancel),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = draft.isNotBlank(),
             onDismiss = { draftDialog = false },
             onConfirm = {
-                if (origin == null) clipboard.setText(AnnotatedString(draft))
-                else DiffReviewDrafts.offer(context, origin, draft)
+                if (origin == null) {
+                    clipboard.setText(AnnotatedString(draft))
+                    AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                } else DiffReviewDrafts.offer(context, origin, draft)
                 store.edit().remove(draftKey).apply()
                 draft = ""
                 draftDialog = false
@@ -106,10 +113,11 @@ internal fun rememberDiffReviewControls(
             start?.let { first -> index in minOf(first, end ?: first)..maxOf(first, end ?: first) } == true
         },
         toolbar = {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalAlignment = Alignment.CenterVertically
+            val spacing = AgclioDesign.spacing
+            FlowRow(
+                Modifier.fillMaxWidth().padding(start = spacing.md, end = spacing.md, bottom = spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
                 DsButton(
                     text = stringResource(if (selecting) R.string.diff_review_note else R.string.diff_review_pick),
@@ -118,12 +126,13 @@ internal fun rememberDiffReviewControls(
                     onClick = { if (selecting) noteDialog = true else selecting = true }
                 )
                 if (selecting) {
-                    DsButton(text = stringResource(android.R.string.cancel), kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT,
+                    DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT,
                         onClick = { selecting = false; start = null; end = null })
-                } else if (draft.isNotBlank()) {
-                    DsButton(text = stringResource(R.string.diff_review_draft), kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT,
-                        onClick = { draftDialog = true })
                 } else {
+                    if (draft.isNotBlank()) {
+                        DsButton(text = stringResource(R.string.diff_review_draft), kind = DsButtonKind.SECONDARY,
+                            size = DsButtonSize.COMPACT, onClick = { draftDialog = true })
+                    }
                     DsButton(
                         text = stringResource(when {
                             reviewed == version -> R.string.diff_review_reviewed
@@ -136,8 +145,12 @@ internal fun rememberDiffReviewControls(
                     )
                 }
             }
-            if (selecting) Text(stringResource(R.string.diff_review_pick_hint),
-                Modifier.padding(horizontal = AgclioDesign.spacing.sm))
+            if (selecting) Text(
+                text = stringResource(R.string.diff_review_pick_hint),
+                modifier = Modifier.padding(start = spacing.md, end = spacing.md, bottom = spacing.xs),
+                style = MaterialTheme.typography.labelSmall,
+                color = AppColors.editorMuted
+            )
         }
     )
 }
