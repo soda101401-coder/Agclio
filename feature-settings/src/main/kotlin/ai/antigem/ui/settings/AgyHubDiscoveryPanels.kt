@@ -50,9 +50,9 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
         onBack = onDismiss,
         actions = {
             if (error) {
-                DsIconButton(
+                DsTopBarIconButton(
                     icon = DsRoundedIcons.Refresh,
-                    label = "重试",
+                    contentDescription = stringResource(R.string.shared_tools_retry),
                     enabled = !loading && account.status == "online",
                     onClick = { catalog = null; error = false; revision++ }
                 )

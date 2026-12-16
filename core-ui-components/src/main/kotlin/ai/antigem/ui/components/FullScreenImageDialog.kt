@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import androidx.compose.foundation.BorderStroke
 
@@ -16,7 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
@@ -24,7 +24,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -136,16 +135,23 @@ fun FullScreenImageDialog(
                     .align(Alignment.TopCenter),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                DsIconButton(
-                    icon = DsIconKind.Close.vector,
-                    label = stringResource(R.string.accounts_ui_close),
-                    onClick = onDismiss,
-                    tint = Color.White,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.15f))
-                )
+                // Keep the dark media overlay independent of the app theme on both sides.
+                val mediaFill = Color.White.copy(alpha = 0.15f)
+                val mediaRim = BorderStroke(AgclioDesign.borders.hairline, Color.White.copy(alpha = 0.22f))
+                val actionHeight = AgclioDesign.sizes.primaryPillHeight
+                DsTopBarCapsuleSurface(
+                    color = mediaFill,
+                    border = mediaRim,
+                    backdropBase = null,
+                    modifier = Modifier.size(actionHeight)
+                ) {
+                    DsIconButton(
+                        icon = DsIconKind.Close.vector,
+                        label = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        tint = Color.White
+                    )
+                }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
@@ -193,10 +199,10 @@ fun FullScreenImageDialog(
                             )
                         )
                     },
-                    height = 38.dp,
-                    containerColor = Color.White.copy(alpha = 0.15f),
+                    height = actionHeight,
+                    containerColor = mediaFill,
                     backdropBase = null,
-                    border = BorderStroke(AgclioDesign.borders.hairline, Color.White.copy(alpha = 0.22f)),
+                    border = mediaRim,
                 )
             }
 
