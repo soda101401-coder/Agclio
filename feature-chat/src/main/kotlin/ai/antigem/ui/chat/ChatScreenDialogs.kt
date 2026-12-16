@@ -423,6 +423,11 @@ internal fun BoxScope.ChatScreenDialogsHost(
             runCatching { scrollState.chatInputFocusRequester.requestFocus() }
         },
     )
+    val retainBackgroundTurn = rememberChatBackgroundMenuAction(
+        viewModel, currentConv, selectedModelId,
+        visible = isVisible && !isReadOnlyChat && dialogs.settingsRequest == null && drawerState.isClosed,
+        menuOpen = dialogs.showAttachmentSelector,
+    )
     ChatUtilityDialogsHost(
         viewModel = viewModel,
         currentConv = currentConv,
@@ -469,6 +474,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
             currentConv?.isCloud != true && (mode.isCodex || mode.isAcp)) {
             { dialogs.nativeLiveChildId = null; dialogs.nativeChildrenConversation = currentConv?.id }
         } else null,
+        onRetainBackgroundTurn = retainBackgroundTurn,
         allowCodexPersistentMode = canOpenCodexSessionActions,
         onOpenCodexGoal = if (canOpenCodexSessionActions) {
             { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL) }

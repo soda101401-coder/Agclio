@@ -312,6 +312,11 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
     }
 
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val backgroundRevision = MutableStateFlow(0L)
+    val backgroundReadinessChanges = backgroundRevision.asStateFlow()
+
+    internal fun signalBackgroundReadinessChanged() { backgroundRevision.update { it + 1 } }
+
     internal val executors = mutableMapOf<String, Executor>()
 
     internal fun changeLocalTeamSessions(conversation: Conversation, provider: AcpProvider, runtimeId: String) {

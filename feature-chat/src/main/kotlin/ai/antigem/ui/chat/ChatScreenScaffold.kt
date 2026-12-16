@@ -373,7 +373,7 @@ internal fun ChatScreenScaffold(
                                     ChatRuntimeFailure(viewModel, currentConv,
                                         isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
                                     ChatBackgroundAction(viewModel, currentConv, composerUiState.activeRunState,
-                                        composerUiState.selectedModelId, isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
+                                        isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
                                 }
                                 ChatComposerArea(
                                     viewModel = viewModel,

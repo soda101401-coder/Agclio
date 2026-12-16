@@ -346,7 +346,10 @@ internal fun AcpChatBackend.sendImpl(
     val background = if (showDeliveryFeedback) prepareBackgroundPrompt(id, executor, client, checkpointUser.id) else null
     suspend fun submitNative(content: JsonArray, onNativeDispatched: (() -> Unit)? = null): JsonObject {
         val dispatched = {
-            if (background != null) executor.backgroundPrompt = background
+            if (background != null && executor.backgroundPrompt !== background) {
+                executor.backgroundPrompt = background
+                signalBackgroundReadinessChanged()
+            }
             onNativeDispatched?.invoke()
             Unit
         }
@@ -417,6 +420,8 @@ internal fun AcpChatBackend.sendImpl(
     localTeamOwner(id)?.nativeStopReason = result.str("stopReason")
     if (background != null && executor.backgroundPrompt === background) {
         background.terminal = acpBackgroundTerminal(result.str("stopReason"))
+        background.returned = true
+        signalBackgroundReadinessChanged()
     }
     // Measure the whole visible turn, including steering and permission waits.
     val responseDurationMs = (android.os.SystemClock.elapsedRealtime() - promptStartedAt)

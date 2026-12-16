@@ -84,6 +84,10 @@ data class BackgroundTurnReceipt(
             phase == BackgroundTurnPhase.WINDOW_ELAPSED) &&
             (owner == turn.fingerprint || readback != null && readback == turn.readback)
 
+    /** Read-only UI hint. Claiming the lease still validates ownership and lifecycle. */
+    fun allowsMenuProposal(turn: LiveBackgroundTurn): Boolean =
+        phase != BackgroundTurnPhase.RETAINING && !blocksRetain(turn)
+
     internal fun encode(): String = listOf(chat, leaseId, owner, phase.name,
         readback?.stableScope.orEmpty(), readback?.turn.orEmpty(), if (revoked) "1" else "0").joinToString(":")
 

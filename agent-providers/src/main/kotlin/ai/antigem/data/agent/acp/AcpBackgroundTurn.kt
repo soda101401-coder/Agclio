@@ -11,6 +11,7 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.protocol.acp.AcpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
@@ -30,6 +31,7 @@ internal class AcpBackgroundPrompt(
     val model: String,
     val message: String,
 ) {
+    @Volatile var returned: Boolean = false
     @Volatile var terminal: BackgroundTurnPhase? = null
 }
 
@@ -57,35 +59,46 @@ internal fun AcpChatBackend.prepareBackgroundPrompt(
         record.conversation.sessionId, record.conversation.workspaceUri, directory, record.selectedMode, model, message)
 }
 
+private fun AcpChatBackend.matchesBackgroundPrompt(
+    id: String, executor: AcpChatBackend.Executor, receipt: AcpBackgroundPrompt,
+): Boolean {
+    val state = stateOrNull(id) ?: return false
+    val current = state.transcript
+    return !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode && !receipt.returned && !current.conversation.readOnly &&
+        !current.conversation.isCloud && state.connected && state.generating &&
+        executors[id] === executor && executor.backgroundPrompt === receipt &&
+        executor.turn === receipt.job && receipt.job.isActive && executor.client === receipt.client &&
+        receipt.client.isOpen && executor.connectionRevision == receipt.revision &&
+        executor.runtime === receipt.runtime && RuntimeEnvironments.current(app).id == receipt.runtime.id &&
+        AgentPersistentStorage.activeProfile(app) == receipt.profile &&
+        current.provider == receipt.provider &&
+        (AcpPreferences.get(app).registered(current.provider.id)?.let { it == current.provider }
+            ?: (!current.provider.id.startsWith("provider:") && current.provider.id != "custom")) &&
+        current.accountIdentity == receipt.accountIdentity && current.selectedMode == receipt.permissionMode &&
+        current.nativeSessionDirectory == receipt.directory &&
+        current.conversation.workspaceUri == receipt.workspace &&
+        current.conversation.sessionId == receipt.sessionId &&
+        controls(id)?.modelId == receipt.model
+}
+
+private fun AcpChatBackend.readyBackgroundPrompt(
+    conversation: Conversation, modelId: String,
+): Pair<AcpChatBackend.Executor, AcpBackgroundPrompt>? {
+    val id = conversation.id
+    val executor = executors[id] ?: return null
+    val receipt = executor.backgroundPrompt ?: return null
+    return if (conversation.sessionId == receipt.sessionId && conversation.workspaceUri == receipt.workspace &&
+        modelId == receipt.model && executor.cancel?.isActive != true &&
+        matchesBackgroundPrompt(id, executor, receipt)
+    ) executor to receipt else null
+}
+
 suspend fun AcpChatBackend.captureBackgroundTurn(conversation: Conversation, modelId: String): LiveBackgroundTurn? =
     withContext(Dispatchers.Main.immediate) {
         val id = conversation.id
-        val executor = executors[id] ?: return@withContext null
-        val receipt = executor.backgroundPrompt ?: return@withContext null
+        val (executor, receipt) = readyBackgroundPrompt(conversation, modelId) ?: return@withContext null
         val original = receipt
-        fun matches(): Boolean {
-            val state = stateOrNull(id) ?: return false
-            val current = state.transcript
-            return !AuthPreferences.isRemoteEndpoint() && !current.conversation.readOnly &&
-                !current.conversation.isCloud && state.connected && state.generating &&
-                executors[id] === executor && executor.backgroundPrompt === receipt &&
-                executor.turn === receipt.job && receipt.job.isActive && executor.client === receipt.client &&
-                receipt.client.isOpen && executor.connectionRevision == receipt.revision &&
-                executor.runtime === receipt.runtime && RuntimeEnvironments.current(app).id == receipt.runtime.id &&
-                AgentPersistentStorage.activeProfile(app) == receipt.profile &&
-                current.provider == original.provider &&
-                (AcpPreferences.get(app).registered(current.provider.id)?.let { it == current.provider }
-                    ?: (!current.provider.id.startsWith("provider:") && current.provider.id != "custom")) &&
-                current.accountIdentity == original.accountIdentity && current.selectedMode == original.permissionMode &&
-                current.nativeSessionDirectory == original.directory &&
-                current.conversation.workspaceUri == original.workspace &&
-                current.conversation.sessionId == original.sessionId &&
-                controls(id)?.modelId == receipt.model
-        }
-        if (conversation.sessionId != original.sessionId ||
-            conversation.workspaceUri != original.workspace ||
-            modelId != receipt.model || !matches()
-        ) return@withContext null
+        fun matches() = matchesBackgroundPrompt(id, executor, receipt)
         val fingerprint = MessageDigest.getInstance("SHA-256").digest(listOf(
             id, original.sessionId, receipt.message, receipt.revision, receipt.runtime.id,
             receipt.profile, original.provider.id, original.provider.version, original.accountIdentity,
@@ -102,7 +115,7 @@ suspend fun AcpChatBackend.captureBackgroundTurn(conversation: Conversation, mod
                     }
                 }
             },
-            changes = sessions,
+            changes = merge(sessions, backgroundReadinessChanges),
             terminalEvidence = {
                 withContext(Dispatchers.Main.immediate) {
                     val latest = stateOrNull(id)?.transcript

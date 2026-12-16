@@ -54,6 +54,7 @@ fun AttachmentSelectorBottomSheet(
     onOpenMcp: (() -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
+    onRetainBackgroundTurn: (() -> Unit)? = null,
     showCamera: Boolean = true,
     showWorkspace: Boolean = true,
     codexPersistentModeEnabled: Boolean? = null,
@@ -96,7 +97,7 @@ fun AttachmentSelectorBottomSheet(
                     if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
                     if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
                         (codexPersistentModeEnabled != null && onSetCodexPersistentMode != null) ||
-                        onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null ||
+                        onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null || onRetainBackgroundTurn != null ||
                         (paseoFoldLabel != null && onTogglePaseoFold != null) || onDelegatePaseoTask != null ||
                         onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null) {
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs))
@@ -119,6 +120,10 @@ fun AttachmentSelectorBottomSheet(
                     }
                     if (onOpenCodexGoal != null) {
                         AttachmentAction(stringResource(R.string.slash_goal_label), DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }
+                    }
+                    if (onRetainBackgroundTurn != null) {
+                        AttachmentAction(stringResource(R.string.chat_background_start), DsRoundedIcons.Bolt,
+                            afterClose == null) { close { onRetainBackgroundTurn() } }
                     }
                     if (onOpenCodexBackgroundTerminals != null) {
                         AttachmentAction(stringResource(R.string.slash_ps_label), DsRoundedIcons.Terminal, afterClose == null) { close { onOpenCodexBackgroundTerminals() } }

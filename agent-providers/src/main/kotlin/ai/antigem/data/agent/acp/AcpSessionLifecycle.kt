@@ -512,7 +512,10 @@ internal fun AcpChatBackend.run(
                 ) }
             }
         } finally {
-            if (executor.backgroundPrompt?.job === currentCoroutineContext()[Job]) executor.backgroundPrompt = null
+            if (executor.backgroundPrompt?.job === currentCoroutineContext()[Job]) {
+                executor.backgroundPrompt = null
+                signalBackgroundReadinessChanged()
+            }
             if (!retained) onRollback?.invoke()
             if (executors[id] === executor) {
                 val connected = executor.client?.isOpen == true

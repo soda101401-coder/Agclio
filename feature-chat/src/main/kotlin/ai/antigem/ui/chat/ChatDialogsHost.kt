@@ -263,6 +263,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onOpenMcp: (() -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
+    onRetainBackgroundTurn: (() -> Unit)? = null,
     allowCodexPersistentMode: Boolean = false,
     onOpenCodexGoal: (() -> Unit)? = null,
     onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
@@ -338,6 +339,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenMcp = if (onOpenMcp != null) ({ mcpSummaryOpen = true }) else null,
             onOpenNativeCli = onOpenNativeCli,
             onOpenNativeChildren = onOpenNativeChildren,
+            onRetainBackgroundTurn = onRetainBackgroundTurn,
             codexPersistentModeEnabled = persistent?.enabled,
             onSetCodexPersistentMode = if (persistent != null && focusId != null) {
                 { enabled -> codex.setPersistentMode(focusId, persistent.modelId, enabled) }

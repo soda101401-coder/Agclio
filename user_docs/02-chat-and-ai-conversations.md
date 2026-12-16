@@ -77,7 +77,7 @@ The bottom input bar is packed with productivity controls:
 
 ### Keep an existing turn working in the background
 
-When a local Codex or compatible ACP turn is running, tap **Keep working in the background** above the composer. This keeps the same turn, account, project and model for up to ten minutes of additional retention; it does not send a new message, change permissions, or start a second Agent. Return to the original chat for an approval or reply. **Stop this turn** targets only the original live turn. If stop cannot be confirmed, the app reports it as unconfirmed.
+When the app can verify an eligible local Codex or ACP turn, **Continue in background** is available in the chat composer's **+** menu. Sending a message does not open a card. The status strip appears only after retention has been accepted. This keeps the same turn, account, project and model for up to ten minutes of additional retention; it does not send a new message, change permissions, or start a second Agent. Return to the original chat for an approval or reply. **Stop this turn** targets only the original live turn. If stop cannot be confirmed, the app reports it as unconfirmed.
 
 After Android interrupts the app, reopen the original Codex chat. Where the native provider and original project/account can be verified, **Check status** reads that turn's result without starting work. A provider without an exact turn receipt, including ACP connections that only restore history, cannot verify interrupted work this way. The app never automatically resends the prompt. A foreground service does not guarantee progress after force-stop; Codex's own Goal controls remain separate.
 
