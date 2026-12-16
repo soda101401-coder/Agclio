@@ -83,7 +83,9 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
     }
     if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
     if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
-    if (AgentKind.DSH in agents) dshBackend.start() else dshBackend.stop(stopLocalEngine = true)
+    if (AgentKind.DSH in agents) {
+        dshBackend.start(userInitiated = firstChoice || AgentKind.DSH !in before)
+    } else dshBackend.stop(stopLocalEngine = true)
     val cur = store.currentConversation.value
     if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
     // Local Agent selection is applied to the individual native backends
@@ -332,7 +334,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     if (isClaudeEnabled) claudeBackend.start()
     if (isOpenCodeEnabled) openCodeBackend.start()
     if (isCodexEnabled) codexBackend.start()
-    if (isDshEnabled) dshBackend.start()
+    if (isDshEnabled) dshBackend.start(userInitiated = false)
     // Create the initial chat through the selected backend, not AGY's constructor.
     if (store.currentConversation.value == null) startNewChat()
     claudeAccount.onAccountChanged = {

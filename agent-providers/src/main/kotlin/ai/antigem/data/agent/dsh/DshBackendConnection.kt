@@ -19,7 +19,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -89,6 +88,9 @@ private fun DshBackendService.currentLocalRpc(): ReadyDshRpc? {
     return ReadyDshRpc(client, active.runtimeId)
 }
 
+internal fun DshBackendService.canAutoStartLocal(): Boolean =
+    !userDisconnected.get() && !DshLocalRuntime.wasExplicitlyStopped()
+
 internal fun DshBackendService.cancelAutoRestart() {
     synchronized(autoRestartLock) {
         autoRestartJob?.cancel()
@@ -119,50 +121,71 @@ internal fun DshBackendService.scheduleLocalAutoRestart() {
     synchronized(autoRestartLock) {
         autoRestartJob = scope.launch {
             delay(delayMs)
-            if (userDisconnected.get() || DshLocalRuntime.usesRemoteEndpoint(context)) return@launch
+            if (!canAutoStartLocal() || DshLocalRuntime.usesRemoteEndpoint(context)) return@launch
             if (currentLocalRpc() != null) return@launch
-            connectLocal(autoInstallIfMissing = false)
+            connectLocal(userInitiated = false)
         }
     }
 }
+
+private suspend fun DshBackendService.connectionFailure(
+    generation: DshConnectionTransitions.Generation,
+    cause: Exception,
+    message: String?,
+): Result<Unit> = connectionTransitions.transition(generation) {
+    _error.value = message
+    Result.failure<Unit>(cause)
+} ?: Result.failure(DshLocalRuntime.ExplicitlyStopped())
 
 /**
  * Connects to the on-device `dsh web` engine (starting it if needed, and optionally
  * installing `@deepseek-ai/dsh` if missing), performs launch-token -> Cookie login,
  * establishes `/api/remote.mux`, attaches [accountManager], and loads sessions + models.
  */
-internal suspend fun DshBackendService.connectLocalImpl(autoInstallIfMissing: Boolean = false): Result<Unit> = connectMutex.withLock {
+internal suspend fun DshBackendService.connectLocalImpl(
+    autoInstallIfMissing: Boolean,
+    userInitiated: Boolean,
+    generation: DshConnectionTransitions.Generation = connectionTransitions.generation,
+): Result<Unit> = connectionTransitions.connect(generation) {
     // A failed remote connection (including OAuth) must never start a local engine.
     if (DshLocalRuntime.usesRemoteEndpoint(context)) {
-        return@withLock Result.failure(IOException("DSH is configured for a remote server"))
+        return@connect Result.failure(IOException("DSH is configured for a remote server"))
     }
-    userDisconnected.set(false)
+    if (!userInitiated && !canAutoStartLocal()) return@connect Result.failure(DshLocalRuntime.ExplicitlyStopped())
+    if (userInitiated) {
+        connectionTransitions.transition(generation) { userDisconnected.set(false) }
+            ?: return@connect Result.failure(DshLocalRuntime.ExplicitlyStopped())
+    }
     if (currentLocalRpc() != null) {
-        return@withLock Result.success(Unit)
+        return@connect Result.success(Unit)
     }
-    return@withLock try {
-        _error.value = null
-        val session = DshLocalRuntime.ensureStarted(context, autoInstallIfMissing = autoInstallIfMissing)
+    return@connect try {
+        connectionTransitions.transition(generation) { _error.value = null }
+            ?: return@connect Result.failure(DshLocalRuntime.ExplicitlyStopped())
+        val session = DshLocalRuntime.ensureStarted(
+            context, autoInstallIfMissing = autoInstallIfMissing, userInitiated = userInitiated,
+            stillRequested = { connectionTransitions.isCurrent(generation) },
+        )
         establishConnection(
             baseUrl = session.baseUrl,
             hostHeader = session.authority,
             launchToken = session.launchToken,
             callbackOrigin = session.callbackOrigin,
-            attachLocalMemoryMcp = true
+            generation = generation,
+            localKey = localSessionKey(session),
         )
-        connectedLocalSessionKey = localSessionKey(session)
         Result.success(Unit)
+    } catch (stopped: DshLocalRuntime.ExplicitlyStopped) {
+        Result.failure(stopped)
     } catch (timeout: TimeoutCancellationException) {
         val err = IOException("连接本地 DSH 引擎超时（等待服务就绪超时）", timeout)
-        _error.value = err.message
-        Result.failure(err)
+        connectionFailure(generation, err, err.message)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (e: Exception) {
-        _error.value = e.message ?: "连接本地 DSH 引擎失败"
-        Result.failure(e)
+        connectionFailure(generation, e, e.message ?: "连接本地 DSH 引擎失败")
     }
-}
+} ?: Result.failure(DshLocalRuntime.ExplicitlyStopped())
 
 /**
  * Connects to a remote `dsh web` endpoint (e.g. via SSH port forwarding) using a
@@ -171,16 +194,18 @@ internal suspend fun DshBackendService.connectLocalImpl(autoInstallIfMissing: Bo
 internal suspend fun DshBackendService.connectRemoteImpl(
     baseUrlOrLaunchUrl: String,
     hostHeader: String? = null,
-    restoreSaved: Boolean = false
-): Result<Unit> = connectMutex.withLock {
+    restoreSaved: Boolean = false,
+    generation: DshConnectionTransitions.Generation = connectionTransitions.generation,
+): Result<Unit> = connectionTransitions.connect(generation) {
     // A queued resume must not restore a server the user just replaced or cleared.
     if (restoreSaved && (baseUrlOrLaunchUrl.isBlank() ||
             baseUrlOrLaunchUrl != preferences.remoteBaseUrl.value ||
             hostHeader != preferences.remoteHostHeader.value ||
             mux != null || _connected.value)
-    ) return@withLock Result.success(Unit)
-    return@withLock try {
-        _error.value = null
+    ) return@connect Result.success(Unit)
+    return@connect try {
+        connectionTransitions.transition(generation) { _error.value = null }
+            ?: return@connect Result.failure(DshLocalRuntime.ExplicitlyStopped())
         val parsedLaunch = DshProtocol.parseLaunchUrl(baseUrlOrLaunchUrl)
         val baseUrl = parsedLaunch?.baseUrl ?: baseUrlOrLaunchUrl.trim().trimEnd('/')
         val token = parsedLaunch?.token
@@ -188,27 +213,28 @@ internal suspend fun DshBackendService.connectRemoteImpl(
             ?: parsedLaunch?.authority
             ?: DshConnection.extractAuthority(baseUrl)
         if (!restoreSaved) {
-            userDisconnected.set(false)
-            preferences.setRemoteEndpoint(baseUrl, effectiveHost)
+            connectionTransitions.transition(generation) {
+                userDisconnected.set(false)
+                preferences.setRemoteEndpoint(baseUrl, effectiveHost)
+            } ?: return@connect Result.failure(DshLocalRuntime.ExplicitlyStopped())
         }
         establishConnection(
             baseUrl = baseUrl,
             hostHeader = effectiveHost,
             launchToken = token,
-            callbackOrigin = DshProtocol.loopbackCallbackOrigin(baseUrl)
+            callbackOrigin = DshProtocol.loopbackCallbackOrigin(baseUrl),
+            generation = generation,
         )
         Result.success(Unit)
     } catch (timeout: TimeoutCancellationException) {
         val err = IOException("连接远程 DSH 引擎超时（等待服务就绪超时）", timeout)
-        _error.value = err.message
-        Result.failure(err)
+        connectionFailure(generation, err, err.message)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (e: Exception) {
-        _error.value = e.message ?: "连接远程 DSH 失败"
-        Result.failure(e)
+        connectionFailure(generation, e, e.message ?: "连接远程 DSH 失败")
     }
-}
+} ?: Result.failure(DshLocalRuntime.ExplicitlyStopped())
 
 /**
  * One-step entry point for official DeepSeek login (WeChat / Phone / Password):
@@ -216,7 +242,7 @@ internal suspend fun DshBackendService.connectRemoteImpl(
  * and opens the browser automatically.
  */
 internal suspend fun DshBackendService.startOfficialSignInImpl(autoInstallIfMissing: Boolean = false): Result<Unit> {
-    val conn = connectLocal(autoInstallIfMissing = autoInstallIfMissing)
+    val conn = connectLocal(autoInstallIfMissing = autoInstallIfMissing, userInitiated = true)
     if (conn.isFailure) return Result.failure(conn.exceptionOrNull() ?: IOException("本地引擎启动失败"))
     return accountManager.startSignIn(autoOpenBrowser = false).map { Unit }
 }
@@ -246,6 +272,7 @@ internal suspend fun DshBackendService.onAppForegroundedImpl() {
         }
         return
     }
+    if (!canAutoStartLocal()) return
     if (currentLocalRpc() != null) {
         mux?.reconnectNow()
         coroutineScope {
@@ -260,10 +287,8 @@ internal suspend fun DshBackendService.onAppForegroundedImpl() {
         disconnect(stopLocalEngine = false)
     }
     val status = probeLocalEngine()
-    if (status.isRunning ||
-        (status.installed && !userDisconnected.get() && DshLocalRuntime.isAgentEnabled(context))
-    ) {
-        connectLocal(autoInstallIfMissing = false)
+    if (status.isRunning || (status.installed && DshLocalRuntime.isAgentEnabled(context))) {
+        connectLocal(userInitiated = false)
     }
 }
 
@@ -277,7 +302,7 @@ internal suspend fun DshBackendService.installLocalEngineImpl(): Result<String> 
 
 internal suspend fun DshBackendService.restartLocalEngineImpl(): Result<Unit> {
     disconnect(stopLocalEngine = true)
-    return connectLocal(autoInstallIfMissing = false)
+    return connectLocal(userInitiated = true)
 }
 
 internal suspend fun DshBackendService.probeLocalEngineImpl(): DshLocalRuntime.Status = DshLocalRuntime.probe(context)
@@ -425,11 +450,11 @@ internal fun DshBackendService.isRecoverableLocalTransportFailure(e: Exception):
 
 private suspend fun DshBackendService.ensureRpcBinding(): ReadyDshRpc? {
     if (DshLocalRuntime.usesRemoteEndpoint(context)) return rpc?.let { ReadyDshRpc(it, null) }
-    if (userDisconnected.get()) return null
+    if (!canAutoStartLocal()) return null
     currentLocalRpc()?.let { return it }
     if (!DshLocalRuntime.isAgentEnabled(context)) return null
     val installed = DshLocalRuntime.status.value.installed || probeLocalEngine().installed
-    if (!installed || connectLocal(autoInstallIfMissing = false).isFailure) return null
+    if (!installed || connectLocal(userInitiated = false).isFailure) return null
     return currentLocalRpc()
 }
 
@@ -445,7 +470,7 @@ internal suspend fun <T> DshBackendService.withRpc(block: suspend (DshRpcClient)
         throw cancelled
     } catch (e: Exception) {
         if (origin != null && !DshLocalRuntime.usesRemoteEndpoint(context) &&
-            !userDisconnected.get() && rpc === client &&
+            canAutoStartLocal() && rpc === client &&
             isRecoverableLocalTransportFailure(e) &&
             ai.antigem.data.local.RuntimeEnvironments.current(context).id == origin
         ) {
@@ -453,7 +478,7 @@ internal suspend fun <T> DshBackendService.withRpc(block: suspend (DshRpcClient)
             if (!alive && rpc === client) {
                 Log.w(TAG, "Local DSH died during RPC (${e.message}); restarting and retrying once")
                 disconnect(stopLocalEngine = false)
-                val recovered = connectLocal(autoInstallIfMissing = false)
+                val recovered = connectLocal(userInitiated = false)
                 val retry = currentLocalRpc()
                 if (recovered.isSuccess && retry != null && retry.runtimeId == origin) {
                     return try {
@@ -475,9 +500,11 @@ internal suspend fun DshBackendService.establishConnection(
     hostHeader: String,
     launchToken: String?,
     callbackOrigin: String?,
-    attachLocalMemoryMcp: Boolean = false
+    generation: DshConnectionTransitions.Generation,
+    localKey: String? = null,
 ) {
-    disconnect(stopLocalEngine = false)
+    connectionTransitions.transition(generation) { disconnect(stopLocalEngine = false) }
+        ?: throw DshLocalRuntime.ExplicitlyStopped()
 
     val savedCookie = preferences.loadCookie(hostHeader)
     val conn = DshConnection(baseUrl = baseUrl, hostHeader = hostHeader, initialCookie = savedCookie)
@@ -488,15 +515,38 @@ internal suspend fun DshBackendService.establishConnection(
             throw IOException("缺少 DSH launch token 且本地无有效 Cookie，请重新启动或提供带 token 的地址")
         }
         val freshCookie = conn.loginWithLaunchToken(launchToken)
-        preferences.saveCookie(freshCookie)
+        connectionTransitions.transition(generation) { preferences.saveCookie(freshCookie) }
+            ?: throw DshLocalRuntime.ExplicitlyStopped()
     }
 
     val muxClient = DshMuxClient(conn, scope)
-    muxClient.awaitInitialReady()
+    val cleanup = muxClient::abortInitialHandshake
+    var published = false
+    try {
+        if (!connectionTransitions.track(generation, cleanup)) throw DshLocalRuntime.ExplicitlyStopped()
+        muxClient.awaitInitialReady()
+        connectionTransitions.transition(generation) {
+            connectionTransitions.forget(cleanup)
+            publishConnection(conn, muxClient, callbackOrigin, localKey)
+            published = true
+        } ?: throw DshLocalRuntime.ExplicitlyStopped()
+    } finally {
+        connectionTransitions.forget(cleanup)
+        if (!published) cleanup()
+    }
+}
+
+private fun DshBackendService.publishConnection(
+    conn: DshConnection,
+    muxClient: DshMuxClient,
+    callbackOrigin: String?,
+    localKey: String?,
+) {
     val rpcClient = DshRpcClient(conn, muxClient)
 
     mux = muxClient
     rpc = rpcClient
+    connectedLocalSessionKey = localKey
     _connected.value = true
 
     accountManager.attach(rpcClient, callbackOrigin)
@@ -516,7 +566,7 @@ internal suspend fun DshBackendService.establishConnection(
         launch { refreshSlashCommandsAndSkills() }
         launch { refreshSchedules() }
         launch { refreshAccountNotifications() }
-        if (attachLocalMemoryMcp) {
+        if (localKey != null) {
             launch { runCatching { ensureMemoryMcpAttached(force = false) } }
         }
     }

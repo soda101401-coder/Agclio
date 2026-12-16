@@ -162,9 +162,9 @@ class DshChatBackend(
     override val sessionUsage: StateFlow<SessionUsageSummary> get() = service.sessionUsage
     val toasts: SharedFlow<String> get() = service.toasts
 
-    fun start(autoInstallIfMissing: Boolean = false) {
+    fun start(autoInstallIfMissing: Boolean = false, userInitiated: Boolean = true) {
         scope.launch {
-            service.connectLocal(autoInstallIfMissing = autoInstallIfMissing)
+            service.connectLocal(autoInstallIfMissing = autoInstallIfMissing, userInitiated = userInitiated)
         }
     }
 
@@ -400,7 +400,7 @@ class DshChatBackend(
         scope.launch {
             service.clearRemoteEndpoint()
             service.disconnect(stopLocalEngine = false)
-            service.connectLocal(autoInstallIfMissing = false)
+            service.connectLocal(userInitiated = true)
         }
     }
 
@@ -410,9 +410,7 @@ class DshChatBackend(
             _isRefreshingModels.value = true
             try {
                 val wasConnected = service.connected.value
-                if (!wasConnected) {
-                    service.connectLocal(autoInstallIfMissing = false)
-                }
+                if (!wasConnected && service.connectLocal(userInitiated = false).isFailure) return@launch
                 if (wasConnected || service.availableModels.value.isEmpty()) {
                     service.refreshCatalogAndSessions(coalesce = !wasConnected)
                 }
@@ -656,7 +654,7 @@ class DshChatBackend(
                 onNotSent(service.currentConversation.value?.id ?: targetConversationId)
             }
             if (!service.connected.value) {
-                val conn = service.connectLocal(autoInstallIfMissing = false)
+                val conn = service.connectLocal(userInitiated = true)
                 if (conn.isFailure) {
                     failSend(conn.exceptionOrNull()?.message ?: "DSH 本地引擎未连接")
                     return@launch
@@ -768,7 +766,7 @@ class DshChatBackend(
 
     override fun forkConversation(id: String) {
         scope.launch {
-            if (!service.connected.value && service.connectLocal(false).isFailure) return@launch
+            if (!service.connected.value && service.connectLocal(userInitiated = true).isFailure) return@launch
             service.forkSession(id)
         }
     }
@@ -798,7 +796,7 @@ class DshChatBackend(
         scope.launch {
             _isRefreshingModels.value = true
             try {
-                service.connectLocal(autoInstallIfMissing = false)
+                service.connectLocal(userInitiated = true)
                 service.refreshCatalogAndSessions()
             } finally {
                 _isRefreshingModels.value = false

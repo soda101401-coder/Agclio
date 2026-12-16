@@ -1,12 +1,14 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.protocol.dsh.DshProtocol
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Protocol
@@ -18,6 +20,7 @@ import okio.ByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -73,6 +76,60 @@ class DshMuxStartupTest {
         } finally {
             mux.close()
         }
+    }
+
+    @Test
+    fun stopAbortsCandidateHandshakeBeforeItCanReattach() = runBlocking {
+        val transitions = DshConnectionTransitions()
+        val beforeStop = transitions.generation
+        val host = TestHost()
+        val mux = DshMuxClient(host::open, this)
+        val cleanup = mux::abortInitialHandshake
+        var published = false
+        val candidate = async(start = CoroutineStart.UNDISPATCHED) {
+            transitions.connect(beforeStop) {
+                assertTrue(transitions.track(beforeStop, cleanup))
+                runCatching {
+                    mux.awaitInitialReady()
+                    transitions.transition(beforeStop) { published = true }
+                }
+            }
+        }
+
+        withTimeout(1_000) { transitions.stop {} }
+        candidate.await()
+        assertTrue(host.socket.aborted)
+        assertFalse(published)
+        assertNull(transitions.transition(beforeStop) { true })
+        assertEquals(DshMuxClient.ConnectionState.CLOSED, mux.state.value)
+        mux.reconnectNow()
+        assertEquals(1, host.opens)
+    }
+
+    @Test
+    fun stopAndNewStartDoNotWaitForOldAuthentication() = runBlocking {
+        val transitions = DshConnectionTransitions()
+        val beforeStop = transitions.generation
+        val stalledAuthentication = CompletableDeferred<Unit>()
+        val old = async(start = CoroutineStart.UNDISPATCHED) {
+            transitions.connect(beforeStop) {
+                stalledAuthentication.await()
+                transitions.transition(beforeStop) { "old-mux" }
+                transitions.isCurrent(beforeStop)
+            }
+        }
+        try {
+            withTimeout(1_000) {
+                transitions.stop {}
+                val fresh = transitions.generation
+                assertEquals("new-mux", transitions.connect(fresh) {
+                    checkNotNull(transitions.transition(fresh) { "new-mux" })
+                })
+            }
+        } finally {
+            stalledAuthentication.complete(Unit)
+        }
+        assertEquals(false, old.await())
     }
 
     private class TestHost {

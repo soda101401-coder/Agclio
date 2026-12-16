@@ -110,7 +110,7 @@ class DshBackendService(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val transcriptWorker = Dispatchers.IO.limitedParallelism(1)
-    internal val connectMutex = Mutex()
+    internal val connectionTransitions = DshConnectionTransitions()
     internal val catalogRefreshMutex = Mutex()
     internal val userDisconnected = AtomicBoolean(false)
 
@@ -299,8 +299,8 @@ class DshBackendService(
                         cancelAutoRestart()
                         val currentKey = DshLocalRuntime.selectedSession(context)?.let { localSessionKey(it) } ?: return@collect
                         val sessionChanged = currentKey != connectedLocalSessionKey
-                        if ((!_connected.value || sessionChanged) && !userDisconnected.get()) {
-                            connectLocal(autoInstallIfMissing = false)
+                        if ((!_connected.value || sessionChanged) && canAutoStartLocal()) {
+                            connectLocal(userInitiated = false)
                         }
                     }
                     DshLocalRuntime.Phase.STOPPED, DshLocalRuntime.Phase.ERROR -> {
@@ -308,7 +308,7 @@ class DshBackendService(
                             disconnect(stopLocalEngine = false)
                         }
                         if (status.phase == DshLocalRuntime.Phase.ERROR &&
-                            !userDisconnected.get() &&
+                            canAutoStartLocal() &&
                             status.installed &&
                             DshLocalRuntime.isAgentEnabled(context)
                         ) {
@@ -346,7 +346,8 @@ class DshBackendService(
     // Thin forwarding methods -> extracted same-package implementation files
 
     // DshBackendConnection.kt
-    suspend fun connectLocal(autoInstallIfMissing: Boolean = false): Result<Unit> = connectLocalImpl(autoInstallIfMissing)
+    internal suspend fun connectLocal(autoInstallIfMissing: Boolean = false, userInitiated: Boolean): Result<Unit> =
+        connectLocalImpl(autoInstallIfMissing, userInitiated)
     suspend fun connectRemote(
         baseUrlOrLaunchUrl: String,
         hostHeader: String? = null
@@ -401,7 +402,10 @@ class DshBackendService(
 
     suspend fun probeLocalEngine(): DshLocalRuntime.Status = probeLocalEngineImpl()
     fun clearRemoteEndpoint() = clearRemoteEndpointImpl()
-    suspend fun disconnect(stopLocalEngine: Boolean = false) = disconnectImpl(stopLocalEngine)
+    suspend fun disconnect(stopLocalEngine: Boolean = false) {
+        if (!stopLocalEngine) return disconnectImpl(stopLocalEngine = false)
+        connectionTransitions.stop { disconnectImpl(stopLocalEngine = true) }
+    }
 
     // DshBackendSessionMessaging.kt
     fun registerPendingCheckpoint(

@@ -177,6 +177,8 @@ class DshMuxClient internal constructor(
 
     fun close() = close(abort = false)
 
+    internal fun abortInitialHandshake() = close(abort = true)
+
     private fun close(abort: Boolean) {
         val oldSocket = synchronized(socketLock) {
             if (closed) return

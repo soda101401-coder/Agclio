@@ -215,10 +215,11 @@ object DshLocalRuntime {
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
 
-    @Volatile
-    private var explicitlyStopped = false
+    private val startGate = DshRuntimeStartGate()
 
-    internal fun wasExplicitlyStopped(): Boolean = explicitlyStopped
+    class ExplicitlyStopped : IOException("本地 DSH 已停止")
+
+    fun wasExplicitlyStopped(): Boolean = startGate.wasExplicitlyStopped
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -372,14 +373,14 @@ object DshLocalRuntime {
         hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
     ): RunningSession? {
         if (!isAgentEnabled(context) || usesRemoteEndpoint(context)) return null
-        if (restart) explicitlyStopped = false
-        if (explicitlyStopped) return null
-        return daemon.prewarmIfInstalled(
-            context = context,
-            preferredPort = DEFAULT_PORT,
-            restart = restart,
-            hostProvider = hostProvider,
-        )?.toRunningSession()
+        return startGate.start(userInitiated = restart) {
+            daemon.prewarmIfInstalled(
+                context = context,
+                preferredPort = DEFAULT_PORT,
+                restart = restart,
+                hostProvider = hostProvider,
+            )?.toRunningSession()
+        }
     }
 
     /** Probes whether `dsh` is installed and syncs running state from the Rust host. */
@@ -585,15 +586,16 @@ object DshLocalRuntime {
     suspend fun ensureStarted(
         context: Context,
         preferredPort: Int = DEFAULT_PORT,
-        autoInstallIfMissing: Boolean = false
-    ): RunningSession {
-        explicitlyStopped = false
-        return daemon.ensureStarted(
-        context = context,
-        preferredPort = preferredPort,
-        autoInstallIfMissing = autoInstallIfMissing,
-    ).toRunningSession()
-    }
+        autoInstallIfMissing: Boolean = false,
+        userInitiated: Boolean = true,
+        stillRequested: () -> Boolean = { true },
+    ): RunningSession = startGate.start(userInitiated, stillRequested) {
+        daemon.ensureStarted(
+            context = context,
+            preferredPort = preferredPort,
+            autoInstallIfMissing = autoInstallIfMissing,
+        ).toRunningSession()
+    } ?: throw ExplicitlyStopped()
 
     /** Alias for [ensureStarted] to keep callers using `ensureRunning` compatible. */
     suspend fun ensureRunning(
@@ -607,15 +609,13 @@ object DshLocalRuntime {
     )
 
     /** Stops the Rust-hosted local `dsh web` daemon if running. */
-    suspend fun stop(runtimeId: String? = null) {
-        if (runtimeId == null) explicitlyStopped = true
-        daemon.stop(runtimeId)
-    }
+    suspend fun stop(runtimeId: String? = null) =
+        startGate.stop(userInitiated = runtimeId == null) { daemon.stop(runtimeId) }
 
-    suspend fun restart(context: Context, preferredPort: Int = DEFAULT_PORT): RunningSession {
-        explicitlyStopped = false
-        return daemon.restart(context, preferredPort = preferredPort).toRunningSession()
-    }
+    suspend fun restart(context: Context, preferredPort: Int = DEFAULT_PORT): RunningSession =
+        requireNotNull(startGate.start(userInitiated = true) {
+            daemon.restart(context, preferredPort = preferredPort).toRunningSession()
+        })
 
     internal fun recoveryRuntimeIds(host: RustLocalBridge.Session): Set<String> =
         daemon.recoveryRuntimeIds(host)
