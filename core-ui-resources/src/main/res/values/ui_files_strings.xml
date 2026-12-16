@@ -40,6 +40,7 @@
     <string name="explorer_dialogs_access">"Access"</string>
     <string name="explorer_dialogs_links_to">"Links to"</string>
     <string name="explorer_dialogs_executable">"Executable"</string>
+    <string name="explorer_dialogs_executable_update_failed">Could not change the executable permission.</string>
     <string name="explorer_dialogs_lets_scripts_and_programs_run_chmod_x">"Lets scripts and programs run (chmod +x)"</string>
     <string name="explorer_dialogs_already_exists">"\"%1$s\" already exists"</string>
     <string name="explorer_dialogs_items_already_exist_here">"%1$s items already exist here"</string>

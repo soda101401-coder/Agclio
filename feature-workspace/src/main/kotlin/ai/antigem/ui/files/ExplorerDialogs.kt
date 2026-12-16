@@ -445,6 +445,8 @@ internal fun DetailsSheet(entry: ExplorerEntry, onCopyPath: (String) -> Unit, on
     var stat by remember { mutableStateOf<ExplorerStat?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    var executableError by remember(entry.path, side) { mutableStateOf<String?>(null) }
+    val executableFailure = stringResource(R.string.explorer_dialogs_executable_update_failed)
     val scope = rememberCoroutineScope()
     LaunchedEffect(entry.path, reload) {
         ExplorerSource.of(side).stat(entry.path).onSuccess { stat = it }.onFailure { error = it.message }
@@ -508,11 +510,14 @@ internal fun DetailsSheet(entry: ExplorerEntry, onCopyPath: (String) -> Unit, on
                             }
                             DsSwitch(checked = statInfo.executable, onCheckedChange = { on ->
                                 scope.launch {
-                                    FileExplorerApi.chmod(entry.path, if (on) "755" else "644")
-                                    reload++
+                                    val result = FileExplorerApi.chmod(entry.path, if (on) "755" else "644")
+                                    executableError = if (result.ok) null
+                                        else result.error?.takeIf { it.isNotBlank() } ?: executableFailure
+                                    if (result.ok) reload++
                                 }
                             })
                         }
+                        executableError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                     }
                 }
             }
