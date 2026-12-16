@@ -220,6 +220,9 @@ internal fun ChatTimeline(
                     // between accepting a message and receiving its first renderable item.
                     if (engineStatus == null && loadError == null && feedItems.isEmpty() && isExistingChat) {
                         ai.antigem.ui.components.ConversationLoadingSkeleton(Modifier.padding(top = topOverlayPadding))
+                    } else if (feedItems.isEmpty() && messages.isNotEmpty()) {
+                        // Canonical messages are already present while the feed is projected.
+                        Box(Modifier.fillMaxSize())
                     } else if (feedItems.isEmpty()) {
                         BoxWithConstraints(
                             modifier = Modifier.fillMaxSize().padding(top = topOverlayPadding)
@@ -489,20 +492,10 @@ internal fun ChatTimeline(
                                         is ChatFeedItem.AssistantTyping -> Unit
                                         is ChatFeedItem.AssistantFooter -> {
                                             val autoPreviewWorkspace = state.currentConv?.workingDirectory ?: state.currentConv?.workspaceUri
-                                            val autoPreview by produceState<AutoLivePreviewMatch?>(
-                                                initialValue = null,
-                                                feedItem.message.id,
-                                                feedItem.message.structuredBlocks.size,
-                                                feedItem.message.toolCalls.size,
-                                                autoPreviewWorkspace
-                                            ) {
-                                                value = withContext(Dispatchers.IO) {
-                                                    resolveAutoLivePreview(feedItem.message, autoPreviewWorkspace)
-                                                }
-                                            }
+                                            val previewState = rememberFooterPreview(feedItem.message, autoPreviewWorkspace)
                                             val canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false)
                                             val diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds }
-                                            val previewMatch = autoPreview
+                                            val previewMatch = previewState?.match
                                             if (previewMatch != null) {
                                                 val ctx = LocalContext.current
                                                 var confirmRetry by remember(feedItem.message.id) { mutableStateOf(false) }
@@ -585,7 +578,7 @@ internal fun ChatTimeline(
                                                         onDismiss = { confirmRetry = false }
                                                     )
                                                 }
-                                            } else {
+                                            } else if (previewState != null) {
                                                 AssistantMessageFooter(
                                                     message = feedItem.message,
                                                     // fades in where the working row fades out (no pop-in at the end of a turn)

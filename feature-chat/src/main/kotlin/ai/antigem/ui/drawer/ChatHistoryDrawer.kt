@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -161,6 +162,8 @@ fun ChatHistoryDrawer(
     showExitConfirmDialog: Boolean = false,
     onDismissExit: () -> Unit = {}
 ) {
+    var drawerSheetWidthPx by remember { mutableIntStateOf(0) }
+    val drawerVisible by rememberHistoryDrawerVisible(drawerState, isOpen, drawerSheetWidthPx)
     var searchQuery by remember { mutableStateOf("") }
     var advancedQuery by remember { mutableStateOf<String?>(null) }
     var searchActive by remember { mutableStateOf(false) }
@@ -172,8 +175,8 @@ fun ChatHistoryDrawer(
         focusManager.clearFocus(force = true)
         keyboard?.hide()
     }
-    LaunchedEffect(isOpen) {
-        if (!isOpen) {
+    LaunchedEffect(drawerVisible) {
+        if (!drawerVisible) {
             dismissKeyboard()
             searchActive = false
             if (searchQuery.isNotEmpty()) {
@@ -266,10 +269,10 @@ fun ChatHistoryDrawer(
     val rankedGroups = remember(groupByWorkspace, rootChats, pinnedIds) {
         if (groupByWorkspace) historyOrderedGroups(rootChats, pinnedIds) else emptyMap()
     }
-    var groupOrder by remember(isOpen, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
+    var groupOrder by remember(drawerVisible, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
         mutableStateOf(emptyList<String>())
     }
-    var chatOrder by remember(isOpen, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
+    var chatOrder by remember(drawerVisible, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
         mutableStateOf(emptyMap<String, List<String>>())
     }
     val groupKeys = rankedGroups.keys
@@ -287,8 +290,8 @@ fun ChatHistoryDrawer(
                 }
             }
     }
-    LaunchedEffect(isOpen, groupByWorkspace, agentFilter, showArchived, teamsOnly, searchQuery, groupKeys, chatKeys) {
-        if (isOpen && groupByWorkspace) {
+    LaunchedEffect(drawerVisible, groupByWorkspace, agentFilter, showArchived, teamsOnly, searchQuery, groupKeys, chatKeys) {
+        if (drawerVisible && groupByWorkspace) {
             groupOrder = grouped.keys.toList()
             chatOrder = grouped.mapValues { (_, chats) -> chats.map { it.id } }
         }
@@ -299,27 +302,27 @@ fun ChatHistoryDrawer(
     val duplicateLabels = remember(groupLabels) {
         groupLabels.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
     }
-    var manualOpenGroups by remember(isOpen, showArchived, teamsOnly, groupByWorkspace) {
+    var manualOpenGroups by remember(drawerVisible, showArchived, teamsOnly, groupByWorkspace) {
         mutableStateOf<Set<String>?>(null)
     }
     val openGroups = manualOpenGroups ?: setOfNotNull(historyDefaultGroup(grouped.keys))
-    var workspaceHistory by remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
+    var workspaceHistory by remember(drawerVisible, groupByWorkspace, showArchived, teamsOnly) {
         mutableStateOf<Pair<String, String>?>(null)
     }
-    var renderedWorkspaceHistory by remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
+    var renderedWorkspaceHistory by remember(drawerVisible, groupByWorkspace, showArchived, teamsOnly) {
         mutableStateOf<Pair<String, String>?>(null)
     }
-    var detailEnterGeneration by remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
+    var detailEnterGeneration by remember(drawerVisible, groupByWorkspace, showArchived, teamsOnly) {
         mutableIntStateOf(0)
     }
-    val detailProgress = remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
+    val detailProgress = remember(drawerVisible, groupByWorkspace, showArchived, teamsOnly) {
         HistoryDetailMotion()
     }
     val drawerCoroutineScope = rememberCoroutineScope()
     LaunchedEffect(currentConversationId, selectedAncestors) {
         expandedParentIds = expandedParentIds + selectedAncestors
     }
-    var workspaceDetails by remember(isOpen) { mutableStateOf<Triple<String, String, String?>?>(null) }
+    var workspaceDetails by remember(drawerVisible) { mutableStateOf<Triple<String, String, String?>?>(null) }
 
     val searching = searchQuery.isNotBlank()
     val visibleExpandedParents = if (searching) expandedParentIds + subagentsByParent.keys else expandedParentIds
@@ -380,8 +383,8 @@ fun ChatHistoryDrawer(
 
     val listState = rememberLazyListState()
 
-    LaunchedEffect(isOpen, searchQuery, agentFilter, teamsOnly, showArchived, groupByWorkspace) {
-        if (isOpen && listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
+    LaunchedEffect(drawerVisible, searchQuery, agentFilter, teamsOnly, showArchived, groupByWorkspace) {
+        if (drawerVisible && listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
     }
     val reducedMotionForTransition = AgclioDesign.reducedMotion
     LaunchedEffect(workspaceHistory, detailProgress, reducedMotionForTransition) {
@@ -441,7 +444,7 @@ fun ChatHistoryDrawer(
     val canvas = dsGroupedCanvasColor()
     val card = dsGroupedCardColor()
     ModalDrawerSheet(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().onSizeChanged { drawerSheetWidthPx = it.width },
         drawerShape = RectangleShape,
         drawerContainerColor = canvas,
         drawerContentColor = colors.onBackground,
@@ -450,7 +453,7 @@ fun ChatHistoryDrawer(
         windowInsets = DrawerDefaults.windowInsets.only(WindowInsetsSides.Horizontal)
     ) {
         MaterialTheme(colorScheme = colors) {
-            DsMaterialHost(enabled = isOpen) {
+            DsMaterialHost(enabled = drawerVisible) {
                 Box(Modifier.fillMaxSize().imePadding()) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val reducedMotion = AgclioDesign.reducedMotion
@@ -476,7 +479,7 @@ fun ChatHistoryDrawer(
                             }
                         }
                     }
-                    val topBarVisible = (searchActive && isOpen) || (workspaceHistory == null && showTopBar)
+                    val topBarVisible = (searchActive && drawerVisible) || (workspaceHistory == null && showTopBar)
                     val topEdgeHeight by animateDpAsState(
                         targetValue = if (topBarVisible) statusBarTop + 72.dp else statusBarTop + 10.dp,
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
@@ -504,7 +507,7 @@ fun ChatHistoryDrawer(
                         filtered.isEmpty() -> "empty"
                         else -> "content"
                     }
-                    val drawerDockLocked = searchActive || !isOpen || workspaceHistory != null
+                    val drawerDockLocked = searchActive || !drawerVisible || workspaceHistory != null
                     val drawerDockCollapse = rememberDsScrollDockCollapseState(lockedExpanded = drawerDockLocked)
                     val drawerDockCollapseProgress by drawerDockCollapse.animatedProgress(lockedExpanded = drawerDockLocked)
                     LaunchedEffect(listState) {
@@ -527,7 +530,7 @@ fun ChatHistoryDrawer(
                     val drawerSourceModifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(drawerDockCollapse.connection)
-                        .dsMaterialSource(isOpen)
+                        .dsMaterialSource(drawerVisible)
                     DsClearMaterialBackdrop {
                     Box(
                         modifier = drawerSourceModifier
@@ -548,7 +551,7 @@ fun ChatHistoryDrawer(
                             item("history-intro") {
                                 Column(Modifier.fillMaxWidth()) {
                                     val titleAlpha by animateFloatAsState(
-                                        targetValue = if (searchActive && isOpen) 0f else 1f,
+                                        targetValue = if (searchActive && drawerVisible) 0f else 1f,
                                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
                                         label = "drawer_brand_title_alpha"
                                     )
@@ -826,7 +829,7 @@ fun ChatHistoryDrawer(
                             .dsEdgeMaterial(
                                 base = canvas,
                                 edge = DsEdge.Top,
-                                backdrop = isOpen,
+                                backdrop = drawerVisible,
                                 solidFraction = if (topBarVisible) 0.28f else 0f
                             )
                     )
@@ -851,7 +854,7 @@ fun ChatHistoryDrawer(
                             .padding(top = statusBarTop + 12.dp, start = 16.dp, end = 16.dp)
                     ) {
                         ChatHistoryDrawerTopBar(
-                            isOpen = isOpen,
+                            isOpen = drawerVisible,
                             searchActive = searchActive,
                             searchQuery = searchQuery,
                             searchFocusRequester = searchFocusRequester,
@@ -875,7 +878,7 @@ fun ChatHistoryDrawer(
                                 onSearchQueryChange("")
                                 searchActive = false
                             },
-                            onOpenSearch = { if (isOpen) searchActive = true },
+                            onOpenSearch = { if (drawerVisible) searchActive = true },
                             onAccounts = {
                                 dismissKeyboard()
                                 onAccounts()
@@ -897,7 +900,7 @@ fun ChatHistoryDrawer(
                         targets = runTargets,
                         collapseProgress = drawerDockCollapseProgress,
                         card = card,
-                        isOpen = isOpen,
+                        isOpen = drawerVisible,
                         onSelectConversation = { id ->
                             dismissKeyboard()
                             onSelectConversation(id)
@@ -981,16 +984,3 @@ fun ChatHistoryDrawer(
         }
     }
 }
-
-/** Claude-specific chat actions for the sidebar (Claude chats are loaded and renamed through the bridge). */
-class ClaudeDrawerActions(
-    val loadMessages: suspend (String) -> List<ai.antigem.domain.model.ChatMessage>,
-    val rename: (String, String) -> Unit,
-    /** Stops the chat's process (when idle) so its next message starts one with the current provider settings; the callback gets a message. */
-    val restart: (String, (String) -> Unit) -> Unit,
-    /** Archives (true) or unarchives (false) a chat of any agent. */
-    val archive: (String, Boolean) -> Unit = { _, _ -> },
-    val exportOpenCode: (suspend (String, Boolean) -> Result<String>)? = null,
-    val moveOpenCode: ((String) -> Unit)? = null,
-    val markUnread: ((String) -> Unit)? = null
-)

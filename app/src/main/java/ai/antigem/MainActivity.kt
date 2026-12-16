@@ -432,18 +432,29 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                            var skipNextRouteFade by remember { mutableStateOf(false) }
                             val backProgress = rememberAppPredictiveBackProgress(
                                 enabled = currentViewMode != AppViewMode.CHAT,
                                 holdOffscreenAfterCommit = false,
                                 routeKey = currentViewMode
-                            ) { goBack() }
+                            ) {
+                                skipNextRouteFade = true
+                                if (!goBack()) skipNextRouteFade = false
+                            }
                             val isBackPreview = backProgress.isPreviewActive
                             val backDestination = previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT
                             val previewMode = backDestination.takeIf { isBackPreview }
 
+                            val routeEnterAlpha = rememberAppRouteEnterAlpha(currentViewMode, reducedMotion, skipNextRouteFade) {
+                                skipNextRouteFade = false
+                            }
+                            fun Modifier.routeEnterFade(isCurrent: Boolean): Modifier =
+                                if (!isCurrent || isBackPreview || reducedMotion) this
+                                else graphicsLayer { alpha = routeEnterAlpha() }
+
                             val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
                             var hasEverOpenedTerminal by remember { mutableStateOf(false) }
-                            if (currentViewMode == AppViewMode.TERMINAL) {
+                            if (currentViewMode == AppViewMode.TERMINAL && !hasEverOpenedTerminal) {
                                 hasEverOpenedTerminal = true
                             }
 
@@ -477,6 +488,7 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.CHAT,
                                                 backProgress = backProgress
                                             )
+                                            .routeEnterFade(isChatVisible)
                                     ) {
                                         CompositionLocalProvider(LocalMaterialPageActive provides (isChatVisible || previewMode == AppViewMode.CHAT)) {
                                         ChatScreen(
@@ -499,7 +511,7 @@ class MainActivity : ComponentActivity() {
                                     // Persistent IDE Screen (Mounted on first visit; retains open tabs, daemon connection & state)
                                     var hasEverOpenedIde by remember { mutableStateOf(false) }
                                     val isIdeVisible = currentViewMode == AppViewMode.IDE
-                                    if (isIdeVisible) hasEverOpenedIde = true
+                                    if (isIdeVisible && !hasEverOpenedIde) hasEverOpenedIde = true
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -509,6 +521,7 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.IDE,
                                                 backProgress = backProgress
                                             )
+                                            .routeEnterFade(isIdeVisible)
                                     ) {
                                         if (hasEverOpenedIde) {
                                             CompositionLocalProvider(LocalMaterialPageActive provides (isIdeVisible || previewMode == AppViewMode.IDE)) {
@@ -535,6 +548,7 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.TERMINAL,
                                                 backProgress = backProgress
                                             )
+                                            .routeEnterFade(isTerminalVisible)
                                     ) {
                                         if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && (terminalSessions.isNotEmpty() || backDestination == AppViewMode.TERMINAL))) {
                                             CompositionLocalProvider(LocalMaterialPageActive provides (isTerminalVisible || previewMode == AppViewMode.TERMINAL)) {
@@ -552,7 +566,7 @@ class MainActivity : ComponentActivity() {
                                     // Persistent Files Screen (file explorer: folder, history and clipboard survive switching away)
                                     var hasEverOpenedFiles by remember { mutableStateOf(false) }
                                     val isFilesVisible = currentViewMode == AppViewMode.FILES
-                                    if (isFilesVisible) hasEverOpenedFiles = true
+                                    if (isFilesVisible && !hasEverOpenedFiles) hasEverOpenedFiles = true
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -562,6 +576,7 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.FILES,
                                                 backProgress = backProgress
                                             )
+                                            .routeEnterFade(isFilesVisible)
                                     ) {
                                         if (hasEverOpenedFiles) {
                                             CompositionLocalProvider(LocalMaterialPageActive provides (isFilesVisible || previewMode == AppViewMode.FILES)) {
@@ -593,7 +608,7 @@ class MainActivity : ComponentActivity() {
 
                                     // Persistent Run Screen (a folder's commands and their live output; runs keep going on other screens)
                                     var hasEverOpenedRun by remember { mutableStateOf(false) }
-                                    if (currentViewMode == AppViewMode.RUN) hasEverOpenedRun = true
+                                    if (currentViewMode == AppViewMode.RUN && !hasEverOpenedRun) hasEverOpenedRun = true
                                     LaunchedEffect(currentViewMode) {
                                         ai.antigem.data.run.RunPanel.setVisible(currentViewMode == AppViewMode.RUN)
                                     }
@@ -612,6 +627,7 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.RUN,
                                                 backProgress = backProgress
                                             )
+                                            .routeEnterFade(currentViewMode == AppViewMode.RUN)
                                     ) {
                                         if (hasEverOpenedRun) {
                                             CompositionLocalProvider(LocalMaterialPageActive provides (currentViewMode == AppViewMode.RUN || previewMode == AppViewMode.RUN)) {

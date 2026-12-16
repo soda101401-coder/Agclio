@@ -7,12 +7,14 @@ import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.DsModalDialog
-import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.animatedProgress
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.rememberDsScrollDockCollapseState
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,14 +28,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 
 /** Files picked with Copy / Cut, shared by every explorer (copy in the Files screen, paste in a picker). */
@@ -246,12 +245,6 @@ private fun FileExplorerBody(
         }
     }
 
-    val density = LocalDensity.current
-    var topOverlayHeightPx by remember { mutableIntStateOf(0) }
-    var bottomOverlayHeightPx by remember { mutableIntStateOf(0) }
-    val topOverlayHeight = with(density) { topOverlayHeightPx.toDp() }
-    val bottomOverlayHeight = with(density) { bottomOverlayHeightPx.toDp() }
-
     val dockLockedExpanded = !state.showFloatingBottomDock || state.selecting || state.searching
     val dockCollapse = rememberDsScrollDockCollapseState(lockedExpanded = dockLockedExpanded)
     val dockCollapseProgress by dockCollapse.animatedProgress(lockedExpanded = dockLockedExpanded)
@@ -261,111 +254,119 @@ private fun FileExplorerBody(
 
     val materialVisible = LocalMaterialPageActive.current ?: isVisible
     DsMaterialHost(enabled = materialVisible) {
-        Box(
+        SubcomposeLayout(
             modifier = modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(dockCollapse.connection)
-                    .dsMaterialSource(materialVisible)
-            ) {
-                ai.antigem.ui.designsystem.DsClearMaterialBackdrop {
-                    CompositionLocalProvider(LocalExplorerSide provides state.side) {
-                        val activeDockPage = if (state.isProjectsPage) FileDockPage.PROJECTS else FileDockPage.HOME
-                        DsSegmentedContent(
-                            selected = activeDockPage,
-                            indexOf = { it.ordinal },
-                            modifier = Modifier.fillMaxSize(),
-                            label = "file_explorer_dock_page"
-                        ) { page ->
-                            if (page == FileDockPage.PROJECTS) {
-                                FileExplorerProjectsPage(
-                                    state = state,
-                                    topOverlayPadding = topOverlayHeight,
-                                    bottomOverlayPadding = bottomOverlayHeight,
-                                    onOpenPath = { targetPath ->
-                                        state.dockPage = FileDockPage.HOME
-                                        if (targetPath.trimEnd('/') != state.path.trimEnd('/')) {
-                                            state.go(targetPath)
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize()
+        ) { constraints ->
+            val layoutWidth = constraints.maxWidth
+            val layoutHeight = constraints.maxHeight
+            val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+            val topPlaceables = subcompose(FileExplorerSlot.TopBar) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    FileExplorerTopBar(
+                        state = state,
+                        title = title,
+                        pickFilesLabel = pickFilesLabel,
+                        visible = visible,
+                        crumbs = crumbs,
+                        folderName = folderName,
+                        isVisible = materialVisible
+                    )
+                }
+            }.map { it.measure(looseConstraints) }
+            val topOverlayHeight = (topPlaceables.maxOfOrNull { it.height } ?: 0).toDp()
+
+            val bottomPlaceables = subcompose(FileExplorerSlot.BottomBar) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    val hasFloatingBottomSurface = state.showFloatingBottomDock ||
+                        (state.selecting && state.onPickFiles == null) ||
+                        (state.onConfirmFolder != null && !state.selecting)
+                    if (hasFloatingBottomSurface) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .dsEdgeMaterial(
+                                    base = MaterialTheme.colorScheme.background,
+                                    edge = DsEdge.Bottom,
+                                    backdrop = materialVisible,
+                                    solidFraction = 0f
                                 )
-                            } else {
-                                FileExplorerContent(
-                                    state = state,
-                                    topOverlayPadding = topOverlayHeight,
-                                    bottomOverlayPadding = bottomOverlayHeight,
-                                    visible = visible,
-                                    folderName = folderName,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .displayCutoutPadding()
+                            .imePadding()
+                    ) {
+                        if (inDialog) {
+                            ai.antigem.ui.components.AppNotificationSnackbarHost(state = state.snackbar)
+                        }
+                        FileExplorerBottomBar(
+                            state = state,
+                            folderName = folderName,
+                            confirmLabel = confirmLabel,
+                            dockCollapseProgress = { dockCollapseProgress },
+                            onExpandDock = { dockCollapse.expand() }
+                        )
+                    }
+                }
+            }.map { it.measure(looseConstraints) }
+            val bottomOverlayHeight = (bottomPlaceables.maxOfOrNull { it.height } ?: 0).toDp()
+
+            val contentPlaceables = subcompose(FileExplorerSlot.Content) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(dockCollapse.connection)
+                        .dsMaterialSource(materialVisible)
+                ) {
+                    ai.antigem.ui.designsystem.DsClearMaterialBackdrop {
+                        CompositionLocalProvider(LocalExplorerSide provides state.side) {
+                            val activeDockPage = if (state.isProjectsPage) FileDockPage.PROJECTS else FileDockPage.HOME
+                            DsSegmentedContent(
+                                selected = activeDockPage,
+                                indexOf = { it.ordinal },
+                                modifier = Modifier.fillMaxSize(),
+                                label = "file_explorer_dock_page"
+                            ) { page ->
+                                if (page == FileDockPage.PROJECTS) {
+                                    FileExplorerProjectsPage(
+                                        state = state,
+                                        topOverlayPadding = topOverlayHeight,
+                                        bottomOverlayPadding = bottomOverlayHeight,
+                                        onOpenPath = { targetPath ->
+                                            state.dockPage = FileDockPage.HOME
+                                            if (targetPath.trimEnd('/') != state.path.trimEnd('/')) {
+                                                state.go(targetPath)
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    FileExplorerContent(
+                                        state = state,
+                                        topOverlayPadding = topOverlayHeight,
+                                        bottomOverlayPadding = bottomOverlayHeight,
+                                        visible = visible,
+                                        folderName = folderName,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
+            }.map { it.measure(constraints) }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .zIndex(1f)
-                    .onSizeChanged { topOverlayHeightPx = it.height }
-            ) {
-                FileExplorerTopBar(
-                    state = state,
-                    title = title,
-                    pickFilesLabel = pickFilesLabel,
-                    visible = visible,
-                    crumbs = crumbs,
-                    folderName = folderName,
-                    isVisible = materialVisible
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .zIndex(1f)
-                    .onSizeChanged { bottomOverlayHeightPx = it.height }
-            ) {
-                val hasFloatingBottomSurface = state.showFloatingBottomDock ||
-                    (state.selecting && state.onPickFiles == null) ||
-                    (state.onConfirmFolder != null && !state.selecting)
-                if (hasFloatingBottomSurface) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .dsEdgeMaterial(
-                                base = MaterialTheme.colorScheme.background,
-                                edge = DsEdge.Bottom,
-                                backdrop = materialVisible,
-                                solidFraction = 0f
-                            )
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .displayCutoutPadding()
-                        .imePadding()
-                ) {
-                    if (inDialog) {
-                        ai.antigem.ui.components.AppNotificationSnackbarHost(state = state.snackbar)
-                    }
-                    FileExplorerBottomBar(
-                        state = state,
-                        folderName = folderName,
-                        confirmLabel = confirmLabel,
-                        dockCollapseProgress = { dockCollapseProgress },
-                        onExpandDock = { dockCollapse.expand() }
-                    )
+            layout(layoutWidth, layoutHeight) {
+                contentPlaceables.forEach { it.placeRelative(0, 0, zIndex = 0f) }
+                topPlaceables.forEach { it.placeRelative((layoutWidth - it.width) / 2, 0, zIndex = 1f) }
+                bottomPlaceables.forEach {
+                    it.placeRelative((layoutWidth - it.width) / 2, layoutHeight - it.height, zIndex = 1f)
                 }
             }
         }
@@ -432,3 +433,5 @@ fun FileExplorerDialog(
         }
     }
 }
+
+private enum class FileExplorerSlot { TopBar, BottomBar, Content }

@@ -5,6 +5,13 @@ import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolSemanticCategory
 import ai.antigem.domain.model.ToolType
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 internal data class AutoLivePreviewMatch(
@@ -214,3 +221,28 @@ private fun isSameOrDescendant(dir: File, ancestor: File): Boolean {
 
 private fun File.canonicalOrAbsolute(): File =
     runCatching { canonicalFile }.getOrElse { absoluteFile }
+
+
+/** A resolved null is distinct from deciding whether to swap an existing footer for a preview. */
+internal data class FooterPreview(val match: AutoLivePreviewMatch?)
+
+@Composable
+internal fun rememberFooterPreview(message: ChatMessage, workspaceUri: String?): FooterPreview? {
+    val paths = remember(message) {
+        if (hasExplicitInteractivePreviewFence(message)) emptyList()
+        else modifiedPreviewPaths(message)
+    }
+    if (paths.isEmpty()) return FooterPreview(null)
+    return key(message.conversationId, message.id, workspaceUri, paths) {
+        val resolved by produceState<FooterPreview?>(null) {
+            value = FooterPreview(withContext(Dispatchers.IO) { resolveAutoLivePreview(message, workspaceUri) })
+        }
+        resolved
+    }
+}
+
+internal fun modifiedPreviewPaths(message: ChatMessage): List<String> =
+    extractModifiedPaths(message).filter { raw ->
+        val extension = raw.trim().substringAfterLast('.', "").lowercase()
+        extension in htmlExtensions || extension in companionWebExtensions
+    }
