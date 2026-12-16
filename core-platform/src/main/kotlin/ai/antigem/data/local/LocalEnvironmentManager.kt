@@ -47,8 +47,8 @@ object LocalEnvironmentManager {
 
     fun isInstalled(context: Context): Boolean = RuntimeEnvironments.current(context).isInstalled
 
-    /** Legacy Termux runtime has been retired. */
-    fun isTermuxInstalled(context: Context): Boolean = false
+    /** Explicit installation of the pinned, terminal-only Termux archive. */
+    fun isTermuxInstalled(context: Context): Boolean = FixedTermuxArchive.installed(context)
 
     fun getBootstrapArch(): String =
         if (ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") "x86_64" else "aarch64"

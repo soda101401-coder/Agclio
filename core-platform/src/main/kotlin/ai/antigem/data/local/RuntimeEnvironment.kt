@@ -369,10 +369,12 @@ sealed class RuntimeEnvironment {
     }
 
     internal class Termux(
-        val context: Context
+        val context: Context,
+        private val explicitTerminal: Boolean = false,
     ) : RuntimeEnvironment() {
         override val identity = RuntimeEnvironmentIdentity("app:termux", RuntimeEnvironmentType.TERMUX)
-        override val isInstalled get() = LocalEnvironmentManager.isTermuxInstalled(context)
+        // Old Agent history retains this ID without regaining launch access.
+        override val isInstalled get() = explicitTerminal && LocalEnvironmentManager.isTermuxInstalled(context)
         override val homePath get() = LocalEnvironmentManager.getHomeDir(context).absolutePath
         override val temporaryPath get() = LocalEnvironmentManager.getTmpDir(context).absolutePath
         override val projectsPath get() = LocalEnvironmentManager.getProjectsDir(context).absolutePath
@@ -387,7 +389,7 @@ sealed class RuntimeEnvironment {
                     requiresRootForLaunch = false,
                     canOpenHostFiles = true,
                     supportsPty = installed,
-                    supportsStdio = installed && RustProcessRuntime.packaged(context)
+                    supportsStdio = false // Optional terminal only; not an Agent runtime.
                 )
             }
 
@@ -420,6 +422,7 @@ sealed class RuntimeEnvironment {
 
         override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle {
             require(request.workspace == null) { "Termux uses host paths directly" }
+            check(isInstalled) { "Open Termux from its explicit terminal entry." }
             return startOwned(context, request)
         }
 
@@ -810,6 +813,9 @@ object RuntimeEnvironments {
 
     /** App-owned legacy Termux environment for compatibility paths (legacy backups, unattributed ACP sessions). */
     fun appRuntime(context: Context): RuntimeEnvironment = RuntimeEnvironment.Termux(context.applicationContext)
+
+    internal fun termuxTerminalRuntime(context: Context): RuntimeEnvironment.Termux =
+        RuntimeEnvironment.Termux(context.applicationContext, explicitTerminal = true)
 
     fun native(context: Context): RuntimeEnvironment = RuntimeEnvironment.Native(context.applicationContext)
 

@@ -107,7 +107,7 @@ class LocalPtySession(
     val runtime: RuntimeEnvironment? =
         if (isSsh || externalTransport != null) null else runtime ?: when (hostTarget) {
             HostTerminalTarget.Android -> RuntimeEnvironments.native(context)
-            HostTerminalTarget.Termux -> RuntimeEnvironments.appRuntime(context)
+            HostTerminalTarget.Termux -> RuntimeEnvironments.termuxTerminalRuntime(context)
             is HostTerminalTarget.Linux -> RuntimeEnvironments.independentLinux(context, hostTarget.distro,
                 policy = hostTarget.policy, workspace = hostTarget.workspace)
             null -> RuntimeEnvironments.current(context)

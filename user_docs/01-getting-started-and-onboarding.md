@@ -12,4 +12,6 @@
 - When restoring a local archive, check whether the selected action preserves or overwrites HOME. Keep a backup before replacing an environment.
 - After upgrading from an older Termux or rooted chroot setup, check projects, accounts and history before removing any old directories.
 
+On the ARM64 release of Agclio running Android 17 or later, the optional Termux terminal can import the [original Agclio runtime ZIP](https://github.com/soda101401-coder/Agclio/releases/tag/runtime-2026.12.07-arm64) from the Linux settings page. Import checks the fixed release checksum, does not extract the archive's home folder or replace an existing installation, and keeps your Agent runtime unchanged. It does not enable Termux:API or manage new Termux packages.
+
 Switch between chat, editor, terminal, files and run from the workspace navigation. More help: [Settings](13-settings-reference.md) · [Troubleshooting](14-troubleshooting-and-diagnostics.md).

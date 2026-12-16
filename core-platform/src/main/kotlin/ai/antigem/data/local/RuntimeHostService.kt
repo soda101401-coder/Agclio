@@ -421,7 +421,7 @@ class RuntimeHostService : Service() {
             journal.write(entry.session)
             if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
             val runtime = when {
-                entry.session.kind == RuntimeHostKind.TERMUX_PTY -> RuntimeEnvironments.appRuntime(this)
+                entry.session.kind == RuntimeHostKind.TERMUX_PTY -> RuntimeEnvironments.termuxTerminalRuntime(this)
                 distro == null -> RuntimeEnvironments.native(this)
                 else -> RuntimeEnvironments.independentLinux(this, distro, policy)
             }
