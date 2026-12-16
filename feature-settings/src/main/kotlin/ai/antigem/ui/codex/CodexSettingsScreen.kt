@@ -125,7 +125,12 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, header: (@Compo
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
-        header = header,
+        header = {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                header?.invoke()
+                CodexSettingsStatusCard(account, limits, status, state, cardBg)
+            }
+        },
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
             stringResource(R.string.agclio_codex_settings_permissions_extensions)

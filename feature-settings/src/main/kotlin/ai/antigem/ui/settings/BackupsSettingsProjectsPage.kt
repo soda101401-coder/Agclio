@@ -47,6 +47,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -483,9 +484,9 @@ internal fun ProjectsBackupRestorePage(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
+                                verticalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
-                                items(flattenedTree, key = { projectKeys.getValue(it.first.path) }) { (proj, level, _) ->
+                                itemsIndexed(flattenedTree, key = { _, item -> projectKeys.getValue(item.first.path) }) { index, (proj, level, _) ->
                                     val key = projectKeys.getValue(proj.path)
                                     val isSelected = key in selectedKeys
                                     val toggleNode: () -> Unit = {
@@ -495,15 +496,9 @@ internal fun ProjectsBackupRestorePage(
                                         "~/" + key.removePrefix("$normalizedHome/")
                                     } else proj.path
 
-                                    Box(
-                                        Modifier.fillMaxWidth()
-                                            .clip(ai.antigem.ui.designsystem.dsGroupedRowShape(
-                                                index = flattenedTree.indexOfFirst { it.first.path == proj.path },
-                                                count = flattenedTree.size,
-                                                outside = AgclioDesign.radii.cardGroup,
-                                                inside = AgclioDesign.spacing.xs
-                                            ))
-                                            .background(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                                    ai.antigem.ui.designsystem.DsGroupedListRow(
+                                        index = index,
+                                        count = flattenedTree.size
                                     ) {
                                         DsSettingsRow(
                                             title = proj.name,

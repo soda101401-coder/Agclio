@@ -388,7 +388,12 @@ internal fun ServersSubScreen(
     val liveBridge = if (remote) bridgeAddressApplied && isBridgeOnline
         else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null
     val liveHub = remote && hubAddressApplied && isServerOnline
+    val activeLocalDistro = phoneLinux ?: RuntimeEnvironments.independentDistro(savedEnvironment)
     SettingsPageBody {
+        ServersRuntimeStatusCard(
+            activeLocalDistro, installedDistros, remote, tunnel, rustHostStatus,
+            liveBridge, liveHub, runtimePage, executorRefreshTick, authPrefs, cardBg,
+        )
         DsSectionHeader(stringResource(R.string.linux_guide_mode_title))
         Column(Modifier.selectableGroup()) {
             DsSettingsGroup(runtimeModes.size, containerColor = cardBg) { index ->
@@ -424,7 +429,6 @@ internal fun ServersSubScreen(
             }
         }
         if (!remote) {
-            val activeLocalDistro = phoneLinux ?: RuntimeEnvironments.independentDistro(savedEnvironment)
             if (activeLocalDistro != null && activeLocalDistro in installedDistros) {
                 LinuxExecutorQuickSection(
                     selected = activeLocalDistro,

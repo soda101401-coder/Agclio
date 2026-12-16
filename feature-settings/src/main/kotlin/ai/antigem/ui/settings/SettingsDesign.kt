@@ -123,9 +123,9 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
 object SettingsDesign {
     val PageGutter: Dp @Composable get() = AgclioDesign.spacing.lg
     val GroupSpacing: Dp @Composable get() = AgclioDesign.spacing.xxl
-    val ItemSpacing: Dp @Composable get() = AgclioDesign.spacing.xxs
+    val ItemSpacing: Dp @Composable get() = 0.dp
     val LargeCorner: Dp @Composable get() = AgclioDesign.radii.cardGroup
-    val SmallCorner: Dp @Composable get() = AgclioDesign.spacing.xs
+    val SmallCorner: Dp @Composable get() = 0.dp
 
     @Composable
     fun groupShape(
@@ -436,7 +436,7 @@ internal fun <T> SettingsRadioGroup(
     DsGroupedCard {
         Column(
             Modifier.selectableGroup().padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(SettingsDesign.ItemSpacing)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
         ) {
             options.forEach { option ->
                 val checked = option == selected

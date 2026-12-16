@@ -47,6 +47,9 @@ import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
 import ai.antigem.ui.components.observedPersistenceStorageScope
+import ai.antigem.ui.designsystem.DsMetricTileData
+import ai.antigem.ui.designsystem.DsMetricTileRow
+import ai.antigem.ui.designsystem.DsStatusHeroCard
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsButton
@@ -166,6 +169,59 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                         Text(stringResource(R.string.settings_checkpoint_restore_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(stringResource(R.string.workspace_checkpoint_intro), style = MaterialTheme.typography.bodyMedium,
                             color = muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+
+                    if (s != null || projects != null) {
+                        val projectList = projects.orEmpty()
+                        val totalCount = projectList.sumOf { it.count }
+                        val totalBytes = projectList.sumOf { it.sizeBytes }
+                        val enabledProjectsCount = projectList.count { it.tracked }
+                        val modeLabel = when (mode) {
+                            CheckpointSettings.MODE_ALL -> stringResource(R.string.workspace_checkpoint_all)
+                            CheckpointSettings.MODE_SELECTED -> stringResource(R.string.workspace_checkpoint_selected)
+                            else -> stringResource(R.string.workspace_checkpoint_off)
+                        }
+                        val checkpointTone = when {
+                            mode == CheckpointSettings.MODE_OFF -> DsStatusTone.NEUTRAL
+                            enabledProjectsCount > 0 || mode == CheckpointSettings.MODE_ALL -> DsStatusTone.SUCCESS
+                            else -> DsStatusTone.WARNING
+                        }
+                        val unlimitedLabel = stringResource(R.string.status_card_checkpoint_unlimited)
+                        val limitsText = s?.let {
+                            val projCap = if (it.maxProjectMb <= 0) unlimitedLabel else "${it.maxProjectMb} MB"
+                            "$projCap / ${it.maxFileMb} MB"
+                        } ?: "—"
+                        val checkpointMetrics = listOf(
+                            DsMetricTileData(
+                                label = stringResource(R.string.status_card_checkpoint_count),
+                                value = if (projects != null) totalCount.toString() else "—"
+                            ),
+                            DsMetricTileData(
+                                label = stringResource(R.string.status_card_checkpoint_storage_used),
+                                value = if (projects != null) formatBytes(totalBytes) else "—"
+                            ),
+                            DsMetricTileData(
+                                label = stringResource(R.string.status_card_checkpoint_enabled_projects),
+                                value = if (projects != null) "$enabledProjectsCount/${projectList.size}" else "—",
+                                tone = if (enabledProjectsCount > 0) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                            ),
+                            DsMetricTileData(
+                                label = stringResource(R.string.status_card_checkpoint_limits),
+                                value = limitsText
+                            )
+                        )
+                        Spacer(Modifier.height(AgclioDesign.spacing.lg))
+                        DsStatusHeroCard(
+                            title = stringResource(R.string.settings_section_project_checkpoints_title),
+                            subtitle = modeLabel,
+                            statusLabel = if (projects != null && mode != CheckpointSettings.MODE_OFF) {
+                                stringResource(R.string.status_card_checkpoint_enabled_badge, enabledProjectsCount)
+                            } else modeLabel,
+                            tone = checkpointTone,
+                            lifecycleDot = mode != CheckpointSettings.MODE_OFF
+                        ) {
+                            DsMetricTileRow(items = checkpointMetrics)
+                        }
                     }
 
                     SectionLabel(stringResource(R.string.workspace_checkpoint_heading))

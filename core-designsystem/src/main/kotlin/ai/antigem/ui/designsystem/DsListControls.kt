@@ -294,18 +294,24 @@ fun DsInsetBlock(
     )
 }
 
-/** Unified static grouped row container for LazyColumn lists (matches DsSettingsGroup geometry and card color). */
+/**
+ * Unified borderless grouped row container for LazyColumn lists.
+ * Stacks seamlessly into a single whole card (22dp outer corners, 0dp inner corners, inset divider between adjacent items)
+ * matching [DsSettingsGroup]. Callers should use 0dp vertical item spacing between adjacent rows.
+ */
 @Composable
 fun DsGroupedListRow(
     index: Int,
     count: Int,
     modifier: Modifier = Modifier,
     containerColor: Color = dsGroupedCardColor(),
+    showDivider: Boolean = index < count - 1,
     content: @Composable BoxScope.() -> Unit
 ) = DsGroupedListRow(
-    shape = dsGroupedRowShape(index, count, outside = AgclioDesign.radii.cardGroup, inside = AgclioDesign.spacing.xs),
+    shape = dsGroupedRowShape(index, count, outside = AgclioDesign.radii.cardGroup, inside = 0.dp),
     modifier = modifier,
     containerColor = containerColor,
+    showDivider = showDivider,
     content = content
 )
 
@@ -314,6 +320,7 @@ fun DsGroupedListRow(
     shape: Shape,
     modifier: Modifier = Modifier,
     containerColor: Color = dsGroupedCardColor(),
+    showDivider: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
@@ -322,10 +329,15 @@ fun DsGroupedListRow(
         shape = shape,
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
-        border = dsStaticCardBorder(isDark),
+        border = null,
         tonalElevation = AgclioDesign.elevation.flat,
         shadowElevation = dsStaticCardShadow(isDark, containerColor)
     ) {
-        Box(modifier = Modifier.fillMaxWidth(), content = content)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth(), content = content)
+            if (showDivider) {
+                DsInsetDivider()
+            }
+        }
     }
 }

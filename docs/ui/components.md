@@ -8,10 +8,13 @@
 | --- | --- |
 | 设置与导航 | `DsSettingsGroup`、`DsSettingsRow`、`DsGroupedListRow`、`DsSectionHeader` |
 | 连续配置与预览 | `DsGroupedCard`、`DsKeyValueCard`、`DsInsetBlock` |
+| 状态摘要与指标卡 | `DsStatusHeroCard`、`DsMetricTileRow`、`DsUsageMeter` |
 | 普通、多行、搜索、密码、分组表单行 | `DsTextField`、`DsStateTextField`、`DsSearchField`、`DsPasswordField`、`DsFormGroup`、`DsFormFieldRow`、`DsPasswordFormFieldRow` |
 | 开关、复选、单选、数值 | `DsSwitch`、`DsCheckbox`、`DsRadioButton`、`DsSlider` |
 | 少量就地选择 / 同级切换 | `DsAnchoredChoiceRow` / `DsSlidingSelector` |
 
+- **整卡分组 + 内缩分隔线规范**：`DsSettingsGroup`、`DsGroupedCard` 与 `DsGroupedListRow` 统一使用单张无描边整卡（`cardGroup = 22dp` 外圆角、`border = null`），相邻行之间取消旧版 2dp 拆散缝隙，改用 `DsInsetDivider`（左缩进对齐文字起线）分隔；`LazyColumn` 列表中的 `DsGroupedListRow` 使用 0dp 行间距与 0dp 内圆角无缝拼合成整卡。
+- **状态摘要与 KPI 卡片**：仅在具备真实运行状态、配额或存储指标的中心页（如 Runtime & Linux、Codex Home、DSH Home、Project Checkpoints）顶部使用 `DsStatusHeroCard` + `DsMetricTileRow` + `DsUsageMeter`，严格绑定已有真实状态与主题令牌，不引入硬编码色值，也不在纯配置菜单页堆砌指标卡。
 - 设置行仅显示影响操作的副标题，普通入口不重复画箭头。对象卡片展示真实状态；次要操作进对象菜单，多字段编辑用内容弹窗，删除/卸载用确认弹窗。
 - **设置页动作位置固定**：整页只允许两种可点元素——整行设置项（左图标、右 chevron）与顶栏图标；服务类动作（检查更新、重启、安装）做成设置行，状态写进副标题，不再堆整宽胶囊。
 - **危险操作走 `DsDangerRow`**：警告图标 + 错误色文字 + 「需确认」，放在页面或卡片末尾，点击进确认弹窗；不用整宽红色按钮。

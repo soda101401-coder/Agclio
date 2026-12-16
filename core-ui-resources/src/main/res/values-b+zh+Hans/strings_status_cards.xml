@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="status_card_runtime_distro">运行环境</string>
+    <string name="status_card_runtime_executor">执行引擎</string>
+    <string name="status_card_runtime_host_bridge">宿主机桥接</string>
+    <string name="status_card_runtime_forwards">端口转发</string>
+    <string name="status_card_runtime_installed_count">已安装 %1$d 个</string>
+    <string name="status_card_runtime_forwards_active">%1$d 条生效</string>
+    <string name="status_card_runtime_health_available">环境就绪</string>
+    <string name="status_card_runtime_health_missing">尚未安装环境</string>
+    <string name="status_card_runtime_hub">Hub 服务</string>
+    <string name="status_card_codex_plan">套餐</string>
+    <string name="status_card_codex_version">版本</string>
+    <string name="status_card_codex_running">运行中</string>
+    <string name="status_card_codex_stopped">已停止</string>
+    <string name="status_card_dsh_balance">账户余额</string>
+    <string name="status_card_dsh_models">可用模型</string>
+    <string name="status_card_dsh_mcp">MCP 连接</string>
+    <string name="status_card_dsh_schedules">活跃定时任务</string>
+    <string name="status_card_dsh_schedules_total">共 %1$d 个</string>
+    <string name="status_card_checkpoint_count">检查点总数</string>
+    <string name="status_card_checkpoint_storage_used">已用空间</string>
+    <string name="status_card_checkpoint_enabled_projects">已开启项目</string>
+    <string name="status_card_checkpoint_limits">项目 / 单文件上限</string>
+    <string name="status_card_checkpoint_unlimited">不限制</string>
+    <string name="status_card_checkpoint_enabled_badge">%1$d 个追踪中</string>
+</resources>

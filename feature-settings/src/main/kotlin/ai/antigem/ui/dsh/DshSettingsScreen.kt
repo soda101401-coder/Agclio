@@ -23,8 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.protocol.dsh.DshAccountBalance
-import ai.antigem.protocol.dsh.DshAccountWallet
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
@@ -175,7 +173,23 @@ fun DshSettingsGroup(
 
     SettingsRowList(
         cardBg = cardBg,
-        header = header,
+        header = {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                header?.invoke()
+                DshSettingsStatusCard(
+                    balanceSummary = formatDshBalance(accountState.balance),
+                    modelsCount = models.size,
+                    connectedMcpCount = mcpServers.count { it.isConnected },
+                    mcpServersCount = mcpServers.size,
+                    activeSchedulesCount = schedules.count { it.isActive },
+                    schedulesCount = schedules.size,
+                    phase = runtimeStatus.phase,
+                    accountValue = accountValue,
+                    engineValue = engineValue,
+                    cardBg = cardBg,
+                )
+            }
+        },
         groupLabels = listOf(stringResource(R.string.agclio_settings_dsh_account_engine_group), stringResource(R.string.agclio_settings_dsh_extensions_group)),
         groups = listOf(
             listOf(
@@ -976,16 +990,4 @@ private fun DshServerPage(backend: DshChatBackend) {
             }
         }
     }
-}
-
-@Composable
-private fun formatDshBalance(balance: DshAccountBalance?): String? {
-    if (balance == null) return null
-    fun List<DshAccountWallet>.fmt(): String =
-        filter { it.balance.isNotBlank() }.joinToString(" / ") { "${it.balance} ${it.currency}".trim() }
-    val parts = buildList {
-        balance.recharge.fmt().takeIf { it.isNotEmpty() }?.let { add(stringResource(R.string.agclio_dsh_native_recharge_balance, it)) }
-        balance.bonus.fmt().takeIf { it.isNotEmpty() }?.let { add(stringResource(R.string.agclio_dsh_native_bonus_balance, it)) }
-    }
-    return parts.joinToString(" · ").takeIf { it.isNotEmpty() }
 }

@@ -321,7 +321,7 @@ private fun SkillsTabView(
                 overscrollEffect = bounce.overscrollEffect
             ) {
                 itemsIndexed(skills, key = { _, entry -> entry.path.ifBlank { entry.name } }) { index, skill ->
-                    SkillItemCard(shape = SettingsDesign.groupShape(index, skills.size), skill = skill, onClick = { onSkillClick(skill) })
+                    SkillItemCard(shape = SettingsDesign.groupShape(index, skills.size), showDivider = index < skills.size - 1, skill = skill, onClick = { onSkillClick(skill) })
                 }
             }
         }
@@ -332,7 +332,8 @@ private fun SkillsTabView(
 private fun SkillItemCard(
     skill: SkillDefinitionDto,
     onClick: () -> Unit,
-    shape: androidx.compose.ui.graphics.Shape
+    shape: androidx.compose.ui.graphics.Shape,
+    showDivider: Boolean = false
 ) {
     val category = when (skill.discoveryCategory) {
         "DISCOVERY_CATEGORY_BUILTIN" -> stringResource(R.string.agclio_agent_skill_builtin)
@@ -340,7 +341,7 @@ private fun SkillItemCard(
         "DISCOVERY_CATEGORY_WORKSPACE" -> stringResource(R.string.agclio_agent_skill_workspace)
         else -> stringResource(R.string.agclio_agent_skill_global)
     }
-    DsGroupedListRow(shape = shape) {
+    DsGroupedListRow(shape = shape, showDivider = showDivider) {
         DsSettingsRow(title = "/${skill.name}",
             leading = {
                 if (!skill.logo.isNullOrBlank()) AsyncImage(model = skill.logo, contentDescription = null, modifier = Modifier.size(22.dp))
@@ -393,6 +394,7 @@ private fun InstalledPluginsTabView(
                 itemsIndexed(plugins, key = { _, entry -> entry.name }) { index, plugin ->
                     InstalledPluginCard(
                         shape = SettingsDesign.groupShape(index, plugins.size),
+                        showDivider = index < plugins.size - 1,
                         plugin = plugin,
                         isDeleting = deletingPluginId == plugin.name,
                         onDelete = { onDeletePlugin(plugin.name, plugin.displayName.ifBlank { plugin.name }) },
@@ -410,7 +412,8 @@ private fun InstalledPluginCard(
     isDeleting: Boolean,
     onDelete: () -> Unit,
     onSkillClick: (String) -> Unit,
-    shape: androidx.compose.ui.graphics.Shape
+    shape: androidx.compose.ui.graphics.Shape,
+    showDivider: Boolean = false
 ) {
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var expanded by remember(plugin.name) { mutableStateOf(false) }
@@ -430,7 +433,7 @@ private fun InstalledPluginCard(
         )
     }
 
-    DsGroupedListRow(shape = shape) {
+    DsGroupedListRow(shape = shape, showDivider = showDivider) {
         Column {
             DsSettingsRow(
                 title = plugin.displayName.ifBlank { plugin.name },
@@ -537,6 +540,7 @@ private fun GooglePluginsStoreTabView(
 
                     GoogleCatalogPluginCard(
                         shape = SettingsDesign.groupShape(index, catalog.size),
+                        showDivider = index < catalog.size - 1,
                         item = item,
                         isInstalled = isInstalled,
                         isInstalling = isInstalling,
@@ -554,11 +558,12 @@ private fun GoogleCatalogPluginCard(
     isInstalled: Boolean,
     isInstalling: Boolean,
     onInstall: () -> Unit,
-    shape: androidx.compose.ui.graphics.Shape
+    shape: androidx.compose.ui.graphics.Shape,
+    showDivider: Boolean = false
 ) {
     val p = item.plugin ?: return
 
-    DsGroupedListRow(shape = shape) {
+    DsGroupedListRow(shape = shape, showDivider = showDivider) {
         Column {
             DsSettingsRow(
                 title = p.name,

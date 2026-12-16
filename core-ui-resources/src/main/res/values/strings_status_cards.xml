@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="status_card_runtime_distro">Environment</string>
+    <string name="status_card_runtime_executor">Executor</string>
+    <string name="status_card_runtime_host_bridge">Host bridge</string>
+    <string name="status_card_runtime_forwards">Port forwards</string>
+    <string name="status_card_runtime_installed_count">%1$d installed</string>
+    <string name="status_card_runtime_forwards_active">%1$d active</string>
+    <string name="status_card_runtime_health_available">Environment ready</string>
+    <string name="status_card_runtime_health_missing">Environment not installed</string>
+    <string name="status_card_runtime_hub">Hub</string>
+    <string name="status_card_codex_plan">Plan</string>
+    <string name="status_card_codex_version">Version</string>
+    <string name="status_card_codex_running">Running</string>
+    <string name="status_card_codex_stopped">Stopped</string>
+    <string name="status_card_dsh_balance">Balance</string>
+    <string name="status_card_dsh_models">Models</string>
+    <string name="status_card_dsh_mcp">MCP</string>
+    <string name="status_card_dsh_schedules">Active schedules</string>
+    <string name="status_card_dsh_schedules_total">%1$d total</string>
+    <string name="status_card_checkpoint_count">Checkpoints</string>
+    <string name="status_card_checkpoint_storage_used">Storage used</string>
+    <string name="status_card_checkpoint_enabled_projects">Enabled projects</string>
+    <string name="status_card_checkpoint_limits">Project / file cap</string>
+    <string name="status_card_checkpoint_unlimited">Unlimited</string>
+    <string name="status_card_checkpoint_enabled_badge">%1$d tracked</string>
+</resources>

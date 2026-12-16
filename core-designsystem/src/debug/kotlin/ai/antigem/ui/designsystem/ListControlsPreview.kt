@@ -5,12 +5,13 @@ import ai.antigem.theme.GeminiTheme
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.tooling.preview.Preview
 
@@ -53,15 +54,20 @@ private fun ListControlsPreview() {
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(), state = listState,
                     contentPadding = PaddingValues(AgclioDesign.spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    item { DsSectionHeader("文件与文件夹", "${visibleFiles.size} 项") }
-                    items(visibleFiles, key = { it }) { file ->
-                        Surface(
-                            modifier = dsObjectItemMotion(),
-                            color = dsGroupedCardColor(),
-                            shape = dsGroupedRowShape(visibleFiles.indexOf(file), visibleFiles.size,
-                                AgclioDesign.radii.cardGroup, AgclioDesign.spacing.xs)
+                    item {
+                        DsSectionHeader(
+                            "文件与文件夹",
+                            "${visibleFiles.size} 项",
+                            modifier = Modifier.padding(bottom = AgclioDesign.spacing.sm)
+                        )
+                    }
+                    itemsIndexed(visibleFiles, key = { _, file -> file }) { index, file ->
+                        DsGroupedListRow(
+                            index = index,
+                            count = visibleFiles.size,
+                            modifier = dsObjectItemMotion()
                         ) {
                             DsObjectRow(
                                 title = file, subtitle = if ('.' in file) "2.4 KB · 今天" else "8 个项目",
