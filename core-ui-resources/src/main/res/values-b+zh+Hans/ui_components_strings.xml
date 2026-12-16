@@ -263,6 +263,7 @@
     <string name="video_player_ui_play_or_pause">"播放或暂停"</string>
     <string name="workspace_folder_browser_dialog_browse_folders">"浏览文件夹"</string>
     <string name="workspace_folder_browser_dialog_new_folder">"新建文件夹"</string>
+    <string name="workspace_folder_instructions_save_unconfirmed">文件夹已创建，但未确认 AGENTS.md 已保存。可以复制草稿，再打开文件夹核对。</string>
     <string name="workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this">"未找到子文件夹\n（你可以选择该文件夹）"</string>
     <string name="workspace_folder_browser_dialog_choose_this_folder">"选择该文件夹"</string>
     <string name="workspace_folder_browser_dialog_create_folder_inside">"在 %1$s 中创建文件夹"</string>

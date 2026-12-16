@@ -49,6 +49,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import ai.antigem.ui.designsystem.DsSpacedColumn
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.files.copyText
 
 private class FolderListingRequest(val path: String?, val external: Boolean)
 
@@ -342,44 +345,58 @@ fun WorkspaceFolderBrowserDialog(
         } else null
         var createAgentsMd by remember(showNewFolderDialog) { mutableStateOf(false) }
         var initialInstructions by remember(showNewFolderDialog) { mutableStateOf("") }
+        var unconfirmedSeedFolder by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+        val created = unconfirmedSeedFolder
         DsConfirmDialog(
             title = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
-            message = stringResource(R.string.workspace_folder_browser_dialog_create_folder_inside, currentPath.toString()),
-            confirmLabel = stringResource(R.string.workspace_folder_browser_dialog_create),
+            message = if (created == null) stringResource(R.string.workspace_folder_browser_dialog_create_folder_inside, currentPath) else null,
+            confirmLabel = stringResource(
+                if (created == null) R.string.workspace_folder_browser_dialog_create
+                else R.string.workspace_picker_open_folder
+            ),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            confirmEnabled = newFolderName.isNotBlank() && !isCreatingFolder,
+            confirmEnabled = !isCreatingFolder && (created != null || newFolderName.isNotBlank()),
             onConfirm = {
-                val trimmed = newFolderName.trim()
-                if (trimmed.isNotBlank()) {
-                    isCreatingFolder = true
-                    val target = File(currentPath, trimmed).absolutePath
+                if (created != null) {
+                    showNewFolderDialog = false
+                    loadDir(created.first, created.second)
+                } else if (!isCreatingFolder && newFolderName.isNotBlank()) {
+                    val trimmed = newFolderName.trim()
+                    val parent = currentPath
+                    val external = useExternalStorage
+                    val target = File(parent, trimmed).absolutePath
                     val shouldSeed = createAgentsMd
                     val seedText = initialInstructions.trim().ifBlank { "# $trimmed\n\n" }
+                    isCreatingFolder = true
                     scope.launch {
-                        val ok = if (useExternalStorage) {
-                            PhoneSource.create(currentPath, trimmed, isDir = true).ok
-                        } else {
-                            IdeApiClient.createDirectory(target)
-                        }
-                        if (ok && shouldSeed) {
-                            val agentsPath = File(target, "AGENTS.md").absolutePath
-                            if (useExternalStorage) {
-                                withContext(Dispatchers.IO) {
-                                    runCatching { File(agentsPath).writeText(seedText) }
-                                }
-                            } else {
-                                runCatching { IdeApiClient.saveFile(agentsPath, seedText, force = true) }
+                        try {
+                            val ok = if (external) PhoneSource.create(parent, trimmed, isDir = true).ok
+                            else IdeApiClient.createDirectory(target)
+                            if (!ok) return@launch
+                            val seedSaved = !shouldSeed || run {
+                                val agentsPath = File(target, "AGENTS.md").absolutePath
+                                if (external) withContext(Dispatchers.IO) {
+                                    runCatching { File(agentsPath).writeText(seedText) }.isSuccess
+                                } else runCatching {
+                                    IdeApiClient.saveFile(agentsPath, seedText, force = true)
+                                }.getOrDefault(false)
                             }
-                        }
-                        isCreatingFolder = false
-                        if (ok) {
-                            showNewFolderDialog = false
-                            loadDir(target, useExternalStorage)
+                            ensureActive()
+                            if (seedSaved) {
+                                showNewFolderDialog = false
+                                loadDir(target, external)
+                            } else {
+                                // The folder already exists. Keep the draft and do not silently retry a write.
+                                if (initialInstructions.isBlank()) initialInstructions = seedText
+                                unconfirmedSeedFolder = target to external
+                            }
+                        } finally {
+                            isCreatingFolder = false
                         }
                     }
                 }
             },
-            onDismiss = { showNewFolderDialog = false }
+            onDismiss = { if (!isCreatingFolder) showNewFolderDialog = false }
         ) {
             DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
                 DsTextField(
@@ -387,21 +404,30 @@ fun WorkspaceFolderBrowserDialog(
                     onValueChange = { newFolderName = it },
                     placeholder = stringResource(R.string.workspace_picker_folder_name),
                     supportingText = scopeHint,
+                    readOnly = isCreatingFolder || created != null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(
+                if (created != null) {
+                    DsHintBanner(
+                        text = stringResource(R.string.workspace_folder_instructions_save_unconfirmed),
+                        tone = DsStatusTone.WARNING,
+                        actionLabel = stringResource(R.string.copy_text),
+                        onAction = { copyText(context, initialInstructions) }
+                    )
+                }
+                if (created == null) Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                        .clickable { createAgentsMd = !createAgentsMd }
+                        .clickable(enabled = !isCreatingFolder) { createAgentsMd = !createAgentsMd }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DsCheckbox(
                         checked = createAgentsMd,
-                        onCheckedChange = { createAgentsMd = it }
+                        onCheckedChange = { if (!isCreatingFolder) createAgentsMd = it }
                     )
                     Text(
                         text = stringResource(R.string.workspace_folder_create_agents_md),
@@ -414,6 +440,7 @@ fun WorkspaceFolderBrowserDialog(
                         value = initialInstructions,
                         onValueChange = { initialInstructions = it },
                         placeholder = stringResource(R.string.workspace_folder_agents_md_placeholder),
+                        readOnly = isCreatingFolder,
                         singleLine = false,
                         minLines = 3,
                         maxLines = 6,

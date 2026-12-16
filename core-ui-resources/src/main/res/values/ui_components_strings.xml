@@ -263,6 +263,7 @@
     <string name="video_player_ui_play_or_pause">"Play or pause"</string>
     <string name="workspace_folder_browser_dialog_browse_folders">"Browse Folders"</string>
     <string name="workspace_folder_browser_dialog_new_folder">"New Folder"</string>
+    <string name="workspace_folder_instructions_save_unconfirmed">The folder was created, but saving AGENTS.md was not confirmed. Copy the draft, then open the folder to check.</string>
     <string name="workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this">"No subfolders found\n(You can select this folder)"</string>
     <string name="workspace_folder_browser_dialog_choose_this_folder">"Choose This Folder"</string>
     <string name="workspace_folder_browser_dialog_create_folder_inside">"Create folder inside: %1$s"</string>
