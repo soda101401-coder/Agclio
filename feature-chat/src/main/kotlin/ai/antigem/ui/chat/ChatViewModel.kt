@@ -702,6 +702,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val attachments: StateFlow<List<ai.antigem.domain.model.ChatAttachment>> = _attachments.asStateFlow()
 
     internal var attachmentFocusVersion = 0L
+    internal var screenshotPickerRequest: ScreenshotPickerRequest? = null
     internal var attachmentPreparations = 0
     internal val _isUploadingAttachment = MutableStateFlow(false)
     /** True while picked images are being prepared (shrunk); sending waits for it. */

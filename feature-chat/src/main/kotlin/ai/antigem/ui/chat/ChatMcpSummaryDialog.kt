@@ -6,7 +6,14 @@ import ai.antigem.data.agent.codex.CodexSessionMcpStatus
 import ai.antigem.data.agent.codex.readSessionMcpStatus
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
-import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.theme.AgclioDesign
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,19 +39,26 @@ internal fun ChatMcpSummaryDialog(
         loading = false
     }
     val snapshot = status
-    DsConfirmDialog(
-        title = stringResource(R.string.chat_mcp_session_title),
-        confirmLabel = stringResource(R.string.chat_mcp_session_manage),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = onManage,
-        onDismiss = onDismiss,
-        message = when {
-            loading -> stringResource(R.string.chat_mcp_session_loading)
-            snapshot == null -> stringResource(R.string.chat_mcp_session_unreported)
-            else -> stringResource(
-                R.string.chat_mcp_session_counts,
-                snapshot.connected, snapshot.failed, snapshot.disabled, snapshot.unreported,
-            )
-        },
-    )
+    DsBottomSheet(onDismiss = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+        ) {
+            Text(stringResource(R.string.chat_mcp_session_title), style = MaterialTheme.typography.titleMedium)
+            if (loading) {
+                DsLoadingRow(stringResource(R.string.chat_mcp_session_loading))
+            } else {
+                Text(
+                    if (snapshot == null) stringResource(R.string.chat_mcp_session_unreported)
+                    else stringResource(
+                        R.string.chat_mcp_session_counts,
+                        snapshot.connected, snapshot.failed, snapshot.disabled, snapshot.unreported,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            DsButton(stringResource(R.string.chat_mcp_session_manage), onManage,
+                modifier = Modifier.fillMaxWidth())
+        }
+    }
 }

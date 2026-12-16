@@ -13,6 +13,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.net.Uri
 import android.util.Base64
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -23,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -34,15 +36,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private data class PickedScreenshot(val uri: Uri, val focus: Pair<String?, Long>)
 internal const val MAX_SCREENSHOT_BOXES = 3
 
 internal data class ScreenshotBox(val left: Float, val top: Float, val right: Float, val bottom: Float)
@@ -62,51 +69,104 @@ private fun screenshotBox(start: Offset, end: Offset) = screenshotBox(start.x, s
 @Composable
 internal fun rememberScreenshotAnnotationPicker(viewModel: ChatViewModel): () -> Unit {
     val context = LocalContext.current
-    var pickerFocus by remember { mutableStateOf<Pair<String?, Long>?>(null) }
-    var selected by remember { mutableStateOf<PickedScreenshot?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
-        val focus = pickerFocus
-        pickerFocus = null
-        if (focus != null && uris.isNotEmpty()) {
-            if (focus != viewModel.attachmentFocus()) viewModel.notifyAttachmentFocusChanged()
-            else if (uris.size == 1) selected = PickedScreenshot(uris.single(), focus)
-            else viewModel.addAttachmentsFromUris(uris, context)
+    // Only the opaque request token and returned URI references enter saved instance state.
+    // A recreated process does not own the in-memory draft, even if an ID happens to match.
+    var token by rememberSaveable { mutableStateOf<String?>(null) }
+    var returned by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var verified by remember { mutableStateOf(false) }
+    fun clear() {
+        if (viewModel.screenshotPickerRequest?.token == token) viewModel.screenshotPickerRequest = null
+        token = null
+        returned = null
+        verified = false
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isEmpty()) clear()
+        else returned = ArrayList(uris.map(Uri::toString))
+    }
+    val uris = remember(returned) { returned?.map(Uri::parse) }
+    val request = viewModel.screenshotPickerRequest
+    val expectedToken = token
+    val accessError = stringResource(R.string.screenshot_annotation_access_lost)
+    val targetError = stringResource(R.string.screenshot_annotation_target_lost)
+    fun toast(message: String) {
+        ai.antigem.ui.components.AppToastHelper.showToast(message, ai.antigem.ui.components.ChatToastType.ERROR)
+    }
+    fun matches() = request?.matches(expectedToken, viewModel.screenshotDraftTarget()) == true
+    LaunchedEffect(uris, expectedToken) {
+        if (uris == null) return@LaunchedEffect
+        if (!matches()) {
+            toast(targetError)
+            clear()
+            return@LaunchedEffect
+        }
+        val readable = withContext(Dispatchers.IO) {
+            uris.all { uri ->
+                coroutineContext.ensureActive()
+                try {
+                    uri.scheme == android.content.ContentResolver.SCHEME_CONTENT &&
+                        context.contentResolver.openInputStream(uri)?.use { true } == true
+                } catch (_: SecurityException) { false }
+                catch (_: java.io.IOException) { false }
+                catch (_: IllegalArgumentException) { false }
+            }
+        }
+        when {
+            !matches() -> { toast(targetError); clear() }
+            !readable -> { toast(accessError); clear() }
+            uris.size != 1 -> {
+                viewModel.addAttachmentsFromUrisImpl(uris, context, ::matches)
+                clear()
+            }
+            else -> verified = true
         }
     }
-    selected?.let { choice ->
-        key(choice) {
+    if (verified && uris?.size == 1 && request != null) {
+        // Keep a visible annotation session tied to the original draft even while the user is editing it.
+        val destinations = remember(viewModel) {
+            viewModel.currentConversation.map { viewModel.screenshotDraftTarget() }.distinctUntilChanged()
+        }
+        val currentDestination by destinations.collectAsStateWithLifecycle(initialValue = request.target)
+        LaunchedEffect(currentDestination, expectedToken) {
+            if (!matches()) {
+                toast(targetError)
+                clear()
+            }
+        }
+        key(expectedToken) {
             ScreenshotAnnotationDialog(
-                uri = choice.uri,
+                uri = uris.single(),
                 allowsMarkup = !viewModel.isAcpActive ||
-                    viewModel.acpBackend.supportsDirectAttachment(choice.focus.first, "image/jpeg"),
-                onDismiss = { selected = null },
+                    viewModel.acpBackend.supportsDirectAttachment(request.target.focus.first, "image/jpeg"),
+                onDismiss = ::clear,
                 onAddOriginal = {
-                    selected = null
-                    if (viewModel.attachmentFocus() == choice.focus) {
-                        viewModel.addAttachmentsFromUris(listOf(choice.uri), context)
-                    } else viewModel.notifyAttachmentFocusChanged()
+                    if (matches()) viewModel.addAttachmentsFromUrisImpl(uris, context, ::matches)
+                    else toast(targetError)
+                    clear()
                 },
                 onSave = { bitmap, boxes ->
-                    if (viewModel.attachmentFocus() != choice.focus) {
-                        selected = null
-                        viewModel.notifyAttachmentFocusChanged()
-                    } else {
+                    if (matches()) {
                         val bytes = withContext(Dispatchers.IO) { renderScreenshot(bitmap, boxes) }
-                        if (viewModel.attachmentFocus() != choice.focus) {
-                            selected = null
-                            viewModel.notifyAttachmentFocusChanged()
-                        } else {
-                            viewModel.addAnnotatedScreenshotToDraft(context, choice.focus, bytes)
-                            selected = null
-                        }
-                    }
+                        if (matches()) viewModel.addAnnotatedScreenshotToDraft(context, request.target.focus, bytes, ::matches)
+                        else toast(targetError)
+                    } else toast(targetError)
+                    clear()
                 },
             )
         }
     }
     return {
-        pickerFocus = viewModel.attachmentFocus()
-        launcher.launch("image/*")
+        if (token == null && returned == null) {
+            val launchRequest = ScreenshotPickerRequest(target = viewModel.screenshotDraftTarget())
+            viewModel.screenshotPickerRequest = launchRequest
+            token = launchRequest.token
+            try {
+                launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            } catch (_: android.content.ActivityNotFoundException) {
+                toast(accessError)
+                clear()
+            }
+        }
     }
 }
 
@@ -114,10 +174,11 @@ private suspend fun ChatViewModel.addAnnotatedScreenshotToDraft(
     context: Context,
     focus: Pair<String?, Long>,
     bytes: ByteArray,
+    sameDestination: () -> Boolean,
 ) {
     prepareAttachments(focus) {
         check(!isAcpActive || acpBackend.supportsDirectAttachment(focus.first, "image/jpeg"))
-        val attachment = ChatAttachment(
+        val attachment = withContext(Dispatchers.IO) { ChatAttachment(
             id = newAttachmentId(),
             name = "annotated-screenshot.jpg",
             path = "",
@@ -125,17 +186,21 @@ private suspend fun ChatViewModel.addAnnotatedScreenshotToDraft(
             size = bytes.size.toLong(),
             mimeType = "image/jpeg",
             base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
-        )
+        ) }
+        if (!sameDestination()) { notifyAttachmentFocusChanged(); return@prepareAttachments }
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
         withContext(NonCancellable) {
             val saved = withContext(Dispatchers.IO) {
                 AttachedFiles.saveLocal(context, attachment, bytes.inputStream())
             }
-            if (attachmentFocus() == focus) _attachments.update { it + saved }
+            if (caller.isActive && attachmentFocus() == focus && sameDestination()) _attachments.update { it + saved }
             else {
                 withContext(Dispatchers.IO) { AttachedFiles.discardLocal(context, saved) }
-                notifyAttachmentFocusChanged()
+                if (caller.isActive) notifyAttachmentFocusChanged()
             }
         }
+        caller.ensureActive()
     }
 }
 
@@ -166,7 +231,9 @@ private fun ScreenshotAnnotationDialog(
     var saveFailed by remember { mutableStateOf(false) }
     LaunchedEffect(uri) {
         source = withContext(Dispatchers.IO) {
-            runCatching { decodeScreenshot(context, uri) }.getOrNull()
+            try { decodeScreenshot(context, uri) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
         }
         loading = false
     }
@@ -232,12 +299,15 @@ private fun ScreenshotCanvas(
     var start by remember { mutableStateOf<Offset?>(null) }
     var end by remember { mutableStateOf<Offset?>(null) }
     val currentOnBox by rememberUpdatedState(onBox)
+    val markPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val image = remember(bitmap) { bitmap.asImageBitmap() }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(250.dp),
+        Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         val ratio = bitmap.width.toFloat() / bitmap.height
-        val imageWidth = minOf(maxWidth, maxHeight * ratio)
+        val heightLimit = if (ratio < .5f) 330.dp else 250.dp
+        val imageWidth = minOf(maxWidth, heightLimit * ratio)
         val imageHeight = imageWidth / ratio
         Box(Modifier.size(imageWidth, imageHeight).pointerInput(enabled, boxes.size) {
             if (!enabled || boxes.size >= MAX_SCREENSHOT_BOXES) return@pointerInput
@@ -255,13 +325,13 @@ private fun ScreenshotCanvas(
                 change.consume()
             }
         }) {
-            Image(bitmap.asImageBitmap(), contentDescription = stringResource(R.string.screenshot_annotation_preview),
+            Image(image, contentDescription = stringResource(R.string.screenshot_annotation_preview),
                 modifier = Modifier.fillMaxSize())
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                 val inFlight = start?.let { a -> end?.let { b -> screenshotBox(a, b) } }
                 val marks = if (inFlight == null) boxes else boxes + inFlight
                 drawContext.canvas.nativeCanvas.let { canvas ->
-                    drawMarks(canvas, size.width, size.height, marks)
+                    drawMarks(canvas, size.width, size.height, marks, markPaint)
                 }
             }
         }
@@ -274,7 +344,7 @@ private fun renderScreenshot(source: Bitmap, boxes: List<ScreenshotBox>): ByteAr
         val canvas = android.graphics.Canvas(copy)
         canvas.drawColor(android.graphics.Color.WHITE)
         canvas.drawBitmap(source, 0f, 0f, null)
-        drawMarks(canvas, copy.width.toFloat(), copy.height.toFloat(), boxes)
+        drawMarks(canvas, copy.width.toFloat(), copy.height.toFloat(), boxes, Paint(Paint.ANTI_ALIAS_FLAG))
         return ByteArrayOutputStream().use { bytes ->
             check(copy.compress(Bitmap.CompressFormat.JPEG, 90, bytes))
             bytes.toByteArray()
@@ -284,11 +354,10 @@ private fun renderScreenshot(source: Bitmap, boxes: List<ScreenshotBox>): ByteAr
     }
 }
 
-private fun drawMarks(canvas: android.graphics.Canvas, width: Float, height: Float, boxes: List<ScreenshotBox>) {
+private fun drawMarks(canvas: android.graphics.Canvas, width: Float, height: Float, boxes: List<ScreenshotBox>, paint: Paint) {
     val scale = minOf(width, height)
     val radius = (scale * .035f).coerceAtLeast(4f)
     val stroke = (scale * .008f).coerceAtLeast(1f)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     val red = android.graphics.Color.rgb(199, 35, 53)
     val white = android.graphics.Color.WHITE
     boxes.forEachIndexed { index, box ->

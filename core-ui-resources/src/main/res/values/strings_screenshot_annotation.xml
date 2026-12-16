@@ -10,4 +10,6 @@
     <string name="screenshot_annotation_add">Add marked image to draft</string>
     <string name="screenshot_annotation_preview">Selected image preview</string>
     <string name="screenshot_annotation_unsupported">This session does not accept marked images directly. You can add the original.</string>
+    <string name="screenshot_annotation_access_lost">Photo access is unavailable. Select the image again.</string>
+    <string name="screenshot_annotation_target_lost">The original draft could not be restored or has changed. Select the image again in that chat.</string>
 </resources>

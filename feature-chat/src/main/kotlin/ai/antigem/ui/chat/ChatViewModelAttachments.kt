@@ -81,17 +81,20 @@ internal fun ChatViewModel.updatePreparedAttachment(id: String, transform: (Chat
  * into memory) to the bridge machine and the agent gets its path there.
  */
 
-internal fun ChatViewModel.addAttachmentsFromUrisImpl(uris: List<android.net.Uri>, context: android.content.Context) {
+internal fun ChatViewModel.addAttachmentsFromUrisImpl(
+    uris: List<android.net.Uri>, context: android.content.Context,
+    sameDestination: () -> Boolean = { true },
+) {
     if (uris.isEmpty()) return
     val appContext = context.applicationContext
     val focus = attachmentFocus()
     viewModelScope.launch {
         prepareAttachments(focus) {
             for (uri in uris) {
-                if (attachmentFocus() != focus) break
-                addFromUri(uri, appContext, focus)
+                if (attachmentFocus() != focus || !sameDestination()) break
+                addFromUri(uri, appContext, focus, sameDestination)
             }
-            if (attachmentFocus() != focus) notifyAttachmentFocusChanged()
+            if (attachmentFocus() != focus || !sameDestination()) notifyAttachmentFocusChanged()
         }
     }
 }
@@ -100,7 +103,9 @@ internal fun ChatViewModel.addAttachmentsFromUrisImpl(uris: List<android.net.Uri
 internal fun ChatViewModel.newAttachmentId() = "att_${UUID.randomUUID()}"
 
 
-internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: android.content.Context, focus: Pair<String?, Long>) {
+internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: android.content.Context, focus: Pair<String?, Long>,
+    sameDestination: () -> Boolean = { true },
+) {
     var fileName = "attachment_${System.currentTimeMillis()}"
     try {
         val contentResolver = context.contentResolver
@@ -116,7 +121,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
             }
         }
 
-        if (attachmentFocus() != focus) return
+        if (attachmentFocus() != focus || !sameDestination()) return
         val ext = fileName.substringAfterLast('.', "").lowercase()
         val mimeType = contentResolver.getType(uri)
             ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
@@ -124,7 +129,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
 
         if (mimeType.startsWith("image/")) {
             val shrunk = withContext(Dispatchers.IO) { ai.antigem.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
-            if (attachmentFocus() != focus) return
+            if (attachmentFocus() != focus || !sameDestination()) return
             if (shrunk != null) {
                 // Use negotiated native image input; stage only when capability is unavailable.
                 if (isAcpActive && !acpBackend.supportsDirectAttachment(
@@ -146,7 +151,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                     ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
                         contentResolver.openInputStream(uri) ?: error("无法读取原始图片。"), fileName)
                 }
-                if (attachmentFocus() == focus) _attachments.update { it + saved }
+                if (attachmentFocus() == focus && sameDestination()) _attachments.update { it + saved }
                 else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
                 return
             }
@@ -164,7 +169,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                 ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
                     contentResolver.openInputStream(uri) ?: error("无法读取附件。"), maxBytes = limit)
             }
-            if (attachmentFocus() == focus) _attachments.update { it + saved }
+            if (attachmentFocus() == focus && sameDestination()) _attachments.update { it + saved }
             else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
             return
         }
@@ -177,7 +182,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
             val bytes = withContext(Dispatchers.IO) {
                 contentResolver.openInputStream(uri)?.use { ai.antigem.data.files.AttachedFiles.readInlineText(it) }
             }
-            if (attachmentFocus() != focus) return
+            if (attachmentFocus() != focus || !sameDestination()) return
             if (bytes != null && origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) &&
                 _attachments.value.filter { !it.reference && ai.antigem.data.files.AttachedFiles.isInlineTextMime(it.mimeType.orEmpty()) }
                     .sumOf { it.size } + bytes.size <= 1024 * 1024) {
@@ -189,7 +194,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                 val saved = withContext(Dispatchers.IO) {
                     ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment, bytes.inputStream())
                 }
-                if (attachmentFocus() == focus) _attachments.update { it + saved }
+                if (attachmentFocus() == focus && sameDestination()) _attachments.update { it + saved }
                 else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
                 return
             }
