@@ -31,6 +31,14 @@ internal object DshExdevPreview {
         return "${runtime.id}:$identity:$executor"
     }
 
+    // The public runtime identity names a distribution, not its rootfs generation or executor.
+    private fun requireCurrentBinding(context: Context, binding: String) {
+        val active = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
+        check(active != null && supported(context, active) && previewProofKey(active, context) == binding) {
+            "DSH execution environment changed"
+        }
+    }
+
     /** Explicit QA only: verifies the shared mount and retains an unselected component. */
     suspend fun stage(
         context: Context,
@@ -43,10 +51,12 @@ internal object DshExdevPreview {
         ) return@withContext Result.failure(IOException("DSH EXDEV preview requires the current local Linux ARM64 runtime"))
         try {
             val proofKey = previewProofKey(target, context)
+            requireCurrentBinding(context, proofKey)
             val result = install(target)
                 ?: Result.failure(IOException("The local Component Store is unavailable"))
             if (result.isSuccess) {
                 check(result.getOrThrow() == VERSION)
+                requireCurrentBinding(context, proofKey)
                 check(prefs(context).edit().putString("dsh_exdev_preview_proof:${target.id}", proofKey).commit()) {
                     "Could not retain the DSH preview validation identity"
                 }
@@ -79,9 +89,13 @@ internal object DshExdevPreview {
                 val original = SharedTools.inspectEnvironmentCli(app, env, "dsh")
                 check(original.managedImport && original.compatible) { "Install or update the official DSH package first" }
                 val current = checkNotNull(original.version) { "The current DSH version is unavailable" }
-                val chosen = if (enable) {
+                // A stale UI binding must not enable an untested executor. An explicit restore
+                // of the previous package does not require the trial proof.
+                val binding = if (enable) previewProofKey(target, context) else null
+                val chosen = if (binding != null) {
+                    requireCurrentBinding(app, binding)
                     check(current != VERSION)
-                    check(stored.getString("dsh_exdev_preview_proof:${target.id}", null) == previewProofKey(target, context)) {
+                    check(stored.getString("dsh_exdev_preview_proof:${target.id}", null) == binding) {
                         "Prepare and check the test package in this execution environment first"
                     }
                     val backup = SharedTools.importCliFromEnvironmentToStore(app, "dsh", env)
@@ -99,6 +113,10 @@ internal object DshExdevPreview {
                     }
                 }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (binding != null) requireCurrentBinding(app, binding)
+                    check(SharedTools.inspectEnvironmentCli(app, env, "dsh") == original) {
+                        "DSH selection changed during preparation; check Agent CLI"
+                    }
                     val switched = SharedTools.importCliToEnvironment(app, "dsh", env, requestedVersion = chosen, force = true)
                     if (!switched.success || switched.version != chosen) {
                         // Reconcile a worker interruption after the atomic alias switch.
@@ -115,6 +133,12 @@ internal object DshExdevPreview {
                         }
                         throw IOException(switched.message.ifBlank { "The selected DSH component could not be imported" })
                     }
+                    if (binding != null) requireCurrentBinding(app, binding)
+                    val payload = switched.executablePath
+                    check(!payload.isNullOrBlank() &&
+                        matchesSelection(SharedTools.inspectEnvironmentCli(app, env, "dsh"), chosen, payload) &&
+                        RuntimeEnvironments.resolveManagedCli(target, "dsh") == payload
+                    ) { "DSH selection could not be confirmed; check Agent CLI" }
                     if (!enable) stored.edit().remove(rollbackKey).apply()
                     Result.success(chosen)
                 }
@@ -128,6 +152,9 @@ internal object DshExdevPreview {
 
     const val UPSTREAM = "0.3.0-rc.2"
     const val VERSION = "0.3.0-rc.2-agclio-exdev1"
+
+    internal fun matchesSelection(entry: SharedTools.EnvToolStatus, chosen: String, binary: String): Boolean =
+        entry.installed && entry.managedImport && entry.compatible && entry.version == chosen && entry.path == binary
 
     suspend fun verifyStage(
         context: Context, runtime: RuntimeEnvironment, guestStage: String, stage: File,
