@@ -27,6 +27,10 @@
       {
         "file": "0005-open-scoped-hardlink-members.patch",
         "sha256": "74eebcdfa70d2d14884f575587bada4b6258cd1f40b1184d6df25fe002d9e00f"
+      },
+      {
+        "file": "0006-reuse-caller-pid-in-fork-registration.patch",
+        "sha256": "867c2cdf20bddd0d644b644fd7676ecda0761db2cc6d2b6993703c2aff9f9e02"
       }
     ]
   },

@@ -1,0 +1,101 @@
+diff --git a/include/cng/procreg.h b/include/cng/procreg.h
+--- a/include/cng/procreg.h
++++ b/include/cng/procreg.h
+@@ -139,6 +139,8 @@
+  * a forked child need not make another traced syscall before something reads
+  * its /proc entry. */
+ void cng_procreg_fork(int child);
++/* As above, using the caller's real PID sampled before clone. */
++void cng_procreg_fork_with_self(int child, int self_pid);
+ /* The child's half: do not go on to run guest code before that copy has
+  * landed. A child the scheduler ran ahead of its parent's publish found no
+  * entry of its own when it forked in turn, so its child was never published:
+diff --git a/src/monitor/dispatch.c b/src/monitor/dispatch.c
+--- a/src/monitor/dispatch.c
++++ b/src/monitor/dispatch.c
+@@ -4594,7 +4594,7 @@
+     if (ret > 0) {
+         if (cng_g_fork_parent_probe)
+             cng_g_fork_parent_probe(ret);
+-        cng_procreg_fork((int)ret);
++        cng_procreg_fork_with_self((int)ret, forker);
+         cng_pt_report_event(ur, ev, (u64)ret);
+         /* A real vfork would have suspended us until the child exec'd or
+          * exited; ours does not, so the "vfork done" event is reported as soon
+diff --git a/src/monitor/procreg.c b/src/monitor/procreg.c
+--- a/src/monitor/procreg.c
++++ b/src/monitor/procreg.c
+@@ -653,10 +653,12 @@
+     seq_release(e, s);
+ }
+
++static int procreg_get_for_caller(int pid, struct cng_procsnap *out, int caller_pid);
++
+ /* Copy the forking process's entry into its child's slot: the parent's job,
+  * done once its clone returns, and the child's fallback when the parent does
+  * not get there (cng_procreg_fork_child). */
+-static void fork_copy(int forker, int child) {
++static void fork_copy(int forker, int child, int caller_pid) {
+     if (!g_tab || forker <= 0 || child <= 0)
+         return;
+     /* The child may not be scheduled yet, but its stat file exists the moment
+@@ -671,7 +673,7 @@
+      * (the child is the only other writer of its slot), so back off there
+      * too. */
+     struct cng_procsnap snap;
+-    if (!cng_procreg_get(forker, &snap))
++    if (!procreg_get_for_caller(forker, &snap, caller_pid))
+         return; /* the forker is not registered: nothing to inherit */
+     u64 start = cng_proc_starttime(child, 0);
+     struct proc_ent *e = slot_for(child);
+@@ -709,7 +711,11 @@
+ }
+
+ void cng_procreg_fork(int child) {
+-    fork_copy((int)sys_getpid(), child);
++    cng_procreg_fork_with_self(child, (int)sys_getpid());
++}
++
++void cng_procreg_fork_with_self(int child, int self_pid) {
++    fork_copy(self_pid, child, self_pid);
+ }
+
+ /* Is `pid`'s slot stamped with `start`, and not in the middle of a write? */
+@@ -766,7 +772,7 @@
+         struct cng_timespec nap = {0, 1000000};
+         CNG_SYS(__NR_nanosleep, &nap, 0, 0, 0, 0, 0);
+     }
+-    fork_copy(forker, me);
++    fork_copy(forker, me, me);
+ }
+
+ void cng_procreg_fork_child(int forker) {
+@@ -885,7 +891,7 @@
+     return cng_procreg_has(pid) ? pid : 0;
+ }
+
+-int cng_procreg_get(int pid, struct cng_procsnap *out) {
++static int procreg_get_for_caller(int pid, struct cng_procsnap *out, int caller_pid) {
+     int slot = slot_of(pid);
+     if (slot < 0)
+         return 0;
+@@ -930,7 +936,7 @@
+          * (cng_procreg_has treats it as invisible; agree with that). Our own
+          * entry is exempt: we know we are alive, and publish() may have
+          * recorded 0 where /proc was unreadable. */
+-        if (pid != (int)sys_getpid() &&
++        if (pid != (caller_pid ? caller_pid : (int)sys_getpid()) &&
+             (!start || start != cng_proc_starttime(pid, 0)))
+             return 0;
+         out->cmd_len = cl;
+@@ -941,6 +947,10 @@
+         return 1;
+     }
+     return 0;
++}
++
++int cng_procreg_get(int pid, struct cng_procsnap *out) {
++    return procreg_get_for_caller(pid, out, 0);
+ }
+
+ int cng_procreg_args(int pid, struct cng_procargs *out) {
