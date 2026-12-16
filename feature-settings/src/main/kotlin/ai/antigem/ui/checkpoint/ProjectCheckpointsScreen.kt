@@ -46,7 +46,7 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
-import ai.antigem.ui.components.observedPersistenceStorageScope
+import ai.antigem.ui.components.observedCheckpointStorageScope
 import ai.antigem.ui.designsystem.DsMetricTileData
 import ai.antigem.ui.designsystem.DsMetricTileRow
 import ai.antigem.ui.designsystem.DsStatusHeroCard
@@ -82,14 +82,21 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
  */
 @Composable
 fun ProjectCheckpointsScreen(onBack: () -> Unit) {
-    val storage = observedPersistenceStorageScope()
+    var refresh by remember { mutableIntStateOf(0) }
+    // A retry must recapture HOME even when the selected distro has not changed.
+    val storage = key(refresh) { observedCheckpointStorageScope() }
     key(storage) {
-        ProjectCheckpointsScopedScreen(storage, onBack)
+        ProjectCheckpointsScopedScreen(storage, refresh, onRetry = { refresh++ }, onBack = onBack)
     }
 }
 
 @Composable
-private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) {
+private fun ProjectCheckpointsScopedScreen(
+    storage: String,
+    refresh: Int,
+    onRetry: () -> Unit,
+    onBack: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     val settings by ProjectCheckpoints.settings.collectAsState()
     val changes by ProjectCheckpoints.changes.collectAsState()
@@ -102,7 +109,6 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
     var historyFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
     var cleanFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
     var deleteAllFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
-    var refresh by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(storage, refresh) {
         settingsLoading = true
@@ -260,7 +266,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                     visibleErrors.distinct().forEach { Notice(DsRoundedIcons.Warning, AppColors.danger, it) }
                     DsButton(
                         text = stringResource(R.string.browser_screen_reload),
-                        onClick = { refresh++ },
+                        onClick = onRetry,
                         kind = DsButtonKind.TEXT
                     )
                 }

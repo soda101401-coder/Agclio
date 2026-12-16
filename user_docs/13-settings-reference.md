@@ -36,7 +36,7 @@ This is a read-only local check, not an AI review. It never runs repository scri
 
 ## Backups and space
 
-- Back up important projects and accounts before replacing an environment or reinstalling. A project checkpoint rolls back project files after you preview the changes; it is not a device backup.
+- Back up important projects and accounts before replacing an environment or reinstalling. Project checkpoints follow the selected runtime, not the shared Agent memory profile. If the runtime was still starting, **Reload** checks its storage again. A project checkpoint rolls back project files after you preview the changes; it is not a device backup.
 - **Space manager** separates temporary cache from stored files. Clear temporary cache first if storage is tight. Check what is selected before removing tools or old environments; do not erase app data to fix a download.
 - Old Termux or rooted chroot data can still exist after upgrading. Verify access to your projects and keep a backup before removing legacy directories.
 
