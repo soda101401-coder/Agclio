@@ -234,6 +234,13 @@ fun LocalTerminalContent(
         }
     }
     var recentOutput by remember(activeSession, isVisible) { mutableStateOf<String?>(null) }
+    var findRequest by remember(activeSession, isVisible) { mutableStateOf<TerminalFindRequest?>(null) }
+    val isCurrentSearchSession: () -> Boolean = {
+        val liveSessions = LocalTerminalManager.sessions.value
+        val liveActiveId = LocalTerminalManager.activeSessionId.value
+        val liveActive = liveSessions.find { it.id == liveActiveId } ?: liveSessions.firstOrNull()
+        isVisible && liveActive === activeSession
+    }
     var sessionToClose by remember { mutableStateOf<LocalPtySession?>(null) }
 
     val dragOffsetXState = remember { mutableFloatStateOf(0f) }
@@ -407,6 +414,16 @@ fun LocalTerminalContent(
                 dragOffsetXState = dragOffsetXState,
                 dragOffsetYState = dragOffsetYState,
                 onRequestCloseSession = { sessionToClose = it },
+                onFindInOutput = {
+                    if (isCurrentSearchSession()) {
+                        findRequest = TerminalFindRequest.capture(activeSession, currentTerminalView)
+                        if (findRequest == null) {
+                            AppToastHelper.showToast(
+                                context.getString(R.string.terminal_find_not_ready), ChatToastType.INFO
+                            )
+                        }
+                    }
+                },
                 onPreviewRecentOutput = {
                     // If selection changed before recomposition, do not capture the old tab.
                     if (LocalTerminalManager.activeSessionId.value == activeSession.id) {
@@ -419,6 +436,15 @@ fun LocalTerminalContent(
         }
 
         recentOutput?.let { LocalTerminalOutputPreview(it) { recentOutput = null } }
+        findRequest?.let { request ->
+            LocalTerminalFind(
+                request,
+                onReveal = { hit ->
+                    isCurrentSearchSession() && request.reveal(hit, currentTerminalView)
+                },
+                onDismiss = { findRequest = null },
+            )
+        }
 
         LocalTerminalCloseSessionDialog(
             sessionToClose = sessionToClose,

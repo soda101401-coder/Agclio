@@ -1297,6 +1297,15 @@ public final class TerminalView extends View {
         return Math.round(mTopPadding + cy * mRenderer.mFontLineSpacing + mScrollPixelY);
     }
 
+    /** Reveal a verified row without writing to the terminal or altering its session. */
+    public void revealScrollbackRow(int row) {
+        if (mEmulator == null) return;
+        mScroller.forceFinished(true);
+        setTopRow(Math.max(-mEmulator.getScreen().getActiveTranscriptRows(), Math.min(0, row)));
+        awakenScrollBars();
+        invalidate();
+    }
+
     public int getTopRow() {
         return mTopRow;
     }

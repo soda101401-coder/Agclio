@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="terminal_find_title">查找终端输出</string>
+    <string name="terminal_find_placeholder">搜索当前终端标签</string>
+    <string name="terminal_find_clear">清空搜索</string>
+    <string name="terminal_find_previous">上一处匹配</string>
+    <string name="terminal_find_next">下一处匹配</string>
+    <string name="terminal_find_count">第 %1$d 处，共 %2$d 处</string>
+    <string name="terminal_find_more_count">第 %1$d 处，共 %2$d+ 处</string>
+    <string name="terminal_find_no_matches">本次抓取的输出中没有匹配项。</string>
+    <string name="terminal_find_limited">本次仅查找近期输出。</string>
+    <string name="terminal_find_reveal">在终端中定位</string>
+    <string name="terminal_find_changed">输出位置已变化，请重新打开查找。</string>
+    <string name="terminal_find_not_ready">当前终端尚未就绪，暂不能查找。</string>
+</resources>

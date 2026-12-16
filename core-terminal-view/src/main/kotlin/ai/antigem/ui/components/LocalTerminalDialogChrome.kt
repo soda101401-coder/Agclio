@@ -238,6 +238,7 @@ internal fun LocalTerminalFloatingTabPill(
     dragOffsetYState: MutableFloatState,
     onRequestCloseSession: (LocalPtySession) -> Unit,
     onPreviewRecentOutput: () -> Unit,
+    onFindInOutput: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -360,6 +361,17 @@ internal fun LocalTerminalFloatingTabPill(
                             onPreviewRecentOutput()
                         }
                     )
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.terminal_find_title)) },
+                        leadingIcon = {
+                            Icon(DsRoundedIcons.Search, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                        },
+                        onClick = {
+                            onTabsMenuExpandedChange(false)
+                            onFindInOutput()
+                        }
+                    )
+
                     DsHairlineDivider()
 
                     val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }

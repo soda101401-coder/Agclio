@@ -63,6 +63,7 @@ Tap the **Switch Tab** arrow on the floating pill to open the sessions menu:
 - Each open session is listed with its status dot (green or red), session title, and an individual **Close Tab** (X) icon.
 - **Recent terminal output** previews up to 60 rows and 8 KiB from only the active tab’s in-memory buffer. Check for secrets before using **Copy output**. Nothing is copied or sent automatically.
 - Tap any session row to switch to it instantly.
+- **Find in output** searches a snapshot of the active terminal tab (including scrollback). Step through matches and tap **Show in terminal** to return to the verified row; if the output has moved, reopen Find. Search stays in memory and does not send or copy output.
 - **New Session**:
   - **Tap**: Creates a new default shell session.
   - **Long-press**: Forces the creation of a Bash shell session (shows toast: *"Created Bash session"*).
