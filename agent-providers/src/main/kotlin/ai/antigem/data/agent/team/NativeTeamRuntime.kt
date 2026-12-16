@@ -69,6 +69,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val rootLifecycleMutex = Mutex()
     private val children = ConcurrentHashMap<String, Child>()
     private val providers = listOf<NativeTeamProvider>(AcpTeamAdapter(app))
+    fun hasEnabledMemberKind(enabled: Set<AgentKind>): Boolean = providers.any { provider -> provider.kinds.any { it in enabled } }
 
     private val attemptJournal = TeamAttemptJournal(app.noBackupFilesDir)
     val attemptReceiptChanges = attemptJournal.changes

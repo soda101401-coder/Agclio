@@ -41,6 +41,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
     val unconfirmedWakeRoots = unresolvedWake.asStateFlow()
 
     fun available(): Boolean = RustCodexRuntime.managesLocal(codex.application)
+    fun hasEnabledMemberKind(enabled: Collection<AgentKind>): Boolean = runtime.hasEnabledMemberKind(enabled.toSet())
     fun choose(draftId: String, enabled: Boolean): Boolean {
         if (!draftId.startsWith("codex-new-") || !available()) return false
         selections.update { ids ->

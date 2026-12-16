@@ -2,8 +2,10 @@
 
 - 在新建原生聊天的既有「运行方式」选择本机组队。父聊状态行跳现有子会话审批；取消只先显示请求状态，原生确认后才显示完成取消。
 - Rust 自有回环 Host 暴露团队 MCP；模型只获得当前会话凭据。注册、撤销和响应 API 保留 App 桥认证。Kotlin 复用已有 WebSocket，收到团队事件后交同一 TeamOrchestrator，不启第二个 Node 或 Android MCP 服务。
-- 首条实接 Codex 父会话 → AGY ACP 子会话；同一父工作区及执行器，审批不绕开。各 Agent 只适配原生能力，尚无已验能力的不显示可用。
+- Codex 父会话可派给 AGY ACP，或通过资格检查的 OpenCode 内置 ACP。共用父工作区和运行环境；审批不绕开。不启用独立工作树、提示词只读或普通 OpenCode HTTP 后端。
 - 派工按父会话和请求去重；终态只回原父会话一次，Codex 用原生队列。Host 停止或换代不重派。无实际权限时不接受单靠提示词的只读或另开 worktree。
 - 正常链路、拒绝、取消和退出仍需真机验收。正式出包遵循 [构建 Agclio](build-zh-cn.md)。
+
+OpenCode 需先手动启用内置 ACP，使用「询问」权限档，并在同一项目、同一运行环境成功完成一轮普通 OpenCode ACP。只有仍连接、原生模型已确认的会话作为资格证据；派工另建会话，通过实际模型核对才发送，不更改 OpenCode 的全局或仓库权限规则。客户端不加全自动覆盖；CLI 发出的审批仍在子会话由用户处理。OpenCode 取消时若没有原生停止回执，就显示待核对，不将本地关连接当成确认停止。暂不接 OpenCode 原生内嵌子会话。
 
 The parent chat keeps the original child link. If the host connection or binding is lost, it shows the last confirmed phase and its time as unconfirmed, not a confirmed remote failure. A later explicit child completion can update the display without waking the retired parent. The app keeps a bounded private journal of task/attempt IDs, provider phase and result queue evidence (not prompts, summaries, approval decisions or tokens). After restart, the same local profile, runtime, workspace and parent chat can see the previous receipt. It is read-only: the app does not re-dispatch, re-send results, reattach to an unknown process or retry a stop. A result queued in the parent is not evidence the parent resumed or read it.

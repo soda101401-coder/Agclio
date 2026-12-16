@@ -604,7 +604,9 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
     val client = if (shared != null) checkNotNull(shared.client).also { check(it.isOpen) } else {
         val connection = withContext(NonCancellable + Dispatchers.IO) {
             executionUnavailable(runtime, record)?.let { error(it) }
-            val launch = launch(runtime, record.provider, selectedDirectory(conversation))
+            val teamOpenCode = record.provider.id == "opencode" && hasLocalTeamOwner(id)
+            // Use the normal provider policy, but never add the App's global full-auto override for a delegated worker.
+            val launch = launch(runtime, record.provider, selectedDirectory(conversation), applyPermissionMode = !teamOpenCode)
             AcpConnection(
                 launch,
                 onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {

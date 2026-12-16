@@ -55,7 +55,7 @@ internal fun ChatViewModel.chooseLocalTeam(expectedId: String?, enabled: Boolean
         return false
     }
     val team = codexBackend.localTeam
-    if (enabled && (!team.available() || AgentKind.AGY !in enabledAgents.value)) {
+    if (enabled && (!team.available() || !team.hasEnabledMemberKind(enabledAgents.value))) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_local_team_unavailable))
         return false
     }
@@ -224,7 +224,7 @@ private val TeamSessionStatus.canRequestCancel: Boolean
         TeamSessionStatus.PENDING, TeamSessionStatus.RUNNING, TeamSessionStatus.IDLE,
         TeamSessionStatus.WAITING_APPROVAL, TeamSessionStatus.WAITING_INPUT -> true
         TeamSessionStatus.CANCEL_REQUESTED, TeamSessionStatus.CANCELLED, TeamSessionStatus.COMPLETED,
-        TeamSessionStatus.FAILED, TeamSessionStatus.REJECTED -> false
+        TeamSessionStatus.FAILED, TeamSessionStatus.REJECTED, TeamSessionStatus.UNCONFIRMED -> false
     }
 
 private val TeamSessionStatus.labelRes: Int
@@ -237,13 +237,14 @@ private val TeamSessionStatus.labelRes: Int
         TeamSessionStatus.CANCEL_REQUESTED -> R.string.chat_local_team_cancel_requested
         TeamSessionStatus.CANCELLED -> R.string.agclio_execution_state_canceled
         TeamSessionStatus.COMPLETED -> R.string.agclio_execution_state_success
+        TeamSessionStatus.UNCONFIRMED -> R.string.chat_local_team_stop_unconfirmed
         TeamSessionStatus.FAILED -> R.string.agclio_execution_state_failed
         TeamSessionStatus.REJECTED -> R.string.agclio_execution_state_rejected
     }
 
 private val TeamSessionStatus.tone: DsStatusTone
     get() = when (this) {
-        TeamSessionStatus.WAITING_APPROVAL, TeamSessionStatus.WAITING_INPUT -> DsStatusTone.WARNING
+        TeamSessionStatus.WAITING_APPROVAL, TeamSessionStatus.WAITING_INPUT, TeamSessionStatus.UNCONFIRMED -> DsStatusTone.WARNING
         TeamSessionStatus.FAILED -> DsStatusTone.DANGER
         TeamSessionStatus.COMPLETED -> DsStatusTone.SUCCESS
         else -> DsStatusTone.NEUTRAL

@@ -193,7 +193,7 @@ internal fun ChatComposerModelControls(
     val isLocalTeam = currentConv?.id?.let { it in localTeamSelectedIds } == true
     val canOfferLocalTeam = !isPaseoChat && primaryAgent == AgentKind.CODEX &&
         currentConv?.acpProvider == null && currentConv?.isCloud != true &&
-        (isLocalTeam || (AgentKind.AGY in enabledAgents && viewModel.codexBackend.localTeam.available() &&
+        (isLocalTeam || (viewModel.codexBackend.localTeam.hasEnabledMemberKind(enabledAgents) && viewModel.codexBackend.localTeam.available() &&
             (currentConv == null || currentConv.id.startsWith("codex-new-"))))
     val soloLabel = stringResource(R.string.composer_run_solo)
     val teamModeLabel = stringResource(R.string.chat_history_drawer_team)

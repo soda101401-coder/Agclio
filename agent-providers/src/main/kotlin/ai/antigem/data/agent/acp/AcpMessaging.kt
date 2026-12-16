@@ -412,6 +412,7 @@ internal fun AcpChatBackend.sendImpl(
     }
     // ACP v1 ends the foreground turn when session/prompt returns.
     // An exact native response is terminal evidence; merely writing a prompt is not.
+    localTeamOwner(id)?.nativeStopReason = result.str("stopReason")
     if (background != null && executor.backgroundPrompt === background) {
         background.terminal = acpBackgroundTerminal(result.str("stopReason"))
     }

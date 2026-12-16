@@ -36,10 +36,11 @@ enum class TeamSessionStatus {
     REJECTED,
     COMPLETED,
     FAILED,
-    CANCELLED;
+    CANCELLED,
+    UNCONFIRMED;
 
     val isTerminal: Boolean
-        get() = this == COMPLETED || this == FAILED || this == CANCELLED || this == REJECTED
+        get() = this == COMPLETED || this == FAILED || this == CANCELLED || this == REJECTED || this == UNCONFIRMED
 }
 
 enum class TeamDeliveryMode {

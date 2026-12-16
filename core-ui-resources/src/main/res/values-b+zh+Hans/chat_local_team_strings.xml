@@ -4,7 +4,7 @@
     <string name="chat_local_team_paseo_mode">Paseo 组队</string>
     <string name="chat_local_team_unavailable">本机团队的运行环境不可用。</string>
     <string name="chat_local_team_workspace">先选一个工作区，再开始本机组队。</string>
-    <string name="chat_local_team_delivery_unconfirmed">AGY 结果未确认送达，可查看子会话。不会重复发送。</string>
+    <string name="chat_local_team_delivery_unconfirmed">子任务结果未确认送达，可查看子会话。不会重复发送。</string>
     <string name="chat_local_team_new_draft">新建 Codex 会话后，再切换本机组队。</string>
     <string name="chat_local_team_idle">空闲</string>
     <string name="chat_local_team_cancel_requested">已请求取消</string>
@@ -16,4 +16,5 @@
     <string name="chat_local_team_recovered_status">最近记录 · %1$s</string>
     <string name="chat_local_team_result_queued">%1$s · 结果已入队</string>
     <string name="chat_local_team_result_unconfirmed">%1$s · 结果送达待核对</string>
+    <string name="chat_local_team_stop_unconfirmed">原生停止待核对</string>
 </resources>

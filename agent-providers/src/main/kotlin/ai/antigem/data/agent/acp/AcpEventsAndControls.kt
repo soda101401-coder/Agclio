@@ -224,6 +224,10 @@ internal fun AcpChatBackend.setOptionImpl(id: String, configId: String, value: J
 internal fun AcpChatBackend.resolveApprovalImpl(id: String, request: JsonObject, optionId: String?) {
     val current = stateOrNull(id) ?: return
     val approval = current.approval?.takeIf { it.request === request } ?: return
+    if (localTeamOwner(id)?.active?.invoke() == false) {
+        approval.reply.complete(permissionResult(null))
+        return
+    }
     if (current.transcript.provider.id == "agy" &&
         (executors[id]?.let { ownsInteraction(it, current, approval.nativeSessionId) } != true ||
             executionUnavailable(id) != null || agyAuthBusy(current.transcript.runtimeId))) {
@@ -294,6 +298,7 @@ internal suspend fun AcpChatBackend.requestApproval(id: String, executor: Execut
         val accepted = withContext(Dispatchers.Main.immediate) {
             val current = stateOrNull(id)
             val accepted = if (executors[id] !== executor || executor.connectionRevision != revision || current == null ||
+                localTeamOwner(id)?.active?.invoke() == false ||
                 !ownsInteraction(executor, current, approval.nativeSessionId) ||
                 (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthBusy(current.transcript.runtimeId)))
             ) false
