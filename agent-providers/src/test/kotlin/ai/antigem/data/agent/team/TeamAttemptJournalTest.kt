@@ -32,6 +32,21 @@ class TeamAttemptJournalTest {
         assertEquals(intent.attemptId, end.attemptId)
     }
 
+    @Test fun unresolvedKeyAfterRestartRefusesNewKeyUntilOriginalIsSettled() {
+        val dir = temp.newFolder()
+        val scope = teamReceiptScope("profile", "linux", "/project", "root")
+        val first = TeamAttemptReceipt.begin(AgentKind.AGY, 10)
+        val next = TeamAttemptReceipt.begin(AgentKind.OPENCODE, 30)
+        assertEquals(first, TeamAttemptJournal(dir).claim(scope, "original", first).getOrThrow())
+
+        val reopened = TeamAttemptJournal(dir)
+        assertEquals(first, reopened.claim(scope, "original", next).getOrThrow())
+        assertTrue(reopened.claim(scope, "new-key", next).exceptionOrNull() is TeamDispatchClaimUnsettled)
+        assertTrue(reopened.save(scope, first.copy(status = TeamSessionStatus.COMPLETED, observedAtMs = 20)))
+        assertEquals(next, reopened.claim(scope, "new-key", next).getOrThrow())
+        assertEquals(first.attemptId, reopened.replay(scope, "original").getOrThrow()?.attemptId)
+    }
+
     @Test fun corruptJournalIsNotTreatedAsANewEmptyLedger() {
         val dir = temp.newFolder()
         val scope = teamReceiptScope("profile", "linux", "/project", "root")

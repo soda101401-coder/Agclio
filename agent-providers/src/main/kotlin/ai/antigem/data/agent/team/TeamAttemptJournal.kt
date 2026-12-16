@@ -46,10 +46,16 @@ internal fun teamReceiptScope(profile: String, runtime: String, workspace: Strin
     return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
-/** Private, read-only recovery evidence. No prompts, paths, runtime handles, tokens or approvals. */
+internal class TeamDispatchClaimUnsettled : IllegalStateException()
+
+/** Private recovery evidence. No prompts, paths, runtime handles, tokens or approvals. */
 internal class TeamAttemptJournal(private val directory: File) {
     @Serializable
-    private data class Entry(val scope: String, val receipt: TeamAttemptReceipt)
+    private data class Entry(
+        val scope: String,
+        val receipt: TeamAttemptReceipt,
+        val requestHash: String? = null,
+    )
 
     @Serializable
     private data class Ledger(val version: Int, val entries: List<Entry>)
@@ -65,28 +71,55 @@ internal class TeamAttemptJournal(private val directory: File) {
         val bytes = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(MAX_BYTES + 1) }
         require(bytes.size <= MAX_BYTES)
         val ledger = Json.decodeFromString<Ledger>(bytes.decodeToString())
-        require(ledger.version == 1 && ledger.entries.size <= MAX_ENTRIES)
+        require(ledger.version in 1..2 && ledger.entries.size <= MAX_RECEIPTS + MAX_KEYS)
+        require(ledger.entries.count { it.requestHash != null } <= MAX_KEYS)
         return ledger.entries
     }
 
     @Synchronized
     fun read(scope: String): List<TeamAttemptReceipt> = runCatching {
-        load().filter { it.scope == scope }.map { it.receipt }
+        load().filter { it.scope == scope }.takeLast(MAX_RECEIPTS).map { it.receipt }
     }.getOrDefault(emptyList())
+
+    /** A keyed claim is never silently evicted. If the private ledger is full or unreadable, refuse new claims. */
+    @Synchronized
+    fun replay(scope: String, key: String): Result<TeamAttemptReceipt?> = runCatching {
+        val hash = requestHash(scope, key)
+        load().firstOrNull { it.scope == scope && it.requestHash == hash }?.receipt
+    }
+
+    @Synchronized
+    fun claim(scope: String, key: String, receipt: TeamAttemptReceipt): Result<TeamAttemptReceipt> = runCatching {
+        val hash = requestHash(scope, key)
+        val entries = load()
+        entries.firstOrNull { it.scope == scope && it.requestHash == hash }?.receipt?.let { return@runCatching it }
+        if (entries.any { it.scope == scope && it.requestHash != null && !it.receipt.confirmsNoActiveTurn() }) {
+            throw TeamDispatchClaimUnsettled()
+        }
+        check(entries.count { it.requestHash != null } < MAX_KEYS)
+        write(entries + Entry(scope, receipt, hash))
+        receipt
+    }
 
     @Synchronized
     fun save(scope: String, receipt: TeamAttemptReceipt): Boolean = runCatching {
         require(receipt.sessionId == null || receipt.sessionId.length <= 160)
         val entries = load()
-        val previous = entries.firstOrNull { it.scope == scope && it.receipt.attemptId == receipt.attemptId }?.receipt
+        val match = entries.firstOrNull { it.scope == scope && it.receipt.attemptId == receipt.attemptId }
+        val previous = match?.receipt
         if (previous == receipt) return true
         if (previous != null && (previous.taskId != receipt.taskId ||
                 previous.observedAtMs > receipt.observedAtMs ||
                 previous.status.isTerminal && previous.status != receipt.status ||
                 previous.sessionId != null && previous.sessionId != receipt.sessionId ||
                 previous.delivery == TeamResultDelivery.QUEUED && receipt.delivery != TeamResultDelivery.QUEUED)) return false
-        val next = entries.filterNot { it.scope == scope && it.receipt.attemptId == receipt.attemptId } + Entry(scope, receipt)
-        val data = Json.encodeToString(Ledger(1, next.takeLast(MAX_ENTRIES))).encodeToByteArray()
+        write(entries.filterNot { it === match } + Entry(scope, receipt, match?.requestHash))
+        true
+    }.getOrDefault(false)
+
+    private fun write(entries: List<Entry>) {
+        val keepUnkeyed = entries.filter { it.requestHash == null }.takeLast(MAX_RECEIPTS).toSet()
+        val data = Json.encodeToString(Ledger(2, entries.filter { it.requestHash != null || it in keepUnkeyed })).encodeToByteArray()
         require(data.size <= MAX_BYTES && Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS))
         val tmp = Files.createTempFile(directory.toPath(), ".team-receipt-", ".tmp")
         try {
@@ -97,11 +130,17 @@ internal class TeamAttemptJournal(private val directory: File) {
         } finally {
             Files.deleteIfExists(tmp)
         }
-        true
-    }.getOrDefault(false)
+    }
+
+    // A transport failure or generic cancellation is not sufficient to discard an unknown child.
+    private fun TeamAttemptReceipt.confirmsNoActiveTurn(): Boolean =
+        status == TeamSessionStatus.COMPLETED || status == TeamSessionStatus.REJECTED
+
+    private fun requestHash(scope: String, key: String): String = teamReceiptScope(scope, "dispatch-key-v2", "/", key)
 
     private companion object {
-        const val MAX_ENTRIES = 128
-        const val MAX_BYTES = 192 * 1024
+        const val MAX_RECEIPTS = 128
+        const val MAX_KEYS = 512
+        const val MAX_BYTES = 384 * 1024
     }
 }

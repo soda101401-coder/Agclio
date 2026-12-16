@@ -185,7 +185,8 @@ fn mcp_team_instructions(allow_spawn: bool) -> &'static str {
     if allow_spawn {
         concat!(
             "agclio-team: coordinate specialist agents with list_profiles, create_child_agent, ",
-            "send_to_agent, get_agent_status, and cancel_agent."
+            "send_to_agent, get_agent_status, and cancel_agent. For each new child, set a unique idempotency_key; ",
+            "reuse it after an uncertain response to recover the original receipt without starting another child."
         )
     } else {
         concat!(
@@ -248,6 +249,11 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
                     "workspace": {
                         "type": "string",
                         "description": "Optional working directory or worktree path"
+                    },
+                    "idempotency_key": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._-]{1,128}$",
+                        "description": "Stable key for this dispatch. Reusing it returns the original receipt without starting another child, even after restart."
                     },
                     "read_only": {
                         "type": "boolean",

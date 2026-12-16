@@ -1,7 +1,11 @@
 package ai.antigem.data.agent.team
 
 import ai.antigem.domain.model.AgentKind
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -97,6 +101,112 @@ class TeamOrchestratorTest {
         restarted.onChildTurnFinished(childId, TeamSessionStatus.COMPLETED, "replay", attempt.attemptId)
         assertEquals(0, restartedDriver.delivered.size)
         assertEquals(0, restartedDriver.spawnRequests.size)
+    }
+
+    @Test fun explicitDispatchKeyNeverStartsAnotherTaskAfterRestart() = runBlocking {
+        val root = "parent"
+        val scope = teamReceiptScope("profile", "runtime", "/work", root)
+        val dir = temp.newFolder()
+        val first = FakeDriver()
+        val team = TeamOrchestrator(FakeDirectory(defaultProfiles), first, journal = TeamAttemptJournal(dir))
+        team.registerRootSession(root, AgentKind.CODEX, "parent-model", receiptScope = scope, bindingEpoch = "one")
+        fun request(task: String) = buildJsonObject {
+            put("profile_id", "codex-worker")
+            put("task", task)
+            put("idempotency_key", "operation-1")
+        }
+        val started = team.handleMcpToolCall(root, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, request("original"))
+        assertTrue(started.ok)
+        assertEquals(1, first.spawnRequests.size)
+        val repeated = team.handleMcpToolCall(root, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, request("changed"))
+        assertEquals(started.structured?.get("attempt_id"), repeated.structured?.get("attempt_id"))
+        assertEquals(1, first.spawnRequests.size)
+
+        val second = FakeDriver()
+        val restored = TeamOrchestrator(FakeDirectory(emptyList()), second, journal = TeamAttemptJournal(dir))
+        restored.registerRootSession(root, AgentKind.CODEX, "parent-model", receiptScope = scope, bindingEpoch = "two")
+        val recovered = restored.handleMcpToolCall(root, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, request("changed again"))
+        assertEquals(started.structured?.get("attempt_id"), recovered.structured?.get("attempt_id"))
+        assertEquals(0, second.spawnRequests.size)
+        assertEquals(1, restored.subtreeForRoot(root).size)
+        assertFalse(dir.resolve("team-attempts.json").readText().contains("operation-1"))
+    }
+
+    @Test fun distinctTeamRootsPrepareConcurrentlyAndGetSeparateReceipts() = runBlocking {
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondEntered = CompletableDeferred<Unit>()
+        val finishWorkers = CompletableDeferred<Unit>()
+        val firstRunning = CompletableDeferred<Unit>()
+        val secondRunning = CompletableDeferred<Unit>()
+        val firstDir = temp.newFolder("team-one")
+        val secondDir = temp.newFolder("team-two")
+        val testScope = this
+        val released = FakeDriver()
+        lateinit var team: TeamOrchestrator
+        val driver = object : TeamSessionDriver by released {
+            override suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession {
+                if (request.rootSessionId == "first") {
+                    firstEntered.complete(Unit)
+                    releaseFirst.await()
+                } else {
+                    secondEntered.complete(Unit)
+                }
+                val child = "child-${request.rootSessionId}"
+                return TeamSpawnedSession(child, initialStatus = TeamSessionStatus.PENDING, start = {
+                    testScope.launch {
+                        val (folder, running) = if (request.rootSessionId == "first") {
+                            firstDir to firstRunning
+                        } else {
+                            secondDir to secondRunning
+                        }
+                        team.markChildPhase(child, TeamSessionStatus.RUNNING, request.attemptId)
+                        folder.resolve(child).writeText("owned fixture")
+                        running.complete(Unit)
+                        finishWorkers.await()
+                        team.onChildTurnFinished(child, TeamSessionStatus.COMPLETED, "done", request.attemptId)
+                    }
+                })
+            }
+        }
+        val journal = TeamAttemptJournal(temp.newFolder())
+        team = TeamOrchestrator(FakeDirectory(defaultProfiles), driver, journal = journal)
+        val firstScope = teamReceiptScope("profile", "runtime", "/project/one", "first")
+        val secondScope = teamReceiptScope("profile", "runtime", "/project/two", "second")
+        team.registerRootSession("first", AgentKind.CODEX, "a", receiptScope = firstScope, bindingEpoch = "one")
+        team.registerRootSession("second", AgentKind.CODEX, "b", receiptScope = secondScope, bindingEpoch = "two")
+        suspend fun start(root: String, key: String) = team.handleMcpToolCall(
+            root, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, buildJsonObject {
+                put("profile_id", "codex-worker")
+                put("task", "independent fixture task")
+                put("idempotency_key", key)
+            },
+        )
+        val first = async { start("first", "same-text") }
+        withTimeout(2_000) { firstEntered.await() }
+        val second = async { start("second", "same-text") }
+        try {
+            withTimeout(2_000) { secondEntered.await() }
+            val inProgress = start("first", "same-text")
+            assertTrue(inProgress.structured?.get("replayed")?.jsonPrimitive?.content == "true")
+            assertFalse(start("first", "different-key").ok)
+            assertTrue(withTimeout(2_000) { second.await() }.ok)
+            withTimeout(2_000) { secondRunning.await() }
+            assertEquals(TeamSessionStatus.RUNNING, journal.read(secondScope).single().status)
+            assertEquals(TeamSessionStatus.PENDING, journal.read(firstScope).single().status)
+            releaseFirst.complete(Unit)
+            assertTrue(withTimeout(2_000) { first.await() }.ok)
+            withTimeout(2_000) { firstRunning.await() }
+            assertEquals(TeamSessionStatus.RUNNING, journal.read(firstScope).single().status)
+            assertEquals(TeamSessionStatus.RUNNING, journal.read(secondScope).single().status)
+            assertEquals(listOf("child-first"), firstDir.list()?.toList())
+            assertEquals(listOf("child-second"), secondDir.list()?.toList())
+            assertFalse(start("first", "new-while-running").ok)
+            assertFalse(journal.read(firstScope).single().attemptId == journal.read(secondScope).single().attemptId)
+        } finally {
+            releaseFirst.complete(Unit)
+            finishWorkers.complete(Unit)
+        }
     }
 
     private val defaultProfiles = listOf(
