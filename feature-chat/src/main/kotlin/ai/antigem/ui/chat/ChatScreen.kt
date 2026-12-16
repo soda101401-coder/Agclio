@@ -174,11 +174,11 @@ fun ChatScreen(
             focused.collectAsStateWithLifecycle(initialValue = emptyMap()).value
         }
     } else emptyMap()
-    val rejectedPrompts = rememberRejectedOpenCodePrompts(viewModel, currentConv?.id
-        ?.takeIf { mode.isOpenCode && !mode.isAcp && !mode.isPaseo && !isReadOnlyChat })
-    val retryAction = rememberOpenCodePromptRetry(viewModel, currentConv?.id, rejectedPrompts)
-    val messages = remember(canonicalMessages, paseoSubmissions, rejectedPrompts) {
-        if (paseoSubmissions.isEmpty()) mergeRejectedPrompts(canonicalMessages, rejectedPrompts) else {
+    val deliveryBackend = currentConv?.takeUnless { isReadOnlyChat }?.let(viewModel.backendRegistry::messageDeliveryBackend)
+    val localDelivery = rememberLocalDeliveryMessages(deliveryBackend, currentConv?.id)
+    val sendActions = rememberMessageSendActions(deliveryBackend, currentConv?.id)
+    val messages = remember(canonicalMessages, paseoSubmissions, localDelivery) {
+        if (paseoSubmissions.isEmpty()) mergeLocalDeliveryMessages(canonicalMessages, localDelivery) else {
             val nativeIds = canonicalMessages.mapTo(HashSet()) { it.id }
             val userTexts = if (paseoSubmissions.values.any { it.initial })
                 canonicalMessages.filter { it.role == MessageRole.USER }.mapTo(HashSet()) { it.content }
@@ -521,7 +521,7 @@ fun ChatScreen(
     CompositionLocalProvider(
         LocalChatVisualStyle provides chatVisualStyle,
         LocalChatDisplayMode provides chatDisplayPolicy.mode,
-        ai.antigem.ui.components.LocalMessageSendRetry provides retryAction,
+        ai.antigem.ui.components.LocalMessageSendActions provides sendActions,
         LocalFileLinkHandler provides linkHandlers.fileLinkHandler,
         androidx.compose.ui.platform.LocalUriHandler provides linkHandlers.safeUriHandler
     ) {

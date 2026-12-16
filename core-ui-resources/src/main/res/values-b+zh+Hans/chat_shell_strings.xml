@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_message_not_sent">消息未发出</string>
+    <string name="chat_message_delivery_unconfirmed">未确认送达</string>
     <string name="agclio_chat_shell_workspace_unset">未设置工作区</string>
     <string name="agclio_chat_shell_native_session_changes">原生会话变更</string>
     <string name="agclio_chat_shell_native_terminal">原生终端</string>

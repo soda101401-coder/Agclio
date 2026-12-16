@@ -139,7 +139,9 @@ data class ChatMessage(
     /** Foreground reply duration, independent of token accounting. Null when unavailable. */
     val responseDurationMs: Long? = null,
     /** Local display state; never persisted as a provider receipt. */
-    @kotlinx.serialization.Transient val supplementDelivery: SupplementDelivery? = null
+    @kotlinx.serialization.Transient val supplementDelivery: SupplementDelivery? = null,
+    /** Only explicit live delivery evidence; absence is not a receipt. Never serialized as history. */
+    @kotlinx.serialization.Transient val deliveryFeedback: MessageDeliveryFeedback? = null,
 ) {
     val replyDurationMs: Long?
         get() = responseDurationMs?.takeIf { it > 0L }

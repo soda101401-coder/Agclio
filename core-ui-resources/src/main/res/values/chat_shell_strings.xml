@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_message_not_sent">Message not sent</string>
+    <string name="chat_message_delivery_unconfirmed">Delivery unconfirmed</string>
     <string name="agclio_chat_shell_workspace_unset">No workspace selected</string>
     <string name="agclio_chat_shell_native_session_changes">Native session changes</string>
     <string name="agclio_chat_shell_native_terminal">Native terminal</string>

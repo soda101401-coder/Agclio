@@ -91,7 +91,8 @@ internal fun AcpChatBackend.sendPromptWithReceiptImpl(conversationId: String, co
         return steer(conversationId, content, onNotSent)
     } else {
         if (executor?.turn?.isActive == true || executor?.steering?.isActive == true) return false
-        return sendImpl(conversationId, content, attachments, onNotSent, firstPrompt = firstPrompt, onDispatched = onDispatched)
+        return sendImpl(conversationId, content, attachments, onNotSent, firstPrompt = firstPrompt,
+            onDispatched = onDispatched, showDeliveryFeedback = true)
     }
 }
 
@@ -113,6 +114,7 @@ internal fun AcpChatBackend.sendImpl(
     id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {},
     compactClient: AcpClient? = null, compactSession: String = "",
     firstPrompt: AcpFirstPrompt? = null, onDispatched: (() -> Unit)? = null,
+    showDeliveryFeedback: Boolean = false,
 ): Boolean {
     val optimisticUser = ChatMessage(
         conversationId = id,
@@ -397,7 +399,10 @@ internal fun AcpChatBackend.sendImpl(
         }
     } else {
         change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
-        submitNative(blocks)
+        if (showDeliveryFeedback) observePromptDelivery(
+            id, current.conversation.sessionId, executor, checkpointUser.id, optimisticAssistant.id,
+            userRetained = { firstPrompt == null || firstWritten },
+        ) { submitNative(blocks) } else submitNative(blocks)
     }
     // ACP v1 ends the foreground turn when session/prompt returns.
     // Measure the whole visible turn, including steering and permission waits.

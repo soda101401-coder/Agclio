@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.MessageDeliveryFeedback
 import ai.antigem.domain.model.QueuedMessageDelivery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,9 +54,12 @@ internal class OpenCodePromptRetries {
 
     private fun publish() {
         visible.value = records.values.map { prompt ->
-            prompt.message.copy(attachments = prompt.message.attachments.map {
-                if (it.path.isBlank()) it else it.copy(base64 = null)
-            })
+            prompt.message.copy(
+                attachments = prompt.message.attachments.map {
+                    if (it.path.isBlank()) it else it.copy(base64 = null)
+                },
+                deliveryFeedback = MessageDeliveryFeedback.NotSent(canRetry = true),
+            )
         }
     }
 }
@@ -91,10 +95,10 @@ internal suspend fun OpenCodeChatBackend.postOpenCodePrompt(
         else {
             onNotSent?.invoke(id)
             if (!busy) {
-                fail(id, msgId, application.getString(R.string.open_code_prompt_not_sent), error)
+                fail(id, msgId, application.getString(R.string.chat_message_not_sent), error)
                 return
             }
-            _toasts.tryEmit(application.getString(R.string.open_code_prompt_not_sent))
+            _toasts.tryEmit(application.getString(R.string.chat_message_not_sent))
         }
         if (busy) removePendingQueued(id, msgId)
         else discardRejectedOpenCodePrompt(id, msgId)

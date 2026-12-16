@@ -56,6 +56,13 @@ class AgentBackendRegistry(
         else -> null
     }
 
+    fun messageDeliveryBackend(conversation: Conversation): AgentMessageDeliveryBackend? =
+        when (ownerOf(conversation)) {
+            Owner.NATIVE -> backendOf(conversation.agent) as? AgentMessageDeliveryBackend
+            Owner.ACP -> controlBackend(conversation) as? AgentMessageDeliveryBackend
+            Owner.PASEO -> null
+        }
+
     /** Look up the live owner catalogs, not the filtered/asynchronous sidebar projection. */
     fun findConversation(id: String, focused: Conversation?): Conversation? {
         focused?.takeIf { it.id == id }?.let { return it }

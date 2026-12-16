@@ -72,7 +72,7 @@ class OpenCodeChatBackend(
     internal val store: ChatSessionStore,
     val prefs: OpenCodePreferences,
     val client: OpenCodeBridgeClient = OpenCodeBridgeClient(context = application),
-) : AgentChatBackend, AgentChatOptionsBackend {
+) : AgentChatBackend, AgentChatOptionsBackend, ai.antigem.data.agent.AgentMessageDeliveryBackend {
 
     override val kind = AgentKind.OPENCODE
 
@@ -227,7 +227,10 @@ class OpenCodeChatBackend(
     internal val promptRetries = OpenCodePromptRetries()
     val rejectedPromptMessages: StateFlow<List<ChatMessage>> get() = promptRetries.messages
 
-    fun retryRejectedPrompt(conversationId: String, messageId: String) =
+    override fun localDeliveryMessages(conversationId: String) =
+        rejectedPromptMessages.map { messages -> messages.filter { it.conversationId == conversationId } }
+
+    override fun retryMessageDelivery(conversationId: String, messageId: String) =
         retryRejectedPromptImpl(conversationId, messageId)
     internal val _mcpRevision = MutableStateFlow(0L)
     val mcpRevision = _mcpRevision.asStateFlow()

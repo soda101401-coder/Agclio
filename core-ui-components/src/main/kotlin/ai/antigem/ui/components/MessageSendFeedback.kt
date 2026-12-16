@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.domain.model.MessageDeliveryFeedback
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsButton
@@ -14,32 +15,32 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 
-/** Supplied only for items whose provider has decisively rejected this send. */
-data class MessageSendRetry(
-    val conversationId: String,
-    val failedMessageIds: Set<String>,
-    val retry: (String) -> Unit,
-)
+data class MessageSendActions(val conversationId: String, val retry: (String) -> Unit)
 
-val LocalMessageSendRetry = compositionLocalOf<MessageSendRetry?> { null }
+val LocalMessageSendActions = compositionLocalOf<MessageSendActions?> { null }
 
 @Composable
-internal fun MessageSendFailureRow(onRetry: () -> Unit) {
-    val error = chatContentColors().error
+internal fun MessageSendFeedbackRow(feedback: MessageDeliveryFeedback, onRetry: (() -> Unit)?) {
+    val palette = chatContentColors()
+    val color = if (feedback is MessageDeliveryFeedback.NotSent) palette.error else palette.warning
+    val label = when (feedback) {
+        is MessageDeliveryFeedback.NotSent -> R.string.chat_message_not_sent
+        MessageDeliveryFeedback.Unconfirmed -> R.string.chat_message_delivery_unconfirmed
+    }
     Row(
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            stringResource(R.string.open_code_prompt_not_sent),
-            color = error,
+            stringResource(label),
+            color = color,
             style = AgclioDesign.typography.rowSubtitle,
         )
-        DsButton(
+        if (feedback is MessageDeliveryFeedback.NotSent && feedback.canRetry && onRetry != null) DsButton(
             text = stringResource(R.string.agclio_chat_shell_retry),
             kind = DsButtonKind.TEXT,
             size = DsButtonSize.COMPACT,
-            contentColor = error,
+            contentColor = color,
             onClick = onRetry,
         )
     }
