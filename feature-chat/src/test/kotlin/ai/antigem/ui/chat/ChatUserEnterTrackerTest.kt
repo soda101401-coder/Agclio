@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -141,5 +142,40 @@ class ChatUserEnterTrackerTest {
         assertFalse(tracker.shouldAnimate("user_u2"))
         assertFalse(tracker.shouldAnimate("user_u3"))
         assertFalse(tracker.shouldAnimate("user_u4"))
+    }
+
+    @Test
+    fun inFlightAnimationSurvivesDraftToCreatedKeyPromotionWithoutSnapping() {
+        val tracker = ChatUserEnterTracker()
+        val first = userItem("u1", "你好", createdAt = 20_000L)
+        val feed = listOf(first)
+
+        tracker.onFeedUpdated("new", emptyList(), isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
+        tracker.onFeedUpdated("new", feed, isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
+        assertTrue(tracker.shouldAnimate(first.key))
+
+        // ~40ms later, backend assigns the real conversation ID while the 185ms spring is still running.
+        val promotedFeed = listOf(ChatFeedItem.User(first.message.copy(conversationId = "conv-codex-1")))
+        tracker.onFeedUpdated("conv-codex-1", promotedFeed, isExistingConversation = true, isLoadingConversation = false, nowMs = 20_040L)
+        assertTrue(tracker.shouldAnimate(first.key))
+
+        // Once finished, subsequent recompositions with the same feed reference stay settled.
+        tracker.markFinished(first.key)
+        tracker.onFeedUpdated("conv-codex-1", promotedFeed, isExistingConversation = true, isLoadingConversation = false, nowMs = 20_250L)
+        assertFalse(tracker.shouldAnimate(first.key))
+    }
+
+    @Test
+    fun onlyProvenPromotionKeepsUserBubbleAndRetargetsIt() {
+        val draft = userItem("u1", "draft", createdAt = 1_000L)
+        val promoted = draft.message.copy(conversationId = "thread")
+        val previous = listOf(draft)
+        assertEquals(listOf(ChatFeedItem.User(promoted)),
+            retainDraftSendAcrossPromotion("empty", "thread", previous, listOf(promoted)))
+        assertTrue(retainDraftSendAcrossPromotion("old-thread", "thread", previous, listOf(promoted)).isEmpty())
+        assertTrue(retainDraftSendAcrossPromotion("paseo-draft:previous", "thread", previous,
+            listOf(promoted.copy(id = "other"))).isEmpty())
+        assertTrue(retainDraftSendAcrossPromotion("empty", "thread", previous,
+            listOf(promoted.copy(conversationId = "old-thread"))).isEmpty())
     }
 }

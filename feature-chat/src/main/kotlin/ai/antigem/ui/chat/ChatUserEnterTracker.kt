@@ -7,6 +7,7 @@ package ai.antigem.ui.chat
  */
 internal class ChatUserEnterTracker {
     private var lastConversationKey: String? = null
+    private var lastFeedRef: List<ChatFeedItem>? = null
     private var lastFeedWasEmpty = false
     private var initialized = false
     private var waitingForInitialHistory = false
@@ -26,15 +27,36 @@ internal class ChatUserEnterTracker {
         isLoadingConversation: Boolean,
         nowMs: Long = System.currentTimeMillis()
     ) {
+        if (lastConversationKey == conversationKey &&
+            lastFeedRef === feedItems &&
+            initialized &&
+            !waitingForInitialHistory
+        ) {
+            return
+        }
+        lastFeedRef = feedItems
+
         val currentUsers = feedItems.filterIsInstance<ChatFeedItem.User>()
 
         if (lastConversationKey != conversationKey) {
             val promotedFromEmptyDraft = lastConversationKey != null &&
                 lastFeedWasEmpty &&
                 isDraftConversationKey(lastConversationKey!!)
+            // If a newly sent message is already mid-animation when the draft key promotes to a
+            // real backend conversation ID (~40ms later), preserve its in-flight animation key so
+            // it finishes smoothly instead of snapping to scale 1.0 mid-spring.
+            val preservedAnimating = if (animatingKeys.isEmpty() ||
+                lastConversationKey?.let(::isDraftConversationKey) != true ||
+                isDraftConversationKey(conversationKey)
+            ) emptySet() else {
+                currentUsers.mapNotNullTo(HashSet()) { item ->
+                    item.key.takeIf { it in animatingKeys && item.message.conversationId == conversationKey }
+                }
+            }
             lastConversationKey = conversationKey
             seenKeys.clear()
             animatingKeys.clear()
+            animatingKeys.addAll(preservedAnimating)
             lastUserByKey = emptyMap()
             waitingForInitialHistory = false
             // When sending the first message in a brand-new chat, the draft key ("new" / "paseo-draft:*")

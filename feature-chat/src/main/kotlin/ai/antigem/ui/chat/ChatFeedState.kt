@@ -196,42 +196,71 @@ internal data class FeedInput(
 /** Own the message projection and cache warming for one conversation. */
 @Composable
 internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<List<ChatFeedItem>> {
-    val feedInputs by rememberUpdatedState(
-        input
-    )
-    val codeToWarm = remember(convKey) { MutableStateFlow<List<MarkdownBlock.Code>>(emptyList()) }
-    val feedItems = key(convKey) {
-        produceState(emptyList<ChatFeedItem>()) {
-            val parser = ChatFeedCache.SessionParser()
-            var previousInput: FeedInput? = null
-            var previousWindow = emptyList<ChatMessage>()
-            var previousFeed: List<ChatFeedItem> = emptyList()
-            snapshotFlow { feedInputs }.conflate().collect { input ->
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val previous = previousInput
-                    val items = if (previous != null && previous.messages === input.messages &&
-                        previous.model == input.model && previous.names === input.names) previousFeed
-                    else ChatFeedCache.buildFeedItems(input.messages, input.model, dividers = true,
-                        modelName = input.names, parser = parser)
-                    if (previous?.messages !== input.messages) {
-                        val recent = ChatFeedCache.prewarmWindow(input.messages)
-                        if (recent != previousWindow) {
-                            codeToWarm.value = parser.completedCode(recent)
-                            previousWindow = recent
-                        }
-                    }
-                    previousInput = input
-                    previousFeed = items
-                    parser.applyDisplayPolicy(
-                        items = items,
-                        policy = input.policy,
-                        expandedKeys = emptySet(),
-                        foldMinimum = input.minimum
-                    ).let { displayed ->
-                        if (input.planInComposer) withoutCurrentTurnPlans(displayed) else displayed
+    val keyedInput by rememberUpdatedState(convKey to input)
+    val codeToWarm = remember { MutableStateFlow<List<MarkdownBlock.Code>>(emptyList()) }
+    // Keep a single produceState across convKey transitions so draft -> created thread ID promotion
+    // can retain the same user row without rendering another conversation's feed.
+    val projectedFeed by produceState(convKey to emptyList<ChatFeedItem>()) {
+        var activeConvKey = convKey
+        var awaitingSelectedMessages = true
+        var parser = ChatFeedCache.SessionParser()
+        var previousInput: FeedInput? = null
+        var previousWindow = emptyList<ChatMessage>()
+        var previousFeed: List<ChatFeedItem> = emptyList()
+        snapshotFlow { keyedInput }.conflate().collect { (currentConvKey, currentInput) ->
+            if (currentConvKey != activeConvKey) {
+                activeConvKey = currentConvKey
+                awaitingSelectedMessages = true
+                parser = ChatFeedCache.SessionParser()
+                previousInput = null
+                previousWindow = emptyList()
+                previousFeed = emptyList()
+                codeToWarm.value = emptyList()
+            }
+            if (awaitingSelectedMessages) {
+                // Focus and message flows publish independently; do not relabel inputs from
+                // the old chat just because a new conversation key has arrived.
+                if (currentInput.messages.isEmpty() || currentInput.messages.any { message ->
+                    if (currentConvKey == "empty") {
+                        message.conversationId.isNotEmpty() && message.conversationId != "empty" && message.conversationId != "new"
+                    } else message.conversationId != currentConvKey
+                }) return@collect
+                awaitingSelectedMessages = false
+            }
+            if (currentInput.messages.isEmpty()) {
+                previousInput = currentInput
+                previousWindow = emptyList()
+                previousFeed = emptyList()
+                codeToWarm.value = emptyList()
+                value = currentConvKey to emptyList()
+                return@collect
+            }
+            val currentParser = parser
+            val itemsForKey = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val previous = previousInput
+                val items = if (previous != null && previous.messages === currentInput.messages &&
+                    previous.model == currentInput.model && previous.names === currentInput.names) previousFeed
+                else ChatFeedCache.buildFeedItems(currentInput.messages, currentInput.model, dividers = true,
+                    modelName = currentInput.names, parser = currentParser)
+                if (previous?.messages !== currentInput.messages) {
+                    val recent = ChatFeedCache.prewarmWindow(currentInput.messages)
+                    if (recent != previousWindow) {
+                        codeToWarm.value = currentParser.completedCode(recent)
+                        previousWindow = recent
                     }
                 }
+                previousInput = currentInput
+                previousFeed = items
+                currentParser.applyDisplayPolicy(
+                    items = items,
+                    policy = currentInput.policy,
+                    expandedKeys = emptySet(),
+                    foldMinimum = currentInput.minimum
+                ).let { displayed ->
+                    if (currentInput.planInComposer) withoutCurrentTurnPlans(displayed) else displayed
+                }
             }
+            value = currentConvKey to itemsForKey
         }
     }
     // Inline text keys include actual display density and handlers. A null-density warmup
@@ -253,7 +282,35 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
         }
     }
 
-    return feedItems
+    // Snapshot reads filter synchronously; a completed projection is never shown under another
+    // conversation just because its background successor has not finished.
+    return remember {
+        derivedStateOf {
+            val (owner, items) = projectedFeed
+            val (selected, latest) = keyedInput
+            if (latest.messages.isEmpty()) emptyList()
+            else if (owner == selected) items
+            else retainDraftSendAcrossPromotion(owner, selected, items, latest.messages)
+        }
+    }
+}
+
+internal fun retainDraftSendAcrossPromotion(
+    owner: String,
+    selected: String,
+    items: List<ChatFeedItem>,
+    latestMessages: List<ChatMessage>,
+): List<ChatFeedItem> {
+    fun isDraft(key: String) = key == "new" || key == "empty" || key.startsWith("paseo-draft:")
+    if (!isDraft(owner) || isDraft(selected) || items.any { it !is ChatFeedItem.User && it !is ChatFeedItem.Divider }) {
+        return emptyList()
+    }
+    val user = items.filterIsInstance<ChatFeedItem.User>().singleOrNull() ?: return emptyList()
+    val promoted = latestMessages.firstOrNull {
+        it.role == MessageRole.USER && it.conversationId == selected && it.id == user.message.id
+    } ?: return emptyList()
+    // Rebuild from the new conversation's source message so actions point at the new ID.
+    return items.map { if (it is ChatFeedItem.User) ChatFeedItem.User(promoted) else it }
 }
 
 private val CHAT_LEADING_SLASH_CMD_REGEX = Regex("""^/([A-Za-z][A-Za-z0-9_-]*)(?:\s|$)""")
