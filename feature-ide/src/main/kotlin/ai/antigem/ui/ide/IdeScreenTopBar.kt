@@ -335,6 +335,7 @@ internal fun IdeScreenTopBar(
                         icon = DsRoundedIcons.More,
                         contentDescription = moreLabel,
                         onClick = { showMoreOptionsMenu = true },
+                        menuExpanded = showMoreOptionsMenu,
                         menuContent = {
                             DsAnchoredPopup(
                                 expanded = showMoreOptionsMenu,

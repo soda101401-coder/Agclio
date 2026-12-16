@@ -1,6 +1,7 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AppMotion
+import androidx.compose.ui.geometry.Offset
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,6 +24,39 @@ class DsTactilePhysicsTest {
         val diagMag = hypot(dx.toDouble(), dy.toDouble()).toFloat()
         assertEquals(hx, diagMag, 1e-3f)
         assertTrue(diagMag < maxTravel)
+    }
+
+    @Test
+    fun cardRespondsToSmallPullsWithoutFollowingLongDrags() {
+        val card = DsTactilePreset.CARD
+        fun pull(distance: Float): Float =
+            DsTactilePhysics.rubberBand(distance, 0f, card.dragResistanceDp, card.maxTranslationDp).first
+
+        assertTrue(pull(8f) > 1f)
+        assertTrue(pull(16f) > pull(8f))
+        assertTrue(pull(60f) < card.maxTranslationDp)
+        assertTrue(pull(60f) - pull(48f) < pull(16f) - pull(8f))
+    }
+
+    @Test
+    fun cardKeepsVelocityContinuousWithTheRenderedDragCurve() {
+        val card = DsTactilePreset.CARD
+        val displacement = Offset(18f, 7f)
+        val inputVelocity = Offset(80f, -120f)
+        val interval = 0.001f
+        fun pull(point: Offset): Offset {
+            val (x, y) = DsTactilePhysics.rubberBand(
+                point.x, point.y, card.dragResistanceDp, card.maxTranslationDp,
+            )
+            return Offset(x, y)
+        }
+        val expected = (pull(displacement + inputVelocity * interval) -
+            pull(displacement - inputVelocity * interval)) / (2f * interval)
+        val actual = DsTactilePhysics.cardReleaseVelocity(
+            displacement, inputVelocity, card.dragResistanceDp, card.maxTranslationDp,
+        )
+        assertEquals(expected.x, actual.x, 0.01f)
+        assertEquals(expected.y, actual.y, 0.01f)
     }
 
     @Test

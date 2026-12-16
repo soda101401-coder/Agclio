@@ -152,6 +152,7 @@ internal fun ChatTopBarSessionStatsSheet(
 private fun TopBarDropdownPopup(
     expanded: Boolean,
     onDismiss: () -> Unit,
+    onClosed: () -> Unit,
     content: @Composable ColumnScope.(Boolean, (() -> Unit) -> Unit) -> Unit
 ) {
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -170,6 +171,7 @@ private fun TopBarDropdownPopup(
         onClosed = {
             val action = pendingAction
             pendingAction = null
+            onClosed()
             action?.invoke()
         }
     ) {
@@ -191,12 +193,12 @@ internal fun TopBarAgentDropdownPopover(
     onOpenAcpSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    var acpSubmenuOpen by remember(expanded) { mutableStateOf(false) }
+    var acpSubmenuOpen by remember { mutableStateOf(false) }
     val useNestedAcpPage = customAcpProviders.size > 4
     val activeProvider = remember(customAcpProviders, selectedCustomAcpId) {
         customAcpProviders.firstOrNull { it.id == selectedCustomAcpId }
     }
-    TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
+    TopBarDropdownPopup(expanded, onDismiss, onClosed = { acpSubmenuOpen = false }) { interactive, closeWithAction ->
         DsNestedPopupContent(
             targetState = useNestedAcpPage && acpSubmenuOpen,
             isForward = { from, to -> !from && to },

@@ -11,7 +11,7 @@
 时间、缓动、弹簧及循环参数只查 `AppMotion`；页面从主题读取 `AgclioDesign.reducedMotion`，不复制数字。跟手、回弹及循环沿用所属公共组件的契约。
 
 - 常用原语：`standardTween`、`AppMotion.Springs`（通用 `snappy`/`gentle`、按压 `pressFeedback`/`tactilePressIn/Release/ScrollCancel`/`tactileHighlightEnter/Exit`/`liquidGlassPress`、胶囊与果冻 `capsuleStretchX/Y/Velocity`/`jellyLead/Trail`、下拉与回弹 `chatPullWidth/Height/Badge`/`overscrollReturn`、折叠与顶栏展开 `disclosureSize/Float`/`topBarExpandRotate`/`topBarExpandCardEnter/Exit`）。
-- 零重组物理修饰符与全局档位：`AppMotionPressFeedback` 提供 `Modifier.pressScaleFeedback` 与 `Modifier.dsCollapseRebound`（`Modifier.Node` 绘制层变换，零重组）；弹窗与展开卡片支持 `ThemeManager.popupMotionStyle`（`PopupMotionStyle`：`CRISP` 克制原版 / `BOUNCY` 灵动 Q 弹 / `JELLY` 超软果冻），跟随系统 `ANIMATOR_DURATION_SCALE` 无障碍降级。
+- 零重组物理修饰符与全局档位：`AppMotionPressFeedback` 提供 `Modifier.pressScaleFeedback` 与 `Modifier.dsCollapseRebound`（`Modifier.Node` 绘制层变换，零重组）；弹窗与展开卡片支持 `ThemeManager.popupMotionStyle`（`PopupMotionStyle`：`CRISP` 克制原版 / `BOUNCY` 灵动 Q 弹 / `JELLY` 超软果冻），跟随系统 `ANIMATOR_DURATION_SCALE` 无障碍降级。可点击对象卡及选择卡由 `DsTactilePreset.CARD` 驱动；松手按当前拉伸位置传递速度，滚动接管时平稳取消，不消费手势。
 - 统一循环原语：`repeatingFloat`、`repeatingPhase`、`statusPulseAlpha`，替代各页散落的 `rememberInfiniteTransition`；不可见、结束或减少动效时自动停止。
 
 ### 2. 基础交互动效（14 类）
@@ -20,9 +20,9 @@
 | --- | --- | --- |
 | M01 | 按压 | 三层按压体系（均由 `DsPressIndication`、`AppMotion.Press`、`AppMotionPressFeedback` 与 `dsTactileStretch` 提供，零重组、不用水波纹）：① 静态列表行仅容器内微弱填充高亮，不缩放；② 独立按钮/卡片壳层轻微收缩并可叠加跟手弹性拉伸（`tactilePressIn/Release/ScrollCancel`）；③ 液态玻璃与悬浮胶囊支持触点柔光及弹性变形（`liquidGlassPress`）。减少动效时停用位移和缩放。 |
 | M02 | 选中与取消 | `selectionEnter/Exit`、`selectionSwap`、`dsAnimatedSelectionFill`；背景和勾选共用选中状态。 |
-| M03 | 展开与折叠 | 行内折叠用 `DsExpandableContent` / `DsExpandableSettingsRow` 与 `AppMotion.disclosureRotation`；顶栏「+」展开大卡片用 `DsTopBarExpandButton` + `DsTopBarExpandCard`（`topBarExpandCardEnter/Exit`、`Modifier.dsCollapsibleGap`、`LocalDsScrollToTop` 自动回顶；非 `CRISP` 档位叠加独立双轴果冻图层与按钮收回接力回弹 `Modifier.dsCollapseRebound`），可中断且不引发下方列表抖动。 |
+| M03 | 展开与折叠 | 行内折叠用 `DsExpandableContent` / `DsExpandableSettingsRow` 与 `AppMotion.disclosureRotation`；顶栏「+」展开大卡片用 `DsTopBarExpandButton` + `DsTopBarExpandCard`（`topBarExpandCardEnter/Exit`、`Modifier.dsCollapsibleGap`、`LocalDsScrollToTop` 自动回顶；非 `CRISP` 档位由同一可见性转场托管双轴果冻图层与按钮收回接力回弹 `Modifier.dsCollapseRebound`），可中断且不引发下方列表抖动。 |
 | M04 | 胶囊与容器内容切换 | `capsuleContent`（同一胶囊内切换）、`morphSwap`（分段 Tab / 底部面板 / 浮层同步容器变形与内容切换）、`searchBarSwitch`、`tickerSlide`。 |
-| M05 | 锚点菜单 | `DsAnchoredPopup` / `DsAnchoredPopupMotion` / `DsAnchoredChoiceRow`；围绕真实锚点展开并按 `PopupMotionStyle` 驱动双轴错相果冻缩放（`popoverScaleX/Y`、`popoverAlpha`、`popoverClosedScale`），触发按钮可挂 `Modifier.dsCollapseRebound` 实现收回接力回弹。 |
+| M05 | 锚点菜单 | `DsAnchoredPopup` / `DsAnchoredPopupMotion` / `DsAnchoredChoiceRow`；围绕真实锚点展开并按 `PopupMotionStyle` 驱动双轴错相果冻缩放（`popoverScaleX/Y`、`popoverAlpha`、`popoverClosedScale`），带菜单的触发胶囊通过 `Modifier.dsCollapseRebound` 展开轻弹，关闭与卡片在同一动画时钟上接力回弹，子页在 `onClosed` 后复位。 |
 | M06 | 紧凑浮层与底部面板 | `DsCompactPopoverMotion` / `DsFloatingPopover`（`popoverReveal` + `compactPopoverScaleX/Y` 跟随 `PopupMotionStyle` 三档偏好，可在「设置 → 外观」切换并实时试弹）；底部面板走 `AppMotion.Sheet`（`enterSpec`/`exitSpec`/`settleSpec`/`scrimAlpha`/`upwardOverdrag`）。关闭回调一次，保留锚点与 IME。 |
 | M07 | 模态确认与内容弹窗 | `DsConfirmDialog` / `DsContentDialog` / `DsModalDialog`；统一显隐，保留原生窗口生命周期。 |
 | M08 | 顶部通知 | `DsToastNotice`；从顶部进出，通知队列及无障碍时长不变。 |

@@ -145,6 +145,9 @@ object AppMotion {
     }
 
     object Easings {
+        internal val PopupGather: Easing = CubicBezierEasing(0.34f, -0.28f, 0.68f, 1f)
+        internal val PopupFold: Easing = CubicBezierEasing(0.36f, 0.10f, 0.66f, 0.96f)
+        internal val PopupSettle: Easing = CubicBezierEasing(0.60f, 0f, 0.80f, 0.25f)
         val Standard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
         val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
         val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
@@ -657,9 +660,9 @@ object AppMotion {
                 animationSpec = standardTween(Durations.FAST)
             )
             else -> shrinkVertically(
-                animationSpec = Springs.topBarExpandCardExit(),
+                animationSpec = AppPopupLanding.finish(style),
                 shrinkTowards = Alignment.Top
-            ) + fadeOut(tween(Durations.FAST, delayMillis = 25, easing = Easings.Standard))
+            ) + fadeOut(AppPopupLanding.finish(style))
         }
 
         fun topBarExpandCardJellyStartX(style: PopupMotionStyle): Float = when (style) {
@@ -684,10 +687,7 @@ object AppMotion {
                 spring(dampingRatio = 0.56f, stiffness = 360f, visibilityThreshold = 0.001f)
             open ->
                 spring(dampingRatio = 0.44f, stiffness = 285f, visibilityThreshold = 0.001f)
-            style == PopupMotionStyle.BOUNCY ->
-                tween(155, easing = Easings.EmphasizedAccelerate)
-            else ->
-                tween(175, easing = Easings.EmphasizedAccelerate)
+            else -> AppPopupLanding.scaleX(style)
         }
 
         fun topBarExpandCardJellyScaleY(
@@ -700,10 +700,7 @@ object AppMotion {
                 spring(dampingRatio = 0.52f, stiffness = 430f, visibilityThreshold = 0.001f)
             open ->
                 spring(dampingRatio = 0.40f, stiffness = 350f, visibilityThreshold = 0.001f)
-            style == PopupMotionStyle.BOUNCY ->
-                tween(140, easing = Easings.EmphasizedAccelerate)
-            else ->
-                tween(155, easing = Easings.EmphasizedAccelerate)
+            else -> AppPopupLanding.scaleY(style)
         }
 
         fun selectionBarEnter(reducedMotion: Boolean = false): EnterTransition =
@@ -748,10 +745,7 @@ object AppMotion {
                 spring(dampingRatio = 0.56f, stiffness = 360f, visibilityThreshold = 0.001f)
             open ->
                 spring(dampingRatio = 0.44f, stiffness = 285f, visibilityThreshold = 0.001f)
-            style == PopupMotionStyle.BOUNCY ->
-                tween(165, easing = CubicBezierEasing(0.32f, 0f, 0.72f, 0.12f))
-            else ->
-                tween(185, easing = CubicBezierEasing(0.30f, 0f, 0.72f, 0.10f))
+            else -> AppPopupLanding.scaleX(style)
         }
 
         fun popoverScaleY(
@@ -765,10 +759,7 @@ object AppMotion {
                 spring(dampingRatio = 0.52f, stiffness = 430f, visibilityThreshold = 0.001f)
             open ->
                 spring(dampingRatio = 0.40f, stiffness = 350f, visibilityThreshold = 0.001f)
-            style == PopupMotionStyle.BOUNCY ->
-                tween(150, easing = CubicBezierEasing(0.36f, 0f, 0.76f, 0.14f))
-            else ->
-                tween(160, easing = CubicBezierEasing(0.36f, 0f, 0.78f, 0.12f))
+            else -> AppPopupLanding.scaleY(style)
         }
 
         fun popoverAlpha(open: Boolean, reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
@@ -782,8 +773,7 @@ object AppMotion {
             reducedMotion -> snap()
             open -> tween(Durations.FAST, easing = Easings.EmphasizedDecelerate)
             style == PopupMotionStyle.CRISP -> standardTween(Durations.MICRO)
-            style == PopupMotionStyle.BOUNCY -> tween(120, delayMillis = 35, easing = Easings.Standard)
-            else -> tween(130, delayMillis = 45, easing = Easings.Standard)
+            else -> AppPopupLanding.finish(style)
         }
 
         fun compactPopoverClosedScaleX(style: PopupMotionStyle): Float = when (style) {
@@ -808,10 +798,7 @@ object AppMotion {
                 spring(dampingRatio = 0.56f, stiffness = 380f, visibilityThreshold = 0.001f)
             open ->
                 spring(dampingRatio = 0.44f, stiffness = 300f, visibilityThreshold = 0.001f)
-            style == PopupMotionStyle.BOUNCY ->
-                tween(Durations.FAST, easing = Easings.EmphasizedAccelerate)
-            else ->
-                tween(170, easing = Easings.EmphasizedAccelerate)
+            else -> AppPopupLanding.scaleX(style)
         }
 
         fun compactPopoverScaleY(
@@ -824,10 +811,7 @@ object AppMotion {
                 spring(dampingRatio = 0.52f, stiffness = 450f, visibilityThreshold = 0.001f)
             open ->
                 spring(dampingRatio = 0.40f, stiffness = 365f, visibilityThreshold = 0.001f)
-            style == PopupMotionStyle.BOUNCY ->
-                tween(Durations.FAST - 15, easing = Easings.EmphasizedAccelerate)
-            else ->
-                tween(150, easing = Easings.EmphasizedAccelerate)
+            else -> AppPopupLanding.scaleY(style)
         }
 
         /** Standard content swap for selection/state toggles. */

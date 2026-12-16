@@ -1,7 +1,6 @@
 package ai.antigem.theme
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
@@ -16,7 +15,6 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 统一的轻触按压缩放与微透明反馈，支持系统减少动态效果降级（Modifier.Node 零重组实现）。 */
@@ -207,47 +205,32 @@ private class PressScaleFeedbackNode(
         }
     }
 }
-/**
- * 弹窗或展开卡片收回时，对触发按钮施加“接力接住 → 压缩 → 果冻回弹”物理反馈（Modifier.Node 零重组实现）。
- * 仅在 [expanded] 从 true → false 且 [style] 不为 [PopupMotionStyle.CRISP] 时触发；减少动态效果时自动跳过。
- */
+/** M03/M05 触发胶囊：展开时轻弹，收回时与同一帧钟上的卡片落点接力。 */
 fun Modifier.dsCollapseRebound(
     expanded: Boolean,
-    style: PopupMotionStyle = ThemeManager.popupMotionStyle,
-    impactDelayMs: Long = 68L
-): Modifier = this then CollapseReboundElement(
-    expanded = expanded,
-    style = style,
-    impactDelayMs = impactDelayMs
-)
+    style: PopupMotionStyle = ThemeManager.popupMotionStyle
+): Modifier = this then CollapseReboundElement(expanded, style)
 
 private data class CollapseReboundElement(
     val expanded: Boolean,
-    val style: PopupMotionStyle,
-    val impactDelayMs: Long
+    val style: PopupMotionStyle
 ) : ModifierNodeElement<CollapseReboundNode>() {
-    override fun create() = CollapseReboundNode(
-        expanded = expanded,
-        style = style,
-        impactDelayMs = impactDelayMs
-    )
+    override fun create() = CollapseReboundNode(expanded, style)
 
     override fun update(node: CollapseReboundNode) {
-        node.update(expanded, style, impactDelayMs)
+        node.update(expanded, style)
     }
 
     override fun InspectorInfo.inspectableProperties() {
         name = "dsCollapseRebound"
         properties["expanded"] = expanded
         properties["style"] = style
-        properties["impactDelayMs"] = impactDelayMs
     }
 }
 
 private class CollapseReboundNode(
     private var expanded: Boolean,
-    private var style: PopupMotionStyle,
-    private var impactDelayMs: Long
+    private var style: PopupMotionStyle
 ) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
 
     override val shouldAutoInvalidate: Boolean = false
@@ -261,47 +244,15 @@ private class CollapseReboundNode(
         reboundJob = null
     }
 
-    override fun onReset() {
-        reboundJob?.cancel()
-        reboundJob = null
-    }
+    override fun onReset() = onDetach()
 
-    fun update(
-        newExpanded: Boolean,
-        newStyle: PopupMotionStyle,
-        newImpactDelayMs: Long
-    ) {
-        val collapsedNow = expanded && !newExpanded
-        val reopenedNow = !expanded && newExpanded
+    fun update(newExpanded: Boolean, newStyle: PopupMotionStyle) {
+        val changed = expanded != newExpanded
         expanded = newExpanded
         style = newStyle
-        impactDelayMs = newImpactDelayMs
-
         if (!isAttached) return
-        if (reopenedNow) {
-            reboundJob?.cancel()
-            reboundJob = coroutineScope.launch {
-                val reduced = currentValueOf(LocalReducedMotion)
-                if (reduced) {
-                    scaleXAnim.snapTo(1f)
-                    scaleYAnim.snapTo(1f)
-                } else {
-                    coroutineScope {
-                        launch { scaleXAnim.animateTo(1f, AppMotion.Springs.tactilePressIn()) }
-                        launch { scaleYAnim.animateTo(1f, AppMotion.Springs.tactilePressIn()) }
-                    }
-                }
-            }
-        } else if (collapsedNow) {
-            triggerCollapseRebound()
-        }
-    }
-
-    private fun triggerCollapseRebound() {
-        val reduced = currentValueOf(LocalReducedMotion)
-        val activeStyle = style
         reboundJob?.cancel()
-        if (reduced || activeStyle == PopupMotionStyle.CRISP) {
+        if (!changed || currentValueOf(LocalReducedMotion) || style == PopupMotionStyle.CRISP) {
             reboundJob = coroutineScope.launch {
                 scaleXAnim.snapTo(1f)
                 scaleYAnim.snapTo(1f)
@@ -309,24 +260,22 @@ private class CollapseReboundNode(
             return
         }
 
-        val delayMs = impactDelayMs
-        val squashX = if (activeStyle == PopupMotionStyle.JELLY) 0.82f else 0.89f
-        val squashY = if (activeStyle == PopupMotionStyle.JELLY) 0.77f else 0.85f
-        val impactMs = if (activeStyle == PopupMotionStyle.JELLY) 58 else 52
-        val reboundSpecX = AppMotion.Springs.collapseReboundX(activeStyle)
-        val reboundSpecY = AppMotion.Springs.collapseReboundY(activeStyle)
-        val velocityX = if (activeStyle == PopupMotionStyle.JELLY) 3.2f else 2.4f
-        val velocityY = if (activeStyle == PopupMotionStyle.JELLY) 3.8f else 2.9f
-
+        val soft = style == PopupMotionStyle.JELLY
+        val reboundX = AppMotion.Springs.collapseReboundX(style)
+        val reboundY = AppMotion.Springs.collapseReboundY(style)
+        val impact = AppPopupLanding.impact(style)
         reboundJob = coroutineScope.launch {
-            if (delayMs > 0L) delay(delayMs)
-            coroutineScope {
-                launch { scaleXAnim.animateTo(squashX, tween(impactMs, easing = AppMotion.Easings.EmphasizedAccelerate)) }
-                launch { scaleYAnim.animateTo(squashY, tween(impactMs, easing = AppMotion.Easings.EmphasizedAccelerate)) }
-            }
-            coroutineScope {
-                launch { scaleXAnim.animateTo(1f, reboundSpecX, initialVelocity = velocityX) }
-                launch { scaleYAnim.animateTo(1f, reboundSpecY, initialVelocity = velocityY) }
+            if (newExpanded) {
+                // An opening impulse starts from the current scale, even if closing was interrupted.
+                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = if (soft) -1.4f else -1f) }
+                launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = if (soft) 1.8f else 1.3f) }
+            } else {
+                coroutineScope {
+                    launch { scaleXAnim.animateTo(if (soft) 0.87f else 0.92f, impact) }
+                    launch { scaleYAnim.animateTo(if (soft) 0.81f else 0.89f, impact) }
+                }
+                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = if (soft) 3.2f else 2.4f) }
+                launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = if (soft) 3.8f else 2.9f) }
             }
         }
     }

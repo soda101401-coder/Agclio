@@ -332,7 +332,7 @@ fun DsCompactPopoverMotion(
                 visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
             } else {
                 coroutineScope {
-                    launch { visibility.animateTo(0f, AppMotion.popoverReveal(open = false)) }
+                    launch { visibility.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
                     launch {
                         scaleXAnim.animateTo(
                             AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle),

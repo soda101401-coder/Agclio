@@ -80,9 +80,9 @@ enum class DsTactilePreset(
     ),
     CARD(
         pressedScale = 0.992f,
-        maxTranslationDp = 3.5f,
-        dragResistanceDp = 48f,
-        maxStretch = 0.018f,
+        maxTranslationDp = 4f,
+        dragResistanceDp = 24f,
+        maxStretch = 0.020f,
         pivotInfluence = 0.10f,
         contentParallax = 0.65f,
         glowAlphaDark = 0.12f,
@@ -202,6 +202,31 @@ internal object DsTactilePhysics {
         val cap = maxTravelPx * 18f
         return (rawVelocityPxPerSec * gain).coerceIn(-cap, cap)
     }
+    /**
+     * Carry velocity through the radial rubber band at the current displacement, not its
+     * slope at the origin. At large pulls, outward velocity must not kick the card again.
+     */
+    fun cardReleaseVelocity(
+        displacement: Offset,
+        velocity: Offset,
+        resistancePx: Float,
+        maxTravelPx: Float,
+    ): Offset {
+        val distance = displacement.getDistance()
+        val baseGain = maxTravelPx / resistancePx
+        val cap = maxTravelPx * 18f
+        val damped = if (distance <= EPSILON) {
+            velocity * baseGain
+        } else {
+            val direction = displacement / distance
+            val magnitude = tanh((distance / resistancePx).toDouble()).toFloat()
+            val parallel = direction * (velocity.x * direction.x + velocity.y * direction.y)
+            val perpendicular = velocity - parallel
+            parallel * (baseGain * (1f - magnitude * magnitude)) +
+                perpendicular * (maxTravelPx * magnitude / distance)
+        }
+        return Offset(damped.x.coerceIn(-cap, cap), damped.y.coerceIn(-cap, cap))
+    }
 }
 
 /**
@@ -272,6 +297,7 @@ class DsTactileState internal constructor(
             with(pointer) {
                 dsInspectDragGestures(
                     ignoreConsumed = false,
+                    observeConsumedClickRelease = preset == DsTactilePreset.CARD,
                     onDragStart = { down ->
                         velocityTracker.resetTracking()
                         velocityTracker.addPosition(down.uptimeMillis, down.position)
@@ -287,9 +313,17 @@ class DsTactileState internal constructor(
                     onDragEnd = { up ->
                         velocityTracker.addPosition(up.uptimeMillis, up.position)
                         val v = velocityTracker.calculateVelocity()
-                        val vx = DsTactilePhysics.dampedReleaseVelocity(v.x, resistancePx, maxTravelPx)
-                        val vy = DsTactilePhysics.dampedReleaseVelocity(v.y, resistancePx, maxTravelPx)
-                        animateRest(canceled = false, initialVx = vx, initialVy = vy)
+                        val velocity = if (preset == DsTactilePreset.CARD) {
+                            DsTactilePhysics.cardReleaseVelocity(
+                                up.position - origin, Offset(v.x, v.y), resistancePx, maxTravelPx,
+                            )
+                        } else {
+                            Offset(
+                                DsTactilePhysics.dampedReleaseVelocity(v.x, resistancePx, maxTravelPx),
+                                DsTactilePhysics.dampedReleaseVelocity(v.y, resistancePx, maxTravelPx),
+                            )
+                        }
+                        animateRest(canceled = false, initialVx = velocity.x, initialVy = velocity.y)
                     },
                     onDragCancel = {
                         // Parent scrollable or gesture arena claimed the pointer: settle silently.

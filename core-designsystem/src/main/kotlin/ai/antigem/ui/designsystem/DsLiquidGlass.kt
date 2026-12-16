@@ -486,6 +486,8 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
 /** Observe-only press/drag inspector that never consumes pointer events. */
 internal suspend fun PointerInputScope.dsInspectDragGestures(
     ignoreConsumed: Boolean = false,
+    // Cards observe after descendants and parents settle ownership; a clickable can consume up.
+    observeConsumedClickRelease: Boolean = false,
     onDragStart: (down: PointerInputChange) -> Unit = {},
     onDragEnd: (change: PointerInputChange) -> Unit = {},
     onDragCancel: () -> Unit = {},
@@ -499,6 +501,7 @@ internal suspend fun PointerInputScope.dsInspectDragGestures(
         val upEvent = dsTrackDrag(
             pointerId = down.id,
             ignoreConsumed = ignoreConsumed,
+            observeConsumedClickRelease = observeConsumedClickRelease,
             onDrag = { onDrag(it, it.positionChange()) },
         )
         if (upEvent == null) {
@@ -512,15 +515,18 @@ internal suspend fun PointerInputScope.dsInspectDragGestures(
 private suspend inline fun AwaitPointerEventScope.dsTrackDrag(
     pointerId: PointerId,
     ignoreConsumed: Boolean = false,
+    observeConsumedClickRelease: Boolean = false,
     onDrag: (PointerInputChange) -> Unit,
 ): PointerInputChange? {
     val isPointerUp = currentEvent.changes.fastFirstOrNull { it.id == pointerId }?.pressed != true
     if (isPointerUp) return null
     var pointer = pointerId
+    val pass = if (observeConsumedClickRelease) PointerEventPass.Final else PointerEventPass.Main
     while (true) {
-        val change = dsAwaitDragOrUp(pointer) ?: return null
-        if (!ignoreConsumed && change.isConsumed) return null
-        if (change.changedToUpIgnoreConsumed()) return change
+        val change = dsAwaitDragOrUp(pointer, pass) ?: return null
+        val isUp = change.changedToUpIgnoreConsumed()
+        if (!ignoreConsumed && change.isConsumed && !(isUp && observeConsumedClickRelease)) return null
+        if (isUp) return change
         onDrag(change)
         pointer = change.id
     }
@@ -528,10 +534,11 @@ private suspend inline fun AwaitPointerEventScope.dsTrackDrag(
 
 private suspend inline fun AwaitPointerEventScope.dsAwaitDragOrUp(
     pointerId: PointerId,
+    pass: PointerEventPass,
 ): PointerInputChange? {
     var pointer = pointerId
     while (true) {
-        val event = awaitPointerEvent()
+        val event = awaitPointerEvent(pass)
         val dragEvent = event.changes.fastFirstOrNull { it.id == pointer } ?: return null
         if (dragEvent.changedToUpIgnoreConsumed()) {
             val otherDown = event.changes.fastFirstOrNull { it.pressed }

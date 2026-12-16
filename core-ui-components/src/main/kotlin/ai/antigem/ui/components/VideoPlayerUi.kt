@@ -5,6 +5,7 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.dsCollapseRebound
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -483,17 +484,18 @@ private fun VideoOverlay(
             ) {
                 val menu: @Composable () -> Unit = {
                     Box {
-                        ControlIcon(DsIconKind.More.vector, "More") {
-                            menuPage = VideoMenuPage.MAIN
+                        ControlIcon(
+                            DsIconKind.More.vector,
+                            "More",
+                            modifier = Modifier.dsCollapseRebound(expanded = menuOpen)
+                        ) {
                             menuOpen = true
                             poke()
                         }
                         DsAnchoredPopup(
                             expanded = menuOpen,
-                            onDismissRequest = {
-                                menuOpen = false
-                                menuPage = VideoMenuPage.MAIN
-                            }
+                            onDismissRequest = { menuOpen = false },
+                            onClosed = { menuPage = VideoMenuPage.MAIN }
                         ) {
                             DsNestedPopupContent(
                                 targetState = menuPage,
@@ -510,7 +512,7 @@ private fun VideoOverlay(
                                         DsActionItem(
                                             text = { Text(if (c.muted) stringResource(R.string.video_player_ui_unmute) else stringResource(R.string.video_player_ui_mute)) },
                                             leadingIcon = { Icon(if (c.muted) DsRoundedIcons.VolumeUp else DsRoundedIcons.VolumeOff, null) },
-                                            onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; c.toggleMute() }
+                                            onClick = { menuOpen = false; c.toggleMute() }
                                         )
                                         DsHairlineDivider()
                                         // A stream (.m3u8) is a playlist of pieces, not one file: saving or sharing it would only
@@ -519,18 +521,18 @@ private fun VideoOverlay(
                                             DsActionItem(
                                                 text = { Text(stringResource(R.string.full_screen_image_dialog_download)) },
                                                 leadingIcon = { Icon(DsIconKind.Download.vector, null) },
-                                                onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; ImageDownloadHelper.downloadVideo(context, c.source, title, scope, c.ownerKey) }
+                                                onClick = { menuOpen = false; ImageDownloadHelper.downloadVideo(context, c.source, title, scope, c.ownerKey) }
                                             )
                                             DsActionItem(
                                                 text = { Text(stringResource(R.string.share_text)) },
                                                 leadingIcon = { Icon(DsIconKind.Share.vector, null) },
-                                                onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; c.share() }
+                                                onClick = { menuOpen = false; c.share() }
                                             )
                                         }
                                         DsActionItem(
                                             text = { Text(stringResource(R.string.video_player_ui_open_in_another_app)) },
                                             leadingIcon = { Icon(DsRoundedIcons.External, null) },
-                                            onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; c.openElsewhere() }
+                                            onClick = { menuOpen = false; c.openElsewhere() }
                                         )
                                     }
                                     VideoMenuPage.SPEED -> {
@@ -542,7 +544,7 @@ private fun VideoOverlay(
                                             DsActionItem(
                                                 text = { Text(speedLabel(s), fontWeight = if (s == c.speed) FontWeight.Bold else FontWeight.Normal) },
                                                 selected = s == c.speed,
-                                                onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; c.setPlaybackSpeed(s) }
+                                                onClick = { menuOpen = false; c.setPlaybackSpeed(s) }
                                             )
                                         }
                                     }
@@ -637,14 +639,20 @@ private fun PlayDisc(icon: ImageVector, size: Dp, modifier: Modifier = Modifier,
 }
 
 @Composable
-private fun ControlIcon(icon: ImageVector, description: String, size: Dp = 24.dp, onClick: () -> Unit) {
+private fun ControlIcon(
+    icon: ImageVector,
+    description: String,
+    size: Dp = 24.dp,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     DsIconButton(
         icon = icon,
         label = description,
         onClick = onClick,
         tint = Color.White,
         iconSize = size,
-        modifier = Modifier.size(size + 16.dp)
+        modifier = modifier.size(size + 16.dp)
     )
 }
 

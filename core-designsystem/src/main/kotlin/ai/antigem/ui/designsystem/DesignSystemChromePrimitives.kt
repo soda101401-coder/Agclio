@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.dsCollapseRebound
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.heading
@@ -274,6 +275,7 @@ data class DsTopBarCapsuleAction(
     val onClick: () -> Unit,
     val enabled: Boolean = true,
     val tint: Color? = null,
+    val menuExpanded: Boolean = false,
     val menuContent: (@Composable () -> Unit)? = null,
 )
 
@@ -296,10 +298,15 @@ fun DsTopBarActionCapsule(
     if (actions.isEmpty()) return
     val slotSize = (height - 4.dp).coerceAtLeast(32.dp)
     val defaultTint = MaterialTheme.colorScheme.onSurface
+    val capsuleModifier = if (actions.any { it.menuContent != null }) {
+        modifier.dsCollapseRebound(expanded = actions.any { it.menuExpanded })
+    } else {
+        modifier
+    }
     DsTopBarCapsuleSurface(
         color = containerColor,
         border = border,
-        modifier = modifier,
+        modifier = capsuleModifier,
         shadowElevation = shadowElevation,
         backdropBase = backdropBase,
     ) {

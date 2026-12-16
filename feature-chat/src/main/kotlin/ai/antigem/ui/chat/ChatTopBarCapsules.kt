@@ -10,6 +10,7 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.dsCollapseRebound
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
@@ -251,6 +252,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
                 backdropBase = topControlBase,
                 modifier = Modifier
                     .dsReportButtonAnchor { bounds -> contextHudState?.pull?.anchor = bounds }
+                    .dsCollapseRebound(expanded = showAgentDropdown)
                     .graphicsLayer {
                         translationX = displayOffsetPx * 0.42f + nudgeOffsetPx.value
                         val s = if (isDragging) 1.035f else 1f

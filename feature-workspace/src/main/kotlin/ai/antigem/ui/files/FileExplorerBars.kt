@@ -359,10 +359,23 @@ internal fun FileExplorerTopBar(
                     val createDesc = stringResource(R.string.workspace_folder_browser_dialog_create)
                     val moreDesc = stringResource(R.string.text_selection_more)
                     val useCompactDialogBar = state.inDialog || title != null || !state.showFloatingBottomDock
+                    // Selection and navigation replace this anchor. Keep the menu mounted until landing.
+                    var afterOverflowClose by remember(state, state.side, state.path) {
+                        mutableStateOf<(() -> Unit)?>(null)
+                    }
+                    fun closeThen(action: () -> Unit) {
+                        afterOverflowClose = action
+                        state.menuOpen = false
+                    }
                     val overflowMenu: @Composable () -> Unit = {
                         DsAnchoredPopup(
                             expanded = state.menuOpen,
                             onDismissRequest = { state.menuOpen = false },
+                            onClosed = {
+                                val action = afterOverflowClose
+                                afterOverflowClose = null
+                                action?.invoke()
+                            },
                             fitContent = true
                         ) {
                             val menuPage = if (state.viewOptionsOpen) FileMenuPage.VIEW_OPTIONS else FileMenuPage.MAIN
@@ -418,7 +431,7 @@ internal fun FileExplorerTopBar(
                                                 DsActionItem(
                                                     text = { Text(stringResource(R.string.claude_providers_page_select_all)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.SelectAll, null) },
-                                                    onClick = { state.menuOpen = false; visible.forEach { state.selected[it.path] = it } }
+                                                    onClick = { closeThen { visible.forEach { state.selected[it.path] = it } } }
                                                 )
                                             }
                                             if (state.multiTab && !state.phoneTab) {
@@ -434,14 +447,14 @@ internal fun FileExplorerTopBar(
                                                 DsActionItem(
                                                     text = { Text(stringResource(R.string.file_explorer_open_this_folder_in_ide)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Code, null) },
-                                                    onClick = { state.menuOpen = false; state.onOpenFolderInIde?.invoke(state.path) }
+                                                    onClick = { closeThen { state.onOpenFolderInIde?.invoke(state.path) } }
                                                 )
                                             }
                                             if (!state.pickingFolder && state.side == ExplorerSide.BRIDGE && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
                                                 DsActionItem(
                                                     text = { Text("Git 工作台") },
                                                     leadingIcon = { Icon(DsRoundedIcons.Code, null) },
-                                                    onClick = { state.menuOpen = false; state.gitWorkbenchOpen = true }
+                                                    onClick = { closeThen { state.gitWorkbenchOpen = true } }
                                                 )
                                             }
                                             DsActionItem(
@@ -503,6 +516,7 @@ internal fun FileExplorerTopBar(
                                         icon = DsRoundedIcons.More,
                                         contentDescription = moreDesc,
                                         onClick = { pathMenuOpen = false; createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
+                                        menuExpanded = state.menuOpen,
                                         menuContent = overflowMenu,
                                     ),
                                 )
@@ -555,6 +569,7 @@ internal fun FileExplorerTopBar(
                                             icon = DsRoundedIcons.Add,
                                             contentDescription = createDesc,
                                             onClick = { pathMenuOpen = false; state.menuOpen = false; createMenuOpen = true },
+                                            menuExpanded = createMenuOpen,
                                             menuContent = {
                                                 DsAnchoredPopup(
                                                     expanded = createMenuOpen,
@@ -586,6 +601,7 @@ internal fun FileExplorerTopBar(
                                             icon = DsRoundedIcons.More,
                                             contentDescription = moreDesc,
                                             onClick = { pathMenuOpen = false; createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
+                                            menuExpanded = state.menuOpen,
                                             menuContent = overflowMenu,
                                         ),
                                     )
