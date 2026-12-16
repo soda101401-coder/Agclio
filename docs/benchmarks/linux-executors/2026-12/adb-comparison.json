@@ -1,0 +1,311 @@
+{
+  "rounds": {
+    "proot": [
+      {
+        "exec_true_ms": 549.6,
+        "stat_10k_ms": 1961.64,
+        "open_read_close_5k_ms": 360.82,
+        "fork_pipe_200_ms": 137.28,
+        "tree_walk_ms": 75.9,
+        "seq_io_mbps": 973.1,
+        "runtime_cold_python3_ms": 62.0,
+        "runtime_cold_node_ms": 80.0,
+        "runtime_cold_git_ms": 17.0,
+        "runtime_cold_ms": 53.0
+      },
+      {
+        "exec_true_ms": 594.84,
+        "stat_10k_ms": 1198.3,
+        "open_read_close_5k_ms": 397.91,
+        "fork_pipe_200_ms": 154.69,
+        "tree_walk_ms": 81.07,
+        "seq_io_mbps": 783.67,
+        "runtime_cold_python3_ms": 46.0,
+        "runtime_cold_node_ms": 59.0,
+        "runtime_cold_git_ms": 9.0,
+        "runtime_cold_ms": 38.0
+      },
+      {
+        "exec_true_ms": 512.82,
+        "stat_10k_ms": 1188.34,
+        "open_read_close_5k_ms": 370.72,
+        "fork_pipe_200_ms": 143.12,
+        "tree_walk_ms": 77.57,
+        "seq_io_mbps": 1012.68,
+        "runtime_cold_python3_ms": 63.0,
+        "runtime_cold_node_ms": 85.0,
+        "runtime_cold_git_ms": 14.0,
+        "runtime_cold_ms": 54.0
+      }
+    ],
+    "on": [
+      {
+        "exec_true_ms": 670.19,
+        "stat_10k_ms": 323.73,
+        "open_read_close_5k_ms": 173.07,
+        "fork_pipe_200_ms": 107.92,
+        "tree_walk_ms": 26.25,
+        "seq_io_mbps": 1058.79,
+        "runtime_cold_python3_ms": 86.0,
+        "runtime_cold_node_ms": 342.0,
+        "runtime_cold_git_ms": 29.0,
+        "runtime_cold_ms": 152.0
+      },
+      {
+        "exec_true_ms": 298.19,
+        "stat_10k_ms": 137.45,
+        "open_read_close_5k_ms": 71.53,
+        "fork_pipe_200_ms": 75.59,
+        "tree_walk_ms": 9.89,
+        "seq_io_mbps": 1978.31,
+        "runtime_cold_python3_ms": 44.0,
+        "runtime_cold_node_ms": 134.0,
+        "runtime_cold_git_ms": 14.0,
+        "runtime_cold_ms": 64.0
+      },
+      {
+        "exec_true_ms": 581.43,
+        "stat_10k_ms": 336.45,
+        "open_read_close_5k_ms": 251.88,
+        "fork_pipe_200_ms": 129.75,
+        "tree_walk_ms": 27.62,
+        "seq_io_mbps": 923.45,
+        "runtime_cold_python3_ms": 71.0,
+        "runtime_cold_node_ms": 245.0,
+        "runtime_cold_git_ms": 28.0,
+        "runtime_cold_ms": 114.0
+      }
+    ],
+    "off": [
+      {
+        "exec_true_ms": 551.82,
+        "stat_10k_ms": 363.53,
+        "open_read_close_5k_ms": 202.58,
+        "fork_pipe_200_ms": 120.05,
+        "tree_walk_ms": 27.64,
+        "seq_io_mbps": 1004.2,
+        "runtime_cold_python3_ms": 65.0,
+        "runtime_cold_node_ms": 224.0,
+        "runtime_cold_git_ms": 12.0,
+        "runtime_cold_ms": 100.0
+      },
+      {
+        "exec_true_ms": 544.67,
+        "stat_10k_ms": 362.69,
+        "open_read_close_5k_ms": 209.67,
+        "fork_pipe_200_ms": 189.72,
+        "tree_walk_ms": 31.39,
+        "seq_io_mbps": 941.86,
+        "runtime_cold_python3_ms": 86.0,
+        "runtime_cold_node_ms": 276.0,
+        "runtime_cold_git_ms": 20.0,
+        "runtime_cold_ms": 127.0
+      },
+      {
+        "exec_true_ms": 339.66,
+        "stat_10k_ms": 172.76,
+        "open_read_close_5k_ms": 81.41,
+        "fork_pipe_200_ms": 84.05,
+        "tree_walk_ms": 10.55,
+        "seq_io_mbps": 2012.87,
+        "runtime_cold_python3_ms": 44.0,
+        "runtime_cold_node_ms": 169.0,
+        "runtime_cold_git_ms": 20.0,
+        "runtime_cold_ms": 77.0
+      }
+    ],
+    "burrow": [
+      {
+        "exec_true_ms": 156.72,
+        "stat_10k_ms": 75.99,
+        "open_read_close_5k_ms": 41.9,
+        "fork_pipe_200_ms": 59.37,
+        "tree_walk_ms": 5.32,
+        "seq_io_mbps": 1222.36,
+        "runtime_cold_python3_ms": 26.0,
+        "runtime_cold_node_ms": 54.0,
+        "runtime_cold_git_ms": 5.0,
+        "runtime_cold_ms": 28.0
+      },
+      {
+        "exec_true_ms": 218.66,
+        "stat_10k_ms": 100.8,
+        "open_read_close_5k_ms": 57.75,
+        "fork_pipe_200_ms": 50.6,
+        "tree_walk_ms": 6.19,
+        "seq_io_mbps": 998.39,
+        "runtime_cold_python3_ms": 39.0,
+        "runtime_cold_node_ms": 66.0,
+        "runtime_cold_git_ms": 5.0,
+        "runtime_cold_ms": 36.0
+      },
+      {
+        "exec_true_ms": 127.63,
+        "stat_10k_ms": 39.35,
+        "open_read_close_5k_ms": 19.59,
+        "fork_pipe_200_ms": 28.37,
+        "tree_walk_ms": 2.55,
+        "seq_io_mbps": 1853.23,
+        "runtime_cold_python3_ms": 18.0,
+        "runtime_cold_node_ms": 33.0,
+        "runtime_cold_git_ms": 6.0,
+        "runtime_cold_ms": 19.0
+      }
+    ]
+  },
+  "medians": {
+    "proot": {
+      "exec_true_ms": 549.6,
+      "stat_10k_ms": 1198.3,
+      "open_read_close_5k_ms": 370.72,
+      "fork_pipe_200_ms": 143.12,
+      "tree_walk_ms": 77.57,
+      "seq_io_mbps": 973.1,
+      "runtime_cold_ms": 53.0
+    },
+    "on": {
+      "exec_true_ms": 581.43,
+      "stat_10k_ms": 323.73,
+      "open_read_close_5k_ms": 173.07,
+      "fork_pipe_200_ms": 107.92,
+      "tree_walk_ms": 26.25,
+      "seq_io_mbps": 1058.79,
+      "runtime_cold_ms": 114.0
+    },
+    "off": {
+      "exec_true_ms": 544.67,
+      "stat_10k_ms": 362.69,
+      "open_read_close_5k_ms": 202.58,
+      "fork_pipe_200_ms": 120.05,
+      "tree_walk_ms": 27.64,
+      "seq_io_mbps": 1004.2,
+      "runtime_cold_ms": 100.0
+    },
+    "burrow": {
+      "exec_true_ms": 156.72,
+      "stat_10k_ms": 75.99,
+      "open_read_close_5k_ms": 41.9,
+      "fork_pipe_200_ms": 50.6,
+      "tree_walk_ms": 5.32,
+      "seq_io_mbps": 1222.36,
+      "runtime_cold_ms": 28.0
+    }
+  },
+  "relative_to_proot": {
+    "proot": {
+      "exec_true_ms": 1.0,
+      "stat_10k_ms": 1.0,
+      "open_read_close_5k_ms": 1.0,
+      "fork_pipe_200_ms": 1.0,
+      "tree_walk_ms": 1.0,
+      "seq_io_mbps": 1.0,
+      "runtime_cold_ms": 1.0
+    },
+    "on": {
+      "exec_true_ms": 0.9452556627624995,
+      "stat_10k_ms": 3.701541407963426,
+      "open_read_close_5k_ms": 2.142023458716127,
+      "fork_pipe_200_ms": 1.3261675315048185,
+      "tree_walk_ms": 2.955047619047619,
+      "seq_io_mbps": 1.0880587812146747,
+      "runtime_cold_ms": 0.4649122807017544
+    },
+    "off": {
+      "exec_true_ms": 1.0090513521949072,
+      "stat_10k_ms": 3.3039234608067494,
+      "open_read_close_5k_ms": 1.8299930891499654,
+      "fork_pipe_200_ms": 1.1921699291961683,
+      "tree_walk_ms": 2.8064399421128794,
+      "seq_io_mbps": 1.0319597163703629,
+      "runtime_cold_ms": 0.53
+    },
+    "burrow": {
+      "exec_true_ms": 3.5068912710566615,
+      "stat_10k_ms": 15.76918015528359,
+      "open_read_close_5k_ms": 8.847732696897376,
+      "fork_pipe_200_ms": 2.8284584980237155,
+      "tree_walk_ms": 14.580827067669171,
+      "seq_io_mbps": 1.2561504470249716,
+      "runtime_cold_ms": 1.8928571428571428
+    }
+  },
+  "crest_on_relative_to_off": {
+    "exec_true_ms": 0.9367765681165403,
+    "stat_10k_ms": 1.1203472029160102,
+    "open_read_close_5k_ms": 1.1705090425839257,
+    "fork_pipe_200_ms": 1.1123980726464047,
+    "tree_walk_ms": 1.052952380952381,
+    "seq_io_mbps": 1.0543616809400518,
+    "runtime_cold_ms": 0.8771929824561403
+  },
+  "battery_percent_tenthsC_thermalStatus": {
+    "proot": [
+      [
+        46,
+        441,
+        0
+      ],
+      [
+        46,
+        441,
+        0
+      ],
+      [
+        46,
+        439,
+        0
+      ]
+    ],
+    "on": [
+      [
+        46,
+        441,
+        0
+      ],
+      [
+        46,
+        441,
+        0
+      ],
+      [
+        46,
+        441,
+        0
+      ]
+    ],
+    "off": [
+      [
+        46,
+        441,
+        0
+      ],
+      [
+        46,
+        441,
+        0
+      ],
+      [
+        46,
+        441,
+        0
+      ]
+    ],
+    "burrow": [
+      [
+        46,
+        441,
+        0
+      ],
+      [
+        46,
+        441,
+        0
+      ],
+      [
+        46,
+        441,
+        0
+      ]
+    ]
+  }
+}

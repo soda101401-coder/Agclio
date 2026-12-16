@@ -1,0 +1,264 @@
+{
+  "c": {
+    "exec_true_ms": {
+      "proot": 943.78,
+      "crest": 1071.7,
+      "burrow": 251.76,
+      "crest_vs_proot": 0.881,
+      "burrow_vs_proot": 3.749,
+      "burrow_vs_crest": 4.257
+    },
+    "stat_10k_ms": {
+      "proot": 1241.1,
+      "crest": 292.55,
+      "burrow": 91.25,
+      "crest_vs_proot": 4.242,
+      "burrow_vs_proot": 13.601,
+      "burrow_vs_crest": 3.206
+    },
+    "fstat_10k_ms": {
+      "proot": 1020.1,
+      "crest": 75.73,
+      "burrow": 71.89,
+      "crest_vs_proot": 13.47,
+      "burrow_vs_proot": 14.19,
+      "burrow_vs_crest": 1.053
+    },
+    "open_read_close_5k_ms": {
+      "proot": 1441.04,
+      "crest": 116.63,
+      "burrow": 50.82,
+      "crest_vs_proot": 12.356,
+      "burrow_vs_proot": 28.356,
+      "burrow_vs_crest": 2.295
+    },
+    "fork_pipe_200_ms": {
+      "proot": 167.87,
+      "crest": 455.06,
+      "burrow": 70.18,
+      "crest_vs_proot": 0.369,
+      "burrow_vs_proot": 2.392,
+      "burrow_vs_crest": 6.484
+    },
+    "tree_walk_ms": {
+      "proot": 64.19,
+      "crest": 14.7,
+      "burrow": 6.3,
+      "crest_vs_proot": 4.367,
+      "burrow_vs_proot": 10.189,
+      "burrow_vs_crest": 2.333
+    },
+    "seq_io_mbps": {
+      "proot": 833.49,
+      "crest": 1759.91,
+      "burrow": 1062.89,
+      "crest_vs_proot": 2.111,
+      "burrow_vs_proot": 1.275,
+      "burrow_vs_crest": 0.604
+    },
+    "bind_stat_10k_ms": {
+      "proot": 1081.76,
+      "crest": 221.59,
+      "burrow": 145.24,
+      "crest_vs_proot": 4.882,
+      "burrow_vs_proot": 7.448,
+      "burrow_vs_crest": 1.526
+    },
+    "bind_fstat_10k_ms": {
+      "proot": 863.19,
+      "crest": 64.79,
+      "burrow": 66.99,
+      "crest_vs_proot": 13.323,
+      "burrow_vs_proot": 12.885,
+      "burrow_vs_crest": 0.967
+    },
+    "bind_open_read_close_5k_ms": {
+      "proot": 1423.83,
+      "crest": 82.84,
+      "burrow": 71.68,
+      "crest_vs_proot": 17.188,
+      "burrow_vs_proot": 19.864,
+      "burrow_vs_crest": 1.156
+    },
+    "bind_tree_walk_ms": {
+      "proot": 63.35,
+      "crest": 11.93,
+      "burrow": 6.89,
+      "crest_vs_proot": 5.31,
+      "burrow_vs_proot": 9.194,
+      "burrow_vs_crest": 1.731
+    },
+    "runtime_cold_python3_ms": {
+      "proot": 89.0,
+      "crest": 52.0,
+      "burrow": 30.0,
+      "crest_vs_proot": 1.712,
+      "burrow_vs_proot": 2.967,
+      "burrow_vs_crest": 1.733
+    },
+    "runtime_cold_node_ms": {
+      "proot": 211.0,
+      "crest": 206.0,
+      "burrow": 116.0,
+      "crest_vs_proot": 1.024,
+      "burrow_vs_proot": 1.819,
+      "burrow_vs_crest": 1.776
+    },
+    "runtime_cold_git_ms": {
+      "proot": 50.0,
+      "crest": 30.0,
+      "burrow": 9.0,
+      "crest_vs_proot": 1.667,
+      "burrow_vs_proot": 5.556,
+      "burrow_vs_crest": 3.333
+    },
+    "runtime_cold_ms": {
+      "proot": 114.0,
+      "crest": 95.0,
+      "burrow": 52.0,
+      "crest_vs_proot": 1.2,
+      "burrow_vs_proot": 2.192,
+      "burrow_vs_crest": 1.827
+    }
+  },
+  "shell": {
+    "exec_true_ms": {
+      "proot": 1444.0,
+      "crest": 1083.0,
+      "burrow": 242.0,
+      "crest_vs_proot": 1.333,
+      "burrow_vs_proot": 5.967,
+      "burrow_vs_crest": 4.475
+    },
+    "stat_10k_ms": {
+      "proot": 1362.0,
+      "crest": 414.0,
+      "burrow": 144.0,
+      "crest_vs_proot": 3.29,
+      "burrow_vs_proot": 9.458,
+      "burrow_vs_crest": 2.875
+    },
+    "open_read_close_5k_ms": {
+      "proot": 13703.0,
+      "crest": 184.0,
+      "burrow": 152.0,
+      "crest_vs_proot": 74.473,
+      "burrow_vs_proot": 90.151,
+      "burrow_vs_crest": 1.211
+    },
+    "fork_pipe_200_ms": {
+      "proot": 395.0,
+      "crest": 505.0,
+      "burrow": 161.0,
+      "crest_vs_proot": 0.782,
+      "burrow_vs_proot": 2.453,
+      "burrow_vs_crest": 3.137
+    },
+    "tree_walk_ms": {
+      "proot": 100.0,
+      "crest": 33.0,
+      "burrow": 12.0,
+      "crest_vs_proot": 3.03,
+      "burrow_vs_proot": 8.333,
+      "burrow_vs_crest": 2.75
+    },
+    "seq_io_mbps": {
+      "proot": 653.0,
+      "crest": 847.0,
+      "burrow": 876.0,
+      "crest_vs_proot": 1.297,
+      "burrow_vs_proot": 1.342,
+      "burrow_vs_crest": 1.034
+    },
+    "runtime_cold_python3_ms": {
+      "proot": 104.0,
+      "crest": 52.0,
+      "burrow": 34.0,
+      "crest_vs_proot": 2.0,
+      "burrow_vs_proot": 3.059,
+      "burrow_vs_crest": 1.529
+    },
+    "runtime_cold_node_ms": {
+      "proot": 253.0,
+      "crest": 211.0,
+      "burrow": 125.0,
+      "crest_vs_proot": 1.199,
+      "burrow_vs_proot": 2.024,
+      "burrow_vs_crest": 1.688
+    },
+    "runtime_cold_git_ms": {
+      "proot": 68.0,
+      "crest": 31.0,
+      "burrow": 9.0,
+      "crest_vs_proot": 2.194,
+      "burrow_vs_proot": 7.556,
+      "burrow_vs_crest": 3.444
+    },
+    "runtime_cold_ms": {
+      "proot": 141.0,
+      "crest": 98.0,
+      "burrow": 57.0,
+      "crest_vs_proot": 1.439,
+      "burrow_vs_proot": 2.474,
+      "burrow_vs_crest": 1.719
+    }
+  },
+  "python_ms": {
+    "tmp_stat": {
+      "proot": 2027.41,
+      "crest": 361.51,
+      "burrow": 99.85,
+      "crest_vs_proot": 5.608,
+      "burrow_vs_proot": 20.305,
+      "burrow_vs_crest": 3.621
+    },
+    "tmp_fstat": {
+      "proot": 1277.78,
+      "crest": 174.49,
+      "burrow": 68.31,
+      "crest_vs_proot": 7.323,
+      "burrow_vs_proot": 18.706,
+      "burrow_vs_crest": 2.554
+    },
+    "tmp_open": {
+      "proot": 1890.89,
+      "crest": 114.68,
+      "burrow": 137.18,
+      "crest_vs_proot": 16.488,
+      "burrow_vs_proot": 13.784,
+      "burrow_vs_crest": 0.836
+    },
+    "repo_stat": {
+      "proot": 1748.76,
+      "crest": 371.45,
+      "burrow": 62.14,
+      "crest_vs_proot": 4.708,
+      "burrow_vs_proot": 28.142,
+      "burrow_vs_crest": 5.978
+    },
+    "repo_fstat": {
+      "proot": 1112.79,
+      "crest": 153.41,
+      "burrow": 36.92,
+      "crest_vs_proot": 7.254,
+      "burrow_vs_proot": 30.141,
+      "burrow_vs_crest": 4.155
+    },
+    "repo_open": {
+      "proot": 1726.58,
+      "crest": 131.94,
+      "burrow": 34.43,
+      "crest_vs_proot": 13.086,
+      "burrow_vs_proot": 50.148,
+      "burrow_vs_crest": 3.832
+    },
+    "git_status": {
+      "proot": 559.04,
+      "crest": 133.06,
+      "burrow": 33.83,
+      "crest_vs_proot": 4.201,
+      "burrow_vs_proot": 16.525,
+      "burrow_vs_crest": 3.933
+    }
+  }
+}

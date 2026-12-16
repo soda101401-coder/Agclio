@@ -1,0 +1,228 @@
+{
+  "executor": "Burrow",
+  "model": "25098PN5AC",
+  "soc": "SM8850",
+  "android": 17,
+  "page_bytes": 4096,
+  "kernel": "6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k",
+  "repo": "cf8c920cb",
+  "script_sha256": "d1c6b2f3b63427084482c88a90643eca77ee895627a29bb608bf2ee7f5734c6c",
+  "work": "/tmp",
+  "bind": "/opt/agclio/projects",
+  "c_env": "Sun Dec 13 17:07:34 UTC 2026\n  level: 50\n  temperature: 400\n  Capacity level: 3\nThermal Status: 0\nSun Dec 13 17:07:35 UTC 2026\n  level: 50\n  temperature: 400\n  Capacity level: 3\nThermal Status: 0\nagclio-bench:bind_tree_walk_ms=6.89:ms\nSun Dec 13 17:07:40 UTC 2026\n  level: 50\n  temperature: 400\n  Capacity level: 3\nThermal Status: 0\nagclio-bench:bind_tree_walk_ms=9.44:ms\nSun Dec 13 17:07:45 UTC 2026\n  level: 50\n  temperature: 400\n  Capacity level: 3\nThermal Status: 0\nagclio-bench:bind_tree_walk_ms=4.79:ms\nSun Dec 13 17:07:51 UTC 2026\n  level: 49\n  temperature: 409\n  Capacity level: 3\nThermal Status: 0\n",
+  "shell_env": "Sun Dec 13 17:07:07 UTC 2026\n  level: 50\n  temperature: 399\n  Capacity level: 3\nThermal Status: 0\nSun Dec 13 17:07:10 UTC 2026\n  level: 50\n  temperature: 399\n  Capacity level: 3\nThermal Status: 0\nSun Dec 13 17:07:15 UTC 2026\n  level: 50\n  temperature: 399\n  Capacity level: 3\nThermal Status: 0\nSun Dec 13 17:07:20 UTC 2026\n  level: 50\n  temperature: 400\n  Capacity level: 3\nThermal Status: 0\nSun Dec 13 17:07:25 UTC 2026\n  level: 50\n  temperature: 400\n  Capacity level: 3\nThermal Status: 0\n",
+  "c": {
+    "rounds": [
+      {
+        "exec_true_ms": 251.76,
+        "stat_10k_ms": 88.02,
+        "fstat_10k_ms": 66.91,
+        "open_read_close_5k_ms": 46.14,
+        "fork_pipe_200_ms": 70.18,
+        "tree_walk_ms": 5.49,
+        "seq_io_mbps": 1297.09,
+        "bind_stat_10k_ms": 111.8,
+        "bind_fstat_10k_ms": 59.57,
+        "bind_open_read_close_5k_ms": 71.68,
+        "bind_tree_walk_ms": 6.89,
+        "runtime_cold_python3_ms": 30.0,
+        "runtime_cold_node_ms": 116.0,
+        "runtime_cold_git_ms": 14.0,
+        "runtime_cold_ms": 53.0
+      },
+      {
+        "exec_true_ms": 258.79,
+        "stat_10k_ms": 91.25,
+        "fstat_10k_ms": 71.89,
+        "open_read_close_5k_ms": 51.73,
+        "fork_pipe_200_ms": 58.48,
+        "tree_walk_ms": 6.3,
+        "seq_io_mbps": 950.0,
+        "bind_stat_10k_ms": 145.24,
+        "bind_fstat_10k_ms": 71.52,
+        "bind_open_read_close_5k_ms": 92.74,
+        "bind_tree_walk_ms": 9.44,
+        "runtime_cold_python3_ms": 30.0,
+        "runtime_cold_node_ms": 119.0,
+        "runtime_cold_git_ms": 9.0,
+        "runtime_cold_ms": 52.0
+      },
+      {
+        "exec_true_ms": 249.22,
+        "stat_10k_ms": 96.62,
+        "fstat_10k_ms": 74.17,
+        "open_read_close_5k_ms": 50.82,
+        "fork_pipe_200_ms": 92.62,
+        "tree_walk_ms": 8.06,
+        "seq_io_mbps": 1062.89,
+        "bind_stat_10k_ms": 188.53,
+        "bind_fstat_10k_ms": 66.99,
+        "bind_open_read_close_5k_ms": 53.85,
+        "bind_tree_walk_ms": 4.79,
+        "runtime_cold_python3_ms": 22.0,
+        "runtime_cold_node_ms": 87.0,
+        "runtime_cold_git_ms": 8.0,
+        "runtime_cold_ms": 39.0
+      }
+    ],
+    "median": {
+      "exec_true_ms": 251.76,
+      "stat_10k_ms": 91.25,
+      "fstat_10k_ms": 71.89,
+      "open_read_close_5k_ms": 50.82,
+      "fork_pipe_200_ms": 70.18,
+      "tree_walk_ms": 6.3,
+      "seq_io_mbps": 1062.89,
+      "bind_stat_10k_ms": 145.24,
+      "bind_fstat_10k_ms": 66.99,
+      "bind_open_read_close_5k_ms": 71.68,
+      "bind_tree_walk_ms": 6.89,
+      "runtime_cold_python3_ms": 30.0,
+      "runtime_cold_node_ms": 116.0,
+      "runtime_cold_git_ms": 9.0,
+      "runtime_cold_ms": 52.0
+    }
+  },
+  "shell": {
+    "rounds": [
+      {
+        "exec_true_ms": 336.0,
+        "stat_10k_ms": 187.0,
+        "open_read_close_5k_ms": 211.0,
+        "fork_pipe_200_ms": 171.0,
+        "tree_walk_ms": 10.0,
+        "seq_io_mbps": 609.0,
+        "runtime_cold_python3_ms": 43.0,
+        "runtime_cold_node_ms": 154.0,
+        "runtime_cold_git_ms": 9.0,
+        "runtime_cold_ms": 68.0
+      },
+      {
+        "exec_true_ms": 119.0,
+        "stat_10k_ms": 111.0,
+        "open_read_close_5k_ms": 101.0,
+        "fork_pipe_200_ms": 161.0,
+        "tree_walk_ms": 12.0,
+        "seq_io_mbps": 1094.0,
+        "runtime_cold_python3_ms": 21.0,
+        "runtime_cold_node_ms": 89.0,
+        "runtime_cold_git_ms": 7.0,
+        "runtime_cold_ms": 39.0
+      },
+      {
+        "exec_true_ms": 242.0,
+        "stat_10k_ms": 144.0,
+        "open_read_close_5k_ms": 152.0,
+        "fork_pipe_200_ms": 146.0,
+        "tree_walk_ms": 12.0,
+        "seq_io_mbps": 876.0,
+        "runtime_cold_python3_ms": 34.0,
+        "runtime_cold_node_ms": 125.0,
+        "runtime_cold_git_ms": 14.0,
+        "runtime_cold_ms": 57.0
+      }
+    ],
+    "median": {
+      "exec_true_ms": 242.0,
+      "stat_10k_ms": 144.0,
+      "open_read_close_5k_ms": 152.0,
+      "fork_pipe_200_ms": 161.0,
+      "tree_walk_ms": 12.0,
+      "seq_io_mbps": 876.0,
+      "runtime_cold_python3_ms": 34.0,
+      "runtime_cold_node_ms": 125.0,
+      "runtime_cold_git_ms": 9.0,
+      "runtime_cold_ms": 57.0
+    }
+  },
+  "python_ms": {
+    "tmp_stat": {
+      "samples": [
+        99.85,
+        99.85,
+        99.79
+      ],
+      "median": 99.85,
+      "previous_burrow_medians": [
+        84.32,
+        116.27
+      ]
+    },
+    "tmp_fstat": {
+      "samples": [
+        67.24,
+        68.33,
+        68.31
+      ],
+      "median": 68.31,
+      "previous_burrow_medians": [
+        55.26,
+        79.76
+      ]
+    },
+    "tmp_open": {
+      "samples": [
+        137.18,
+        195.66,
+        125.89
+      ],
+      "median": 137.18,
+      "previous_burrow_medians": [
+        112.51,
+        157.01
+      ]
+    },
+    "repo_stat": {
+      "samples": [
+        66.43,
+        56.53,
+        62.14
+      ],
+      "median": 62.14,
+      "previous_burrow_medians": [
+        64.73,
+        93.69
+      ]
+    },
+    "repo_fstat": {
+      "samples": [
+        39.29,
+        36.92,
+        34.49
+      ],
+      "median": 36.92,
+      "previous_burrow_medians": [
+        41.24,
+        58.82
+      ]
+    },
+    "repo_open": {
+      "samples": [
+        34.43,
+        34.12,
+        34.48
+      ],
+      "median": 34.43,
+      "previous_burrow_medians": [
+        39.31,
+        57.28
+      ]
+    },
+    "git_status": {
+      "samples": [
+        45.02,
+        33.83,
+        32.59
+      ],
+      "median": 33.83,
+      "previous_burrow_medians": [
+        33.7,
+        31.44
+      ]
+    }
+  },
+  "logs": [
+    "/tmp\nopenat2 5 \n10000 [67.07, 74.25, 68.28] 68.28\n10000 [52.88, 50.84, 49.9] 50.84\n5000 [103.2, 100.12, 100.27] 100.27\n/opt/agclio/projects\nopenat2 6 \n10000 [76.99, 77.1, 82.49] 77.1\n10000 [50.16, 49.51, 49.44] 49.51\n5000 [119.37, 118.96, 118.52] 118.96\ngit ms 45.02 b''\ngit ms 33.83 b''\ngit ms 32.59 b''\n",
+    "/tmp\nlink OK\nrename OK\nresolve 0 OK\nresolve 4 OK\nresolve 8 OK\n[99.85, 99.85, 99.79] 99.85\n[67.24, 68.33, 68.31] 68.31\n[137.18, 195.66, 125.89] 137.18\n/opt/agclio/projects/Agclio-latest\n[Errno 18] Invalid cross-device link: '/opt/agclio/projects/Agclio-latest/tmpovpw0hzf/a' -> '/opt/agclio/projects/Agclio-latest/tmpovpw0hzf/b'\nrename OK\nresolve 0 OK\nresolve 4 OK\nresolve 8 OK\n[66.43, 56.53, 62.14] 62.14\n[39.29, 36.92, 34.49] 36.92\n[34.43, 34.12, 34.48] 34.43\nshm 1491395326\nrmid 0\nreattach True\ndetach2 0\ndetach 0\n"
+  ]
+}

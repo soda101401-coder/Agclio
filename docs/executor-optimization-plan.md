@@ -2,6 +2,8 @@
 
 本文档面向构建与真机测试团队（隔壁），汇总本轮 Crest 与 Burrow 执行器的兼容性/性能补丁清单、一键构建方式，以及在隔离设备上执行 PRoot / Crest / Burrow 横向对比与速度基准测试的标准化命令。
 
+[Xiaomi 17 Pro 三执行器历史测速与原始 JSON](benchmarks/linux-executors/2026-12/README.md)（应用内三轮、ADB 交错三轮及 Crest `-R` 对照）。
+
 ## 1. 补丁清单与修复目标
 
 锁定源码与二进制名称见 `native/native-executors-lock.json`（PRoot `enhanced`、Crest `libcrest_chroot.so`、Burrow `libburrow.so`）。本轮针对 Crest 与 Burrow 的核心修复与优化覆盖以下 6 个方向，并由新增加的 `guest-compat-extra.c`、`guest-runtime-signals.sh` 与 `guest-bench.sh` 逐项验证：

@@ -1,0 +1,207 @@
+{
+  "executor": "Crest",
+  "device_source": "prior run, same session device",
+  "rewrite": "no rewrite observed in libc getpid getuid gettid syscall",
+  "host_telemetry": null,
+  "model": "25098PN5AC",
+  "soc": "SM8850",
+  "android": 17,
+  "page_bytes": 4096,
+  "kernel": "6.1.0-crest",
+  "repo": "cf8c920cb",
+  "script_sha256": "d1c6b2f3b63427084482c88a90643eca77ee895627a29bb608bf2ee7f5734c6c",
+  "work": "/tmp",
+  "bind": "/opt/agclio/projects",
+  "c_env": "Sun Dec 13 20:46:47 UTC 2026\ntelemetry-unavailable\nSun Dec 13 20:46:47 UTC 2026\ntelemetry-unavailable\nagclio-bench:bind_tree_walk_ms=15.80:ms\nSun Dec 13 20:46:54 UTC 2026\ntelemetry-unavailable\nagclio-bench:bind_tree_walk_ms=11.93:ms\nSun Dec 13 20:46:59 UTC 2026\ntelemetry-unavailable\nagclio-bench:bind_tree_walk_ms=11.70:ms\nSun Dec 13 20:47:06 UTC 2026\ntelemetry-unavailable\n",
+  "shell_env": "Sun Dec 13 20:46:20 UTC 2026\ntelemetry-unavailable\nSun Dec 13 20:46:28 UTC 2026\ntelemetry-unavailable\nSun Dec 13 20:46:35 UTC 2026\ntelemetry-unavailable\nSun Dec 13 20:46:41 UTC 2026\ntelemetry-unavailable\nSun Dec 13 20:46:47 UTC 2026\ntelemetry-unavailable\n",
+  "c": {
+    "rounds": [
+      {
+        "exec_true_ms": 1071.7,
+        "stat_10k_ms": 292.55,
+        "fstat_10k_ms": 84.84,
+        "open_read_close_5k_ms": 116.63,
+        "fork_pipe_200_ms": 455.06,
+        "tree_walk_ms": 26.6,
+        "seq_io_mbps": 1086.97,
+        "bind_stat_10k_ms": 221.59,
+        "bind_fstat_10k_ms": 64.79,
+        "bind_open_read_close_5k_ms": 85.49,
+        "bind_tree_walk_ms": 15.8,
+        "runtime_cold_python3_ms": 50.0,
+        "runtime_cold_node_ms": 206.0,
+        "runtime_cold_git_ms": 30.0,
+        "runtime_cold_ms": 95.0
+      },
+      {
+        "exec_true_ms": 739.02,
+        "stat_10k_ms": 277.46,
+        "fstat_10k_ms": 54.65,
+        "open_read_close_5k_ms": 79.95,
+        "fork_pipe_200_ms": 272.47,
+        "tree_walk_ms": 14.7,
+        "seq_io_mbps": 1759.91,
+        "bind_stat_10k_ms": 159.19,
+        "bind_fstat_10k_ms": 50.72,
+        "bind_open_read_close_5k_ms": 67.85,
+        "bind_tree_walk_ms": 11.93,
+        "runtime_cold_python3_ms": 53.0,
+        "runtime_cold_node_ms": 279.0,
+        "runtime_cold_git_ms": 31.0,
+        "runtime_cold_ms": 121.0
+      },
+      {
+        "exec_true_ms": 1266.89,
+        "stat_10k_ms": 335.4,
+        "fstat_10k_ms": 75.73,
+        "open_read_close_5k_ms": 129.07,
+        "fork_pipe_200_ms": 493.35,
+        "tree_walk_ms": 14.55,
+        "seq_io_mbps": 1763.79,
+        "bind_stat_10k_ms": 224.34,
+        "bind_fstat_10k_ms": 74.22,
+        "bind_open_read_close_5k_ms": 82.84,
+        "bind_tree_walk_ms": 11.7,
+        "runtime_cold_python3_ms": 52.0,
+        "runtime_cold_node_ms": 173.0,
+        "runtime_cold_git_ms": 26.0,
+        "runtime_cold_ms": 83.0
+      }
+    ],
+    "median": {
+      "exec_true_ms": 1071.7,
+      "stat_10k_ms": 292.55,
+      "fstat_10k_ms": 75.73,
+      "open_read_close_5k_ms": 116.63,
+      "fork_pipe_200_ms": 455.06,
+      "tree_walk_ms": 14.7,
+      "seq_io_mbps": 1759.91,
+      "bind_stat_10k_ms": 221.59,
+      "bind_fstat_10k_ms": 64.79,
+      "bind_open_read_close_5k_ms": 82.84,
+      "bind_tree_walk_ms": 11.93,
+      "runtime_cold_python3_ms": 52.0,
+      "runtime_cold_node_ms": 206.0,
+      "runtime_cold_git_ms": 30.0,
+      "runtime_cold_ms": 95.0
+    }
+  },
+  "shell": {
+    "rounds": [
+      {
+        "exec_true_ms": 1083.0,
+        "stat_10k_ms": 249.0,
+        "open_read_close_5k_ms": 156.0,
+        "fork_pipe_200_ms": 505.0,
+        "tree_walk_ms": 33.0,
+        "seq_io_mbps": 825.0,
+        "runtime_cold_python3_ms": 80.0,
+        "runtime_cold_node_ms": 333.0,
+        "runtime_cold_git_ms": 31.0,
+        "runtime_cold_ms": 148.0
+      },
+      {
+        "exec_true_ms": 1113.0,
+        "stat_10k_ms": 538.0,
+        "open_read_close_5k_ms": 184.0,
+        "fork_pipe_200_ms": 267.0,
+        "tree_walk_ms": 36.0,
+        "seq_io_mbps": 847.0,
+        "runtime_cold_python3_ms": 46.0,
+        "runtime_cold_node_ms": 176.0,
+        "runtime_cold_git_ms": 19.0,
+        "runtime_cold_ms": 80.0
+      },
+      {
+        "exec_true_ms": 988.0,
+        "stat_10k_ms": 414.0,
+        "open_read_close_5k_ms": 261.0,
+        "fork_pipe_200_ms": 524.0,
+        "tree_walk_ms": 17.0,
+        "seq_io_mbps": 1049.0,
+        "runtime_cold_python3_ms": 52.0,
+        "runtime_cold_node_ms": 211.0,
+        "runtime_cold_git_ms": 31.0,
+        "runtime_cold_ms": 98.0
+      }
+    ],
+    "median": {
+      "exec_true_ms": 1083.0,
+      "stat_10k_ms": 414.0,
+      "open_read_close_5k_ms": 184.0,
+      "fork_pipe_200_ms": 505.0,
+      "tree_walk_ms": 33.0,
+      "seq_io_mbps": 847.0,
+      "runtime_cold_python3_ms": 52.0,
+      "runtime_cold_node_ms": 211.0,
+      "runtime_cold_git_ms": 31.0,
+      "runtime_cold_ms": 98.0
+    }
+  },
+  "python_ms": {
+    "tmp_stat": {
+      "samples": [
+        465.89,
+        328.93,
+        361.51
+      ],
+      "median": 361.51
+    },
+    "tmp_fstat": {
+      "samples": [
+        173.77,
+        174.49,
+        176.31
+      ],
+      "median": 174.49
+    },
+    "tmp_open": {
+      "samples": [
+        118.87,
+        114.68,
+        112.88
+      ],
+      "median": 114.68
+    },
+    "repo_stat": {
+      "samples": [
+        467.76,
+        359.42,
+        371.45
+      ],
+      "median": 371.45
+    },
+    "repo_fstat": {
+      "samples": [
+        137.71,
+        174.68,
+        153.41
+      ],
+      "median": 153.41
+    },
+    "repo_open": {
+      "samples": [
+        141.93,
+        88.36,
+        131.94
+      ],
+      "median": 131.94
+    },
+    "git_status": {
+      "samples": [
+        155.58,
+        133.06,
+        129.72
+      ],
+      "median": 133.06
+    }
+  },
+  "logs": [
+    "/tmp\nopenat2 6 \n10000 [261.84, 198.44, 199.06] 199.06\n10000 [69.7, 69.11, 68.15] 69.11\n5000 [191.22, 201.3, 206.48] 201.3\n/opt/agclio/projects\nopenat2 7 \n10000 [340.24, 348.81, 371.54] 348.81\n10000 [79.52, 82.94, 80.16] 80.16\n5000 [251.58, 230.81, 217.86] 230.81\ngit ms 155.58 b''\ngit ms 133.06 b''\ngit ms 129.72 b''\n",
+    "/tmp\nlink OK\nrename OK\nresolve 0 OK\nresolve 4 OK\nresolve 8 EXDEV\n[465.89, 328.93, 361.51] 361.51\n[173.77, 174.49, 176.31] 174.49\n[118.87, 114.68, 112.88] 114.68\n/opt/agclio/projects/Agclio-latest\nlink OK\nrename OK\nresolve 0 OK\nresolve 4 OK\nresolve 8 EXDEV\n[467.76, 359.42, 371.45] 371.45\n[137.71, 174.68, 153.41] 153.41\n[141.93, 88.36, 131.94] 131.94\nshm 814088193\nrmid 0\nreattach True\ndetach2 0\ndetach 0\n"
+  ],
+  "stderr": [
+    "Enable Linux shell in Agclio settings and authorize Shizuku.\nEnable Linux shell in Agclio settings and authorize Shizuku.\nEnable Linux shell in Agclio settings and authorize Shizuku.\nEnable Linux shell in Agclio settings and authorize Shizuku.\nEnable Linux shell in Agclio settings and authorize Shizuku.\n",
+    "Enable Linux shell in Agclio settings and authorize Shizuku.\nEnable Linux shell in Agclio settings and authorize Shizuku.\nEnable Linux shell in Agclio settings and authorize Shizuku.\nEnable Linux shell in Agclio settings and authorize Shizuku.\nEnable Linux shell in Agclio settings and authorize Shizuku.\n"
+  ]
+}
