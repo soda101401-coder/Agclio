@@ -427,7 +427,7 @@ class ChatDisplayPolicyTest {
         val report = tool(1).copy(block = MarkdownBlock.Paragraph("Checking"), isIntermediate = true)
         val next = tool(2).copy(messageId = "other-message")
         val answer = tool(3).copy(messageId = "answer", block = MarkdownBlock.Paragraph("Done"))
-        val live = display(listOf(prompt, thought), ChatDisplayMode.STANDARD)
+        val live = display(listOf(prompt, thought, tool(0, status = "RUNNING")), ChatDisplayMode.STANDARD)
         val input = listOf(prompt, tool(0), report, next, answer)
         val result = display(input, ChatDisplayMode.STANDARD)
         val group = result.filterIsInstance<ChatFeedItem.CompletedTools>().single()

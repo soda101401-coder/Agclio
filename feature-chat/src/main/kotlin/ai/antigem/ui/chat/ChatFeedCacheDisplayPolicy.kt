@@ -126,9 +126,10 @@ private inline fun forEachFoldRun(
             } else if (item.isExecutionBoundary()) break
             end++
         }
-        val pureCompletedThinking = records.isNotEmpty() &&
-            records.all { it.isThinkingStep() && !it.isLiveProcess() }
-        if (pureCompletedThinking) {
+        // In Standard, thought-only runs use the same timeline rows while streaming
+        // and after completion. Concise still keeps active runs and omits pure history.
+        val pureThinking = records.isNotEmpty() && records.all { it.isThinkingStep() }
+        if (pureThinking && (!omitPureThinking || records.none { it.isLiveProcess() })) {
             if (omitPureThinking) {
                 var plainStart = start
                 for (index in start until end) {

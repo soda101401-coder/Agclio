@@ -408,7 +408,8 @@ internal fun ChatTimeline(
                                                 ThinkingAccordion(
                                                     thoughtText = feedItem.thoughtText,
                                                     durationMs = feedItem.durationMs,
-                                                    isStreaming = feedItem.isStreaming
+                                                    isStreaming = feedItem.isStreaming,
+                                                    standalone = true
                                                 )
                                             }
                                         }

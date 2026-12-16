@@ -141,7 +141,7 @@ fun AgentExecutionGroup(
     headerContentColor: Color? = null,
     active: Boolean = false,
     inlineRow: Boolean = false,
-    cardWhenExpanded: Boolean = false,
+    pillFrame: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val body: @Composable ColumnScope.() -> Unit = {
@@ -156,7 +156,9 @@ fun AgentExecutionGroup(
                 leading = leading,
                 compact = compact,
                 contentColor = headerContentColor,
-                minHeight = if (compact) AgclioDesign.sizes.agentExecutionCompactRow else AgclioDesign.sizes.agentExecutionRow
+                minHeight = if (compact && !pillFrame) AgclioDesign.sizes.agentExecutionCompactRow
+                    else AgclioDesign.sizes.agentExecutionRow,
+                cornerRadius = if (pillFrame) AgclioDesign.radii.lg else AgclioDesign.radii.sm
             )
             if (content != null) DsExpandableContent(expanded) {
                 Column(
@@ -170,8 +172,9 @@ fun AgentExecutionGroup(
             }
         }
     }
-    if (cardWhenExpanded) AgentExecutionSurface(active = active, modifier = modifier,
-        showSurface = true, cornerRadius = AgclioDesign.radii.lg, content = body)
+    // The outer shape stays constant while the content expands and while thinking stops.
+    if (pillFrame) AgentExecutionSurface(active = false, modifier = modifier,
+        cornerRadius = AgclioDesign.radii.lg, content = body)
     else if (inlineRow) Column(modifier = modifier, content = body)
     else AgentExecutionSurface(active = active, modifier = modifier, content = body)
 }
@@ -187,7 +190,8 @@ private fun RollingDisclosureHeader(
     leading: (@Composable () -> Unit)? = null,
     compact: Boolean = false,
     contentColor: Color? = null,
-    minHeight: androidx.compose.ui.unit.Dp = AgclioDesign.sizes.touchTarget
+    minHeight: androidx.compose.ui.unit.Dp = AgclioDesign.sizes.touchTarget,
+    cornerRadius: androidx.compose.ui.unit.Dp = AgclioDesign.radii.sm
 ) {
     val colors = MaterialTheme.colorScheme
     val secondaryColor = contentColor ?: colors.onSurfaceVariant
@@ -195,7 +199,7 @@ private fun RollingDisclosureHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+            .clip(RoundedCornerShape(cornerRadius))
             .clickable(onClick = onToggle)
             .heightIn(min = minHeight)
             .padding(horizontal = AgclioDesign.spacing.sm),
@@ -242,6 +246,7 @@ fun AgentThinkingDisclosure(
     modifier: Modifier = Modifier,
     isStreaming: Boolean = false,
     summary: String? = null,
+    standalone: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val foreground = agentThinkingForeground(isStreaming)
@@ -254,8 +259,8 @@ fun AgentThinkingDisclosure(
         leading = { AgentWorkingGlyph(active = isStreaming, runPhase = if (isStreaming) AgentRunPhase.THINKING else null) },
         compact = true,
         headerContentColor = foreground,
-        active = isStreaming,
-        inlineRow = true
+        inlineRow = !standalone,
+        pillFrame = standalone
     ) {
         content()
     }

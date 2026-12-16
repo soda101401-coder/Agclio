@@ -1,6 +1,10 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.domain.model.ChatDisplayMode
+import ai.antigem.domain.model.ChatDisplayPolicy
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.MessageRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -227,6 +231,60 @@ class ChatUserEnterTrackerTest {
         tracker.onFeedUpdated("conv-codex-1", promoted, isExistingConversation = true, isLoadingConversation = false, nowMs = 20_040L)
         val spec = tracker.workingRowEnterSpec(nowMs = 20_040L)
         assertEquals(ChatUserEnterTracker.StatusEnterSpec(first.key, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - 40L), spec)
+    }
+
+    @Test
+    fun standardThinkingKeepsTheTimelineKeyAndAnimatesOnlyItsLiveEntrance() {
+        // Exercise the same cache, folding and entry tracker that supply the LazyColumn.
+        for (structured in listOf(true, false)) {
+            val tracker = ChatUserEnterTracker()
+            val parser = ChatFeedCache.SessionParser()
+            val prompt = userItem("u1", "Explain", createdAt = 20_000L).message
+            val block = StructuredBlock.Thinking(
+                id = "reasoning", text = "Checking", isStreaming = true, status = ExecutionState.RUNNING
+            )
+            val reply = ChatMessage(
+                id = "a1", conversationId = prompt.conversationId, role = MessageRole.ASSISTANT,
+                content = "", isStreaming = true,
+                structuredBlocks = if (structured) listOf(block) else emptyList(),
+                thoughtText = if (structured) null else block.text
+            )
+            fun feed(messages: List<ChatMessage>): List<ChatFeedItem> = parser.applyDisplayPolicy(
+                items = ChatFeedCache.buildFeedItems(messages, "model", false, { it }, parser),
+                policy = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD), expandedKeys = emptySet(),
+                foldMinimum = 1
+            )
+
+            tracker.onFeedUpdated("conv-1", emptyList(), false, false, nowMs = 19_900L)
+            tracker.onFeedUpdated("conv-1", feed(listOf(prompt)), false, false, nowMs = 20_000L)
+            val live = feed(listOf(prompt, reply))
+            val liveThought = live.filterIsInstance<ChatFeedItem.AssistantThinking>().single()
+            assertTrue(liveThought.isStreaming)
+            assertFalse(live.any { it is ChatFeedItem.CompletedTools })
+            tracker.onFeedUpdated("conv-1", live, false, false, nowMs = 20_040L)
+            assertEquals(AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - 40L,
+                tracker.thinkingEnterDelayMs(liveThought.key))
+            tracker.markThinkingFinished(liveThought.key)
+
+            val completedReply = reply.copy(
+                content = "Answer", isStreaming = false, thoughtDurationMs = 240L,
+                structuredBlocks = if (structured) listOf(
+                    block.copy(isStreaming = false, status = ExecutionState.SUCCESS, durationMs = 240L),
+                    StructuredBlock.Text("answer", sequence = 1, markdown = "Answer", isFinal = true)
+                ) else emptyList()
+            )
+            val completed = feed(listOf(prompt, completedReply))
+            val savedThought = completed.filterIsInstance<ChatFeedItem.AssistantThinking>().single()
+            assertFalse(savedThought.isStreaming)
+            assertEquals(liveThought.key, savedThought.key)
+            assertEquals(liveThought.contentType, savedThought.contentType)
+            assertFalse(completed.any { it is ChatFeedItem.CompletedTools })
+            tracker.onFeedUpdated("conv-1", completed, false, false, nowMs = 20_240L)
+            assertNull(tracker.thinkingEnterDelayMs(savedThought.key))
+            val reopened = ChatUserEnterTracker()
+            reopened.onFeedUpdated("conv-1", completed, true, false, nowMs = 40_000L)
+            assertNull(reopened.thinkingEnterDelayMs(savedThought.key))
+        }
     }
 
     @Test

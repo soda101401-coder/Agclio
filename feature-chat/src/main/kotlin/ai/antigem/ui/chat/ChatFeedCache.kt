@@ -384,8 +384,17 @@ object ChatFeedCache {
             val lastToolIndex = blocks.indexOfLast { it is MarkdownBlock.AgentTool }
             for (i in blocks.indices) {
                 val block = blocks[i]
+                if (block is MarkdownBlock.AgentThought) {
+                    out.add(ChatFeedItem.AssistantThinking(
+                        messageId = msg.id,
+                        thoughtText = block.thought,
+                        durationMs = block.durationMs,
+                        isStreaming = isStreaming && block.isStreaming,
+                        blockId = "legacy_$i"
+                    ))
+                    continue
+                }
                 val isIntermediate = lastToolIndex >= 0 && i < lastToolIndex &&
-                    block !is MarkdownBlock.AgentThought &&
                     block !is MarkdownBlock.AgentTool &&
                     block !is MarkdownBlock.AgentError
                 out.add(
