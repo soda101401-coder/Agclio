@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -571,4 +573,74 @@ fun DsPopupBackHeader(
         onClick = onBack,
     )
     DsHairlineDivider()
+}
+
+/**
+ * Render-layer send-enter spring for user chat messages and in-turn supplement cards.
+ *
+ * Driven purely inside [graphicsLayer] so text never reflows mid-flight and list tail-anchoring
+ * never fights layout height changes. When [animate] is false or system Reduced Motion is active,
+ * returns [this] untouched with zero layer overhead.
+ */
+@Composable
+fun Modifier.dsMessageSendEnter(
+    animate: Boolean,
+    isSupplement: Boolean = false,
+    onFinished: () -> Unit = {},
+): Modifier {
+    val reducedMotion = AgclioDesign.reducedMotion
+    val latestOnFinished by rememberUpdatedState(onFinished)
+
+    if (!animate || reducedMotion) {
+        if (animate) {
+            LaunchedEffect(Unit) { latestOnFinished() }
+        }
+        return this
+    }
+
+    val density = LocalDensity.current
+    val progress = remember { Animatable(0f) }
+
+    DisposableEffect(Unit) {
+        onDispose { latestOnFinished() }
+    }
+    LaunchedEffect(Unit) {
+        try {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = AppMotion.MessageEnter.springSpec(reducedMotion = false)
+            )
+        } finally {
+            latestOnFinished()
+        }
+    }
+
+    val startScale = if (isSupplement) {
+        AppMotion.MessageEnter.SUPPLEMENT_START_SCALE
+    } else {
+        AppMotion.MessageEnter.BUBBLE_START_SCALE
+    }
+    val offsetXPx = with(density) {
+        (if (isSupplement) AppMotion.MessageEnter.SUPPLEMENT_OFFSET_X_DP else AppMotion.MessageEnter.BUBBLE_OFFSET_X_DP).dp.toPx()
+    }
+    val offsetYPx = with(density) {
+        (if (isSupplement) AppMotion.MessageEnter.SUPPLEMENT_OFFSET_Y_DP else AppMotion.MessageEnter.BUBBLE_OFFSET_Y_DP).dp.toPx()
+    }
+    val origin: TransformOrigin = if (isSupplement) {
+        AppMotion.MessageEnter.SupplementOrigin
+    } else {
+        AppMotion.MessageEnter.BubbleOrigin
+    }
+
+    return this.graphicsLayer {
+        val p = progress.value
+        val clamped = p.coerceAtLeast(0f)
+        val scale = startScale + (1f - startScale) * clamped
+        transformOrigin = origin
+        scaleX = scale
+        scaleY = scale
+        translationX = offsetXPx * (1f - p)
+        translationY = offsetYPx * (1f - p)
+        alpha = (clamped / AppMotion.MessageEnter.ALPHA_RAMP).coerceIn(0f, 1f)
+    }
 }

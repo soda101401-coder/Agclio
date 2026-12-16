@@ -9,6 +9,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsMessageSendEnter
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -46,6 +47,9 @@ fun UserMessageBubble(
     checkpoint: ai.antigem.data.checkpoint.CheckpointSummary? = null,
     /** Opens "go back to before this message" (files and/or chat). */
     onRestoreCheckpoint: ((ChatMessage) -> Unit)? = null,
+    /** Plays the live-send enter spring once when this message was just sent in the active chat. */
+    animateEnter: Boolean = false,
+    onEnterAnimationFinished: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -108,6 +112,16 @@ fun UserMessageBubble(
         val hasBubbleBody = supplement || audioAtts.isNotEmpty() || docAtts.isNotEmpty() ||
             message.viaVoice || !message.voiceLine.isNullOrBlank() || hasTextContent
 
+        Column(
+            modifier = Modifier
+                .then(if (supplement) Modifier.fillMaxWidth() else Modifier)
+                .dsMessageSendEnter(
+                    animate = animateEnter,
+                    isSupplement = supplement,
+                    onFinished = onEnterAnimationFinished
+                ),
+            horizontalAlignment = if (supplement) Alignment.Start else Alignment.End
+        ) {
         if (!supplement && imageAtts.isNotEmpty()) {
             UserMessageImagesGrid(
                 attachments = imageAtts,
@@ -283,6 +297,7 @@ fun UserMessageBubble(
                     )
                 }
             }
+        }
         }
         }
 

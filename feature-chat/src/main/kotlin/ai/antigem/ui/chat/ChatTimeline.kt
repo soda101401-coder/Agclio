@@ -219,6 +219,13 @@ internal fun ChatTimeline(
                 ) {
                     val isExistingConversation = currentConv != null && currentConv.title != "New Chat" &&
                         conversations.any { it.id == currentConv.id }
+                    val userEnterTracker = remember { ChatUserEnterTracker() }
+                    userEnterTracker.onFeedUpdated(
+                        conversationKey = state.activeConversationKey,
+                        feedItems = feedItems,
+                        isExistingConversation = isExistingConversation,
+                        isLoadingConversation = isLoadingConversation
+                    )
                     val engineStatus = state.engineStatus?.takeUnless { it.isReady }
                     val isExistingChat = isExistingConversation && isLoadingConversation
 
@@ -385,7 +392,9 @@ internal fun ChatTimeline(
                                                 checkpoint = messageCheckpoints[feedItem.message.id].takeUnless { feedItem.message.isSupplement },
                                                 onRestoreCheckpoint = { msg ->
                                                     messageCheckpoints[msg.id]?.let { callbacks.onRestoreCheckpoint(msg to it) }
-                                                }
+                                                },
+                                                animateEnter = userEnterTracker.shouldAnimate(feedItem.key),
+                                                onEnterAnimationFinished = { userEnterTracker.markFinished(feedItem.key) }
                                             )
                                             if (submission != null) {
                                                 PaseoSubmissionStatus(submission, canRestore = inputState.text.isEmpty()) {

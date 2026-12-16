@@ -211,6 +211,33 @@ object AppMotion {
             else spring(dampingRatio = 0.94f, stiffness = 620f)
     }
 
+    /**
+     * Unified critically-damped send-enter physics shared by regular user bubbles and
+     * in-turn supplement instruction cards (zero overshoot, pure graphicsLayer).
+     */
+    @Immutable
+    object MessageEnter {
+        const val STIFFNESS = 520f
+        const val DAMPING_RATIO = Spring.DampingRatioNoBouncy
+        const val ALPHA_RAMP = 0.22f
+
+        // Regular right-aligned user bubble: emerges from the bottom-right send corner.
+        const val BUBBLE_START_SCALE = 0.08f
+        const val BUBBLE_OFFSET_X_DP = 20f
+        const val BUBBLE_OFFSET_Y_DP = 8f
+        val BubbleOrigin = TransformOrigin(1f, 1f)
+
+        // Full-width left-indented supplement card: calm bottom-center tuck-in into the running turn.
+        const val SUPPLEMENT_START_SCALE = 0.92f
+        const val SUPPLEMENT_OFFSET_X_DP = 0f
+        const val SUPPLEMENT_OFFSET_Y_DP = 12f
+        val SupplementOrigin = TransformOrigin(0.5f, 1f)
+
+        fun springSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = DAMPING_RATIO, stiffness = STIFFNESS)
+    }
+
     /** First-use swipe hint: preserve the top-bar capsule's lead, counter-move, and settle. */
     suspend fun nudgeTopBarCapsule(
         offset: Animatable<Float, AnimationVector1D>,
