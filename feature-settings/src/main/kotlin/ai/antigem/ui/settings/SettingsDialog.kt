@@ -90,6 +90,7 @@ enum class SettingsSection(
     DATA_SECURITY("Data & Security", "Backups, project checkpoints, legacy chat archive & data protection", R.string.settings_section_data_security_title, R.string.settings_section_data_security_subtitle),
     BACKUPS("Backups & Restore", "Backup rootfs environment and AGY chat histories", R.string.settings_section_backups_title, R.string.settings_section_backups_subtitle),
     DATA_PROTECTION("Data Loss Protection", "Uninstall shield & App Info clear data protection", R.string.settings_section_data_protection_title, R.string.settings_section_data_protection_subtitle),
+    TOKEN_STATS("Token statistics", "Daily, weekly and monthly token usage across models and engines", R.string.settings_section_token_stats_title, R.string.settings_section_token_stats_subtitle),
     STORAGE_MANAGEMENT("Space manager", "Storage breakdown, one-click cache cleanup, redundant tools & history", R.string.settings_dialog_open_space_manager_preview, R.string.manage_space_activity_total_app_footprint),
     PROJECT_CHECKPOINTS("Project checkpoints", "Go back to before any chat message: files restored with a preview", R.string.settings_section_project_checkpoints_title, R.string.settings_section_project_checkpoints_subtitle),
     COMMANDS("Commands & Permissions", "Auto-run policy, sandbox mode, and tool approvals", R.string.settings_section_commands_title, R.string.settings_section_commands_subtitle),
@@ -751,6 +752,8 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             codex = codex.takeIf { ai.antigem.domain.model.AgentKind.CODEX in enabledAgents }
                         )
+
+                        SettingsSection.TOKEN_STATS -> TokenStatsScreen()
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
                     }

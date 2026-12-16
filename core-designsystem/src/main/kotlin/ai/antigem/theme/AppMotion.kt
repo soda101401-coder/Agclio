@@ -117,6 +117,8 @@ object AppMotion {
         const val EMPHASIZED = 300
         const val SLOW = 380
         const val SKELETON_CYCLE = 1400
+        const val TOKEN_STATS_VALUE = 360
+        const val TOKEN_STATS_BAR = 320
         const val ACTIVITY_RING_CYCLE = 1750
         const val ACTIVITY_DELAY = 150
         const val CAPSULE_SWIPE_HINT_DELAY = 650L

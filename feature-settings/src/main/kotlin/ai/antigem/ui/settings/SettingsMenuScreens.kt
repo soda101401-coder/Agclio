@@ -294,6 +294,14 @@ private fun MainSettingsMenu(
     }
 
     remember(context) { ai.antigem.core.voice.VoicePreferences.init(context) }
+    remember(context) { ai.antigem.data.preferences.TokenUsageStatsStore.init(context) }
+    val tokenLedger by ai.antigem.data.preferences.TokenUsageStatsStore.ledger.collectAsState()
+    val todayTokens = remember(tokenLedger.buckets) { ai.antigem.data.preferences.TokenUsageStatsStore.todayTotalTokens(tokenLedger.buckets) }
+    val tokenStatsSummary = if (todayTokens > 0L) {
+        ai.antigem.data.preferences.TokenUsageStatsStore.formatCompactTokensString(todayTokens)
+    } else {
+        resources.getString(R.string.token_stats_summary_empty)
+    }
     val voiceSettings by ai.antigem.core.voice.VoicePreferences.settings.collectAsState()
     val voiceSummary = stringResource(when (voiceSettings.voiceModeEngine) {
         ai.antigem.core.voice.VoiceModeEngine.AGENT_CASCADED -> R.string.voice_engine_cascaded
@@ -466,6 +474,7 @@ private fun MainSettingsMenu(
                     },
                     valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
                 ),
+                row(SettingsSection.TOKEN_STATS, DsRoundedIcons.Usage, c.accentIndigo, value = tokenStatsSummary),
                 row(SettingsSection.STORAGE_MANAGEMENT, DsRoundedIcons.Storage, c.info),
                 if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
                     row(SettingsSection.BACKUPS, DsRoundedIcons.BackupRestore, c.info)

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_section_token_stats_title">Token 统计</string>
+    <string name="settings_section_token_stats_subtitle">按日、周、月统计各模型与引擎的 Token 消耗和缓存命中</string>
+    <string name="token_stats_period_day">日</string>
+    <string name="token_stats_period_week">周</string>
+    <string name="token_stats_period_month">月</string>
+    <string name="token_stats_today">今天</string>
+    <string name="token_stats_yesterday">昨天</string>
+    <string name="token_stats_this_week">本周</string>
+    <string name="token_stats_last_week">上周</string>
+    <string name="token_stats_this_month">本月</string>
+    <string name="token_stats_last_month">上月</string>
+    <string name="token_stats_prev_period">上一周期</string>
+    <string name="token_stats_next_period">下一周期</string>
+    <string name="token_stats_cache_label">缓存</string>
+    <string name="token_stats_cache_hit_title">缓存命中</string>
+    <string name="token_stats_cache_hit_hint">省下 %1$d%% 重复上下文</string>
+    <string name="token_stats_cache_hit_none">暂无缓存命中</string>
+    <string name="token_stats_billed_input_title">计费输入</string>
+    <string name="token_stats_billed_input_hint">新输入 + 缓存写入</string>
+    <string name="token_stats_cost_and_requests">估算 ≈ $%1$.2f · %2$d 次请求</string>
+    <string name="token_stats_requests_only">%1$d 次请求</string>
+    <string name="token_stats_group_model">模型</string>
+    <string name="token_stats_group_engine">引擎</string>
+    <string name="token_stats_group_by_model">按模型</string>
+    <string name="token_stats_group_by_engine">按引擎</string>
+    <string name="token_stats_detail_input">输入</string>
+    <string name="token_stats_detail_output">输出</string>
+    <string name="token_stats_detail_reasoning">思考</string>
+    <string name="token_stats_detail_cache">缓存命中</string>
+    <string name="token_stats_detail_requests">请求次数</string>
+    <string name="token_stats_detail_cost">估算花费</string>
+    <string name="token_stats_empty_title">该时段暂无 Token 记录</string>
+    <string name="token_stats_empty_subtitle">在聊天中使用 Claude、Codex、OpenCode、Antigravity 或 DeepSeek 后会自动累计统计。</string>
+    <string name="token_stats_clear_action">清空统计</string>
+    <string name="token_stats_clear_confirm_title">清空 Token 统计？</string>
+    <string name="token_stats_clear_confirm_message">将清除本地记录的全部日/周/月 Token 统计数据，不会影响聊天记录。</string>
+    <string name="token_stats_clear_confirm_button">清空</string>
+    <string name="token_stats_summary_empty">暂无记录</string>
+    <string name="token_stats_record_title">在本机记录 Token 用量</string>
+    <string name="token_stats_record_summary">默认关闭。不上传，不读消息正文；只记录已识别的当前会话用量，不补录旧历史。关闭后停止记录，可另行清空。</string>
+</resources>

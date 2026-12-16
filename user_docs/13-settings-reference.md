@@ -40,3 +40,7 @@ This is a read-only local check, not an AI review. It never runs repository scri
 - Old Termux or rooted chroot data can still exist after upgrading. Verify access to your projects and keep a backup before removing legacy directories.
 
 See [Troubleshooting](14-troubleshooting-and-diagnostics.md) if a setting is unavailable or does not take effect.
+
+### Token 统计
+
+在设置进入「Token 统计」后，可选择开启本机记录，默认关闭。统计使用当前已识别会话上报的用量，不读取消息正文、不上传、不导入旧历史，也不保证涵盖所有后台任务或未上报用量的引擎。关掉开关停止新记录；如需移除已存数据，在统计页确认「清空统计」。

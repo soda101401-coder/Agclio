@@ -333,6 +333,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     init {
         ai.antigem.data.preferences.ChatDisplayPrefs.init(application)
+        observeLocalTokenUsage(application, viewModelScope, store.currentConversation, backendRegistry)
     }
 
     fun updateChatDisplayPolicy(policy: ai.antigem.domain.model.ChatDisplayPolicy) {

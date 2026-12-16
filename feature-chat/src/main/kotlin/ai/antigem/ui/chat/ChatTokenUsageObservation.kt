@@ -1,0 +1,110 @@
+package ai.antigem.ui.chat
+
+import android.content.Context
+import ai.antigem.data.agent.AgentBackendRegistry
+import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.agy.AgyChatBackend
+import ai.antigem.data.agent.claude.ClaudeChatBackend
+import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.dsh.DshChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.preferences.TokenUsageStatsStore
+import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.SessionUsageSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+private data class TokenUsageObservation(
+    val engine: String,
+    val scope: String,
+    val summary: SessionUsageSummary,
+    val conversationCreatedAt: Long,
+    val collectionStartedAt: Long,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun observeLocalTokenUsage(
+    context: Context,
+    scope: CoroutineScope,
+    currentConversation: StateFlow<Conversation?>,
+    registry: AgentBackendRegistry,
+) {
+    TokenUsageStatsStore.init(context)
+    scope.launch {
+        TokenUsageStatsStore.collectionStart.flatMapLatest { started ->
+            if (started == null) return@flatMapLatest emptyFlow()
+            currentConversation.filterNotNull()
+                .distinctUntilChangedBy { listOf(it.id, it.sessionId, it.agent.name, it.acpProvider, it.paseo) }
+                .flatMapLatest { conversation ->
+                    boundTokenObservations(context, registry, conversation, started)
+                }
+        }.collect { observed ->
+            TokenUsageStatsStore.recordSessionUsage(
+                observed.engine, observed.scope, observed.summary,
+                observed.conversationCreatedAt, observed.collectionStartedAt,
+            )
+        }
+    }
+}
+
+/** Match usage to its producer and exact conversation before deriving any local ledger key. */
+private fun boundTokenObservations(
+    context: Context,
+    registry: AgentBackendRegistry,
+    conversation: Conversation,
+    collectionStartedAt: Long,
+): Flow<TokenUsageObservation> {
+    val profile = AgentPersistentStorage.activeProfile(context)
+    fun sample(engine: String, runtime: String?, account: String?, summary: SessionUsageSummary): TokenUsageObservation? {
+        if (runtime.isNullOrBlank() || summary.conversationId != conversation.id || !summary.hasAnyData ||
+            profile != AgentPersistentStorage.activeProfile(context)
+        ) return null
+        val namespace = listOf(profile, runtime, account.orEmpty(), conversation.sessionId)
+            .joinToString("") { "${it.length}:$it" }
+        val usage = if (summary.costCurrency?.equals("USD", ignoreCase = true) == false) {
+            summary.copy(totalCostUsd = null, modelRecords = summary.modelRecords.map { it.copy(costUsd = null) })
+        } else summary
+        return TokenUsageObservation(engine, namespace, usage, conversation.createdAt, collectionStartedAt)
+    }
+
+    return when (registry.ownerOf(conversation)) {
+        AgentBackendRegistry.Owner.PASEO -> emptyFlow() // No cumulative usage source is exposed here.
+        AgentBackendRegistry.Owner.ACP -> registry.acp.sessions.mapNotNull { sessions ->
+            val session = sessions[conversation.id] ?: return@mapNotNull null
+            val transcript = session.transcript
+            if (transcript.conversation.id != conversation.id ||
+                transcript.conversation.sessionId != conversation.sessionId ||
+                transcript.provider.id != conversation.acpProvider
+            ) return@mapNotNull null
+            sample("acp:${transcript.provider.id}", transcript.runtimeId, transcript.accountIdentity, session.sessionUsageSnapshot())
+        }
+        AgentBackendRegistry.Owner.NATIVE -> {
+            val backend = registry.backendOf(conversation.agent)
+            if (backend.kind != conversation.agent) return emptyFlow()
+            backend.sessionUsage.mapNotNull { summary ->
+                val focused = backend.currentConversation.value
+                if (focused?.id != conversation.id || focused.sessionId != conversation.sessionId) return@mapNotNull null
+                sample(backend.kind.name.lowercase(Locale.ROOT), backend.boundUsageRuntime(focused.id), null, summary)
+            }
+        }
+    }
+}
+
+private fun AgentChatBackend.boundUsageRuntime(id: String): String? = when (this) {
+    is AgyChatBackend -> nativeRuntimeId(id)
+    is ClaudeChatBackend -> nativeRuntimeId(id)
+    is CodexChatBackend -> nativeRuntimeId(id)
+    is DshChatBackend -> nativeRuntimeId(id)
+    is OpenCodeChatBackend -> nativeRuntimeId(id)
+    else -> null
+}

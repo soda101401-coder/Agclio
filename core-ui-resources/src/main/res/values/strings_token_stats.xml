@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_section_token_stats_title">Token statistics</string>
+    <string name="settings_section_token_stats_subtitle">Daily, weekly and monthly token usage across models and engines</string>
+    <string name="token_stats_period_day">Day</string>
+    <string name="token_stats_period_week">Week</string>
+    <string name="token_stats_period_month">Month</string>
+    <string name="token_stats_today">Today</string>
+    <string name="token_stats_yesterday">Yesterday</string>
+    <string name="token_stats_this_week">This week</string>
+    <string name="token_stats_last_week">Last week</string>
+    <string name="token_stats_this_month">This month</string>
+    <string name="token_stats_last_month">Last month</string>
+    <string name="token_stats_prev_period">Previous period</string>
+    <string name="token_stats_next_period">Next period</string>
+    <string name="token_stats_cache_label">Cache</string>
+    <string name="token_stats_cache_hit_title">Cache hits</string>
+    <string name="token_stats_cache_hit_hint">Saved %1$d%% repeated context</string>
+    <string name="token_stats_cache_hit_none">No cache hits yet</string>
+    <string name="token_stats_billed_input_title">Billed input</string>
+    <string name="token_stats_billed_input_hint">Fresh input + cache write</string>
+    <string name="token_stats_cost_and_requests">Est. ≈ $%1$.2f · %2$d reqs</string>
+    <string name="token_stats_requests_only">%1$d requests</string>
+    <string name="token_stats_group_model">Model</string>
+    <string name="token_stats_group_engine">Engine</string>
+    <string name="token_stats_group_by_model">By model</string>
+    <string name="token_stats_group_by_engine">By engine</string>
+    <string name="token_stats_detail_input">Input</string>
+    <string name="token_stats_detail_output">Output</string>
+    <string name="token_stats_detail_reasoning">Reasoning</string>
+    <string name="token_stats_detail_cache">Cache hit</string>
+    <string name="token_stats_detail_requests">Requests</string>
+    <string name="token_stats_detail_cost">Est. cost</string>
+    <string name="token_stats_empty_title">No token usage in this period</string>
+    <string name="token_stats_empty_subtitle">Usage across Claude, Codex, OpenCode, Antigravity and DeepSeek is recorded automatically as you chat.</string>
+    <string name="token_stats_clear_action">Clear statistics</string>
+    <string name="token_stats_clear_confirm_title">Clear token statistics?</string>
+    <string name="token_stats_clear_confirm_message">This removes all locally recorded daily, weekly and monthly token statistics. Your chat history is not affected.</string>
+    <string name="token_stats_clear_confirm_button">Clear</string>
+    <string name="token_stats_summary_empty">No records</string>
+    <string name="token_stats_record_title">Record token usage on this device</string>
+    <string name="token_stats_record_summary">Off by default. Nothing is uploaded, and no message content is read. Records identified active sessions without importing old history. Disable to stop recording, or clear stored totals separately.</string>
+</resources>
