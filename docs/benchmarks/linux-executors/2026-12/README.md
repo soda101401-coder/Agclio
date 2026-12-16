@@ -1,5 +1,7 @@
 # Xiaomi 17 Pro 上的 Linux 执行器测速
 
+[项目内统一测速入口](../../../../scripts/bench_executors.py) · [复跑说明](../../../executor-optimization-plan.md#项目挂载目录测速)
+
 2026 年 12 月，Xiaomi 17 Pro（25098PN5AC，SM8850），Android 17 / API 37，内存页 4096 字节。两批实测使用不同版本的脚本和运行环境，分别以同批 PRoot 为基准。日期按 UTC 记录。仓库版本标识测试脚本，安装包的完整源码版本未核实。
 
 各项取三轮中位数。耗时单位为 ms，倍率按 PRoot 耗时除以目标耗时计算。顺序读写按目标吞吐除以 PRoot 吞吐计算。倍率大于 1 表示该项更快。

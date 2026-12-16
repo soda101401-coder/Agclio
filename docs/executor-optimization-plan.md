@@ -79,7 +79,18 @@ cargo xtask apk --mode release-fast \
 
 ### 项目挂载目录测速
 
-传入 `--bind-dir` 时，统一套件使用同一份 C 探针分别测 rootfs 与可写绑定。独立运行可用 `sh /tmp/agclio-probes/guest-bench.sh --bind-dir /workspace`。只使用专用空目录，另测与实际项目路径层级一致的绑定。探针可执行文件放在 rootfs，进入绑定下的临时子目录后执行相对路径操作，结束时清理。未安装 C 编译器时绑定测速记为 missing。
+在 Agclio 仓库根目录使用[统一测速脚本](../scripts/bench_executors.py)。前三条命令分别在 App 切换到对应执行器后运行，参数仅标记当前执行器。三组都完成后运行第四条。
+
+```sh
+python3 scripts/bench_executors.py proot
+python3 scripts/bench_executors.py crest
+python3 scripts/bench_executors.py burrow
+python3 scripts/bench_executors.py compare > output/linux-executors/comparison.json
+```
+
+每组采集三轮，原始数据保存到 `output/linux-executors/<执行器>.json`。新一批请给四条命令追加相同的 `--output-dir 目录`，并同步调整重定向路径。汇总时核对版本、路径、页大小和指标，从原始读数重算中位数和倍率。Shizuku 可用时附带电量、电池温度和温控状态。
+
+脚本直接复用套件的 [guest-bench.sh](../core-platform/src/test/resources/linux/guest-bench.sh)，默认在 `/tmp` 和实际项目根目录创建临时子目录，结束后清理。可用 `--work-dir` 和 `--bind-dir` 调整探针位置。Python 固定对比工作目录和仓库根目录，并在仓库中测量 `git status --porcelain`。三组请保持同一工作区和工具环境。有 `cc` 时使用 C 探针，没有时单列 Shell 数据，缺少 C 绑定目录指标。完整兼容性套件仍使用专用空目录。
 
 保留原有七项，增加 `fstat_10k_ms` 及 `bind_stat_10k_ms`、`bind_fstat_10k_ms`、`bind_open_read_close_5k_ms`、`bind_tree_walk_ms`。检查 `bench.bind` 和 `bench.execution`，失败时不要采用残缺数据。按同一脚本、同一设备、同一挂载位置交错测新旧执行器至少三轮，分项比较中位数。调优时可另用上游 `-s` 配合 `tools/stats.py` 采样，正式计时关闭统计。
 
