@@ -4,6 +4,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,6 +96,26 @@ class RuntimeBindingInventory<B : Any, I : RuntimeBindingSlot<B>, H : Any> inter
             stop(host)
             previous.forEach { (slot, binding) ->
                 if (slot.binding === binding) setBinding(slot, null)
+            }
+        }
+    }
+
+    /** Idle eviction targets only captured generations. Never queue behind startup or stop a new owner. */
+    internal suspend fun stopIdle(shouldStop: () -> Boolean, cleanupHost: () -> H?, stop: (H, B) -> Boolean) {
+        if (!shouldStop()) return
+        val host = cleanupHost() ?: return
+        val targets = values.mapNotNull { slot ->
+            slot.binding?.takeIf { ownerOf(it) === host && !terminated(it) }?.let { slot to it }
+        }
+        for ((slot, binding) in targets) {
+            currentCoroutineContext().ensureActive()
+            if (!slot.lock.tryLock()) continue
+            try {
+                if (!shouldStop() || cleanupHost() !== host || ownerExited(host)) return
+                if (slot.binding !== binding || terminated(binding)) continue
+                if (stop(host, binding) && slot.binding === binding) setBinding(slot, null)
+            } finally {
+                slot.lock.unlock()
             }
         }
     }

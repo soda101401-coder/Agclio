@@ -93,4 +93,60 @@ class RuntimeBindingInventoryTest {
         assertNull(slot.binding)
         assertEquals(2L, inventory.bindingRevision.value)
     }
+
+    @Test
+    fun idleCleanupPreservesBusyAndForeignOwnersAndReleasesAfterSettlement() = runBlocking {
+        val inventory = inventory()
+        val host = Host()
+        val pending = Binding(host, "a")
+        val idle = Binding(host, "b")
+        val foreign = Binding(Host(), "c")
+        val exited = Binding(host, "d", terminal = true)
+        listOf(pending, idle, foreign, exited).forEach { inventory.instance(it.id).binding = it }
+        val checked = mutableSetOf<Binding>()
+        inventory.stopIdle({ true }, { host }) { owner, binding ->
+            assertSame(host, owner)
+            checked.add(binding)
+            binding !== pending
+        }
+        assertEquals(setOf(pending, idle), checked)
+        assertSame(pending, inventory["a"]!!.binding)
+        assertNull(inventory["b"]!!.binding)
+        assertSame(foreign, inventory["c"]!!.binding)
+        assertSame(exited, inventory["d"]!!.binding)
+        inventory.stopIdle({ true }, { host }) { _, binding -> binding === pending }
+        assertNull(inventory["a"]!!.binding)
+        assertEquals(2L, inventory.bindingRevision.value)
+    }
+
+    @Test
+    fun idleCleanupSkipsStartupFocusChangeAndHostOrBindingReplacement() = runBlocking {
+        val inventory = inventory()
+        val host = Host()
+        val slot = inventory.instance("a")
+        val binding = Binding(host, "a")
+        slot.binding = binding
+        slot.lock.lock()
+        try {
+            inventory.stopIdle({ true }, { host }) { _, _ -> error("startup in progress") }
+        } finally {
+            slot.lock.unlock()
+        }
+        var checks = 0
+        inventory.stopIdle({ ++checks == 1 }, { host }) { _, _ -> error("focus returned") }
+        inventory.stopIdle({ true }, { Host() }) { _, _ -> error("new host") }
+        val failed = runCatching {
+            inventory.stopIdle({ true }, { host }) { _, _ -> error("transport failed") }
+        }
+        assertTrue(failed.isFailure)
+        assertSame(binding, slot.binding)
+        val replacement = Binding(host, "a")
+        inventory.stopIdle({ true }, { host }) { _, captured ->
+            assertSame(binding, captured)
+            slot.binding = replacement
+            true
+        }
+        assertSame(replacement, slot.binding)
+        assertEquals(0L, inventory.bindingRevision.value)
+    }
 }

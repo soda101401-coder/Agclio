@@ -121,6 +121,18 @@ impl Host {
         instance.retire(Some(generation)).await
     }
 
+    async fn stop_idle(&self, generation: u64) -> io::Result<bool> {
+        let (instance, _) = self.by_generation(generation).ok_or_else(stale_binding)?;
+        let _operation = instance.operation.lock().await;
+        let child = instance.current().filter(|it| it.generation() == generation)
+            .ok_or_else(stale_binding)?;
+        if !child.stop_if_idle().await? {
+            return Ok(false);
+        }
+        instance.child.write().unwrap().take();
+        Ok(true)
+    }
+
     async fn stop_runtime(&self, id: &str) -> io::Result<()> {
         let instance = self.instances.read().unwrap().get(id).cloned();
         if let Some(instance) = instance {
@@ -194,6 +206,21 @@ async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) 
 struct StopRequest {
     generation: Option<u64>,
     instance_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct IdleStopRequest {
+    generation: u64,
+}
+
+async fn stop_idle(State(host): State<Host>, Json(request): Json<IdleStopRequest>) -> (StatusCode, Json<Value>) {
+    match tokio::spawn(async move { host.stop_idle(request.generation).await }).await
+        .unwrap_or_else(|_| Err(io::Error::other("Codex idle cleanup task stopped"))) {
+        Ok(stopped) => (StatusCode::OK, Json(json!({"success": true, "stopped": stopped}))),
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput =>
+            (StatusCode::CONFLICT, Json(json!({"success": false, "error": error.to_string()}))),
+        Err(error) => outcome(Err(error)),
+    }
 }
 
 async fn stop_all(State(host): State<Host>) -> (StatusCode, Json<Value>) {
@@ -292,6 +319,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
             .route("/api/local/codex/bind", post(bind))
             .route("/api/local/codex/binding", post(binding))
             .route("/api/local/codex/stop", post(stop))
+            .route("/api/local/codex/stop-idle", post(stop_idle))
             .route("/api/local/codex/stop-all", post(stop_all))
             .route("/api/local/codex/inventory", get(inventory))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))

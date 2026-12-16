@@ -130,8 +130,15 @@ object RustCodexRuntime {
 
     /** Gracefully retires idle local Codex daemons when not focused and not running a task. */
     suspend fun stopIdle(shouldStop: () -> Boolean) = withContext(Dispatchers.IO) {
-        runCatching { stopNativeInstances(shouldStop) }
-            .onFailure { android.util.Log.w("RustCodexRuntime", "Idle Codex cleanup failed", it) }
+        instances.stopIdle(shouldStop, LocalServerManager::localHostForCleanup) { host, binding ->
+            try {
+                host.call("/api/local/codex/stop-idle", org.json.JSONObject().put("generation", binding.generation),
+                    timeoutSeconds = 65).optBoolean("stopped")
+            } catch (failure: Exception) {
+                android.util.Log.w("RustCodexRuntime", "Idle Codex cleanup failed", failure)
+                false
+            }
+        }
     }
 
     private suspend fun stopNativeInstances(shouldStop: () -> Boolean) =

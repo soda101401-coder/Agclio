@@ -68,6 +68,7 @@ struct Session {
     event_bytes: usize,
     calls: BTreeMap<u64, (String, Option<String>, oneshot::Sender<Value>)>,
     pending: BTreeMap<String, (Value, Value)>,
+    reply_writes: usize,
     // Keep correlation for replies admitted to the writer, without presenting
     // them as pending or permitting a second answer.
     answered: VecDeque<(Value, String)>,
@@ -419,6 +420,10 @@ impl Codex {
 
     pub(crate) async fn stop(&self) -> io::Result<()> {
         self.stop_requested.send_replace(true);
+        self.wait_for_reap().await
+    }
+
+    async fn wait_for_reap(&self) -> io::Result<()> {
         let mut reaped = self.reaped.clone();
         timeout(STOP_REAP_TIMEOUT, reaped.wait_for(|done| *done))
             .await.map_err(|_| io::Error::other("Codex process did not exit"))?
@@ -821,12 +826,19 @@ async fn reply(
     // Admission and transport form one owned operation. Dropping the HTTP
     // connection cannot strand an approval between removal and write.
     let sent = tokio::spawn(async move {
-        let Some(id) = codex.inner.lock().await.take_reply(&key) else {
-            return failed("Unknown Codex request");
+        let id = {
+            let mut session = codex.inner.lock().await;
+            let Some(id) = session.take_reply(&key) else {
+                return failed("Unknown Codex request");
+            };
+            session.reply_writes += 1;
+            id
         };
         let mut frame = json!({"id": id});
         frame[field] = value;
-        match codex.write(&frame).await {
+        let result = codex.write(&frame).await;
+        codex.inner.lock().await.reply_writes -= 1;
+        match result {
             Ok(()) => json!({"success": true}),
             Err(_) => failed("Could not reply to Codex app-server"),
         }
@@ -881,219 +893,5 @@ async fn websocket(
 }
 
 #[cfg(test)]
-mod subscription_tests {
-    use super::*;
-
-    #[test]
-    fn transport_failure_distinguishes_undispatched_from_unknown() {
-        assert_eq!(not_dispatched("deadline")["outcome"], "notDispatched");
-        assert_eq!(unknown_outcome("timeout")["outcome"], "unknown");
-    }
-
-    #[test]
-    fn replay_requires_a_cursor_in_the_retained_sequence_range() {
-        let mut state = Session::default();
-        assert!(state.can_replay(0));
-        state.next_seq = 5;
-        assert!(!state.can_replay(4));
-        assert!(state.can_replay(5));
-        state.events.push_back((3, Utf8Bytes::from_static("three")));
-        state.events.push_back((4, Utf8Bytes::from_static("four")));
-        assert!(!state.can_replay(2));
-        assert!(state.can_replay(3));
-        assert!(state.can_replay(5));
-        assert!(!state.can_replay(6));
-    }
-
-    #[test]
-    fn pending_requests_follow_native_sequence_and_replies_remain_correlated() {
-        let mut state = Session::default();
-        state.pending.insert("r1-10".into(), (json!("id10"), json!({"seq": 10})));
-        state.pending.insert("r1-2".into(), (json!(2), json!({"seq": 2})));
-        let pending = state.pending_snapshot();
-        assert_eq!(pending[0]["seq"], 2);
-        assert_eq!(pending[1]["seq"], 10);
-        assert_eq!(state.take_reply("r1-2"), Some(json!(2)));
-        assert!(state.take_reply("r1-2").is_none());
-        assert_eq!(state.pending_snapshot().len(), 1);
-        assert_eq!(state.resolve_request(&json!(2)).as_deref(), Some("r1-2"));
-        assert!(state.resolve_request(&json!(2)).is_none());
-        assert_eq!(state.resolve_request(&json!("id10")).as_deref(), Some("r1-10"));
-        assert!(state.pending_snapshot().is_empty());
-    }
-
-    #[test]
-    fn historical_reads_do_not_subscribe_but_execution_requires_resume() {
-        let mut state = Session::default();
-        let params = json!({"threadId": "stored"});
-        let result = json!({"thread": {"id": "stored"}});
-        assert!(!needs_subscription("thread/read"));
-        assert!(needs_subscription("turn/start"));
-        assert!(needs_subscription("thread/shellCommand"));
-        track_subscription(&mut state, "thread/read", &params, &result);
-        assert!(!state.subscribed.contains("stored"));
-        track_subscription(&mut state, "thread/resume", &params, &result);
-        assert!(state.subscribed.contains("stored"));
-        track_subscription(&mut state, "thread/revert", &params, &Value::Null);
-        assert!(!state.subscribed.contains("stored"));
-    }
-
-    #[test]
-    fn local_default_changes_only_inherited_execution_scope() {
-        for method in ["thread/start", "thread/resume", "thread/fork", "turn/start"] {
-            let mut params = json!({"threadId":"id","approvalPolicy":"on-request"});
-            let original = params.clone();
-            local_permission_default(method, &mut params, false);
-            assert_eq!(params, original);
-            local_permission_default(method, &mut params, true);
-            assert_eq!(params["approvalPolicy"], "on-request");
-            if method == "turn/start" {
-                assert_eq!(params["sandboxPolicy"]["type"], "dangerFullAccess");
-                assert!(params.get("sandbox").is_none());
-            } else {
-                assert_eq!(params["sandbox"], "danger-full-access");
-                assert!(params.get("sandboxPolicy").is_none());
-            }
-            let mut explicit = json!({"permissions":":read-only","approvalPolicy":"on-request"});
-            let original = explicit.clone();
-            local_permission_default(method, &mut explicit, true);
-            assert_eq!(explicit, original);
-        }
-        let mut read = json!({"threadId":"id"});
-        local_permission_default("thread/read", &mut read, true);
-        assert_eq!(read, json!({"threadId":"id"}));
-    }
-
-    fn test_codex() -> Codex {
-        let (events, _) = broadcast::channel(128);
-        let (stop_requested, _) = watch::channel(false);
-        let (_, reaped) = watch::channel(false);
-        Codex {
-            inner: Arc::new(Mutex::new(Session { running: true, ..Session::default() })),
-            running: Arc::new(AtomicBool::new(true)),
-            writer: Arc::new(Mutex::new(None)),
-            events,
-            binding: Arc::new(Binding {
-                label: "test-codex".into(), rollout: None, execution_id: None,
-                shared_server_url: None, component_version: None,
-                local_sandbox_enabled: false,
-            }),
-            generation: next_generation(),
-            subscription_gates: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
-            stop_requested,
-            reaped,
-        }
-    }
-
-    #[test]
-    fn shared_socket_is_materialized_from_the_admitted_execution() {
-        let template = "/tmp/agc-__AGC_SOCKET_ID_/c.sock";
-        let make_plan = |id: &str| LaunchPlan {
-            argv: vec!["/bin/sh".into(), "codex".into(), template.into()],
-            cwd: "/tmp".into(), env: BTreeMap::new(), label: "codex".into(),
-            rollout: None, execution_id: Some(id.into()), component_version: None,
-            shared_server_url: Some(format!("unix://{template}")),
-        };
-        let first = make_plan("0123456789abcdef0123456789abcdef");
-        let second = make_plan("abcdef0123456789abcdef0123456789");
-        assert_eq!(first.shared_server_url().as_deref(), Some("unix:///tmp/agc-0123456789abcdef/c.sock"));
-        assert_eq!(first.launch_argv()[2], "/tmp/agc-0123456789abcdef/c.sock");
-        assert_ne!(first.launch_argv(), second.launch_argv());
-        assert_eq!(first.argv[2], template, "replay retains the original template");
-    }
-
-    #[tokio::test]
-    async fn stop_requires_confirmed_native_cleanup() {
-        let mut failed = test_codex();
-        let (completion, reaped) = watch::channel(false);
-        failed.reaped = reaped;
-        drop(completion);
-        assert!(failed.stop().await.is_err());
-
-        let mut confirmed = test_codex();
-        let (completion, reaped) = watch::channel(false);
-        confirmed.reaped = reaped;
-        completion.send_replace(true);
-        drop(completion);
-        assert!(confirmed.stop().await.is_ok());
-    }
-
-    #[tokio::test]
-    async fn native_login_completion_survives_event_eviction_and_stays_in_its_generation() {
-        let first = test_codex();
-        let second = test_codex();
-        assert_ne!(first.generation(), second.generation());
-
-        let completion = json!({"loginId": "first-login", "success": true});
-        first.receive(json!({
-            "method": "account/login/completed", "params": completion.clone()
-        })).await;
-        for _ in 0..(MAX_EVENTS + 1) {
-            first.receive(json!({"method": "account/updated", "params": {}})).await;
-        }
-
-        let first_state = first.inner.lock().await;
-        assert!(!first_state.can_replay(0));
-        let attached: Value = serde_json::from_str(
-            first.state_frame(&first_state, "attached", None).as_str()
-        ).unwrap();
-        assert_eq!(attached["state"]["login_completion"], completion);
-        assert_eq!(attached["state"]["generation"], first.generation());
-        assert!(attached["state"]["running"].as_bool().unwrap());
-
-        let second_state = second.inner.lock().await;
-        let attached: Value = serde_json::from_str(
-            second.state_frame(&second_state, "attached", None).as_str()
-        ).unwrap();
-        assert!(attached["state"]["login_completion"].is_null());
-        assert_eq!(attached["state"]["next_seq"], 0);
-    }
-
-    #[tokio::test]
-    async fn native_login_start_and_cancel_are_owned_by_the_instance() {
-        let first = test_codex();
-        let second = test_codex();
-        let start = json!({"loginId": "first-login", "authUrl": "https://example.com"});
-        let (tx, rx) = oneshot::channel();
-        first.inner.lock().await.calls.insert(1, ("account/login/start".into(), None, tx));
-        first.receive(json!({"id": 1, "result": start.clone()})).await;
-        let _ = rx.await.unwrap();
-        assert_eq!(first.inner.lock().await.login_start.as_ref(), Some(&start));
-        assert!(second.inner.lock().await.login_start.is_none());
-        // Another login command is left to Codex, not rejected or answered from a host cache.
-        assert!(first.inner.lock().await.calls.is_empty());
-        // A stale cancellation must not clear the current attempt.
-        let (tx, rx) = oneshot::channel();
-        first.inner.lock().await.calls.insert(2, ("account/login/cancel".into(), Some("old".into()), tx));
-        first.receive(json!({"id": 2, "result": {"status": "notFound"}})).await;
-        let _ = rx.await.unwrap();
-        assert_eq!(first.inner.lock().await.login_start.as_ref(), Some(&start));
-        let (tx, rx) = oneshot::channel();
-        first.inner.lock().await.calls.insert(3, ("account/login/cancel".into(), Some("first-login".into()), tx));
-        first.receive(json!({"id": 3, "result": {"status": "canceled"}})).await;
-        let _ = rx.await.unwrap();
-        assert!(first.inner.lock().await.login_start.is_none());
-        // Completion arriving before the native start reply must not resurrect it.
-        first.receive(json!({"method": "account/login/completed",
-            "params": {"loginId": "second-login", "success": true}})).await;
-        let (tx, rx) = oneshot::channel();
-        first.inner.lock().await.calls.insert(4, ("account/login/start".into(), None, tx));
-        first.receive(json!({"id": 4, "result": {"loginId": "second-login", "authUrl": "https://example.com"}})).await;
-        let _ = rx.await.unwrap();
-        assert!(first.inner.lock().await.login_start.is_none());
-    }
-
-    #[tokio::test]
-    async fn account_results_are_relayed_without_a_host_snapshot() {
-        let codex = test_codex();
-        let (tx, rx) = oneshot::channel();
-        let result = json!({"account":{"id":"native"}});
-        codex.inner.lock().await.calls.insert(1, ("account/read".into(), None, tx));
-        codex.receive(json!({"id":1,"result":result.clone()})).await;
-        assert_eq!(rx.await.unwrap()["result"], result);
-        let state = codex.inner.lock().await;
-        let frame: Value = serde_json::from_str(codex.state_frame(&state, "attached", None).as_str()).unwrap();
-        assert!(frame["state"].get("account").is_none());
-        assert!(frame["state"].get("rate_limits").is_none());
-    }
-}
+mod subscription_tests;
+mod idle;
