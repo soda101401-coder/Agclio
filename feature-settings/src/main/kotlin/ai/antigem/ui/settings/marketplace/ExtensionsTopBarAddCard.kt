@@ -12,46 +12,21 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsMaterialCardColor
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,22 +36,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import ai.antigem.ui.designsystem.dsCollapsibleGap
 
 /**
  * 扩展页顶栏右上角 40dp 玻璃胶囊「+」按钮：点击后旋转 45° 并切换高对比态，触发展开顶部外部添加大卡片。
@@ -87,49 +53,12 @@ internal fun ExtensionsTopBarAddButton(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val rotation by animateFloatAsState(
-        targetValue = if (open) 45f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.68f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "extensions_top_add_rotation"
+    DsTopBarExpandButton(
+        expanded = open,
+        onToggle = onToggle,
+        contentDescription = stringResource(R.string.ext_plaza_add_external_title),
+        modifier = modifier
     )
-    val fill by animateColorAsState(
-        targetValue = if (open) dsHighContrastFill() else dsMaterialCardColor(dsGroupedCardColor()),
-        animationSpec = tween(200),
-        label = "extensions_top_add_fill"
-    )
-    val tint by animateColorAsState(
-        targetValue = if (open) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(200),
-        label = "extensions_top_add_tint"
-    )
-    val border = if (open) BorderStroke(0.dp, Color.Transparent) else dsFloatingControlBorder()
-
-    DsTopBarCapsuleSurface(
-        color = fill,
-        border = border,
-        backdropBase = if (open) null else dsGroupedCardColor(),
-        modifier = modifier.size(40.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onToggle),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = DsRoundedIcons.Add,
-                contentDescription = stringResource(R.string.ext_plaza_add_external_title),
-                tint = tint,
-                modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer { rotationZ = rotation }
-            )
-        }
-    }
 }
 
 /**
@@ -156,59 +85,18 @@ internal fun ExternalExtensionAddCard(
     var keyInput by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
 
-    val enterSpec = expandVertically(
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
-        expandFrom = Alignment.Top
-    ) + fadeIn(tween(220)) + scaleIn(
-        initialScale = 0.96f,
-        transformOrigin = TransformOrigin(1f, 0f),
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
-    )
-    val exitSpec = shrinkVertically(
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-        shrinkTowards = Alignment.Top
-    ) + fadeOut(tween(160)) + scaleOut(
-        targetScale = 0.96f,
-        transformOrigin = TransformOrigin(1f, 0f),
-        animationSpec = tween(180)
-    )
-
-    AnimatedVisibility(
-        visible = visible,
-        modifier = Modifier.dsCollapsibleGap(),
-        enter = enterSpec,
-        exit = exitSpec,
+    DsTopBarExpandCard(
+        expanded = visible,
+        title = stringResource(R.string.ext_plaza_add_external_title),
+        subtitle = stringResource(R.string.ext_plaza_add_external_desc),
+        badge = {
+            DsStatusPill(
+                label = stringResource(R.string.ext_plaza_tab_title),
+                tone = DsStatusTone.NEUTRAL
+            )
+        },
         label = "external_extension_add_card"
     ) {
-        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(AgclioDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.ext_plaza_add_external_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    DsStatusPill(
-                        label = stringResource(R.string.ext_plaza_tab_title),
-                        tone = DsStatusTone.NEUTRAL
-                    )
-                }
-
-                Text(
-                    text = stringResource(R.string.ext_plaza_add_external_desc),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
 
                 DsSlidingSelector(
                     options = listOf(
@@ -375,8 +263,6 @@ internal fun ExternalExtensionAddCard(
                         }
                     }
                 )
-            }
-        }
     }
 }
 

@@ -90,6 +90,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.DisposableEffect
+import ai.antigem.ui.designsystem.LocalDsScrollToTop
+import ai.antigem.theme.AppMotion
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.launch
@@ -130,6 +136,31 @@ object SettingsDesign {
     ): RoundedCornerShape = dsGroupedRowShape(index, count, outside, inside)
 }
 
+/**
+ * 路由级顶栏右侧动作插槽状态：让各个设置页面自己声明顶栏「+」展开按钮等动作，
+ * 避免在 [SettingsDialog] 里集中维护一长串 `if (section == ...)` 分支。
+ */
+@Stable
+internal class SettingsTopBarActionsState {
+    var content by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
+}
+
+internal val LocalSettingsTopBarActions =
+    staticCompositionLocalOf<SettingsTopBarActionsState?> { null }
+
+/** 在当前设置页的顶栏右侧注册自定义动作（如 [ai.antigem.ui.designsystem.DsTopBarExpandButton]）。 */
+@Composable
+internal fun SettingsTopBarActions(
+    content: @Composable RowScope.() -> Unit
+) {
+    val host = LocalSettingsTopBarActions.current ?: return
+    val currentContent by rememberUpdatedState(content)
+    DisposableEffect(host) {
+        host.content = { currentContent() }
+        onDispose { host.content = null }
+    }
+}
+
 @Composable
 internal fun SettingsTopBar(
     title: String,
@@ -165,20 +196,31 @@ internal fun SettingsPageBody(
 ) {
     val headerHeight = LocalPageHeaderHeight.current
     val layoutDirection = LocalLayoutDirection.current
-    DsSpacedColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(scrollState)
-            .navigationBarsPadding()
-            .padding(
-                start = contentPadding.calculateStartPadding(layoutDirection),
-                top = contentPadding.calculateTopPadding() + headerHeight,
-                end = contentPadding.calculateEndPadding(layoutDirection),
-                bottom = contentPadding.calculateBottomPadding()
-            ),
-        verticalSpacing = verticalSpacing,
-        content = content
-    )
+    val reducedMotion = AgclioDesign.reducedMotion
+    val scrollToTop: suspend () -> Unit = remember(scrollState, reducedMotion) {
+        {
+            if (scrollState.value > 0) {
+                if (reducedMotion) scrollState.scrollTo(0)
+                else scrollState.animateScrollTo(0, AppMotion.Springs.gentle())
+            }
+        }
+    }
+    CompositionLocalProvider(LocalDsScrollToTop provides scrollToTop) {
+        DsSpacedColumn(
+            modifier = modifier
+                .fillMaxSize()
+                .bouncyVerticalScroll(scrollState)
+                .navigationBarsPadding()
+                .padding(
+                    start = contentPadding.calculateStartPadding(layoutDirection),
+                    top = contentPadding.calculateTopPadding() + headerHeight,
+                    end = contentPadding.calculateEndPadding(layoutDirection),
+                    bottom = contentPadding.calculateBottomPadding()
+                ),
+            verticalSpacing = verticalSpacing,
+            content = content
+        )
+    }
 }
 
 @Composable
@@ -253,7 +295,19 @@ fun SettingsSubPage(
                     .padding(SettingsDesign.PageGutter),
                 verticalSpacing = AgclioDesign.spacing.md
             ) {
-                CompositionLocalProvider(LocalPageHeaderHeight provides 0.dp) {
+                val reducedMotion = AgclioDesign.reducedMotion
+                val scrollToTop: suspend () -> Unit = remember(scrollState, reducedMotion) {
+                    {
+                        if (scrollState.value > 0) {
+                            if (reducedMotion) scrollState.scrollTo(0)
+                            else scrollState.animateScrollTo(0, AppMotion.Springs.gentle())
+                        }
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalPageHeaderHeight provides 0.dp,
+                    LocalDsScrollToTop provides scrollToTop
+                ) {
                     content()
                 }
             }

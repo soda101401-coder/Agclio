@@ -14,13 +14,13 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.toDsStatusTone
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -31,6 +31,8 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.designsystem.dsStatusContentColor
 import android.content.Context
 import androidx.compose.foundation.background
@@ -52,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,12 +70,18 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<Int>) {
+internal fun PortForwardsCard(
+    cardBg: Color,
+    subtle: Color,
+    reservedPorts: Set<Int>,
+    editingIndex: Int?,
+    onEditingIndexChange: (Int?) -> Unit
+) {
     val context = LocalContext.current
     val prefs = remember(context) { AuthPreferences.getInstance(context) }
     var list by remember { mutableStateOf(prefs.getPortForwardsSync()) }
-    var editing by remember { mutableStateOf<Int?>(null) }
     var deleting by remember { mutableStateOf<Int?>(null) }
+    var lastEditIndex by remember { mutableIntStateOf(-1) }
     var serverPort by remember { mutableStateOf("") }
     var localPort by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
@@ -82,6 +91,7 @@ internal fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<I
     val ssh by RemoteServerManager.sshState.collectAsState()
     val live = AuthPreferences.currentRemoteMode
     val persistScope = rememberCoroutineScope()
+    val scrollToTop = LocalDsScrollToTop.current
 
     fun persist(next: List<AuthPreferences.PortForward>) {
         list = next
@@ -90,18 +100,106 @@ internal fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<I
             RemoteServerManager.resyncTunnels()
         }
     }
-    fun edit(index: Int) {
-        val item = list.getOrNull(index)
+
+    LaunchedEffect(editingIndex) {
+        val idx = editingIndex ?: return@LaunchedEffect
+        val wasOpen = lastEditIndex != idx && editingIndex != null
+        lastEditIndex = idx
+        val item = list.getOrNull(idx)
         serverPort = item?.serverPort?.toString().orEmpty()
         localPort = item?.localPort?.toString().orEmpty()
         name = item?.name.orEmpty()
         serverError = null
         localError = null
-        editing = index
+        if (wasOpen) scrollToTop?.invoke()
     }
-    DsSectionHeader(stringResource(R.string.forward_rules, list.size)) {
-        DsIconButton(icon = DsRoundedIcons.Add, label = stringResource(R.string.forward_add), onClick = { edit(-1) })
+
+    val formIndex = editingIndex ?: lastEditIndex
+
+    DsTopBarExpandCard(
+        expanded = editingIndex != null,
+        title = stringResource(if (formIndex < 0) R.string.forward_add else R.string.forward_edit),
+        label = "port_forward_expand_card"
+    ) {
+        DsTextField(
+            value = name,
+            onValueChange = { name = it.take(40) },
+            label = stringResource(R.string.forward_name_optional)
+        )
+        DsTextField(
+            value = serverPort,
+            onValueChange = { serverPort = it; serverError = null; if (localPort.isBlank()) localError = null },
+            label = stringResource(R.string.forward_server_port),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            supportingText = serverError?.let { stringResource(it) },
+            isError = serverError != null
+        )
+        DsTextField(
+            value = localPort,
+            onValueChange = { localPort = it; localError = null },
+            label = stringResource(R.string.forward_phone_port),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            supportingText = stringResource(localError ?: R.string.forward_phone_port_hint),
+            isError = localError != null
+        )
+        list.getOrNull(formIndex)?.let { item ->
+            DsHairlineDivider()
+            DsSettingsRow(
+                title = stringResource(R.string.forward_copy),
+                icon = DsRoundedIcons.Copy,
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    val copied = try {
+                        if (cm == null) false else {
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                context.getString(R.string.forward_clipboard_label), "http://127.0.0.1:${item.localPort}"
+                            ))
+                            true
+                        }
+                    } catch (_: RuntimeException) {
+                        false
+                    }
+                    AppToastHelper.showToast(
+                        context.getString(if (copied) R.string.forward_copied else R.string.forward_copy_failed),
+                        if (copied) ChatToastType.SUCCESS else ChatToastType.ERROR
+                    )
+                }
+            )
+            DsSettingsRow(
+                title = stringResource(R.string.forward_delete),
+                destructive = true,
+                onClick = {
+                    onEditingIndexChange(null)
+                    deleting = formIndex
+                }
+            )
+        }
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+            primaryLabel = stringResource(R.string.claude_providers_page_save),
+            onSecondary = { onEditingIndexChange(null) },
+            onPrimary = {
+                val index = editingIndex ?: return@DsActionPair
+                val sp = serverPort.trim().toIntOrNull()
+                val lp = if (localPort.isBlank()) sp else localPort.trim().toIntOrNull()
+                serverError = if (sp == null || sp !in 1..65535) R.string.forward_invalid_server else null
+                localError = when {
+                    localPort.isBlank() && serverError != null -> null
+                    lp == null || lp !in 1024..65535 -> R.string.forward_invalid_local
+                    lp in reservedPorts -> R.string.forward_reserved
+                    list.withIndex().any { it.index != index && it.value.localPort == lp } -> R.string.forward_duplicate
+                    else -> null
+                }
+                if (serverError == null && localError == null && sp != null && lp != null) {
+                    val item = AuthPreferences.PortForward(sp, lp, name.trim(), list.getOrNull(index)?.enabled ?: true)
+                    persist(if (index < 0) list + item else list.toMutableList().also { it[index] = item })
+                    onEditingIndexChange(null)
+                }
+            }
+        )
     }
+
+    DsSectionHeader(stringResource(R.string.forward_rules, list.size))
     if (list.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Server, title = stringResource(R.string.forward_empty))
     else DsSettingsGroup(list.size, containerColor = cardBg) { index ->
         val f = list[index]
@@ -122,62 +220,7 @@ internal fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<I
                 when { active && f.enabled -> QuotaGreen; failed && f.enabled -> AppColors.danger; f.enabled -> AppColors.warning; else -> subtle })) },
             trailing = { DsSwitch(checked = f.enabled, onCheckedChange = { on ->
                 persist(list.toMutableList().also { it[index] = f.copy(enabled = on) })
-            }) }, showChevron = true, onClick = { edit(index) })
-    }
-    editing?.let { index ->
-        DsConfirmDialog(title = stringResource(if (index < 0) R.string.forward_add else R.string.forward_edit),
-            confirmLabel = stringResource(R.string.claude_providers_page_save),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onDismiss = { editing = null },
-            onConfirm = {
-                val sp = serverPort.trim().toIntOrNull()
-                val lp = if (localPort.isBlank()) sp else localPort.trim().toIntOrNull()
-                serverError = if (sp == null || sp !in 1..65535) R.string.forward_invalid_server else null
-                localError = when {
-                    localPort.isBlank() && serverError != null -> null
-                    lp == null || lp !in 1024..65535 -> R.string.forward_invalid_local
-                    lp in reservedPorts -> R.string.forward_reserved
-                    list.withIndex().any { it.index != index && it.value.localPort == lp } -> R.string.forward_duplicate
-                    else -> null
-                }
-                if (serverError == null && localError == null && sp != null && lp != null) {
-                    val item = AuthPreferences.PortForward(sp, lp, name.trim(), list.getOrNull(index)?.enabled ?: true)
-                    persist(if (index < 0) list + item else list.toMutableList().also { it[index] = item })
-                    editing = null
-                }
-            }) {
-            DsTextField(name, { name = it.take(40) },
-                label = stringResource(R.string.forward_name_optional))
-            DsTextField(serverPort, { serverPort = it; serverError = null; if (localPort.isBlank()) localError = null },
-                label = stringResource(R.string.forward_server_port),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                supportingText = serverError?.let { stringResource(it) }, isError = serverError != null)
-            DsTextField(localPort, { localPort = it; localError = null },
-                label = stringResource(R.string.forward_phone_port),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                supportingText = stringResource(localError ?: R.string.forward_phone_port_hint),
-                isError = localError != null)
-            list.getOrNull(index)?.let { item ->
-                DsSettingsRow(title = stringResource(R.string.forward_copy), icon = DsRoundedIcons.Copy, onClick = {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    val copied = try {
-                        if (cm == null) false else {
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText(
-                                context.getString(R.string.forward_clipboard_label), "http://127.0.0.1:${item.localPort}"
-                            ))
-                            true
-                        }
-                    } catch (_: RuntimeException) {
-                        false
-                    }
-                    AppToastHelper.showToast(
-                        context.getString(if (copied) R.string.forward_copied else R.string.forward_copy_failed),
-                        if (copied) ChatToastType.SUCCESS else ChatToastType.ERROR
-                    )
-                })
-                DsSettingsRow(title = stringResource(R.string.forward_delete), destructive = true, onClick = { editing = null; deleting = index })
-            }
-        }
+            }) }, showChevron = true, onClick = { onEditingIndexChange(index) })
     }
     deleting?.let { index ->
         DsConfirmDialog(title = stringResource(R.string.forward_confirm_delete), confirmLabel = stringResource(R.string.browser_screen_delete),

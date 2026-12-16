@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
+import ai.antigem.ui.designsystem.DsExpandableSettingsRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -48,10 +49,10 @@ private const val NS_SESSION_LOG_DEEPSEEK = "session-log-deepseek"
  * Settings → DeepSeek DSH → 引擎与运行参数.
  *
  * Covers the official DSH engine settings groups:
- * 1. Web search & fetch (`web`, `web-deepseek-api`)
- * 2. Subagent limits & model selection (`subagent`, `subagent-model-selection-settings`)
- * 3. Shell executor timeout & output cap (`bash-sandbox` / `pwsh-sandbox`)
- * 4. Agent loop parallel tool call limit (`agent-loop`)
+ * 1. Web search & fetch (`web`, `web-deepseek-api`) — inline expandable row
+ * 2. Subagent limits & model selection (`subagent`, `subagent-model-selection-settings`) — sub-page
+ * 3. Shell executor timeout & output cap (`bash-sandbox` / `pwsh-sandbox`) — inline expandable row
+ * 4. Agent loop parallel tool call limit (`agent-loop`) — inline expandable row
  * 5. Data & privacy (`session-log-deepseek`)
  */
 @Composable
@@ -183,7 +184,8 @@ fun DshEngineSettingsPage(
             return@SettingsPageBody
         }
 
-        var activeSection by remember { mutableStateOf<String?>(null) }
+        var expandedSection by remember { mutableStateOf<String?>(null) }
+        var showSubagentSubPage by remember { mutableStateOf(false) }
 
         val webNs = namespaces[NS_WEB]
         val webSearchSummary = webNs?.value.stringField("searchProvider")?.takeIf { it.isNotBlank() } ?: stringResource(R.string.agclio_dsh_engine_automatic)
@@ -203,34 +205,104 @@ fun DshEngineSettingsPage(
         SettingsSection(title = stringResource(R.string.agclio_dsh_engine_runtime)) {
             DsSettingsGroup(4) { idx ->
                 when (idx) {
-                    0 -> DsSettingsRow(
+                    0 -> DsExpandableSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_web),
                         subtitle = webSearchSummary,
                         icon = DsRoundedIcons.Search,
-                        showChevron = true,
-                        onClick = { activeSection = "web" }
-                    )
+                        expanded = expandedSection == "web",
+                        onToggle = { expandedSection = if (expandedSection == "web") null else "web" }
+                    ) {
+                        WebSearchSettingsEditor(
+                            webNs = webNs,
+                            apiNs = namespaces[NS_WEB_DEEPSEEK_API],
+                            saving = savingSection == "web",
+                            anySaving = savingSection != null,
+                            onSave = { apiOps, webOps ->
+                                scope.launch {
+                                    savingSection = "web"
+                                    feedback = null
+                                    var failedMsg: String? = null
+                                    // Official save order: provider-specific namespaces first, then selection (`web`).
+                                    if (apiOps.isNotEmpty()) {
+                                        val ns = namespaces[NS_WEB_DEEPSEEK_API]
+                                        applyMutation(NS_WEB_DEEPSEEK_API, apiOps, ns?.revision)
+                                            .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_search_api_failed) }
+                                    }
+                                    if (failedMsg == null && webOps.isNotEmpty()) {
+                                        val ns = namespaces[NS_WEB]
+                                        applyMutation(NS_WEB, webOps, ns?.revision)
+                                            .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_web_providers_failed) }
+                                    }
+                                    if (failedMsg == null) {
+                                        feedback = context.getString(R.string.agclio_dsh_engine_web_saved) to true
+                                        expandedSection = null
+                                    } else {
+                                        feedback = failedMsg!! to false
+                                    }
+                                    savingSection = null
+                                }
+                            }
+                        )
+                    }
                     1 -> DsSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_subagents),
                         subtitle = subagentSummary,
                         icon = DsRoundedIcons.Agent,
                         showChevron = true,
-                        onClick = { activeSection = "subagent" }
+                        onClick = { showSubagentSubPage = true }
                     )
-                    2 -> DsSettingsRow(
+                    2 -> DsExpandableSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_shell),
                         subtitle = shellSummary,
                         icon = DsRoundedIcons.Terminal,
-                        showChevron = true,
-                        onClick = { activeSection = "shell" }
-                    )
-                    else -> DsSettingsRow(
+                        expanded = expandedSection == "shell",
+                        onToggle = { expandedSection = if (expandedSection == "shell") null else "shell" }
+                    ) {
+                        ShellSettingsEditor(
+                            shellNs = shellNs,
+                            saving = savingSection == "shell",
+                            anySaving = savingSection != null,
+                            onSave = { targetNs, ops ->
+                                scope.launch {
+                                    savingSection = "shell"
+                                    feedback = null
+                                    applyMutation(targetNs.ns, ops, targetNs.revision)
+                                        .onSuccess {
+                                            feedback = context.getString(R.string.agclio_dsh_engine_shell_saved) to true
+                                            expandedSection = null
+                                        }
+                                        .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_shell_failed)) to false }
+                                    savingSection = null
+                                }
+                            }
+                        )
+                    }
+                    else -> DsExpandableSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_loop),
                         subtitle = loopSummary,
                         icon = DsRoundedIcons.Runtime,
-                        showChevron = true,
-                        onClick = { activeSection = "agent-loop" }
-                    )
+                        expanded = expandedSection == "agent-loop",
+                        onToggle = { expandedSection = if (expandedSection == "agent-loop") null else "agent-loop" }
+                    ) {
+                        AgentLoopSettingsEditor(
+                            loopNs = loopNs,
+                            saving = savingSection == "agent-loop",
+                            anySaving = savingSection != null,
+                            onSave = { targetNs, ops ->
+                                scope.launch {
+                                    savingSection = "agent-loop"
+                                    feedback = null
+                                    applyMutation(targetNs.ns, ops, targetNs.revision)
+                                        .onSuccess {
+                                            feedback = context.getString(R.string.agclio_dsh_engine_loop_saved) to true
+                                            expandedSection = null
+                                        }
+                                        .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_loop_failed)) to false }
+                                    savingSection = null
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -277,14 +349,11 @@ fun DshEngineSettingsPage(
             }
         }
 
-        activeSection?.let { sectionKey ->
-            val subTitle = when (sectionKey) {
-                "web" -> stringResource(R.string.agclio_dsh_engine_web)
-                "subagent" -> stringResource(R.string.agclio_dsh_engine_subagents)
-                "shell" -> stringResource(R.string.agclio_dsh_engine_shell)
-                else -> stringResource(R.string.agclio_dsh_engine_loop)
-            }
-            SettingsSubPage(title = subTitle, onBack = { activeSection = null }) {
+        if (showSubagentSubPage) {
+            SettingsSubPage(
+                title = stringResource(R.string.agclio_dsh_engine_subagents),
+                onBack = { showSubagentSubPage = false }
+            ) {
                 feedback?.let { (msg, ok) ->
                     DsHintBanner(
                         text = msg,
@@ -294,90 +363,32 @@ fun DshEngineSettingsPage(
                         onAction = { feedback = null }
                     )
                 }
-                when (sectionKey) {
-                    "web" -> WebSearchSettingsCard(
-                        webNs = namespaces[NS_WEB],
-                        apiNs = namespaces[NS_WEB_DEEPSEEK_API],
-                        saving = savingSection == "web",
-                        anySaving = savingSection != null,
-                        onSave = { apiOps, webOps ->
-                            scope.launch {
-                                savingSection = "web"
-                                feedback = null
-                                var failedMsg: String? = null
-                                // Official save order: provider-specific namespaces first, then selection (`web`).
-                                if (apiOps.isNotEmpty()) {
-                                    val ns = namespaces[NS_WEB_DEEPSEEK_API]
-                                    applyMutation(NS_WEB_DEEPSEEK_API, apiOps, ns?.revision)
-                                        .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_search_api_failed) }
-                                }
-                                if (failedMsg == null && webOps.isNotEmpty()) {
-                                    val ns = namespaces[NS_WEB]
-                                    applyMutation(NS_WEB, webOps, ns?.revision)
-                                        .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_web_providers_failed) }
-                                }
-                                feedback = if (failedMsg == null) context.getString(R.string.agclio_dsh_engine_web_saved) to true else failedMsg!! to false
-                                savingSection = null
+                SubagentSettingsCard(
+                    limitsNs = namespaces[NS_SUBAGENT],
+                    modelNs = namespaces[NS_SUBAGENT_MODEL_SELECTION],
+                    modelCatalog = modelCatalog,
+                    saving = savingSection == "subagent",
+                    anySaving = savingSection != null,
+                    onSave = { limitOps, modelOps ->
+                        scope.launch {
+                            savingSection = "subagent"
+                            feedback = null
+                            var failedMsg: String? = null
+                            if (limitOps.isNotEmpty()) {
+                                val ns = namespaces[NS_SUBAGENT]
+                                applyMutation(NS_SUBAGENT, limitOps, ns?.revision)
+                                    .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_sub_limits_failed) }
                             }
-                        }
-                    )
-                    "subagent" -> SubagentSettingsCard(
-                        limitsNs = namespaces[NS_SUBAGENT],
-                        modelNs = namespaces[NS_SUBAGENT_MODEL_SELECTION],
-                        modelCatalog = modelCatalog,
-                        saving = savingSection == "subagent",
-                        anySaving = savingSection != null,
-                        onSave = { limitOps, modelOps ->
-                            scope.launch {
-                                savingSection = "subagent"
-                                feedback = null
-                                var failedMsg: String? = null
-                                if (limitOps.isNotEmpty()) {
-                                    val ns = namespaces[NS_SUBAGENT]
-                                    applyMutation(NS_SUBAGENT, limitOps, ns?.revision)
-                                        .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_sub_limits_failed) }
-                                }
-                                if (failedMsg == null && modelOps.isNotEmpty()) {
-                                    val ns = namespaces[NS_SUBAGENT_MODEL_SELECTION]
-                                    applyMutation(NS_SUBAGENT_MODEL_SELECTION, modelOps, ns?.revision)
-                                        .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_sub_models_failed) }
-                                }
-                                feedback = if (failedMsg == null) context.getString(R.string.agclio_dsh_engine_sub_saved) to true else failedMsg!! to false
-                                savingSection = null
+                            if (failedMsg == null && modelOps.isNotEmpty()) {
+                                val ns = namespaces[NS_SUBAGENT_MODEL_SELECTION]
+                                applyMutation(NS_SUBAGENT_MODEL_SELECTION, modelOps, ns?.revision)
+                                    .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_sub_models_failed) }
                             }
+                            feedback = if (failedMsg == null) context.getString(R.string.agclio_dsh_engine_sub_saved) to true else failedMsg!! to false
+                            savingSection = null
                         }
-                    )
-                    "shell" -> ShellSettingsCard(
-                        shellNs = shellNs,
-                        saving = savingSection == "shell",
-                        anySaving = savingSection != null,
-                        onSave = { targetNs, ops ->
-                            scope.launch {
-                                savingSection = "shell"
-                                feedback = null
-                                applyMutation(targetNs.ns, ops, targetNs.revision)
-                                    .onSuccess { feedback = context.getString(R.string.agclio_dsh_engine_shell_saved) to true }
-                                    .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_shell_failed)) to false }
-                                savingSection = null
-                            }
-                        }
-                    )
-                    else -> AgentLoopSettingsCard(
-                        loopNs = loopNs,
-                        saving = savingSection == "agent-loop",
-                        anySaving = savingSection != null,
-                        onSave = { targetNs, ops ->
-                            scope.launch {
-                                savingSection = "agent-loop"
-                                feedback = null
-                                applyMutation(targetNs.ns, ops, targetNs.revision)
-                                    .onSuccess { feedback = context.getString(R.string.agclio_dsh_engine_loop_saved) to true }
-                                    .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_engine_loop_failed)) to false }
-                                savingSection = null
-                            }
-                        }
-                    )
-                }
+                    }
+                )
             }
         }
     }

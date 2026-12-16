@@ -9,13 +9,11 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsChoiceRow
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,7 +49,7 @@ import kotlinx.serialization.json.longOrNull
 // ── 3. Shell Executor Timeout & Output Cap ──────────────────────────────────
 
 @Composable
-internal fun ShellSettingsCard(
+internal fun ShellSettingsEditor(
     shellNs: DshSettingsNamespace?,
     saving: Boolean,
     anySaving: Boolean,
@@ -78,83 +76,77 @@ internal fun ShellSettingsCard(
     val isDirty = available && (timeoutTrimmed != savedTimeout || maxOutputTrimmed != savedMaxOutput)
     val isInvalid = timeoutInvalid || maxOutputInvalid
 
-    SettingsContentCard {
-        SectionHeader(
-            icon = DsRoundedIcons.Terminal,
-            title = stringResource(R.string.agclio_dsh_engine_shell),
-            subtitle = stringResource(R.string.agclio_dsh_engine_shell_description),
-            badge = when {
-                !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
-                !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
-                isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
-                else -> shellNs!!.ns to DsStatusTone.NEUTRAL
-            }
-        )
-
-        if (!available) {
-            Text(
-                stringResource(R.string.agclio_dsh_engine_shell_unavailable),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            return@SettingsContentCard
+    EditorStatusRow(
+        subtitle = stringResource(R.string.agclio_dsh_engine_shell_description),
+        badge = when {
+            !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
+            !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
+            isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
+            else -> shellNs!!.ns to DsStatusTone.NEUTRAL
         }
+    )
 
-        DsHairlineDivider()
-
-        DsTextField(
-            value = timeoutText,
-            onValueChange = { timeoutText = it },
-            label = stringResource(R.string.agclio_dsh_engine_timeout),
-            placeholder = shellNs!!.base.longField("timeoutMs")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-            supportingText = if (timeoutInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_timeout_help),
-            isError = timeoutInvalid,
-            enabled = !disabled,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+    if (!available) {
+        Text(
+            stringResource(R.string.agclio_dsh_engine_shell_unavailable),
+            style = AgclioDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        return
+    }
 
-        DsTextField(
-            value = maxOutputText,
-            onValueChange = { maxOutputText = it },
-            label = stringResource(R.string.agclio_dsh_engine_max_output),
-            placeholder = shellNs.base.longField("maxOutputBytes")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-            supportingText = if (maxOutputInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_output_help),
-            isError = maxOutputInvalid,
-            enabled = !disabled,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-        )
+    DsTextField(
+        value = timeoutText,
+        onValueChange = { timeoutText = it },
+        label = stringResource(R.string.agclio_dsh_engine_timeout),
+        placeholder = shellNs!!.base.longField("timeoutMs")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+        supportingText = if (timeoutInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_timeout_help),
+        isError = timeoutInvalid,
+        enabled = !disabled,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+    )
 
-        SectionActionRow(
-            saving = saving,
-            canSave = !disabled && isDirty && !isInvalid,
-            canDiscard = !anySaving && isDirty,
-            onDiscard = {
-                timeoutText = savedTimeout
-                maxOutputText = savedMaxOutput
-            },
-            onSave = {
-                val ops = buildList {
-                    if (timeoutTrimmed != savedTimeout) {
-                        if (timeoutTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("timeoutMs")))
-                        else parsedTimeout?.let { add(DshSettingsOp.Set(listOf("timeoutMs"), JsonPrimitive(it))) }
-                    }
-                    if (maxOutputTrimmed != savedMaxOutput) {
-                        if (maxOutputTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("maxOutputBytes")))
-                        else parsedMaxOutput?.let {
-                            add(DshSettingsOp.Set(listOf("maxOutputBytes"), JsonPrimitive(it)))
-                        }
+    DsTextField(
+        value = maxOutputText,
+        onValueChange = { maxOutputText = it },
+        label = stringResource(R.string.agclio_dsh_engine_max_output),
+        placeholder = shellNs.base.longField("maxOutputBytes")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+        supportingText = if (maxOutputInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_output_help),
+        isError = maxOutputInvalid,
+        enabled = !disabled,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+    )
+
+    SectionActionRow(
+        saving = saving,
+        canSave = !disabled && isDirty && !isInvalid,
+        canDiscard = !anySaving && isDirty,
+        onDiscard = {
+            timeoutText = savedTimeout
+            maxOutputText = savedMaxOutput
+        },
+        onSave = {
+            val ops = buildList {
+                if (timeoutTrimmed != savedTimeout) {
+                    if (timeoutTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("timeoutMs")))
+                    else parsedTimeout?.let { add(DshSettingsOp.Set(listOf("timeoutMs"), JsonPrimitive(it))) }
+                }
+                if (maxOutputTrimmed != savedMaxOutput) {
+                    if (maxOutputTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("maxOutputBytes")))
+                    else parsedMaxOutput?.let {
+                        add(DshSettingsOp.Set(listOf("maxOutputBytes"), JsonPrimitive(it)))
                     }
                 }
-                if (ops.isNotEmpty()) onSave(shellNs, ops)
             }
-        )
-    }
+            if (ops.isNotEmpty()) onSave(shellNs, ops)
+        }
+    )
 }
 
 // ── 4. Agent Loop Parallel Tool Calls ───────────────────────────────────────
 
 @Composable
-internal fun AgentLoopSettingsCard(
+internal fun AgentLoopSettingsEditor(
     loopNs: DshSettingsNamespace?,
     saving: Boolean,
     anySaving: Boolean,
@@ -172,59 +164,53 @@ internal fun AgentLoopSettingsCard(
     val invalid = trimmed.isNotEmpty() && (parsed == null || parsed < 1)
     val isDirty = available && trimmed != savedMaxParallel
 
-    SettingsContentCard {
-        SectionHeader(
-            icon = DsRoundedIcons.Runtime,
-            title = stringResource(R.string.agclio_dsh_engine_loop),
-            subtitle = stringResource(R.string.agclio_dsh_engine_loop_description),
-            badge = when {
-                !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
-                !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
-                isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
-                else -> null
-            }
-        )
-
-        if (!available) {
-            Text(
-                stringResource(R.string.agclio_dsh_engine_loop_unavailable),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            return@SettingsContentCard
+    EditorStatusRow(
+        subtitle = stringResource(R.string.agclio_dsh_engine_loop_description),
+        badge = when {
+            !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
+            !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
+            isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
+            else -> null
         }
+    )
 
-        DsHairlineDivider()
-
-        DsTextField(
-            value = maxParallelText,
-            onValueChange = { maxParallelText = it },
-            label = stringResource(R.string.agclio_dsh_engine_parallel_tools),
-            placeholder = loopNs!!.base.intField("maxParallelToolCalls")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-            supportingText = if (invalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_parallel_help),
-            isError = invalid,
-            enabled = !disabled,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+    if (!available) {
+        Text(
+            stringResource(R.string.agclio_dsh_engine_loop_unavailable),
+            style = AgclioDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        return
+    }
 
-        SectionActionRow(
-            saving = saving,
-            canSave = !disabled && isDirty && !invalid,
-            canDiscard = !anySaving && isDirty,
-            onDiscard = { maxParallelText = savedMaxParallel },
-            onSave = {
-                val ops = buildList {
-                    if (trimmed != savedMaxParallel) {
-                        if (trimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("maxParallelToolCalls")))
-                        else parsed?.let {
-                            add(DshSettingsOp.Set(listOf("maxParallelToolCalls"), JsonPrimitive(it)))
-                        }
+    DsTextField(
+        value = maxParallelText,
+        onValueChange = { maxParallelText = it },
+        label = stringResource(R.string.agclio_dsh_engine_parallel_tools),
+        placeholder = loopNs!!.base.intField("maxParallelToolCalls")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+        supportingText = if (invalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_parallel_help),
+        isError = invalid,
+        enabled = !disabled,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+    )
+
+    SectionActionRow(
+        saving = saving,
+        canSave = !disabled && isDirty && !invalid,
+        canDiscard = !anySaving && isDirty,
+        onDiscard = { maxParallelText = savedMaxParallel },
+        onSave = {
+            val ops = buildList {
+                if (trimmed != savedMaxParallel) {
+                    if (trimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("maxParallelToolCalls")))
+                    else parsed?.let {
+                        add(DshSettingsOp.Set(listOf("maxParallelToolCalls"), JsonPrimitive(it)))
                     }
                 }
-                if (ops.isNotEmpty()) onSave(loopNs, ops)
             }
-        )
-    }
+            if (ops.isNotEmpty()) onSave(loopNs, ops)
+        }
+    )
 }
 
 @Composable
@@ -259,6 +245,28 @@ internal fun DefaultPermissionPresetCard(
 }
 
 // ── Shared UI & JSON Helpers ────────────────────────────────────────────────
+
+@Composable
+internal fun EditorStatusRow(
+    subtitle: String,
+    badge: Pair<String, DsStatusTone>? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = subtitle,
+            style = AgclioDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        badge?.let { (label, tone) ->
+            DsStatusPill(label = label, tone = tone)
+        }
+    }
+}
 
 @Composable
 internal fun SectionHeader(

@@ -1,7 +1,7 @@
 package ai.antigem.ui.checkpoint
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
-
+import ai.antigem.ui.designsystem.DsExpandableSettingsRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -92,7 +92,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
     var projectsError by remember { mutableStateOf<String?>(null) }
     var settingsLoading by remember { mutableStateOf(true) }
     var managing by remember { mutableStateOf(false) }
-    var storageLimits by remember { mutableStateOf(false) }
+    var storageLimitsExpanded by remember { mutableStateOf(false) }
     var historyFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
     var cleanFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
     var deleteAllFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
@@ -122,32 +122,22 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
         val s = settings.takeIf { !settingsLoading && settingsError == null && storage == ProjectCheckpoints.storageScope() }
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
         val leavePage: () -> Unit = {
-            when {
-                storageLimits -> storageLimits = false
-                managing -> managing = false
-                else -> onBack()
-            }
+            if (managing) managing = false else onBack()
         }
-        BackHandler(enabled = managing || storageLimits, onBack = leavePage)
+        BackHandler(enabled = managing, onBack = leavePage)
         val overviewScroll = rememberScrollState()
         val manageScroll = rememberScrollState()
-        val storageScroll = rememberScrollState()
-        val activeScroll = when {
-            managing -> manageScroll
-            storageLimits -> storageScroll
-            else -> overviewScroll
-        }
+        val activeScroll = if (managing) manageScroll else overviewScroll
         DsPageFrame(
             overlayHeader = true,
             containerColor = dsGroupedCanvasColor(),
             insets = WindowInsets.statusBars,
             header = {
                 SettingsTopBar(
-                    stringResource(when {
-                        storageLimits -> R.string.settings_checkpoint_storage
-                        managing -> R.string.settings_checkpoint_manage
-                        else -> R.string.settings_section_project_checkpoints_title
-                    }),
+                    stringResource(
+                        if (managing) R.string.settings_checkpoint_manage
+                        else R.string.settings_section_project_checkpoints_title
+                    ),
                     onBack = leavePage,
                     scrolled = activeScroll.value > 0
                 )
@@ -161,7 +151,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                     .padding(SettingsDesign.PageGutter)
             ) {
                 val mode = s?.mode ?: CheckpointSettings.MODE_OFF
-                if (!managing && !storageLimits) {
+                if (!managing) {
                     Column(
                         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -217,68 +207,79 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                 }
 
                 if (!managing && s != null) {
-                    if (!storageLimits) SectionLabel(stringResource(R.string.settings_checkpoint_retention))
+                    SectionLabel(stringResource(R.string.settings_checkpoint_retention))
+                    val projectLimitOptions = listOf(200 to "200 MB", 500 to "500 MB", 1024 to "1 GB", 2048 to "2 GB", 0 to "不限制")
+                    val fileLimitOptions = listOf(5 to "5 MB", 20 to "20 MB", 50 to "50 MB", 100 to "100 MB")
+                    val maxProjectLabel = projectLimitOptions.firstOrNull { it.first == s.maxProjectMb }?.second
+                        ?: if (s.maxProjectMb <= 0) "不限制" else "${s.maxProjectMb} MB"
+                    val maxFileLabel = fileLimitOptions.firstOrNull { it.first == s.maxFileMb }?.second
+                        ?: "${s.maxFileMb} MB"
                     SettingsGroupCard {
                         Column(Modifier.padding(vertical = 6.dp)) {
-                            if (storageLimits) {
-                                ChoiceRow("每个项目占用空间", s.maxProjectMb, listOf(200 to "200 MB", 500 to "500 MB", 1024 to "1 GB", 2048 to "2 GB", 0 to "不限制")) {
+                            ChoiceRow(stringResource(R.string.settings_checkpoint_duration), s.retentionDays, listOf(7 to "7 天", 30 to "30 天", 90 to "90 天", 0 to "从不")) {
+                                scope.launch { ProjectCheckpoints.updateSettings(retentionDays = it, storage = storage).onFailure(::toastError) }
+                            }
+                            DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
+                            ChoiceRow(stringResource(R.string.settings_checkpoint_per_chat), s.maxPerChat, listOf(50 to "50", 100 to "100", 200 to "200", 0 to "不限制")) {
+                                scope.launch { ProjectCheckpoints.updateSettings(maxPerChat = it, storage = storage).onFailure(::toastError) }
+                            }
+                            DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
+                            DsExpandableSettingsRow(
+                                title = stringResource(R.string.settings_checkpoint_storage),
+                                value = "$maxProjectLabel · $maxFileLabel",
+                                expanded = storageLimitsExpanded,
+                                onToggle = { storageLimitsExpanded = !storageLimitsExpanded },
+                                editorPadding = PaddingValues(vertical = 4.dp),
+                                verticalSpacing = 0.dp
+                            ) {
+                                ChoiceRow("每个项目占用空间", s.maxProjectMb, projectLimitOptions) {
                                     scope.launch { ProjectCheckpoints.updateSettings(maxProjectMb = it, storage = storage).onFailure(::toastError) }
                                 }
                                 DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
-                                ChoiceRow("跳过大于此大小的文件", s.maxFileMb, listOf(5 to "5 MB", 20 to "20 MB", 50 to "50 MB", 100 to "100 MB")) {
+                                ChoiceRow("跳过大于此大小的文件", s.maxFileMb, fileLimitOptions) {
                                     scope.launch { ProjectCheckpoints.updateSettings(maxFileMb = it, storage = storage).onFailure(::toastError) }
                                 }
-                            } else {
-                                ChoiceRow(stringResource(R.string.settings_checkpoint_duration), s.retentionDays, listOf(7 to "7 天", 30 to "30 天", 90 to "90 天", 0 to "从不")) {
-                                    scope.launch { ProjectCheckpoints.updateSettings(retentionDays = it, storage = storage).onFailure(::toastError) }
-                                }
-                                DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
-                                ChoiceRow(stringResource(R.string.settings_checkpoint_per_chat), s.maxPerChat, listOf(50 to "50", 100 to "100", 200 to "200", 0 to "不限制")) {
-                                    scope.launch { ProjectCheckpoints.updateSettings(maxPerChat = it, storage = storage).onFailure(::toastError) }
-                                }
-                                DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
-                                SettingsDetailRow(stringResource(R.string.settings_checkpoint_storage), onClick = { storageLimits = true })
                             }
                         }
                     }
                 }
 
-                if (!managing && !storageLimits) {
-                        Spacer(Modifier.height(SettingsDesign.GroupSpacing))
-                        GroupedSettingsSurface(1) {
-                            SettingsDetailRow(
-                                stringResource(R.string.settings_checkpoint_manage),
-                                icon = DsRoundedIcons.Folder, onClick = { managing = true }
+                if (!managing) {
+                    Spacer(Modifier.height(SettingsDesign.GroupSpacing))
+                    GroupedSettingsSurface(1) {
+                        SettingsDetailRow(
+                            stringResource(R.string.settings_checkpoint_manage),
+                            icon = DsRoundedIcons.Folder, onClick = { managing = true }
+                        )
+                    }
+                }
+
+                if (managing) {
+                    SectionLabel("项目")
+                    val list = projects
+                    when {
+                        projectsError != null -> Unit
+                        list == null -> DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading), Modifier.padding(vertical = 12.dp))
+                        list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.History, title = "暂无项目检查点",
+                            subtitle = if (s == null) "检查点设置尚未确认。"
+                                else if (mode == CheckpointSettings.MODE_OFF) stringResource(R.string.project_checkpoints_screen_turn_checkpoints_on_above_then_start_a)
+                                else stringResource(R.string.project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear),
+                            kind = DsEmptyStateKind.INLINE)
+                        else -> GroupedSettingsSurface(list.size) { index ->
+                            val p = list[index]
+                            ProjectCard(
+                                p = p,
+                                mode = s?.mode,
+                                onToggle = { on -> if (s != null) scope.launch { ProjectCheckpoints.setDecision(p.path, if (on) "on" else "off", storage).onFailure(::toastError) } },
+                                onHistory = { historyFor = p },
+                                onClean = { cleanFor = p },
+                                onDeleteAll = { deleteAllFor = p }
                             )
                         }
                     }
+                }
 
-                    if (managing) {
-                        SectionLabel("项目")
-                        val list = projects
-                        when {
-                            projectsError != null -> Unit
-                            list == null -> DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading), Modifier.padding(vertical = 12.dp))
-                            list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.History, title = "暂无项目检查点",
-                                subtitle = if (s == null) "检查点设置尚未确认。"
-                                    else if (mode == CheckpointSettings.MODE_OFF) stringResource(R.string.project_checkpoints_screen_turn_checkpoints_on_above_then_start_a)
-                                    else stringResource(R.string.project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear),
-                                kind = DsEmptyStateKind.INLINE)
-                            else -> GroupedSettingsSurface(list.size) { index ->
-                                val p = list[index]
-                                ProjectCard(
-                                        p = p,
-                                        mode = s?.mode,
-                                        onToggle = { on -> if (s != null) scope.launch { ProjectCheckpoints.setDecision(p.path, if (on) "on" else "off", storage).onFailure(::toastError) } },
-                                        onHistory = { historyFor = p },
-                                        onClean = { cleanFor = p },
-                                        onDeleteAll = { deleteAllFor = p }
-                                )
-                            }
-                        }
-                    }
-
-                if (!managing && !storageLimits) {
+                if (!managing) {
                     SettingsSectionFooter(
                         listOf(
                             "只还原项目内的文件。智能体安装的软件包、项目外的文件、它启动的服务或发送的内容都不会被撤销。",

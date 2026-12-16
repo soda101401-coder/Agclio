@@ -332,9 +332,7 @@ internal fun ExtensionsMenuScreen(
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
     dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     onOpenPlugins: (ai.antigem.domain.model.AgentKind) -> Unit,
-    openInstalled: Boolean = false,
-    addCardOpen: Boolean = false,
-    onAddCardOpenChange: (Boolean) -> Unit = {}
+    openInstalled: Boolean = false
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selectedTab by rememberSaveable { mutableStateOf(if (openInstalled) 1 else 0) }
@@ -361,6 +359,13 @@ internal fun ExtensionsMenuScreen(
             )
         }
         val c = AppColors
+        var addCardOpen by rememberSaveable { mutableStateOf(false) }
+        SettingsTopBarActions {
+            ai.antigem.ui.settings.marketplace.ExtensionsTopBarAddButton(
+                open = addCardOpen,
+                onToggle = { addCardOpen = !addCardOpen }
+            )
+        }
 
         SettingsPageBody {
             ai.antigem.ui.settings.marketplace.ExternalExtensionAddCard(
@@ -370,7 +375,7 @@ internal fun ExtensionsMenuScreen(
                 claude = claude,
                 codex = codex,
                 enabledAgents = enabledAgents,
-                onDismiss = { onAddCardOpenChange(false) },
+                onDismiss = { addCardOpen = false },
                 onMcpAdded = { selectedTab = 1 },
                 onInspectSkillRepo = { title, repo ->
                     skillInstallSheet = ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest(title, repo)

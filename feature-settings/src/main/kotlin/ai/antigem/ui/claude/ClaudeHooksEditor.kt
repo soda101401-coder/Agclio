@@ -18,9 +18,13 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSegments
+import ai.antigem.ui.settings.SettingsTopBarActions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -36,6 +40,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -231,7 +236,7 @@ fun ClaudeStructuredHooksEditor(
     var jsonText by remember(hooks) { mutableStateOf(originalJson) }
     var jsonError by remember(hooks) { mutableStateOf<String?>(null) }
 
-    var showAddDialog by remember(hooks) { mutableStateOf(false) }
+    var showAddCard by remember(hooks) { mutableStateOf(false) }
     var editingRule by remember(hooks) { mutableStateOf<ClaudeHookRule?>(null) }
     var deletingRule by remember(hooks) { mutableStateOf<ClaudeHookRule?>(null) }
 
@@ -242,6 +247,44 @@ fun ClaudeStructuredHooksEditor(
     }
     val visualDirty = builtJson != (existingObject ?: JsonObject(emptyMap()))
     val hasPreserved = remember(workingBase) { hasPreservedNonCommandEntries(workingBase) }
+    val ruleCardExpanded = mode == HookEditorMode.VISUAL && (showAddCard || editingRule != null)
+
+    if (mode == HookEditorMode.VISUAL) {
+        SettingsTopBarActions {
+            DsTopBarExpandButton(
+                expanded = ruleCardExpanded,
+                onToggle = {
+                    if (ruleCardExpanded) {
+                        showAddCard = false
+                        editingRule = null
+                    } else {
+                        showAddCard = true
+                    }
+                },
+                contentDescription = stringResource(R.string.claude_hooks_add_rule),
+                enabled = !saving,
+            )
+        }
+    }
+
+    ClaudeHookRuleExpandCard(
+        expanded = ruleCardExpanded,
+        initial = editingRule,
+        onDismiss = {
+            showAddCard = false
+            editingRule = null
+        },
+        onConfirm = { savedRule ->
+            val target = editingRule
+            rules = if (target == null) {
+                rules + savedRule
+            } else {
+                rules.map { if (it.id == target.id) savedRule else it }
+            }
+            showAddCard = false
+            editingRule = null
+        },
+    )
 
     SettingsSegments(
         options = listOf(
@@ -253,6 +296,8 @@ fun ClaudeStructuredHooksEditor(
             if (nextMode == mode || saving) return@SettingsSegments
             if (nextMode == HookEditorMode.JSON) {
                 if (conflictsWithUnknown) return@SettingsSegments
+                showAddCard = false
+                editingRule = null
                 jsonText = hooksPrettyJson.encodeToString(JsonObject.serializer(), builtJson)
                 jsonError = null
                 mode = HookEditorMode.JSON
@@ -398,7 +443,7 @@ fun ClaudeStructuredHooksEditor(
                                 icon = DsRoundedIcons.Edit,
                                 label = stringResource(R.string.claude_hooks_edit_rule),
                                 enabled = !saving,
-                                onClick = { editingRule = rule },
+                                onClick = { showAddCard = false; editingRule = rule },
                             )
                             DsIconButton(
                                 icon = DsRoundedIcons.Delete,
@@ -426,27 +471,14 @@ fun ClaudeStructuredHooksEditor(
             Hint(stringResource(R.string.claude_hooks_preserved_hint))
         }
 
-        Row(
+        DsButton(
+            text = if (saving) stringResource(R.string.claude_hooks_saving) else stringResource(R.string.claude_hooks_save),
+            kind = DsButtonKind.PRIMARY,
+            enabled = !saving && visualDirty && !conflictsWithUnknown,
+            loading = saving,
+            onClick = { onSave(builtJson) },
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-        ) {
-            DsButton(
-                text = stringResource(R.string.claude_hooks_add_rule),
-                kind = DsButtonKind.SECONDARY,
-                leadingIcon = DsRoundedIcons.Add,
-                enabled = !saving,
-                onClick = { showAddDialog = true },
-                modifier = Modifier.weight(1f),
-            )
-            DsButton(
-                text = if (saving) stringResource(R.string.claude_hooks_saving) else stringResource(R.string.claude_hooks_save),
-                kind = DsButtonKind.PRIMARY,
-                enabled = !saving && visualDirty && !conflictsWithUnknown,
-                loading = saving,
-                onClick = { onSave(builtJson) },
-                modifier = Modifier.weight(1f),
-            )
-        }
+        )
     } else {
         SettingsContentCard {
             val events = (hooks as? JsonObject)?.keys.orEmpty()
@@ -501,28 +533,6 @@ fun ClaudeStructuredHooksEditor(
         }
     }
 
-    if (showAddDialog) {
-        ClaudeHookRuleDialog(
-            initial = null,
-            onDismiss = { showAddDialog = false },
-            onConfirm = { newRule ->
-                rules = rules + newRule
-                showAddDialog = false
-            },
-        )
-    }
-
-    editingRule?.let { target ->
-        ClaudeHookRuleDialog(
-            initial = target,
-            onDismiss = { editingRule = null },
-            onConfirm = { updated ->
-                rules = rules.map { if (it.id == target.id) updated else it }
-                editingRule = null
-            },
-        )
-    }
-
     deletingRule?.let { target ->
         DsConfirmDialog(
             title = stringResource(R.string.claude_hooks_delete_confirm_title),
@@ -541,54 +551,43 @@ fun ClaudeStructuredHooksEditor(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ClaudeHookRuleDialog(
+private fun ClaudeHookRuleExpandCard(
+    expanded: Boolean,
     initial: ClaudeHookRule?,
     onDismiss: () -> Unit,
     onConfirm: (ClaudeHookRule) -> Unit,
 ) {
-    var event by remember(initial) { mutableStateOf(initial?.event ?: CLAUDE_STANDARD_HOOK_EVENTS.first()) }
-    var matcher by remember(initial) { mutableStateOf(initial?.matcher.orEmpty()) }
-    var command by remember(initial) { mutableStateOf(initial?.command.orEmpty()) }
-    var timeoutText by remember(initial) { mutableStateOf(initial?.timeoutSeconds?.toString().orEmpty()) }
-    var validationError by remember(initial) { mutableStateOf<String?>(null) }
+    var lastInitial by remember { mutableStateOf(initial) }
+    var event by remember { mutableStateOf(CLAUDE_STANDARD_HOOK_EVENTS.first()) }
+    var matcher by remember { mutableStateOf("") }
+    var command by remember { mutableStateOf("") }
+    var timeoutText by remember { mutableStateOf("") }
+    var validationError by remember { mutableStateOf<String?>(null) }
+    val scrollToTop = LocalDsScrollToTop.current
 
+    LaunchedEffect(expanded, initial?.id) {
+        if (!expanded) return@LaunchedEffect
+        val switchedWhileOpen = lastInitial?.id != initial?.id && initial != null
+        lastInitial = initial
+        event = initial?.event ?: CLAUDE_STANDARD_HOOK_EVENTS.first()
+        matcher = initial?.matcher.orEmpty()
+        command = initial?.command.orEmpty()
+        timeoutText = initial?.timeoutSeconds?.toString().orEmpty()
+        validationError = null
+        if (switchedWhileOpen) scrollToTop?.invoke()
+    }
+
+    val displayInitial = if (expanded) initial else lastInitial
     val eventErr = stringResource(R.string.claude_hooks_field_event_error)
     val cmdErr = stringResource(R.string.claude_hooks_field_command_error)
     val timeoutErr = stringResource(R.string.claude_hooks_field_timeout_error)
 
-    DsConfirmDialog(
+    DsTopBarExpandCard(
+        expanded = expanded,
         title = stringResource(
-            if (initial == null) R.string.claude_hooks_add_rule else R.string.claude_hooks_edit_rule
+            if (displayInitial == null) R.string.claude_hooks_add_rule else R.string.claude_hooks_edit_rule
         ),
-        confirmLabel = stringResource(R.string.claude_hooks_dialog_confirm),
-        dismissLabel = stringResource(R.string.claude_hooks_dialog_cancel),
-        onDismiss = onDismiss,
-        onConfirm = {
-            val cleanEvent = event.trim()
-            val cleanCmd = command
-            val cleanTimeoutStr = timeoutText.trim()
-            val parsedTimeout = if (cleanTimeoutStr.isEmpty()) {
-                null
-            } else {
-                cleanTimeoutStr.toIntOrNull()?.takeIf { it > 0 }
-            }
-            when {
-                cleanEvent.isEmpty() -> validationError = eventErr
-                cleanCmd.isBlank() -> validationError = cmdErr
-                cleanTimeoutStr.isNotEmpty() && parsedTimeout == null -> validationError = timeoutErr
-                else -> {
-                    onConfirm(
-                        ClaudeHookRule(
-                            id = initial?.id ?: UUID.randomUUID().toString(),
-                            event = cleanEvent,
-                            matcher = matcher.trim(),
-                            command = cleanCmd,
-                            timeoutSeconds = parsedTimeout,
-                        )
-                    )
-                }
-            }
-        },
+        label = "claude_hook_rule_expand_card",
     ) {
         DsTextField(
             value = event,
@@ -656,5 +655,36 @@ private fun ClaudeHookRuleDialog(
                 style = AgclioDesign.typography.rowSubtitle,
             )
         }
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.claude_hooks_dialog_cancel),
+            primaryLabel = stringResource(R.string.claude_hooks_dialog_confirm),
+            onSecondary = onDismiss,
+            onPrimary = {
+                val cleanEvent = event.trim()
+                val cleanCmd = command
+                val cleanTimeoutStr = timeoutText.trim()
+                val parsedTimeout = if (cleanTimeoutStr.isEmpty()) {
+                    null
+                } else {
+                    cleanTimeoutStr.toIntOrNull()?.takeIf { it > 0 }
+                }
+                when {
+                    cleanEvent.isEmpty() -> validationError = eventErr
+                    cleanCmd.isBlank() -> validationError = cmdErr
+                    cleanTimeoutStr.isNotEmpty() && parsedTimeout == null -> validationError = timeoutErr
+                    else -> {
+                        onConfirm(
+                            ClaudeHookRule(
+                                id = initial?.id ?: UUID.randomUUID().toString(),
+                                event = cleanEvent,
+                                matcher = matcher.trim(),
+                                command = cleanCmd,
+                                timeoutSeconds = parsedTimeout,
+                            )
+                        )
+                    }
+                }
+            },
+        )
     }
 }

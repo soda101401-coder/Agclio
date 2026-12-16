@@ -55,6 +55,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -199,10 +200,6 @@ fun SettingsDialog(
     var currentSection by rememberSaveable { mutableStateOf(entrySection) }
     var shortcutSources by rememberSaveable { mutableStateOf(emptyList<SettingsSection>()) }
     var runtimeBackRequest by remember { mutableStateOf(0) }
-    var extensionsAddCardOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(currentSection) {
-        if (currentSection != SettingsSection.EXTENSIONS) extensionsAddCardOpen = false
-    }
     var claudePage by rememberSaveable { mutableStateOf(initialClaudePage ?: ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
     var openCodePage by rememberSaveable { mutableStateOf(initialOpenCodePage ?: ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER) }
     var codexPage by rememberSaveable { mutableStateOf(initialCodexPage ?: ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT) }
@@ -322,6 +319,8 @@ fun SettingsDialog(
                     SettingsSection.DSH, SettingsSection.DSH_PAGE -> ai.antigem.domain.model.AgentKind.DSH
                     else -> null
                 }
+                val topBarActions = remember { SettingsTopBarActionsState() }
+                CompositionLocalProvider(LocalSettingsTopBarActions provides topBarActions) {
                 DsPageFrame(
                     overlayHeader = !hasOwnHeader,
                     containerColor = canvasBg,
@@ -351,12 +350,7 @@ fun SettingsDialog(
                                     else -> null
                                 },
                                 actions = {
-                                    if (section == SettingsSection.EXTENSIONS) {
-                                        ai.antigem.ui.settings.marketplace.ExtensionsTopBarAddButton(
-                                            open = extensionsAddCardOpen,
-                                            onToggle = { extensionsAddCardOpen = !extensionsAddCardOpen }
-                                        )
-                                    }
+                                    topBarActions.content?.invoke(this)
                                 }
                             )
                         }
@@ -428,9 +422,7 @@ fun SettingsDialog(
                                     }
                                 }
                                 openShortcut(section, target)
-                            },
-                            addCardOpen = extensionsAddCardOpen,
-                            onAddCardOpenChange = { extensionsAddCardOpen = it }
+                            }
                         )
 
                         SettingsSection.SHARED_TOOLS -> SharedToolsScreen(cardBg)
@@ -762,6 +754,7 @@ fun SettingsDialog(
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
                     }
+                }
                 }
             }
         }

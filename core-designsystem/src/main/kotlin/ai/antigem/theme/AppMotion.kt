@@ -343,6 +343,21 @@ object AppMotion {
         fun disclosureFloat(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
             if (reducedMotion) snap()
             else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
+
+        /** 顶栏玻璃「+」展开按钮旋转弹簧（45° 轻微回弹）。 */
+        fun topBarExpandRotate(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)
+
+        /** 顶栏右上角锚点展开大卡片入场弹簧。 */
+        fun <T> topBarExpandCardEnter(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
+
+        /** 顶栏右上角锚点展开大卡片退场弹簧（无回弹干脆收起）。 */
+        fun <T> topBarExpandCardExit(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
     }
 
     fun glassLuminanceTween(): TweenSpec<Float> = tween(durationMillis = 500)
@@ -358,6 +373,20 @@ object AppMotion {
             targetValue = if (expanded) 90f else 0f,
             animationSpec = Springs.disclosureFloat(reduced),
             label = "disclosure_rotation"
+        )
+    }
+
+    /** 顶栏展开按钮旋转角状态（默认 0° ↔ 45°）；请在 graphicsLayer 内读取避免逐帧重组。 */
+    @Composable
+    fun topBarExpandRotation(
+        expanded: Boolean,
+        expandedDegrees: Float = 45f
+    ): androidx.compose.runtime.State<Float> {
+        val reduced = LocalReducedMotion.current
+        return animateFloatAsState(
+            targetValue = if (expanded) expandedDegrees else 0f,
+            animationSpec = Springs.topBarExpandRotate(reduced),
+            label = "ds_top_bar_expand_rotation"
         )
     }
 
@@ -612,6 +641,36 @@ object AppMotion {
                 animationSpec = Springs.disclosureSize(),
                 shrinkTowards = Alignment.Top
             ) + fadeOut(tween(Durations.NORMAL, easing = Easings.Standard))
+
+        /** 顶栏右上角锚点大卡片弹簧展开转场（配合 Modifier.dsCollapsibleGap 推开下方列表）。 */
+        fun topBarExpandCardEnter(
+            reducedMotion: Boolean,
+            transformOrigin: TransformOrigin = TransformOrigin(1f, 0f)
+        ): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else expandVertically(
+                animationSpec = Springs.topBarExpandCardEnter(),
+                expandFrom = Alignment.Top
+            ) + fadeIn(standardTween(Durations.NORMAL)) + scaleIn(
+                initialScale = 0.96f,
+                transformOrigin = transformOrigin,
+                animationSpec = Springs.topBarExpandCardEnter()
+            )
+
+        /** 顶栏右上角锚点大卡片干脆收起转场。 */
+        fun topBarExpandCardExit(
+            reducedMotion: Boolean,
+            transformOrigin: TransformOrigin = TransformOrigin(1f, 0f)
+        ): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else shrinkVertically(
+                animationSpec = Springs.topBarExpandCardExit(),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(standardTween(Durations.FAST)) + scaleOut(
+                targetScale = 0.96f,
+                transformOrigin = transformOrigin,
+                animationSpec = standardTween(Durations.FAST)
+            )
 
         fun selectionBarEnter(reducedMotion: Boolean = false): EnterTransition =
             if (reducedMotion) EnterTransition.None

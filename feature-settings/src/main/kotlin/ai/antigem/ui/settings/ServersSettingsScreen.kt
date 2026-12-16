@@ -25,6 +25,7 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -655,8 +656,38 @@ internal fun ServersSubScreen(
             SettingsSubPage(title = stringResource(R.string.rust_host_title), onBack = { runtimePage = null }) {
                 RustHostControls()
             }
+        } else if (page == RuntimePage.FORWARDS) {
+            var editingForwardIndex by remember { mutableStateOf<Int?>(null) }
+            val reservedPorts = buildSet {
+                if (tunnel) {
+                    AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
+                    AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
+                }
+                add(ai.antigem.data.remote.AndroidLocalBridgeServer.instance.boundPort)
+            }
+            SettingsSubPage(
+                title = stringResource(R.string.forward_title),
+                onBack = { runtimePage = null },
+                actions = {
+                    DsTopBarExpandButton(
+                        expanded = editingForwardIndex != null,
+                        onToggle = {
+                            editingForwardIndex = if (editingForwardIndex != null) null else -1
+                        },
+                        contentDescription = stringResource(R.string.forward_add)
+                    )
+                }
+            ) {
+                PortForwardsCard(
+                    cardBg = cardBg,
+                    subtle = subtle,
+                    reservedPorts = reservedPorts,
+                    editingIndex = editingForwardIndex,
+                    onEditingIndexChange = { editingForwardIndex = it }
+                )
+            }
         } else SettingsSubPage(
-            title = if (page == RuntimePage.FORWARDS) stringResource(R.string.forward_title) else stringResource(page.titleRes),
+            title = stringResource(page.titleRes),
             onBack = { runtimePage = null }
         ) {
             when (page) {
@@ -783,16 +814,7 @@ internal fun ServersSubScreen(
                         onClearSaveFeedback = { saveFeedback = null }
                     )
                 }
-                RuntimePage.FORWARDS -> {
-                    val reservedPorts = buildSet {
-                        if (tunnel) {
-                            AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
-                            AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
-                        }
-                        add(ai.antigem.data.remote.AndroidLocalBridgeServer.instance.boundPort)
-                    }
-                    PortForwardsCard(cardBg, subtle, reservedPorts)
-                }
+                RuntimePage.FORWARDS -> Unit // Dedicated sub-page with top-bar expand action handled above.
             }
         }
     }

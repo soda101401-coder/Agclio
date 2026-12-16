@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.animateColorAsState
@@ -409,13 +409,15 @@ fun DsSettingsRow(
             trailing()
         }
         if (showChevron || expanded != null) {
-            val rotation by AppMotion.disclosureRotation(expanded == true)
+            val rotation = AppMotion.disclosureRotation(expanded == true)
             Spacer(Modifier.width(4.dp))
             Icon(
                 imageVector = DsRoundedIcons.Right,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.size(20.dp).rotate(rotation)
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = rotation.value }
             )
         }
     }
