@@ -14,10 +14,11 @@ internal object GitDetachedReviewRepository {
         internal val scope: SharedProjectGitScope,
         internal val root: String,
         internal val commonIdentity: String,
-        internal val worktreeIdentity: String,
-        val path: String,
-        val base: String,
-    )
+        internal val checkout: ScopedDetachedReviewCheckout,
+    ) {
+        val path get() = checkout.path
+        val base get() = checkout.base
+    }
 
     private suspend fun SharedProjectGitScope.read(args: List<String>, cwd: String = directory): String {
         val result = git(args, cwd)
@@ -27,19 +28,6 @@ internal object GitDetachedReviewRepository {
 
     private suspend fun SharedProjectGitScope.common(cwd: String) =
         identity(read(listOf("rev-parse", "--path-format=absolute", "--git-common-dir"), cwd))
-
-    /** Git may call clean/process while diffing worktree files even with textconv disabled. */
-    private suspend fun SharedProjectGitScope.filtersOff(cwd: String): List<String> {
-        val filters = git(listOf("config", "--name-only", "--get-regexp",
-            "^filter\\..*\\.(process|clean|smudge|required)$"), cwd)
-        check(filters.exitCode in 0..1)
-        val driver = Regex("filter\\.([a-zA-Z0-9_.-]{1,80})\\.(?:process|clean|smudge|required)")
-        val names = if (filters.exitCode == 1) emptyList() else filters.output.lineSequence()
-            .filter { it.isNotBlank() }.map { checkNotNull(driver.matchEntire(it)).groupValues[1] }.distinct().toList()
-        check(names.size <= 64)
-        return names.flatMap { name -> listOf("-c", "filter.$name.process=", "-c", "filter.$name.clean=",
-            "-c", "filter.$name.smudge=", "-c", "filter.$name.required=false") }
-    }
 
     suspend fun create(context: Context, scope: SharedProjectGitScope, expectedRoot: String, expectedHead: String): Result<Review> =
         guarded(context) {
@@ -51,7 +39,7 @@ internal object GitDetachedReviewRepository {
             check(GitReviewIdentity.validOid(expectedHead) && head == expectedHead)
             val path = GitReviewIdentity.sibling(root, head, UUID.randomUUID().toString().replace("-", "").take(12))
             check(!scope.hostPath(path).exists())
-            val filtersOff = scope.filtersOff(root)
+            val filtersOff = scope.filtersDisabled(root)
             scope.verify()
             check(scope.identity(root) == source && scope.common(root) == common &&
                 scope.read(listOf("rev-parse", "--verify", "HEAD^{commit}"), root) == head)
@@ -59,7 +47,7 @@ internal object GitDetachedReviewRepository {
             check(added.exitCode == 0)
             // A timeout or failed proof never triggers retry, cleanup, merge or checkout of any branch.
             val review = bind(scope, root, path, common)
-            check(scope.read(listOf("rev-parse", "--verify", "HEAD^{commit}"), path) == head)
+            check(review.checkout.selectedHead == head)
             review
         }
 
@@ -71,20 +59,14 @@ internal object GitDetachedReviewRepository {
         }
 
     private suspend fun bind(scope: SharedProjectGitScope, root: String, path: String, common: String): Review {
-        val base = checkNotNull(GitReviewIdentity.base(path))
-        check(path.substringBeforeLast('/') == root.substringBeforeLast('/'))
-        val registration = scope.read(listOf("worktree", "list", "--porcelain", "-z"), root)
-        check(GitReviewIdentity.registeredDetached(registration, path))
-        check(scope.read(listOf("rev-parse", "--show-toplevel"), path) == path &&
-            scope.common(path) == common &&
-            scope.read(listOf("rev-parse", "--verify", "$base^{commit}"), path) == base)
-        return Review(scope, root, common, scope.identity(path), path, base)
+        val checkout = ScopedDetachedReviewCheckout.capture(scope, root, path, common)
+        return Review(scope, root, common, checkout)
     }
 
     suspend fun inspect(context: Context, review: Review): Result<GitRepoSnapshot> = guarded(context) {
         val current = bind(review.scope, review.root, review.path, review.commonIdentity)
-        check(current.worktreeIdentity == review.worktreeIdentity)
-        val tracked = review.scope.read(review.scope.filtersOff(review.path) +
+        check(review.checkout.isSameCheckout(current.checkout))
+        val tracked = review.scope.read(review.scope.filtersDisabled(review.path) +
             listOf("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
             "--name-status", "-z", review.base, "--"), review.path)
             .split('\u0000').filter { it.isNotEmpty() }
@@ -93,16 +75,16 @@ internal object GitDetachedReviewRepository {
             .split('\u0000').filter { it.isNotEmpty() }
         val changes = tracked.chunked(2).map { (status, path) -> GitFileChange(path, status, false, false) } +
             untracked.map { GitFileChange(it, "?", false, true) }
-        check(bind(review.scope, review.root, review.path, review.commonIdentity).worktreeIdentity == review.worktreeIdentity)
+        check(review.checkout.isSameCheckout(bind(review.scope, review.root, review.path, review.commonIdentity).checkout))
         GitRepoSnapshot(review.path, "", 0, 0, changes.sortedBy { it.path }, emptyList())
     }
 
     suspend fun diff(context: Context, review: Review, change: GitFileChange): Result<String> = guarded(context) {
         check(!change.untracked)
-        check(bind(review.scope, review.root, review.path, review.commonIdentity).worktreeIdentity == review.worktreeIdentity)
-        val diff = review.scope.read(review.scope.filtersOff(review.path) + listOf("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", review.base, "--", change.path),
+        check(review.checkout.isSameCheckout(bind(review.scope, review.root, review.path, review.commonIdentity).checkout))
+        val diff = review.scope.read(review.scope.filtersDisabled(review.path) + listOf("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", review.base, "--", change.path),
             review.path)
-        check(bind(review.scope, review.root, review.path, review.commonIdentity).worktreeIdentity == review.worktreeIdentity)
+        check(review.checkout.isSameCheckout(bind(review.scope, review.root, review.path, review.commonIdentity).checkout))
         diff.ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
     }
 

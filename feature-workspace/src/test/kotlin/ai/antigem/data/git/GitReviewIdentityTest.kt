@@ -27,4 +27,19 @@ class GitReviewIdentityTest {
         assertFalse(GitReviewIdentity.registeredDetached(registered, root))
         assertFalse(GitReviewIdentity.registeredDetached(registered, "$review-other"))
     }
+    @Test fun exactDetachedHeadRejectsPrunableConflictingAndDuplicateRecords() {
+        val root = "/opt/agclio/projects/Repo X"
+        val path = GitReviewIdentity.sibling(root, base, "0123456789ab")
+        val valid = "worktree $path\u0000HEAD $base\u0000detached\u0000\u0000"
+        assertEquals(base, GitReviewIdentity.detachedHead(valid, path))
+        val locked = valid.replace("detached", "detached\u0000locked explicit protection")
+        assertEquals(base, GitReviewIdentity.detachedHead(locked, path))
+        assertNull(GitReviewIdentity.detachedHead(locked, path, requireUnlocked = true))
+        assertNull(GitReviewIdentity.detachedHead(valid + valid, path))
+        assertNull(GitReviewIdentity.detachedHead(valid.replace("detached", "detached\u0000branch refs/heads/main"), path))
+        assertNull(GitReviewIdentity.detachedHead(valid.replace("detached", "detached\u0000prunable stale metadata"), path))
+        assertNull(GitReviewIdentity.detachedHead(valid.replace("HEAD $base", "HEAD deadbee"), path))
+        assertNull(GitReviewIdentity.detachedHead(valid.replace("HEAD $base", "HEAD $base\u0000HEAD $base"), path))
+    }
+
 }
