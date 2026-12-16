@@ -51,7 +51,8 @@ class RootTerminalLifecycle(
     }
 
     interface Driver {
-        fun start(registration: Registration, operation: UUID): Receipt
+        /** Return the observed running worker for this exact start operation, never cached readiness. */
+        fun start(registration: Registration, operation: UUID): Observation.OwnedRunning
         /** Match the complete receipt against the owned live resources before touching them. */
         fun stop(expected: Receipt, operation: UUID): Observation
         /**
@@ -91,8 +92,9 @@ class RootTerminalLifecycle(
         val op = UUID.randomUUID()
         val pending = transition(idle, State.Starting(op)) ?: return Result.Rejected
         return operation {
-            val receipt = owner.start(registration, op)
-            if (receipt.registration != registration) Result.Unconfirmed
+            val observed = owner.start(registration, op)
+            val receipt = observed.receipt
+            if (observed.target != pending.state || receipt.registration != registration) Result.Unconfirmed
             else finish(pending, State.Running(receipt))
         }
     }

@@ -27,17 +27,21 @@ class RootTerminalLifecycleTest {
     private var checkDuringStart: (() -> Unit)? = null
     private var stopProvesExactPending = false
     private var cancelStart = false
+    private var returnDifferentStart = false
     private var observed: Observation = Observation.Unknown
     private var starts = 0
     private var stops = 0
     private var observes = 0
     private val driver = object : Driver {
-        override fun start(registration: Registration, operation: UUID): Receipt {
+        override fun start(registration: Registration, operation: UUID): Observation.OwnedRunning {
             assertEquals(State.Starting(operation), store.snap?.state)
             starts++
             checkDuringStart?.invoke()
             if (cancelStart) throw CancellationException()
-            return receipt
+            val returnedOp = if (returnDifferentStart)
+                UUID(operation.mostSignificantBits, operation.leastSignificantBits xor 1L)
+            else operation
+            return Observation.OwnedRunning(State.Starting(returnedOp), receipt)
         }
         override fun stop(expected: Receipt, operation: UUID): Observation {
             assertEquals(receipt, expected)
@@ -85,6 +89,19 @@ class RootTerminalLifecycleTest {
         assertEquals(Result.Recorded(State.Idle), instance().stop(reg))
         assertEquals(Result.Rejected, instance().start(fresh))
         assertEquals(1, stops)
+    }
+
+    @Test fun sameRegistrationWithDifferentStartOperationCannotPublishRunning() {
+        returnDifferentStart = true
+        assertEquals(Result.Unconfirmed, instance().start(fresh))
+        val pending = checkNotNull(store.snap).state
+        assertTrue(pending is State.Starting)
+        assertEquals(Result.Rejected, instance().start(fresh))
+        assertEquals(Result.Rejected, instance().stop(reg))
+        observed = Observation.OwnedRunning(pending, receipt)
+        assertEquals(Result.Recorded(State.Running(receipt)), instance().reconcile(reg))
+        assertEquals(1, starts)
+        assertEquals(0, stops)
     }
 
     @Test fun secondOwnerCannotReconcileBeforeTheDriverReceivesPendingStart() {
