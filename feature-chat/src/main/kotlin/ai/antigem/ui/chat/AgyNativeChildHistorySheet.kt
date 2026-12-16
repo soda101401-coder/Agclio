@@ -26,7 +26,7 @@ import ai.antigem.ui.components.FileDiffCard
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsFullScreenDialog
-import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
@@ -139,9 +139,9 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                     navigationDescription = stringResource(if (showingDetail) R.string.thread_history_back else R.string.accounts_ui_close),
                     onNavigateBack = navigateBack
                 ) {
-                    if (showingDetail) DsIconButton(
+                    if (showingDetail) DsTopBarIconButton(
                         icon = DsRoundedIcons.Close,
-                        label = stringResource(R.string.accounts_ui_close),
+                        contentDescription = stringResource(R.string.accounts_ui_close),
                         onClick = onDismiss
                     )
                 }

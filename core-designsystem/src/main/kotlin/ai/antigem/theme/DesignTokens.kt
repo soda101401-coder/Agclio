@@ -65,6 +65,7 @@ data class AppComponentSizes(
     val listRow: Dp = 56.dp,
     val settingsRowMinHeight: Dp = 54.dp,
     val topBarCircleButton: Dp = 44.dp,
+    val topBarSelectorMaxWidth: Dp = 180.dp,
     val primaryPillHeight: Dp = 40.dp,
     val composerActionButton: Dp = 36.dp,
     val agentExecutionCompactRow: Dp = 30.dp,

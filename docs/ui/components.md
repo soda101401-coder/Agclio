@@ -33,6 +33,8 @@
 | 用途 | 公共入口 |
 | --- | --- |
 | 二级顶栏及滚动联动 | `DsTopBar`，宿主持有滚动和 Insets |
+| 顶栏单动作 | `DsTopBarIconButton`（导航与单独的复制、关闭等动作共用悬浮材质和触控区；卡内图标仍用 `DsIconButton`） |
+| 顶栏双项切换 | `DsTopBarSelector`（图解/代码、代码/预览、阅读/源码等。按可用宽度等分，超宽标签滚动；只有轨道用悬浮材质，指示块跟随胶囊配色） |
 | 顶栏合并双/多动作胶囊 | `DsTopBarActionCapsule`（单个 40dp 玻璃胶囊内置 2–3 个同级图标动作） |
 | 对象列表 / 文件树 | `DsObjectRow` / `DsCompactRow`，使用稳定 key |
 | 多选 | `DsObjectRow.selectionMode` + `DsSelectionToolbar`；业务持有选中 ID |

@@ -4,15 +4,14 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorSize
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsTopBarSelector
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
@@ -85,7 +84,7 @@ fun TextReaderHeader(
                         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DsCircleIconButton(
+                        DsTopBarIconButton(
                             icon = DsRoundedIcons.Back,
                             contentDescription = stringResource(R.string.accounts_ui_close),
                             onClick = {
@@ -175,17 +174,13 @@ fun TextReaderHeader(
                 Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
                 contentAlignment = Alignment.Center
             ) {
-                DsSlidingSelector(
+                DsTopBarSelector(
                     options = listOf(
                         DsSegmentOption(false, renderedLabel),
                         DsSegmentOption(true, stringResource(R.string.agclio_reader_source))
                     ),
                     selected = source,
-                    onSelect = onSourceChange,
-                    modifier = Modifier.widthIn(max = 180.dp).fillMaxWidth(),
-                    style = DsSlidingSelectorStyle.HighContrast,
-                    equalWidth = true,
-                    size = DsSlidingSelectorSize.Compact
+                    onSelect = onSourceChange
                 )
             }
         }

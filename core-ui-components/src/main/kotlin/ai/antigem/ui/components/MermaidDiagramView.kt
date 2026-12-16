@@ -8,7 +8,7 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -17,7 +17,7 @@ import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
-import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsTopBarSelector
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
@@ -32,7 +32,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,7 +58,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -415,7 +413,7 @@ fun MermaidFullscreenDialog(
                     },
                     containerColor = MaterialTheme.colorScheme.background,
                     actions = {
-                        DsCircleIconButton(
+                        DsTopBarIconButton(
                             icon = if (isCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
                             contentDescription = stringResource(
                                 if (isCopied) R.string.code_block_copied else R.string.copy_text
@@ -561,18 +559,12 @@ private fun MermaidSource(code: String, modifier: Modifier) {
 
 @Composable
 private fun MermaidViewSelector(selected: Int, onSelect: (Int) -> Unit) {
-    DsSlidingSelector(
+    DsTopBarSelector(
         options = listOf(
             DsSegmentOption(0, stringResource(R.string.markdown_content_diagram)),
             DsSegmentOption(1, stringResource(R.string.code_block_code))
         ),
         selected = selected,
-        onSelect = onSelect,
-        border = null,
-        indicatorBorderColor = Color.Transparent,
-        contentPadding = PaddingValues(2.dp),
-        itemSpacing = 2.dp,
-        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        textStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp)
+        onSelect = onSelect
     )
 }

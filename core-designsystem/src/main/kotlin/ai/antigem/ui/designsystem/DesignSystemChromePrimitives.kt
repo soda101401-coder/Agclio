@@ -465,52 +465,12 @@ private fun DsTopBarLayout(
                 .fillMaxWidth()
                 .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
             content = {
-                val navInteraction = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .layoutId("nav")
-                        .size(AgclioDesign.sizes.touchTarget)
-                        .clickable(
-                            interactionSource = navInteraction,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onNavigateBack
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val navTactileEnabled = !dsMaterialHasBackdrop() && !reduced
-                    val navTactile = rememberDsTactileState(DsTactilePreset.CAPSULE)
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .zIndex(if (navTactileEnabled && navTactile.isActive) 1f else 0f)
-                            .dsTactilePointer(navTactile, enabled = navTactileEnabled),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        DsTopBarCapsuleSurface(
-                            color = buttonFill,
-                            border = buttonBorder,
-                            backdropBase = dsGroupedCardColor(),
-                            modifier = Modifier
-                                .matchParentSize()
-                                .dsTactileShell(navTactile, CircleShape, enabled = navTactileEnabled)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                                .dsTactileContent(navTactile, enabled = navTactileEnabled),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                navigationIcon,
-                                contentDescription = navigationDescription,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(AgclioDesign.iconSizes.md)
-                            )
-                        }
-                    }
-                }
+                DsTopBarIconButton(
+                    icon = navigationIcon,
+                    contentDescription = navigationDescription,
+                    onClick = onNavigateBack,
+                    modifier = Modifier.layoutId("nav")
+                )
 
                 Box(
                     modifier = Modifier.layoutId("center"),

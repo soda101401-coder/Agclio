@@ -1,7 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
 import androidx.compose.animation.animateContentSize
 import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsTopBarSelector
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -571,7 +572,7 @@ fun CodeBlock(
                                     )
                                 )
                             } else {
-                                DsCircleIconButton(
+                                DsTopBarIconButton(
                                     icon = copyIcon,
                                     contentDescription = copyDesc,
                                     onClick = copyCode,
@@ -780,14 +781,10 @@ private fun CodePreviewSelector(
             textStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp)
         )
     } else {
-        DsSlidingSelector(
+        DsTopBarSelector(
             options = options,
             selected = selected,
-            onSelect = onSelect,
-            contentPadding = PaddingValues(2.dp),
-            itemSpacing = 2.dp,
-            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            textStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp)
+            onSelect = onSelect
         )
     }
 }
