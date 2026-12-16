@@ -411,6 +411,10 @@ internal fun AcpChatBackend.sendImpl(
         ) { submitNative(blocks) } else submitNative(blocks)
     }
     // ACP v1 ends the foreground turn when session/prompt returns.
+    // An exact native response is terminal evidence; merely writing a prompt is not.
+    if (background != null && executor.backgroundPrompt === background) {
+        background.terminal = acpBackgroundTerminal(result.str("stopReason"))
+    }
     // Measure the whole visible turn, including steering and permission waits.
     val responseDurationMs = (android.os.SystemClock.elapsedRealtime() - promptStartedAt)
         .takeIf { it > 0L }

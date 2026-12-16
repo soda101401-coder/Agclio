@@ -10,4 +10,15 @@
     <string name="chat_background_ended">Background retention ended. Check the conversation for the turn result.</string>
     <string name="chat_background_expired">Background time limit reached. Check the conversation for the turn result.</string>
     <string name="chat_background_unavailable">Could not confirm a live turn with the selected model. Nothing was sent again.</string>
+    <string name="chat_background_checking">Checking the original turn…</string>
+    <string name="chat_background_check_action">Check status</string>
+    <string name="chat_background_completed">The original turn completed. See its result in this conversation.</string>
+    <string name="chat_background_interrupted">The original turn was interrupted. No message was resent.</string>
+    <string name="chat_background_failed">The original turn failed. See this conversation for details.</string>
+    <string name="chat_background_native_running">Codex reports that the original turn is still running. No new message was sent.</string>
+    <string name="chat_background_native_waiting">Codex reports that the original turn is waiting for approval or input.</string>
+    <string name="chat_background_stop_unknown">Could not confirm the stop. Check the original turn before sending another message.</string>
+    <string name="chat_background_check_unavailable">The original turn could not be verified. Use the original local project and account to check again. Nothing was resent.</string>
+    <string name="chat_background_acp_check">This ACP connection cannot verify the original turn after interruption. Check its conversation history. Nothing was resent.</string>
+    <string name="chat_background_revoked">Background retention was revoked. No message was resent.</string>
 </resources>

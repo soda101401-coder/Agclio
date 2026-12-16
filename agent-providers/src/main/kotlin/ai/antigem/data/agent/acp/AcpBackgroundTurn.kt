@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.acp
 
 import ai.antigem.data.agent.LiveBackgroundTurn
+import ai.antigem.data.agent.BackgroundTurnPhase
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentType
@@ -28,7 +29,15 @@ internal class AcpBackgroundPrompt(
     val permissionMode: String?,
     val model: String,
     val message: String,
-)
+) {
+    @Volatile var terminal: BackgroundTurnPhase? = null
+}
+
+internal fun acpBackgroundTerminal(stopReason: String?): BackgroundTurnPhase? = when (stopReason) {
+    "end_turn" -> BackgroundTurnPhase.COMPLETED
+    "cancelled", "max_tokens", "max_turn_requests", "refusal" -> BackgroundTurnPhase.INTERRUPTED
+    else -> null
+}
 
 internal fun AcpChatBackend.prepareBackgroundPrompt(
     id: String, executor: AcpChatBackend.Executor, client: AcpClient, message: String,
@@ -94,5 +103,18 @@ suspend fun AcpChatBackend.captureBackgroundTurn(conversation: Conversation, mod
                 }
             },
             changes = sessions,
+            terminalEvidence = {
+                withContext(Dispatchers.Main.immediate) {
+                    val latest = stateOrNull(id)?.transcript
+                    receipt.terminal?.takeIf {
+                        executors[id] === executor && executor.client === receipt.client &&
+                            executor.connectionRevision == receipt.revision &&
+                            latest?.conversation?.sessionId == receipt.sessionId && latest.accountIdentity == receipt.accountIdentity &&
+                            latest.provider == receipt.provider && latest.conversation.workspaceUri == receipt.workspace &&
+                            AgentPersistentStorage.activeProfile(app) == receipt.profile &&
+                            !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode
+                    }
+                }
+            },
         )
     }

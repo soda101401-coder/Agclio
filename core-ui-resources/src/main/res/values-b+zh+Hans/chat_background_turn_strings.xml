@@ -10,4 +10,15 @@
     <string name="chat_background_ended">本轮后台保留已结束，请在原聊天查看结果。</string>
     <string name="chat_background_expired">已到后台保留时限，请在原聊天查看本轮状态。</string>
     <string name="chat_background_unavailable">无法确认所选模型的原回合仍在运行。没有重新发送。</string>
+    <string name="chat_background_checking">正在核对原回合…</string>
+    <string name="chat_background_check_action">核对状态</string>
+    <string name="chat_background_completed">原回合已完成，请在这条聊天里查看结果。</string>
+    <string name="chat_background_interrupted">原回合已中断，没有重新发送消息。</string>
+    <string name="chat_background_failed">原回合执行失败，请在这条聊天里查看详情。</string>
+    <string name="chat_background_native_running">Codex 确认原回合仍在运行，没有发送新消息。</string>
+    <string name="chat_background_native_waiting">Codex 确认原回合正在等待审批或回复。</string>
+    <string name="chat_background_stop_unknown">无法确认原回合已停止，请先核对状态再发消息。</string>
+    <string name="chat_background_check_unavailable">尚未核实原回合，请确认仍使用原本机项目及账号，再检查。没有重新发送。</string>
+    <string name="chat_background_acp_check">这条 ACP 连接无法在中断后核实原回合。请查看原聊天记录，没有重新发送。</string>
+    <string name="chat_background_revoked">已取消后台保留，没有重发消息。</string>
 </resources>

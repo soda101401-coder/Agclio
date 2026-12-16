@@ -3,6 +3,11 @@ package ai.antigem.data.agent
 import android.content.Context
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.LinuxMaintenanceTransaction
+import ai.antigem.data.local.RustPublicServices
+import android.system.Os
+import android.system.OsConstants
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -15,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,21 +32,76 @@ class LiveBackgroundTurn(
     val isActive: suspend () -> Boolean,
     val requestStop: suspend () -> Boolean,
     val changes: Flow<*> = emptyFlow<Any>(),
+    val readback: BackgroundReadback? = null,
+    val terminalEvidence: suspend () -> BackgroundTurnPhase? = { null },
 )
 
-enum class BackgroundTurnPhase { RETAINING, CHECK_STATUS, STOP_REQUESTED, ENDED, WINDOW_ELAPSED }
+enum class BackgroundTurnPhase {
+    RETAINING, CHECK_STATUS, STOP_REQUESTED, STOP_UNCONFIRMED, REVOKED, ENDED, WINDOW_ELAPSED,
+    NATIVE_RUNNING, NATIVE_WAITING, COMPLETED, INTERRUPTED, FAILED
+}
+
+/** Only opaque digests, never native IDs, credentials, or project paths. */
+data class BackgroundReadback(val stableScope: String, val turn: String) {
+    init {
+        require(stableScope.isBackgroundDigest() && turn.isBackgroundDigest())
+    }
+}
+
+private fun String.isBackgroundDigest() = length == 64 && all { it in '0'..'9' || it in 'a'..'f' }
+
+internal fun BackgroundTurnPhase.isReadbackEvidence() = when (this) {
+    BackgroundTurnPhase.NATIVE_RUNNING, BackgroundTurnPhase.NATIVE_WAITING,
+    BackgroundTurnPhase.COMPLETED, BackgroundTurnPhase.INTERRUPTED, BackgroundTurnPhase.FAILED -> true
+    else -> false
+}
+
+internal fun BackgroundTurnPhase.isTerminalEvidence() = when (this) {
+    BackgroundTurnPhase.COMPLETED, BackgroundTurnPhase.INTERRUPTED, BackgroundTurnPhase.FAILED -> true
+    else -> false
+}
 
 internal fun BackgroundTurnPhase.afterProcessLoss(): BackgroundTurnPhase =
-    if (this == BackgroundTurnPhase.RETAINING) BackgroundTurnPhase.CHECK_STATUS else this
+    when (this) {
+        BackgroundTurnPhase.RETAINING, BackgroundTurnPhase.NATIVE_RUNNING,
+        BackgroundTurnPhase.NATIVE_WAITING -> BackgroundTurnPhase.CHECK_STATUS
+        else -> this
+    }
 
 data class BackgroundTurnReceipt(
     val chat: String,
     val leaseId: String,
     val owner: String,
     val phase: BackgroundTurnPhase,
+    val readback: BackgroundReadback? = null,
+    val revoked: Boolean = false,
 ) {
     internal fun authorizes(expected: BackgroundTurnReceipt): Boolean =
-        this == expected && phase == BackgroundTurnPhase.RETAINING
+        this == expected && !revoked && phase == BackgroundTurnPhase.RETAINING
+    fun canReadBack(): Boolean = readback != null && phase != BackgroundTurnPhase.RETAINING && !phase.isTerminalEvidence()
+    internal fun blocksRetain(turn: LiveBackgroundTurn): Boolean =
+        (revoked || phase.isTerminalEvidence() || phase == BackgroundTurnPhase.ENDED ||
+            phase == BackgroundTurnPhase.WINDOW_ELAPSED) &&
+            (owner == turn.fingerprint || readback != null && readback == turn.readback)
+
+    internal fun encode(): String = listOf(chat, leaseId, owner, phase.name,
+        readback?.stableScope.orEmpty(), readback?.turn.orEmpty(), if (revoked) "1" else "0").joinToString(":")
+
+    companion object {
+        internal fun decode(data: String): BackgroundTurnReceipt? = runCatching {
+            val values = data.split(':')
+            require(values.size == 4 || values.size == 7)
+            require(values[0].isBackgroundDigest() && values[2].isBackgroundDigest())
+            UUID.fromString(values[1])
+            val phase = BackgroundTurnPhase.valueOf(values[3])
+            val readback = values.getOrNull(4)?.takeIf { it.isNotEmpty() }?.let {
+                BackgroundReadback(it, values[5])
+            }
+            val revoked = values.getOrNull(6) == "1" || phase in setOf(
+                BackgroundTurnPhase.STOP_REQUESTED, BackgroundTurnPhase.STOP_UNCONFIRMED, BackgroundTurnPhase.REVOKED)
+            BackgroundTurnReceipt(values[0], values[1], values[2], phase.afterProcessLoss(), readback, revoked)
+        }.getOrNull()
+    }
 }
 
 /** One bounded retention lease. The journal never contains prompt, path, model key or account material.
@@ -72,19 +133,25 @@ object BackgroundChatTurn {
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 
+    /** Stable registered project/install identity, deliberately independent of bridge generation. */
+    fun projectScope(context: Context, runtime: RuntimeEnvironment, workingDirectory: String): String? = runCatching {
+        val distro = RuntimeEnvironments.independentDistro(runtime) ?: return null
+        val install = LinuxMaintenanceTransaction.environmentIdentity(context, distro) ?: return null
+        val host = RustPublicServices.projectPath(context, workingDirectory, false)
+        val project = Os.lstat(host)
+        require(OsConstants.S_ISDIR(project.st_mode))
+        fingerprint(runtime.id, install, host, project.st_dev.toString(), project.st_ino.toString())
+    }.getOrNull()
+
     private fun prefs(context: Context) = context.getSharedPreferences("local_background_turn_receipt", Context.MODE_PRIVATE)
     private fun save(context: Context, value: BackgroundTurnReceipt): Boolean =
-        prefs(context).edit().putString("receipt", listOf(value.chat, value.leaseId, value.owner, value.phase.name)
-            .joinToString(":")).commit()
+        prefs(context).edit().putString("receipt", value.encode()).commit()
 
     private fun load(context: Context) {
         if (loaded) return
         loaded = true
-        val parts = prefs(context).getString("receipt", null)?.split(':') ?: return
-        if (parts.size != 4 || parts[0].length != 64 || parts[2].length != 64) return
-        val old = BackgroundTurnPhase.entries.firstOrNull { it.name == parts[3] } ?: return
-        val phase = old.afterProcessLoss()
-        val value = BackgroundTurnReceipt(parts[0], parts[1], parts[2], phase)
+        val raw = prefs(context).getString("receipt", null) ?: return
+        val value = BackgroundTurnReceipt.decode(raw) ?: return
         save(context, value)
         state.value = value
     }
@@ -99,10 +166,10 @@ object BackgroundChatTurn {
             val app = context.applicationContext
             mutex.withLock {
                 load(app)
-                if (current != null || turn.fingerprint.length != 64 ||
-                    !active(turn) || ensureForeground?.invoke(app) != true || !active(turn)) return@withLock false
+                if (current != null || !turn.fingerprint.isBackgroundDigest() ||
+                    state.value?.blocksRetain(turn) == true || !active(turn) || ensureForeground?.invoke(app) != true || !active(turn)) return@withLock false
                 val value = BackgroundTurnReceipt(chatKey(app, conversationId), UUID.randomUUID().toString(),
-                    turn.fingerprint, BackgroundTurnPhase.RETAINING)
+                    turn.fingerprint, BackgroundTurnPhase.RETAINING, turn.readback)
                 if (!save(app, value)) return@withLock false
                 current = turn
                 state.value = value
@@ -110,7 +177,10 @@ object BackgroundChatTurn {
                     turn.changes.collect {
                         if (!active(turn)) {
                             // End of the in-process lease is not proof of remote completion.
-                            release(app, value.leaseId, BackgroundTurnPhase.ENDED)
+                            val outcome = withTimeoutOrNull(1_500L) { turn.terminalEvidence() }
+                                ?.takeIf { it.isTerminalEvidence() }
+                            release(app, value.leaseId, outcome ?: if (value.readback != null)
+                                BackgroundTurnPhase.CHECK_STATUS else BackgroundTurnPhase.ENDED)
                         }
                     }
                 }
@@ -129,7 +199,8 @@ object BackgroundChatTurn {
     } catch (_: Exception) { false }
 
     private fun close(context: Context, value: BackgroundTurnReceipt, phase: BackgroundTurnPhase): Boolean {
-        val changed = value.copy(phase = phase)
+        val changed = value.copy(phase = phase, revoked = value.revoked ||
+            phase == BackgroundTurnPhase.STOP_REQUESTED || phase == BackgroundTurnPhase.REVOKED)
         val durable = save(context, changed)
         // Even if storage is unavailable, never allow a failed write to retain a live lease.
         current = null
@@ -152,16 +223,43 @@ object BackgroundChatTurn {
                 val value = state.value?.takeIf { it.authorizes(expected) }
                     ?: return@withLock null
                 val captured = current
-                close(app, value, BackgroundTurnPhase.STOP_REQUESTED)
-                captured
+                if (close(app, value, BackgroundTurnPhase.STOP_REQUESTED)) captured else null
             } ?: return@launch
             // Do not use a shared stop-by-current-chat action. The provider checks the original turn again.
-            try {
-                withTimeoutOrNull(8_000L) { turn.requestStop() }
+            val sent = try {
+                withTimeoutOrNull(12_000L) { turn.requestStop() } == true
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                // STOP_REQUESTED is intentionally not a claim that the native process stopped.
+            } catch (_: Exception) { false }
+            val confirmed = if (sent) withTimeoutOrNull(5_000L) {
+                var result: BackgroundTurnPhase? = turn.terminalEvidence()?.takeIf { it.isTerminalEvidence() }
+                if (result == null) turn.changes.firstOrNull {
+                    result = turn.terminalEvidence()?.takeIf { it.isTerminalEvidence() }
+                    result != null
+                }
+                result
+            } else null
+            mutex.withLock {
+                val value = state.value?.takeIf {
+                    it.leaseId == expected.leaseId && it.phase == BackgroundTurnPhase.STOP_REQUESTED
+                } ?: return@withLock
+                val changed = value.copy(phase = confirmed ?: BackgroundTurnPhase.STOP_UNCONFIRMED)
+                if (save(app, changed)) state.value = changed
+            }
+        }
+    }
+
+    /** Publish only an observation of the original receipt. An old response cannot overwrite a
+     * newer lease, undo Stop, or grant retention authority, even if the native turn is running. */
+    suspend fun recordReadback(context: Context, expected: BackgroundTurnReceipt, phase: BackgroundTurnPhase) {
+        if (!expected.canReadBack() || !phase.isReadbackEvidence()) return
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val app = context.applicationContext
+            mutex.withLock {
+                load(app)
+                if (state.value != expected || current != null) return@withLock
+                val changed = expected.copy(phase = phase)
+                if (save(app, changed)) state.value = changed
             }
         }
     }
@@ -171,7 +269,7 @@ object BackgroundChatTurn {
         scope.launch {
             mutex.withLock {
                 state.value?.takeIf { it.phase == BackgroundTurnPhase.RETAINING }?.let {
-                    close(app, it, BackgroundTurnPhase.CHECK_STATUS)
+                    close(app, it, BackgroundTurnPhase.REVOKED)
                 }
             }
         }

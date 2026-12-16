@@ -75,6 +75,12 @@ The bottom input bar is packed with productivity controls:
 - Type your prompt and press the **Send** button (arrow icon on the right).
 - When the agent is responding, the send button transforms into a **Red Square (Stop button)**. Tap it anytime to immediately abort generation.
 
+### Keep an existing turn working in the background
+
+When a local Codex or compatible ACP turn is running, tap **Keep working in the background** above the composer. This keeps the same turn, account, project and model for up to ten minutes of additional retention; it does not send a new message, change permissions, or start a second Agent. Return to the original chat for an approval or reply. **Stop this turn** targets only the original live turn. If stop cannot be confirmed, the app reports it as unconfirmed.
+
+After Android interrupts the app, reopen the original Codex chat. Where the native provider and original project/account can be verified, **Check status** reads that turn's result without starting work. A provider without an exact turn receipt, including ACP connections that only restore history, cannot verify interrupted work this way. The app never automatically resends the prompt. A foreground service does not guarantee progress after force-stop; Codex's own Goal controls remain separate.
+
 ### B. Attachments (`Add attachments`)
 Tap the paperclip icon (**Add attachments**) to open the bottom sheet titled **Add to Chat**:
 - **Photo / Image**: *"Attach an image for multimodal vision & analysis"* — opens device image picker for screenshots, photos, and UI diagrams.
