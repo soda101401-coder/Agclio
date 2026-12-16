@@ -36,10 +36,19 @@ class AcpClient private constructor(
         get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("fork") is JsonObject
 
     /** Unstable ACP v1 fork: opt in only to the actual advertised object. */
-    suspend fun forkSession(sessionId: String, cwd: String, mcpServers: JsonArray = JsonArray(emptyList())): JsonObject {
+    suspend fun forkSession(
+        sessionId: String,
+        cwd: String,
+        mcpServers: JsonArray = JsonArray(emptyList()),
+        agyForkStep: String? = null,
+    ): JsonObject {
         require(canForkSession) { "ACP agent does not advertise session/fork" }
         require(sessionId.isNotBlank() && cwd.startsWith("/"))
-        return sessionSetup("session/fork", cwd, mcpServers, sessionId)
+        val metadata = agyForkStep?.let {
+            require(supportsAgyPerTurnFork) { "This version of Antigravity does not support per-turn forks" }
+            agyForkMetadata(it)
+        }
+        return sessionSetup("session/fork", cwd, mcpServers, sessionId, metadata)
     }
 
     suspend fun closeSessionIfSupported(sessionId: String) {
@@ -161,15 +170,12 @@ class AcpClient private constructor(
         }, timeoutMillis = null, onDispatched = onDispatched)
 
     /** AGY 1.5+ documents another prompt as its native in-flight steering operation. */
-    val supportsAgyEmbeddedBlobs: Boolean
-        get() = supportsNativeAgyEmbeddedBlobs(
-            ((initialization["agentInfo"] as? JsonObject)?.get("version") as? JsonPrimitive)?.contentOrNull
-        )
+    private val agentVersion: String?
+        get() = ((initialization["agentInfo"] as? JsonObject)?.get("version") as? JsonPrimitive)?.contentOrNull
 
-    val supportsAgyPromptSteering: Boolean
-        get() = supportsNativeAgyPromptSteering(
-            ((initialization["agentInfo"] as? JsonObject)?.get("version") as? JsonPrimitive)?.contentOrNull
-        )
+    val supportsAgyEmbeddedBlobs: Boolean get() = supportsNativeAgyEmbeddedBlobs(agentVersion)
+    val supportsAgyPerTurnFork: Boolean get() = canForkSession && supportsNativeAgyPerTurnFork(agentVersion)
+    val supportsAgyPromptSteering: Boolean get() = supportsNativeAgyPromptSteering(agentVersion)
 
     val supportsSteeringExtension: Boolean
         get() = ((initialization["_meta"] as? JsonObject)?.get("steering") as? JsonObject)
@@ -270,18 +276,16 @@ class AcpClient private constructor(
 }
 
 /** Unknown and pre-1.5 versions must not be assumed to implement native prompt steering. */
-internal fun supportsNativeAgyPromptSteering(version: String?): Boolean {
-    val match = Regex("""^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)""")
-        .find(version?.trim().orEmpty()) ?: return false
-    val major = match.groupValues[1].toIntOrNull() ?: return false
-    val minor = match.groupValues[2].toIntOrNull() ?: return false
-    return major > 1 || (major == 1 && minor >= 5)
-}
+internal fun supportsNativeAgyPromptSteering(version: String?): Boolean = agyAtLeast15(version, patch = 0)
 
 /** Antigravity CLI 1.5.27 adds PDF/video; embeddedContext alone also covers text. */
-internal fun supportsNativeAgyEmbeddedBlobs(version: String?): Boolean {
+internal fun supportsNativeAgyEmbeddedBlobs(version: String?): Boolean = agyAtLeast15(version, patch = 27)
+
+internal fun supportsNativeAgyPerTurnFork(version: String?): Boolean = agyAtLeast15(version, patch = 28)
+
+private fun agyAtLeast15(version: String?, patch: Int): Boolean {
     val match = Regex("""^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)""")
         .find(version?.trim().orEmpty()) ?: return false
-    val (major, minor, patch) = (1..3).map { match.groupValues[it].toIntOrNull() ?: return false }
-    return major > 1 || (major == 1 && (minor > 5 || (minor == 5 && patch >= 27)))
+    val (major, minor, installedPatch) = (1..3).map { match.groupValues[it].toIntOrNull() ?: return false }
+    return major > 1 || (major == 1 && (minor > 5 || (minor == 5 && installedPatch >= patch)))
 }

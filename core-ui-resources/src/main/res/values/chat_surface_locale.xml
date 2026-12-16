@@ -70,4 +70,6 @@
     <string name="live_agent_pending">%1$d pending</string>
     <string name="live_agent_others">%1$s %2$s · %3$d more running</string>
     <string name="live_agent_many">%1$s · %2$d tasks</string>
+    <string name="agy_reply_fork_from_here">Fork from this reply</string>
+    <string name="agy_reply_fork_unavailable">This Antigravity reply no longer has a verified fork point.</string>
 </resources>

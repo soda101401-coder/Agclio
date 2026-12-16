@@ -122,7 +122,7 @@ internal fun AcpChatBackend.canForkImpl(id: String): Boolean {
             state.transcript.accountIdentity != null))
 }
 
-internal fun AcpChatBackend.forkImpl(id: String, onCreated: (String) -> Unit) {
+internal fun AcpChatBackend.forkImpl(id: String, agyReplyId: String? = null, onCreated: (String) -> Unit) {
     if (!canFork(id)) {
         change(id) { it.copy(error = "当前 ACP 未声明可安全使用的原生分叉、关闭及历史加载能力，或会话尚未空闲。") }
         return
@@ -131,6 +131,9 @@ internal fun AcpChatBackend.forkImpl(id: String, onCreated: (String) -> Unit) {
         val source = state(id)
         val record = source.transcript
         val nativeId = record.conversation.sessionId
+        val forkStep = agyReplyId?.let {
+            agyForkStepForReply(id, it, client) ?: error(app.getString(ai.antigem.core.resources.R.string.agy_reply_fork_unavailable))
+        }
         val revision = executor.connectionRevision
         val runtime = runtimeForSession(id) ?: error("此 ACP 会话的原运行环境不可用。")
         val cwd = resolveDirectory(selectedDirectory(record.conversation), runtime)
@@ -155,7 +158,10 @@ internal fun AcpChatBackend.forkImpl(id: String, onCreated: (String) -> Unit) {
             record.provider, record.conversation.agent, client, runtime.id, readOnly = record.conversation.readOnly,
         )
         verify()
-        val result = client.forkSession(nativeId, cwd, mcpServers)
+        if (agyReplyId != null && agyForkStepForReply(id, agyReplyId, client) != forkStep) {
+            error(app.getString(ai.antigem.core.resources.R.string.agy_reply_fork_unavailable))
+        }
+        val result = client.forkSession(nativeId, cwd, mcpServers, agyForkStep = forkStep)
         val forkId = result.str("sessionId")?.takeIf { it.isNotBlank() && it != nativeId }
             ?: error("ACP 未返回独立原生分叉标识。")
         check(mutableSessions.value.values.none { it.transcript.provider.id == record.provider.id &&

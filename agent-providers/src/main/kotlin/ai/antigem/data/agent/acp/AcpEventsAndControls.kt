@@ -819,7 +819,12 @@ internal fun AcpChatBackend.reduceMessage(message: ChatMessage, event: JsonObjec
     if (message.role != MessageRole.ASSISTANT || !message.isStreaming) return message
     val text = event.obj("content")?.str("text").orEmpty()
     val updated = when (event.str("sessionUpdate")) {
-        "agent_message_chunk" -> if (text.isEmpty()) message else message.copy(content = message.content + text)
+        "agent_message_chunk" -> if (text.isEmpty()) message else message.copy(
+            content = message.content + text,
+            nativeEventId = event.string("messageId")?.takeIf {
+                providerId == "agy" && ai.antigem.protocol.acp.isAgyForkStepId(it)
+            } ?: message.nativeEventId,
+        )
         "agent_thought_chunk" -> if (text.isEmpty()) message else message.copy(thoughtText = message.thoughtText.orEmpty() + text)
         "tool_call", "tool_call_update" -> {
             val id = event.str("toolCallId") ?: return message

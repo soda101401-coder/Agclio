@@ -702,7 +702,12 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
      * can be released and its actual history loaded by its own executor. */
     fun canFork(id: String): Boolean = canForkImpl(id)
 
-    fun fork(id: String, onCreated: (String) -> Unit) = forkImpl(id, onCreated)
+    fun fork(id: String, onCreated: (String) -> Unit) = forkImpl(id, onCreated = onCreated)
+
+    fun canForkFromAgyReply(id: String): Boolean = canForkFromAgyReplyImpl(id)
+
+    fun forkFromAgyReply(id: String, messageId: String, onCreated: (String) -> Unit) =
+        forkImpl(id, messageId, onCreated)
 
     /** A workspace is bound by session/new (or the provider's fixed directory). */
     fun canUpdateWorkspace(id: String): Boolean = canUpdateWorkspaceImpl(id)

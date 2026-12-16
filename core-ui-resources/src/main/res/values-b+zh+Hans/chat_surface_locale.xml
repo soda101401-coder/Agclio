@@ -70,4 +70,6 @@
     <string name="live_agent_pending">%1$d 个待确认</string>
     <string name="live_agent_others">%1$s %2$s · 另有 %3$d 个运行中</string>
     <string name="live_agent_many">%1$s 等 %2$d 个</string>
+    <string name="agy_reply_fork_from_here">从这条分叉</string>
+    <string name="agy_reply_fork_unavailable">这条 Antigravity 回复已没有可确认的分叉位置。</string>
 </resources>

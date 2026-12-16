@@ -722,6 +722,47 @@ class AcpConnectionTest {
 
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()
     @Test
+    fun agySpecificForkUsesNestedNativeMetadataAndDoesNotRetryFullFork() = runBlocking {
+        val process = shell("""
+            read -r init
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"version":"agy_acp_server_1.5.28"},"agentCapabilities":{"sessionCapabilities":{"fork":{}}}}}'
+            read -r fork
+            case "${'$'}fork" in
+                *'"method":"session/fork"'*'"sessionId":"source"'*'"_meta":{"jetbrains":{"air":{"fork":{"version":1,"messageId":"step-3"}}}}'*) ;;
+                *) exit 11 ;;
+            esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"Invalid fork point"}}'
+            read -r full
+            case "${'$'}full" in
+                *'"_meta"'*) exit 12 ;;
+                *'"method":"session/fork"'*'"sessionId":"source"'*) ;;
+                *) exit 13 ;;
+            esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"sessionId":"nested"}}'
+            read -r done
+        """)
+        val connection = connect(process, {}, { error("Unexpected permission request") }, {})
+        try {
+            val client = AcpClient.initialize(connection)
+            assertTrue(client.supportsAgyPerTurnFork)
+            val malformed = runCatching { client.forkSession("source", "/tmp", agyForkStep = "msg-42") }.exceptionOrNull()
+            assertTrue(malformed is IllegalArgumentException)
+            val rejected = runCatching { client.forkSession("source", "/tmp", agyForkStep = "step-3") }.exceptionOrNull()
+            assertTrue(rejected is AcpRpcException)
+            assertEquals(JsonPrimitive("nested"), client.forkSession("source", "/tmp")["sessionId"])
+        } finally {
+            connection.close()
+        }
+    }
+
+    @Test
+    fun nativeAgyForkPointRequiresVersion1_5_28() {
+        assertFalse(supportsNativeAgyPerTurnFork(null))
+        assertFalse(supportsNativeAgyPerTurnFork("1.5.27"))
+        assertTrue(supportsNativeAgyPerTurnFork("agy_acp_server_1.5.28"))
+    }
+
+    @Test
     fun nativeAgyPdfAndVideoRequireVersion1_5_27OrNewer() {
         assertFalse(supportsNativeAgyEmbeddedBlobs(null))
         assertFalse(supportsNativeAgyEmbeddedBlobs("agy_acp_server_1.5.26"))

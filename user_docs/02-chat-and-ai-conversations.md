@@ -89,6 +89,8 @@ In **Settings → Voice & Speech**, offline speech uses device services only. Do
 
 ## 💬 4. Message Bubble Actions & Controls
 
+In an idle local Antigravity ACP session (CLI 1.5.28 or newer), long-press a completed reply and choose **Fork from this reply** when available. The new conversation keeps the history through the turn that contains that reply. If Antigravity did not supply a verified fork point, the action is unavailable; it never forks the entire conversation instead.
+
 Every message bubble in the conversation stream provides interactive tools:
 
 ### User Message Actions:
