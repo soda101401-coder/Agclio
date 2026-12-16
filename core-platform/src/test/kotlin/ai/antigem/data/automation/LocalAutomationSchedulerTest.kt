@@ -62,6 +62,25 @@ class LocalAutomationSchedulerTest {
     }
 
     @Test
+    fun elapsedDisabledOneTimeTaskNeedsExplicitReschedule() {
+        val now = 1_700_000_000_000L
+        val expired = LocalAutomationTask(
+            name = "One-off", prompt = "check", scheduleType = AutomationScheduleType.ONCE,
+            onceAtMs = now, enabled = false
+        )
+        assertTrue(expired.requiresReschedule(now))
+        assertFalse(expired.copy(onceAtMs = now + 1).requiresReschedule(now))
+        assertFalse(expired.copy(enabled = true).requiresReschedule(now))
+        assertFalse(expired.copy(scheduleType = AutomationScheduleType.DAILY).requiresReschedule(now))
+        assertFalse(expired.copy(engine = AutomationEngine.INSPECTION).requiresReschedule(now))
+
+        val next = expired.rescheduleOnce(now, 10)
+        assertEquals(expired.copy(enabled = true, intervalMinutes = 10, onceAtMs = now + 600_000L), next)
+        assertEquals(now + 600_000L, computeNextRunAtMs(next, now))
+        assertTrue(runCatching { expired.rescheduleOnce(now, 0) }.isFailure)
+    }
+
+    @Test
     fun applyRunOutcome_tripsCircuitBreakerAfterThreeConsecutiveFailures() {
         val now = 1_700_000_000_000L
         var task = LocalAutomationTask(

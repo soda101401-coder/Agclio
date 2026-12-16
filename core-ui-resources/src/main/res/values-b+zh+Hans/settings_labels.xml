@@ -193,6 +193,10 @@
     <string name="local_automations_summary_interval">每 %1$d 分钟</string>
     <string name="local_automations_summary_daily">每日 %1$s</string>
     <string name="local_automations_summary_once">单次执行</string>
+    <string name="local_automations_summary_once_elapsed">单次执行 · 原时间已过</string>
+    <string name="local_automations_reschedule">重新安排</string>
+    <string name="local_automations_reschedule_detail">原定时间已过。请选择保存后等待多少分钟，再执行一次。</string>
+    <string name="local_automations_reschedule_confirm">保存计划</string>
     <string name="local_automations_status_running">执行中</string>
     <string name="local_automations_status_success">成功</string>
     <string name="local_automations_status_failed">失败</string>

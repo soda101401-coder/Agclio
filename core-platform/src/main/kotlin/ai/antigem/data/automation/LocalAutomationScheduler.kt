@@ -268,7 +268,7 @@ object LocalAutomationScheduler {
         }
     }
 
-    fun upsertTask(context: Context, task: LocalAutomationTask) {
+    fun upsertTask(context: Context, task: LocalAutomationTask, keepBinding: Boolean = false) {
         val app = context.applicationContext
         update(app) { state ->
             val old = state.tasks.singleOrNull { it.id == task.id }
@@ -283,6 +283,8 @@ object LocalAutomationScheduler {
                 manualPending = false, consecutiveFailures = 0, pausedByCircuitBreaker = false
             )
             val binding = checkNotNull(binding(app, runtime, base, AgentPersistentStorage.activeProfile(app)))
+            // A timing-only edit must not silently adopt a different account or environment.
+            require(!keepBinding || old?.binding == binding)
             val next = computeNextRunAtMs(base, System.currentTimeMillis())
             require(!base.enabled || next > 0L)
             val saved = base.copy(binding = binding, nextRunAtMs = next)

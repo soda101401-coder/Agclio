@@ -17,6 +17,8 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 | **Data & Security** | Backups, project checkpoints, preserved legacy chats, storage cleanup and data protection. |
 | **About** | Version, updates and repository. |
 
+For a one-time task whose scheduled time has passed, select **Reschedule**, enter a new delay, then save. The task stays off until you confirm.
+
 ## Local project review
 
 In **Settings → Local Automations → Local project review**, select a registered local Linux project and choose **On-device checks**. Run once, or explicitly enable a check every 1, 6 or 24 hours. Android may delay a wake-up; delayed runs are not replayed in a burst. Stop a running check, pause a schedule or delete it in the task list. If the project is replaced, the environment changes or the process is interrupted, review the paused task before enabling it again.

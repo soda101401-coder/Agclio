@@ -76,6 +76,15 @@ data class LocalAutomationTask(
     val pausedByCircuitBreaker: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis()
 ) {
+    fun requiresReschedule(nowMs: Long): Boolean =
+        engine != AutomationEngine.INSPECTION && !enabled &&
+            scheduleType == AutomationScheduleType.ONCE && onceAtMs <= nowMs
+
+    fun rescheduleOnce(nowMs: Long, delayMinutes: Int): LocalAutomationTask {
+        require(requiresReschedule(nowMs) && delayMinutes >= MIN_INTERVAL_MINUTES)
+        return copy(enabled = true, intervalMinutes = delayMinutes, onceAtMs = nowMs + delayMinutes * 60_000L)
+    }
+
     companion object {
         const val MIN_INTERVAL_MINUTES = 5
         const val DEFAULT_TIMEOUT_SECONDS = 480L

@@ -48,10 +48,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,9 +85,16 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
 
     var permStatus by remember { mutableStateOf(LocalAutomationPermissions.check(context)) }
     var editingTask by remember { mutableStateOf<LocalAutomationTask?>(null) }
+    var rescheduling by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<LocalAutomationTask?>(null) }
     var expandedRunId by remember { mutableStateOf<String?>(null) }
+
+    fun openEditor(task: LocalAutomationTask? = null, reschedule: Boolean = false) {
+        editingTask = task
+        rescheduling = reschedule
+        showEditor = true
+    }
 
     LaunchedEffect(Unit) {
         LocalAutomationScheduler.initialize(context)
@@ -176,10 +185,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
         if (tasks.isNotEmpty()) DsButton(
             text = stringResource(R.string.local_automations_new_task),
             leadingIcon = DsRoundedIcons.Add,
-            onClick = {
-                editingTask = null
-                showEditor = true
-            },
+            onClick = { openEditor() },
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -197,10 +203,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
                 title = stringResource(R.string.local_automations_empty_title),
                 subtitle = stringResource(R.string.local_automations_empty_subtitle),
                 actionLabel = stringResource(R.string.local_automations_new_task),
-                onAction = {
-                    editingTask = null
-                    showEditor = true
-                }
+                onAction = { openEditor() }
             )
         } else {
             tasks.forEach { task ->
@@ -208,15 +211,16 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
                     task = task,
                     isRunning = runningTaskId == task.id,
                     cardBg = cardBg,
-                    onToggle = { enabled -> LocalAutomationScheduler.toggleTask(context, task.id, enabled) },
+                    onToggle = { enabled ->
+                        if (enabled && task.requiresReschedule(System.currentTimeMillis())) openEditor(task, reschedule = true)
+                        else LocalAutomationScheduler.toggleTask(context, task.id, enabled)
+                    },
                     onRunNow = {
                         if (runningTaskId == task.id || task.manualPending) LocalAutomationScheduler.stop(context, task.id)
                         else LocalAutomationScheduler.runNow(context, task.id)
                     },
-                    onEdit = {
-                        editingTask = task
-                        showEditor = true
-                    },
+                    onEdit = { openEditor(task) },
+                    onReschedule = { openEditor(task, reschedule = true) },
                     onDelete = { confirmDelete = task }
                 )
             }
@@ -255,9 +259,10 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
     if (showEditor) {
         LocalAutomationEditorDialog(
             initial = editingTask,
+            reschedule = rescheduling,
             onDismiss = { showEditor = false },
             onSave = { task ->
-                LocalAutomationScheduler.upsertTask(context, task)
+                LocalAutomationScheduler.upsertTask(context, task, keepBinding = rescheduling)
                 showEditor = false
             }
         )
@@ -288,8 +293,21 @@ private fun LocalAutomationTaskCard(
     onToggle: (Boolean) -> Unit,
     onRunNow: () -> Unit,
     onEdit: () -> Unit,
+    onReschedule: () -> Unit,
     onDelete: () -> Unit
 ) {
+    // Disabled one-time schedules do not get a scheduler event when their original time expires.
+    var scheduleClock by remember(task.onceAtMs, task.enabled) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(task) {
+        if (!task.enabled && task.engine != AutomationEngine.INSPECTION &&
+            task.scheduleType == AutomationScheduleType.ONCE
+        ) {
+            val remaining = task.onceAtMs - System.currentTimeMillis()
+            if (remaining > 0L) delay(remaining)
+            scheduleClock = System.currentTimeMillis()
+        }
+    }
+    val needsReschedule = task.requiresReschedule(scheduleClock)
     SettingsContentCard(containerColor = cardBg) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -309,14 +327,22 @@ private fun LocalAutomationTaskCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = formatScheduleSummary(task),
+                    text = if (needsReschedule) stringResource(R.string.local_automations_summary_once_elapsed)
+                    else formatScheduleSummary(task),
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (task.engine != AutomationEngine.INSPECTION || task.scheduleType != AutomationScheduleType.ONCE) {
+            if (needsReschedule) {
+                DsButton(
+                    text = stringResource(R.string.local_automations_reschedule),
+                    kind = DsButtonKind.TEXT,
+                    enabled = !isRunning && !task.manualPending,
+                    onClick = onReschedule
+                )
+            } else if (task.engine != AutomationEngine.INSPECTION || task.scheduleType != AutomationScheduleType.ONCE) {
                 DsSwitch(checked = task.enabled, onCheckedChange = onToggle, enabled = !isRunning)
             }
         }
@@ -448,14 +474,16 @@ private fun inspectionSummary(run: LocalAutomationRun): String {
 @Composable
 private fun LocalAutomationEditorDialog(
     initial: LocalAutomationTask?,
+    reschedule: Boolean,
     onDismiss: () -> Unit,
     onSave: (LocalAutomationTask) -> Unit
 ) {
+    val rescheduleTask = initial.takeIf { reschedule }
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var prompt by remember { mutableStateOf(initial?.prompt ?: "") }
     var engine by remember { mutableStateOf(initial?.engine ?: AutomationEngine.CODEX) }
     var scheduleType by remember { mutableStateOf(initial?.scheduleType ?: AutomationScheduleType.INTERVAL) }
-    var intervalText by remember { mutableStateOf((initial?.intervalMinutes ?: 60).toString()) }
+    var intervalText by remember { mutableStateOf(if (rescheduleTask != null) "" else (initial?.intervalMinutes ?: 60).toString()) }
     var dailyHourText by remember { mutableStateOf((initial?.dailyHour ?: 9).toString().padStart(2, '0')) }
     var dailyMinuteText by remember { mutableStateOf((initial?.dailyMinute ?: 0).toString().padStart(2, '0')) }
     var workingDir by remember { mutableStateOf(initial?.workingDir ?: "") }
@@ -463,20 +491,35 @@ private fun LocalAutomationEditorDialog(
     var requireCharging by remember { mutableStateOf(initial?.requireCharging ?: false) }
     var notifyOnlyOnIssue by remember { mutableStateOf(initial?.notifyOnlyOnIssue ?: false) }
 
-    val canSave = prompt.isNotBlank() && when (scheduleType) {
+    val validMinutes = (intervalText.toIntOrNull() ?: 0) >= LocalAutomationTask.MIN_INTERVAL_MINUTES
+    val canSave = if (rescheduleTask != null) validMinutes else prompt.isNotBlank() && when (scheduleType) {
         AutomationScheduleType.DAILY -> (dailyHourText.toIntOrNull() ?: -1) in 0..23 && (dailyMinuteText.toIntOrNull() ?: -1) in 0..59
-        else -> (intervalText.toIntOrNull() ?: 0) >= LocalAutomationTask.MIN_INTERVAL_MINUTES
+        else -> validMinutes
     }
 
     DsConfirmDialog(
         title = stringResource(
-            if (initial == null) R.string.local_automations_new_task
-            else R.string.local_automations_edit_task
+            when {
+                rescheduleTask != null -> R.string.local_automations_reschedule
+                initial == null -> R.string.local_automations_new_task
+                else -> R.string.local_automations_edit_task
+            }
         ),
-        confirmLabel = stringResource(R.string.local_automations_save),
+        message = if (rescheduleTask != null) stringResource(R.string.local_automations_reschedule_detail) else null,
+        confirmLabel = stringResource(
+            if (rescheduleTask != null) R.string.local_automations_reschedule_confirm else R.string.local_automations_save
+        ),
         dismissLabel = stringResource(R.string.local_automations_cancel),
         confirmEnabled = canSave,
         onConfirm = {
+            if (rescheduleTask != null) {
+                val now = System.currentTimeMillis()
+                val minutes = intervalText.toIntOrNull()
+                if (minutes != null && minutes >= LocalAutomationTask.MIN_INTERVAL_MINUTES &&
+                    rescheduleTask.requiresReschedule(now)
+                ) onSave(rescheduleTask.rescheduleOnce(now, minutes))
+                return@DsConfirmDialog
+            }
             val intervalMins = intervalText.toIntOrNull()?.coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES) ?: 60
             val hour = dailyHourText.toIntOrNull()?.coerceIn(0, 23) ?: 9
             val minute = dailyMinuteText.toIntOrNull()?.coerceIn(0, 59) ?: 0
@@ -507,6 +550,10 @@ private fun LocalAutomationEditorDialog(
         },
         onDismiss = onDismiss
     ) {
+        if (rescheduleTask != null) {
+            AutomationMinutesField(intervalText, { intervalText = it }, once = true)
+            return@DsConfirmDialog
+        }
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
@@ -582,16 +629,7 @@ private fun LocalAutomationEditorDialog(
                     )
                 }
             } else {
-                DsTextField(
-                    value = intervalText,
-                    onValueChange = { intervalText = it.filter(Char::isDigit).take(4) },
-                    label = stringResource(
-                        if (scheduleType == AutomationScheduleType.ONCE) R.string.local_automations_field_delay_mins
-                        else R.string.local_automations_field_interval_mins
-                    ),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
+                AutomationMinutesField(intervalText, { intervalText = it }, once = scheduleType == AutomationScheduleType.ONCE)
             }
 
             DsTextField(
@@ -617,6 +655,19 @@ private fun LocalAutomationEditorDialog(
             )
         }
     }
+}
+
+@Composable
+private fun AutomationMinutesField(value: String, onValueChange: (String) -> Unit, once: Boolean) {
+    DsTextField(
+        value = value,
+        onValueChange = { onValueChange(it.filter(Char::isDigit).take(4)) },
+        label = stringResource(
+            if (once) R.string.local_automations_field_delay_mins else R.string.local_automations_field_interval_mins
+        ),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+    )
 }
 
 @Composable

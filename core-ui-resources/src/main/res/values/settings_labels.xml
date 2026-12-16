@@ -193,6 +193,10 @@
     <string name="local_automations_summary_interval">Every %1$d min</string>
     <string name="local_automations_summary_daily">Daily at %1$s</string>
     <string name="local_automations_summary_once">One-time run</string>
+    <string name="local_automations_summary_once_elapsed">One-time run · Time passed</string>
+    <string name="local_automations_reschedule">Reschedule</string>
+    <string name="local_automations_reschedule_detail">The original time has passed. Choose how many minutes after saving to run this task once.</string>
+    <string name="local_automations_reschedule_confirm">Save schedule</string>
     <string name="local_automations_status_running">Running</string>
     <string name="local_automations_status_success">Success</string>
     <string name="local_automations_status_failed">Failed</string>
