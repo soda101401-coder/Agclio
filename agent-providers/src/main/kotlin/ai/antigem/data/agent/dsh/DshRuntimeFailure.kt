@@ -34,8 +34,9 @@ internal fun RuntimeFailureJournal.recordDshFailure(
     sequence: Int? = null,
     code: String? = null,
     stage: RuntimeFailureStage = RuntimeFailureStage.RUN,
+    submissionCheckpoint: Long? = null,
 ) {
     val save = dshSessionSaveFailed(message)
     val reason = if (save) "EXDEV" else runtimeFailureCode(message, code)
-    report(session, if (save) RuntimeFailureStage.SAVE else stage, source, reason, sequence)
+    report(session, if (save) RuntimeFailureStage.SAVE else stage, source, reason, sequence, submissionCheckpoint)
 }

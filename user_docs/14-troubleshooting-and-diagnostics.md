@@ -65,6 +65,8 @@ The app stopped a launch that explicitly requested a shared profile, rather than
 
 ### ❌ Symptom: DSH reports `EXDEV` while creating a session under Burrow.
 
+If the app reports a session save failure, copy important content first. Open **Error details** from the notice or above the composer in that chat to copy a diagnostic without private file paths. An uncertain delivery or a failed save does not automatically resend the message.
+
 On independent glibc Linux, open the DSH row under **Agent CLI**, then expand **DSH session write test**. **Prepare test version** downloads the pinned official distribution, checks temporary files on the device’s shared storage, and keeps the official version selected. If the environment or executor changes during preparation, repeat the check in the active environment before selecting the test version.
 
 To try a successfully prepared package, stop local DSH, use a separate test profile, and explicitly choose **Use test version**. This affects only the current Linux environment and never starts DSH automatically. **Restore previous version** returns to the previously installed managed package without downloading it again. Selection checks the installed version and the managed executable path. It does not start the service or verify a conversation. If selection cannot be confirmed, refresh **Agent CLI** and check the active version before retrying. The trial covers new local session publication only; it does not repair old logs or affect remote DSH.

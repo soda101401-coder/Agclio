@@ -90,4 +90,62 @@ class DshRuntimeFailureTest {
         journal.recordDshFailure("a", raw, "session/prompt", stage = RuntimeFailureStage.UNKNOWN)
         assertEquals(RuntimeFailureStage.SAVE, journal.entries.value.getValue("a").stage)
     }
+    @Test fun twoAttachmentFailuresBeforeTurnStartEachGetANewNotice() {
+        fun failAttachment() = journal.recordDshFailure(
+            "a", "ENOENT /project/file", "prepare", stage = RuntimeFailureStage.SEND,
+            submissionCheckpoint = journal.submissionCheckpoint(),
+        )
+        failAttachment()
+        val first = journal.entries.value.getValue("a")
+        assertTrue(journal.claim("a", first))
+        failAttachment()
+        val second = journal.entries.value.getValue("a")
+        assertNotEquals(first.id, second.id)
+        assertTrue(journal.claim("a", second))
+        assertEquals(RuntimeFailureStage.SEND, second.stage)
+    }
+
+    @Test fun lateTransportFailuresOnSeparateSendsAreNotMerged() {
+        fun failTransport() = journal.recordDshFailure(
+            "a", "ECONNRESET", "session/prompt", stage = RuntimeFailureStage.UNKNOWN,
+            submissionCheckpoint = journal.submissionCheckpoint(),
+        )
+        failTransport()
+        val first = journal.entries.value.getValue("a")
+        journal.dismiss("a", first)
+        failTransport()
+        val second = journal.entries.value.getValue("a")
+        assertNotEquals(first.id, second.id)
+        assertEquals(RuntimeFailureStage.UNKNOWN, second.stage)
+    }
+
+    @Test fun sessionSaveEventsCollapseInEitherOrderButNotAcrossExplicitSendAttempts() {
+        fun failSubmission(checkpoint: Long = journal.submissionCheckpoint()) = journal.recordDshFailure(
+            "a", raw, "session/prompt", stage = RuntimeFailureStage.UNKNOWN, submissionCheckpoint = checkpoint,
+        )
+        fun failHostEvent() = journal.recordDshFailure("a", raw, "api-session/error")
+        val firstSubmission = journal.submissionCheckpoint()
+        failHostEvent()
+        val first = journal.entries.value.getValue("a")
+        failSubmission(firstSubmission)
+        assertEquals(first, journal.entries.value["a"])
+
+        failSubmission()
+        val second = journal.entries.value.getValue("a")
+        assertNotEquals(first.id, second.id)
+        assertEquals(RuntimeFailureStage.SAVE, second.stage)
+        failHostEvent()
+        apply("""{"type":"event","event":$end}""")
+        assertEquals(second, journal.entries.value["a"])
+    }
+
+    @Test fun oldAsyncFailureDoesNotSuppressALaterExplicitSaveFailure() {
+        journal.recordDshFailure("a", raw, "api-session/error")
+        val first = journal.entries.value.getValue("a")
+        val checkpoint = journal.submissionCheckpoint()
+        journal.recordDshFailure("a", raw, "session/prompt", submissionCheckpoint = checkpoint)
+        val second = journal.entries.value.getValue("a")
+        assertEquals(RuntimeFailureStage.SAVE, second.stage)
+        assertNotEquals(first.id, second.id)
+    }
 }

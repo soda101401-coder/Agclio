@@ -36,6 +36,7 @@ internal class DshChatSubmission(
             firstToken.equals("/compact", ignoreCase = true) ||
                 service.slashCommands.value.any { it.type == "command" && it.command.equals(firstToken, ignoreCase = true) }
             )
+        val submissionCheckpoint = service.runtimeFailures.submissionCheckpoint()
         val isLikelyHostSlash = atts.isEmpty() && isKnownHostSlash()
         val optimisticId = if (!isLikelyHostSlash && !service.isStreaming.value) {
             service.stageOptimisticUserMessage(
@@ -46,7 +47,6 @@ internal class DshChatSubmission(
         } else null
         scope.launch {
             var owner = targetConversationId
-            if (!service.isStreaming.value) service.runtimeFailures.beginTurn(owner)
             fun failSend(message: String, phase: RuntimeFailureStage = RuntimeFailureStage.SEND, source: String = "prepare") {
                 optimisticId?.let { service.clearOptimisticUserMessage(it) }
                 if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty() &&
@@ -56,7 +56,9 @@ internal class DshChatSubmission(
                 if (owner == service.currentConversation.value?.id.orEmpty()) service.reportError(message)
                 val stage = if (dshSessionSaveFailed(message)) RuntimeFailureStage.SAVE else phase
                 if (diagnosed || stage != RuntimeFailureStage.SEND) {
-                    service.runtimeFailures.recordDshFailure(owner, message, source, stage = stage)
+                    service.runtimeFailures.recordDshFailure(
+                        owner, message, source, stage = stage, submissionCheckpoint = submissionCheckpoint,
+                    )
                 }
                 if (diagnosed || stage == RuntimeFailureStage.SEND) recover(owner)
             }

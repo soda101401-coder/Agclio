@@ -36,7 +36,11 @@ class RuntimeFailureJournal {
     private val latest = MutableStateFlow<Map<String, RuntimeFailure>>(emptyMap())
     val entries = latest.asStateFlow()
     private val claimed = mutableSetOf<Long>()
-    private val seen = linkedMapOf<String, MutableSet<RuntimeFailureStage>>()
+    private data class SeenFailure(val id: Long, val reportedBySubmission: Boolean)
+    private val seen = linkedMapOf<String, MutableMap<RuntimeFailureStage, SeenFailure>>()
+
+    /** Capture before staging an optimistic bubble; forwarding observers do not start a turn. */
+    @Synchronized fun submissionCheckpoint(): Long = serial
 
     @Synchronized fun beginTurn(session: String) {
         seen.remove(session)
@@ -54,11 +58,23 @@ class RuntimeFailureJournal {
     }
 
     @Synchronized fun report(
-        session: String, stage: RuntimeFailureStage, source: String, code: String, sequence: Int? = null
+        session: String, stage: RuntimeFailureStage, source: String, code: String, sequence: Int? = null,
+        submissionCheckpoint: Long? = null,
     ) {
         if (session !in seen && seen.size >= 32) seen.remove(seen.keys.first())
-        if (!seen.getOrPut(session) { mutableSetOf() }.add(stage)) return
+        val stages = seen.getOrPut(session) { mutableMapOf() }
+        val previous = stages[stage]
+        if (previous != null) {
+            if (submissionCheckpoint == null) return
+            // A native event reported this same stage while the submit was in flight.
+            // Allow only one explicit attempt to consume that event, not later retries.
+            if (!previous.reportedBySubmission && previous.id > submissionCheckpoint) {
+                stages[stage] = previous.copy(reportedBySubmission = true)
+                return
+            }
+        }
         val failure = RuntimeFailure(++serial, stage, source, code, System.currentTimeMillis(), sequence)
+        stages[stage] = SeenFailure(failure.id, reportedBySubmission = submissionCheckpoint != null)
         val copy = LinkedHashMap(latest.value)
         copy.remove(session)?.let { claimed.remove(it.id) }
         if (copy.size >= 32) copy.remove(copy.keys.first())?.let { claimed.remove(it.id) }
