@@ -257,7 +257,7 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
                     expandedKeys = emptySet(),
                     foldMinimum = currentInput.minimum
                 ).let { displayed ->
-                    if (currentInput.planInComposer) withoutCurrentTurnPlans(displayed) else displayed
+                    withExactUserRenderIdentity(if (currentInput.planInComposer) withoutCurrentTurnPlans(displayed) else displayed)
                 }
             }
             value = currentConvKey to itemsForKey
@@ -306,11 +306,13 @@ internal fun retainDraftSendAcrossPromotion(
         return emptyList()
     }
     val user = items.filterIsInstance<ChatFeedItem.User>().singleOrNull() ?: return emptyList()
-    val promoted = latestMessages.firstOrNull {
-        it.role == MessageRole.USER && it.conversationId == selected && it.id == user.message.id
+    val promoted = latestMessages.singleOrNull {
+        it.role == MessageRole.USER && it.conversationId == selected &&
+            (it.id == user.message.id ||
+                (user.stableClientKey != null && it.renderClientId == user.stableClientKey))
     } ?: return emptyList()
     // Rebuild from the new conversation's source message so actions point at the new ID.
-    return items.map { if (it is ChatFeedItem.User) ChatFeedItem.User(promoted) else it }
+    return withExactUserRenderIdentity(items.map { if (it is ChatFeedItem.User) ChatFeedItem.User(promoted) else it })
 }
 
 private val CHAT_LEADING_SLASH_CMD_REGEX = Regex("""^/([A-Za-z][A-Za-z0-9_-]*)(?:\s|$)""")

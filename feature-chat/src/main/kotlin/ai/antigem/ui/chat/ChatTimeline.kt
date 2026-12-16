@@ -297,7 +297,8 @@ internal fun ChatTimeline(
                         SideEffect {
                             if (tailAnchor.shouldRequest(
                                     feedItems, bottomIndex, topOverlayPadding, bottomOverlayPadding,
-                                    chatFontScale, state.shouldAutoScroll && !state.isUserDragging
+                                    chatFontScale, state.shouldAutoScroll && !state.isUserDragging,
+                                    isAtBottom = state.isAtBottom
                                 )) {
                                 listState.requestScrollToItem(bottomIndex)
                             }

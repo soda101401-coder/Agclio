@@ -1,6 +1,7 @@
 package ai.antigem.ui.chat
 
 import androidx.compose.ui.unit.Dp
+import kotlin.math.abs
 
 /** Deduplicates layout-time tail requests without observing scroll position or triggering recomposition. */
 internal class ChatTailAnchorRequests {
@@ -20,17 +21,42 @@ internal class ChatTailAnchorRequests {
         top: Dp,
         bottom: Dp,
         fontScale: Float,
-        following: Boolean
+        following: Boolean,
+        isAtBottom: Boolean = false
     ): Boolean {
         if (!following || feed.isEmpty()) {
             lastFeed = null
             lastViewport = null
             return false
         }
-        val viewport = Viewport(index, top, bottom, fontScale)
-        if (lastFeed === feed && lastViewport == viewport) return false
+        val prevFeed = lastFeed
+        val prevViewport = lastViewport
+        val feedUnchanged = prevFeed === feed
+        if (feedUnchanged && prevViewport != null) {
+            val paddingStable = abs(top.value - prevViewport.top.value) < PADDING_DEADBAND_DP &&
+                abs(bottom.value - prevViewport.bottom.value) < PADDING_DEADBAND_DP
+            val fontStable = abs(fontScale - prevViewport.fontScale) < FONT_SCALE_EPSILON
+            if (paddingStable && fontStable) {
+                if (index == prevViewport.index) {
+                    lastFeed = feed
+                    return false
+                }
+                // Avoid hard scroll jitter when bottomIndex transiently shrinks (e.g. tail row hides)
+                // while the viewport is already clamped at the bottom.
+                if (isAtBottom && index < prevViewport.index) {
+                    lastFeed = feed
+                    lastViewport = prevViewport.copy(index = index)
+                    return false
+                }
+            }
+        }
         lastFeed = feed
-        lastViewport = viewport
+        lastViewport = Viewport(index, top, bottom, fontScale)
         return true
+    }
+
+    private companion object {
+        const val PADDING_DEADBAND_DP = 1.5f
+        const val FONT_SCALE_EPSILON = 0.001f
     }
 }

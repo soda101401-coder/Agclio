@@ -142,6 +142,8 @@ data class ChatMessage(
     @kotlinx.serialization.Transient val supplementDelivery: SupplementDelivery? = null,
     /** Only explicit live delivery evidence; absence is not a receipt. Never serialized as history. */
     @kotlinx.serialization.Transient val deliveryFeedback: MessageDeliveryFeedback? = null,
+    /** An explicit provider-echoed client ID for rendering continuity, not a durable receipt. */
+    @kotlinx.serialization.Transient val renderClientId: String? = null,
 ) {
     val replyDurationMs: Long?
         get() = responseDurationMs?.takeIf { it > 0L }

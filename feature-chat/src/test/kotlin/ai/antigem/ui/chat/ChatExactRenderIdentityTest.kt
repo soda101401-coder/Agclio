@@ -1,0 +1,40 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.MessageRole
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+
+class ChatExactRenderIdentityTest {
+    private fun row(id: String, conversation: String = "session", clientId: String? = null) =
+        ChatFeedItem.User(ChatMessage(id = id, conversationId = conversation, role = MessageRole.USER,
+            content = "same text", renderClientId = clientId))
+
+    @Test fun exactIdRetainsAUserBubbleWithoutChangingItsActionId() {
+        val optimistic = withExactUserRenderIdentity(listOf(row("local", clientId = "confirmed-id"))).single()
+        val native = withExactUserRenderIdentity(listOf(row("remote", clientId = "confirmed-id"))).single()
+        assertEquals(optimistic.key, native.key)
+        assertEquals("remote", (native as ChatFeedItem.User).message.id)
+    }
+
+    @Test fun duplicateOrMissingProviderIdentityNeverCollapsesRows() {
+        val simultaneous = withExactUserRenderIdentity(listOf(
+            row("local", clientId = "duplicate"), row("wire", clientId = "duplicate"),
+            row("other"), row("unbound")
+        ))
+        assertEquals(listOf("user_local", "user_wire", "user_other", "user_unbound"), simultaneous.map { it.key })
+        assertNotEquals(withExactUserRenderIdentity(listOf(row("local"))).single().key,
+            withExactUserRenderIdentity(listOf(row("wire"))).single().key)
+    }
+
+    @Test fun promotionRequiresExactIdInTheSelectedConversation() {
+        val draft = withExactUserRenderIdentity(listOf(row("local", "new", "c1")))
+        val remote = row("wire", "session", "c1")
+        val promoted = retainDraftSendAcrossPromotion("new", "session", draft, listOf(remote.message))
+        assertEquals(draft.single().key, promoted.single().key)
+        assertEquals("wire", (promoted.single() as ChatFeedItem.User).message.id)
+        assertEquals(emptyList<ChatFeedItem>(), retainDraftSendAcrossPromotion("new", "session",
+            draft, listOf(row("other", "foreign", "c1").message, row("wrong", "session").message)))
+    }
+}

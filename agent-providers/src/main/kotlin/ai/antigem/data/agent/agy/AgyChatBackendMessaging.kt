@@ -135,7 +135,7 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(
         updatedList = _messages.value
     } else {
         startOptimisticSend(conv.id, clientTag)
-        trajectoryEngine.submitUserPrompt(finalPrompt, currentAtts, conv.id)
+        trajectoryEngine.submitUserPrompt(finalPrompt, currentAtts, conv.id, clientMessageId)
         updatedList = trajectoryEngine.toChatMessages(conv.id)
         _messages.value = updatedList
     }

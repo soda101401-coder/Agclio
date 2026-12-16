@@ -23,7 +23,9 @@ sealed interface ChatTurn {
         val rawText: String? = null,
         /** The app's id of the message when this app sent it (its `client_msg:` tag): its project checkpoint key. */
         val clientMessageId: String? = null,
-        val isSupplement: Boolean = false
+        val isSupplement: Boolean = false,
+        /** Only for the optimistic rendering row; never promotes the durable checkpoint identity. */
+        val renderClientId: String? = null
     ) : ChatTurn {
         override val key: String get() = "user_turn_$stepIndex"
     }

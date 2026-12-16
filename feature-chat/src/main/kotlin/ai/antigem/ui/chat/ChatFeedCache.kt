@@ -19,7 +19,10 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
     @Immutable
     data class Summary(val message: ChatMessage) : ChatFeedItem("summary_${message.id}", "SUMMARY")
     @Immutable
-    data class User(val message: ChatMessage) : ChatFeedItem("user_${message.id}", if (message.isSupplement) "SUPPLEMENT" else "USER")
+    data class User(val message: ChatMessage, val stableClientKey: String? = null) : ChatFeedItem(
+        stableClientKey?.let { "user-client_$it" } ?: "user_${message.id}",
+        if (message.isSupplement) "SUPPLEMENT" else "USER",
+    )
     @Immutable
     data class AssistantThinking(
         val messageId: String,

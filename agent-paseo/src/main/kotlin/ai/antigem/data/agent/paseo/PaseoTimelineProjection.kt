@@ -66,10 +66,12 @@ internal fun projectPaseoRow(
     val liveState = if (live) ExecutionState.RUNNING else ExecutionState.SUCCESS
     when (item.optString("type")) {
         "user_message" -> {
-            val id = item.optString("clientMessageId").ifBlank { msgId }
+            val echoedClientId = item.optString("clientMessageId").takeIf(String::isNotBlank)
+            val id = echoedClientId ?: msgId
             if (messages.any { it.id == id }) return
             messages += ChatMessage(id = id, conversationId = conversationId, role = MessageRole.USER,
-                content = item.optString("text"), attachments = attachments, createdAt = time)
+                content = item.optString("text"), attachments = attachments, createdAt = time,
+                renderClientId = echoedClientId)
         }
         "assistant_message" -> {
             val text = item.optString("text")

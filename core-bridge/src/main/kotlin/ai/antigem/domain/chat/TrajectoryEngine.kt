@@ -140,8 +140,8 @@ class TrajectoryEngine(internal val attachmentContext: android.content.Context? 
      * Optimistically registers user prompt so UI feed never flickers or drops the user message
      * during the few milliseconds between sending and wire frame receipt.
      */
-    fun submitUserPrompt(text: String, attachments: List<ChatAttachment> = emptyList(), convId: String = "") =
-        submitUserPromptImpl(text, attachments, convId)
+    fun submitUserPrompt(text: String, attachments: List<ChatAttachment> = emptyList(), convId: String = "", renderClientId: String? = null) =
+        submitUserPromptImpl(text, attachments, convId, renderClientId)
 
     fun cancelRunning() = cancelRunningImpl()
 

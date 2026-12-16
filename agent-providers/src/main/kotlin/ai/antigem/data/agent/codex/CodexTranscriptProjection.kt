@@ -83,7 +83,7 @@ internal fun CodexTranscript.toChatMessagesImpl(conversationId: String, awaiting
         out.add(ChatMessage(id = "local_" + lp.clientId, conversationId = conversationId, role = MessageRole.USER,
             content = text + transcriptAttachmentSuffix(lp.attachmentNames), attachments = lp.images + files, createdAt = lp.created,
             checkpointKey = lp.clientId, isSupplement = lp.supplementDelivery != null,
-            supplementDelivery = lp.supplementDelivery))
+            supplementDelivery = lp.supplementDelivery, renderClientId = lp.clientId))
     }
     for ((at, e) in errorCards) {
         out.add(ChatMessage(id = "err_$at", conversationId = conversationId, role = MessageRole.ASSISTANT,
@@ -130,7 +130,8 @@ internal fun CodexTranscript.userMessage(conversationId: String, item: Item, t: 
     val (clean, files) = ai.antigem.data.files.AttachedFiles.extract(display, item.id)
     return ChatMessage(id = item.id, conversationId = conversationId, role = MessageRole.USER,
         content = clean + transcriptAttachmentSuffix(names), attachments = attachments + files, createdAt = item.startedAt ?: t.startedAt ?: 0L,
-        checkpointKey = t.id, nativeTurnId = t.id, nativeEventId = item.id)
+        checkpointKey = t.id, nativeTurnId = t.id, nativeEventId = item.id,
+        renderClientId = item.json.str("clientId")?.takeIf(String::isNotBlank))
 }
 
 /** Some replies repeat the terminal answer verbatim at the end of the preceding item.

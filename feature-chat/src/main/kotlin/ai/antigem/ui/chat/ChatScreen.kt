@@ -189,7 +189,8 @@ fun ChatScreen(
                     ChatMessage(
                         id = pending.id, conversationId = pending.conversationId,
                         role = MessageRole.USER, content = pending.text,
-                        createdAt = pending.createdAt, attachments = pending.attachments
+                        createdAt = pending.createdAt, attachments = pending.attachments,
+                        renderClientId = pending.id
                     )
                 }
         }

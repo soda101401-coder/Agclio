@@ -124,7 +124,7 @@ internal fun parseLeadingSlashCommand(text: String?): String? {
  * Optimistically registers user prompt so UI feed never flickers or drops the user message
  * during the few milliseconds between sending and wire frame receipt.
  */
-internal fun TrajectoryEngine.submitUserPromptImpl(text: String, attachments: List<ChatAttachment>, convId: String) {
+internal fun TrajectoryEngine.submitUserPromptImpl(text: String, attachments: List<ChatAttachment>, convId: String, renderClientId: String?) {
     if (convId.isNotBlank()) {
         conversationId = convId
     }
@@ -136,7 +136,8 @@ internal fun TrajectoryEngine.submitUserPromptImpl(text: String, attachments: Li
         stepIndex = activeTurnStartStep,
         text = text,
         attachments = attachments,
-        createdAt = now
+        createdAt = now,
+        renderClientId = renderClientId
     )
     val slashCmd = parseLeadingSlashCommand(text)
     val initialPhase = if (slashCmd == "compact") AgentRunPhase.COMPACTING else AgentRunPhase.WAITING_MODEL

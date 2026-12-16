@@ -46,4 +46,14 @@ class ChatTailAnchorRequestsTest {
         assertTrue(requests.shouldRequest(revised, 2, 80.dp, 320.dp, 1f, true))
         assertFalse(requests.shouldRequest(revised, 2, 80.dp, 320.dp, 1f, true))
     }
+
+    @Test
+    fun suppressesSmallInsetJitterAndTailRelayoutOnlyWhileAtBottom() {
+        val requests = ChatTailAnchorRequests()
+        assertTrue(requests.shouldRequest(first, 3, 80.dp, 96.dp, 1f, true, isAtBottom = true))
+        assertFalse(requests.shouldRequest(first, 3, 80.dp, 97.dp, 1f, true, isAtBottom = true))
+        assertFalse(requests.shouldRequest(first, 2, 80.dp, 97.dp, 1f, true, isAtBottom = true))
+        assertTrue(requests.shouldRequest(first, 1, 80.dp, 97.dp, 1f, true, isAtBottom = false))
+        assertTrue(requests.shouldRequest(revised, 1, 80.dp, 97.dp, 1f, true, isAtBottom = true))
+    }
 }

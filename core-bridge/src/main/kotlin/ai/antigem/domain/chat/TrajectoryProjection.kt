@@ -130,6 +130,7 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                         viaVoice = turn.viaVoice,
                         voiceLine = turn.voiceLine,
                         checkpointKey = turn.clientMessageId,
+                        renderClientId = turn.renderClientId ?: turn.clientMessageId,
                         sequence = messages.size,
                         isSupplement = turn.isSupplement
                     )
