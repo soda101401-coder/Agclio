@@ -17,7 +17,6 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsEdgeMaterial
-import ai.antigem.ui.designsystem.dsFloatingControlBorder
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -893,7 +892,6 @@ fun ChatHistoryDrawer(
                         shape = CircleShape,
                         color = if (newChatGlass) Color.Transparent else dsHighContrastFill(),
                         contentColor = if (newChatGlass) colors.onSurface else dsOnHighContrastFill(),
-                        border = if (newChatGlass) dsFloatingControlBorder() else null,
                         modifier = Modifier.align(Alignment.BottomEnd).then(bottomControlInsets)
                             .padding(end = 16.dp, bottom = 10.dp)
                             .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
