@@ -2,61 +2,43 @@ package ai.antigem.ui.files
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
-import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.theme.dsCollapseRebound
 import ai.antigem.core.resources.R
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 
 private enum class FileTopBarMode { NORMAL, SELECTION, PICK_SELECTION, SEARCH }
 private enum class FileMenuPage { MAIN, VIEW_OPTIONS }
 
 @Composable
-private fun FileExplorerTopBarCircleButton(
+internal fun FileExplorerTopBarCircleButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String?,
     onClick: () -> Unit,
@@ -95,6 +77,173 @@ private fun FileExplorerTopBarCircleButton(
                     modifier = iconModifier.size(AgclioDesign.iconSizes.md)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun FileExplorerPathTitleCapsule(
+    folderName: String,
+    subtitle: String?,
+    crumbs: List<Crumb>,
+    currentPath: String,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelectPath: (String) -> Unit,
+    onCopyPath: () -> Unit,
+    onOpenPlaces: () -> Unit,
+    modifier: Modifier = Modifier,
+    fillMaxWidth: Boolean = false,
+) {
+    val reduced = AgclioDesign.reducedMotion
+    val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
+    val buttonBorder = dsFloatingControlBorder()
+    val interaction = remember { MutableInteractionSource() }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = AppMotion.Springs.disclosureFloat(reduced),
+        label = "file_explorer_path_chevron"
+    )
+    val triggerDescription = stringResource(R.string.explorer_components_places)
+    Box(
+        modifier = modifier,
+        contentAlignment = if (fillMaxWidth) Alignment.CenterStart else Alignment.Center
+    ) {
+        DsTopBarCapsuleSurface(
+            color = buttonFill,
+            border = buttonBorder,
+            backdropBase = dsGroupedCardColor(),
+            modifier = Modifier
+                .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
+                .heightIn(min = 40.dp)
+                .dsCollapseRebound(expanded = expanded)
+        ) {
+            Box(
+                modifier = Modifier
+                    .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = { onExpandedChange(!expanded) }
+                    )
+                    .semantics {
+                        heading()
+                        contentDescription = "$folderName, $triggerDescription"
+                    }
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
+                contentAlignment = if (fillMaxWidth) Alignment.CenterStart else Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = if (fillMaxWidth) Alignment.Start else Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = folderName,
+                            style = AgclioDesign.typography.pageTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(
+                            imageVector = DsRoundedIcons.Down,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { rotationZ = chevronRotation }
+                        )
+                    }
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        DsAnchoredPopup(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+            maxMenuWidth = 300.dp,
+            fitContent = false,
+            belowAnchor = true
+        ) {
+            crumbs.forEachIndexed { index, crumb ->
+                val isCurrent = index == crumbs.lastIndex
+                DsActionItem(
+                    text = {
+                        Text(
+                            text = crumb.label,
+                            style = AgclioDesign.typography.rowTitle,
+                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = crumb.icon ?: if (isCurrent) DsRoundedIcons.FolderOpen else DsRoundedIcons.Folder,
+                            contentDescription = null,
+                            tint = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    selected = isCurrent,
+                    onClick = {
+                        onExpandedChange(false)
+                        if (!isCurrent && crumb.path != currentPath) {
+                            onSelectPath(crumb.path)
+                        }
+                    }
+                )
+            }
+            DsHairlineDivider()
+            DsActionItem(
+                text = {
+                    Text(
+                        text = stringResource(R.string.file_explorer_copy_folder_path),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = { Icon(DsRoundedIcons.Copy, null) },
+                onClick = {
+                    onExpandedChange(false)
+                    onCopyPath()
+                }
+            )
+            DsActionItem(
+                text = {
+                    Text(
+                        text = stringResource(R.string.explorer_components_places),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = { Icon(DsRoundedIcons.SdCard, null) },
+                trailingIcon = {
+                    Icon(
+                        imageVector = DsRoundedIcons.Right,
+                        contentDescription = null,
+                        modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenPlaces()
+                }
+            )
         }
     }
 }
@@ -187,8 +336,24 @@ internal fun FileExplorerTopBar(
                     )
                     FileTopBarMode.NORMAL -> Column(Modifier.fillMaxWidth()) {
                     var createMenuOpen by remember { mutableStateOf(false) }
+                    var pathMenuOpen by remember { mutableStateOf(false) }
+                    LaunchedEffect(state.isProjectsPage) {
+                        if (state.isProjectsPage) pathMenuOpen = false
+                    }
                     val openPlaces: () -> Unit = {
+                        pathMenuOpen = false
                         state.placesOpen = true
+                    }
+                    val copyCurrentPath: () -> Unit = {
+                        copyText(context, state.path)
+                        state.snack(context.getString(R.string.workspace_file_path_copied))
+                    }
+                    val pathSubtitle = remember(crumbs, state.phoneTab, state.side) {
+                        when {
+                            crumbs.size > 1 -> crumbs.first().label
+                            state.phoneTab -> if (state.side == ExplorerSide.PHONE) phoneTabName(context) else bridgeTabName(context)
+                            else -> null
+                        }
                     }
                     val searchDesc = stringResource(R.string.browser_screen_search)
                     val createDesc = stringResource(R.string.workspace_folder_browser_dialog_create)
@@ -298,12 +463,6 @@ internal fun FileExplorerTopBar(
                         }
                     }
                     if (useCompactDialogBar) {
-                        val pillFill = dsMaterialCardColor(dsGroupedCardColor())
-                        val pillBorder = BorderStroke(
-                            AgclioDesign.borders.hairline,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                        )
-                        val titleInteraction = remember { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -317,79 +476,54 @@ internal fun FileExplorerTopBar(
                                 contentDescription = stringResource(R.string.agent_approval_panel_back),
                                 onClick = { if (!state.goBack()) state.onClose() },
                             )
-                            DsTopBarCapsuleSurface(
-                                color = pillFill,
-                                border = pillBorder,
-                                backdropBase = dsGroupedCardColor(),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .animateContentSize(AppMotion.Springs.snappy(reducedMotion))
-                                    .clip(CircleShape)
-                                    .clickable(
-                                        interactionSource = titleInteraction,
-                                        indication = LocalIndication.current,
-                                        role = Role.Button,
-                                        onClick = openPlaces
-                                    )
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = AgclioDesign.spacing.md),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = folderName,
-                                        style = AgclioDesign.typography.pageTitle,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Icon(
-                                        imageVector = DsRoundedIcons.Down,
-                                        contentDescription = stringResource(R.string.explorer_components_places),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    if (!title.isNullOrBlank()) {
-                                        Text(
-                                            text = "· $title",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(0.75f, fill = false)
-                                        )
-                                    }
-                                }
-                            }
+                            FileExplorerPathTitleCapsule(
+                                folderName = folderName,
+                                subtitle = title?.takeIf { it.isNotBlank() } ?: pathSubtitle,
+                                crumbs = crumbs,
+                                currentPath = state.path,
+                                expanded = pathMenuOpen,
+                                onExpandedChange = { open ->
+                                    if (open) { createMenuOpen = false; state.menuOpen = false }
+                                    pathMenuOpen = open
+                                },
+                                onSelectPath = { target -> state.go(target) },
+                                onCopyPath = copyCurrentPath,
+                                onOpenPlaces = openPlaces,
+                                modifier = Modifier.weight(1f),
+                                fillMaxWidth = true,
+                            )
                             DsTopBarActionCapsule(
                                 actions = listOf(
                                     DsTopBarCapsuleAction(
                                         icon = DsRoundedIcons.Search,
                                         contentDescription = searchDesc,
-                                        onClick = { state.searching = true },
+                                        onClick = { pathMenuOpen = false; state.searching = true },
                                     ),
                                     DsTopBarCapsuleAction(
                                         icon = DsRoundedIcons.More,
                                         contentDescription = moreDesc,
-                                        onClick = { createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
+                                        onClick = { pathMenuOpen = false; createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
                                         menuContent = overflowMenu,
                                     ),
                                 )
                             )
                         }
                     } else {
-                        val titleTrailingIcon: (@Composable () -> Unit)? = if (state.isProjectsPage) null else {
+                        val centerPathTitle: (@Composable () -> Unit)? = if (state.isProjectsPage) null else {
                             {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Down,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
+                                FileExplorerPathTitleCapsule(
+                                    folderName = folderName,
+                                    subtitle = pathSubtitle,
+                                    crumbs = crumbs,
+                                    currentPath = state.path,
+                                    expanded = pathMenuOpen,
+                                    onExpandedChange = { open ->
+                                        if (open) { createMenuOpen = false; state.menuOpen = false }
+                                        pathMenuOpen = open
+                                    },
+                                    onSelectPath = { target -> state.go(target) },
+                                    onCopyPath = copyCurrentPath,
+                                    onOpenPlaces = openPlaces,
                                 )
                             }
                         }
@@ -402,9 +536,7 @@ internal fun FileExplorerTopBar(
                                 else if (!state.goBack()) state.onClose()
                             },
                             scrolled = state.contentScrolled,
-                            titleTrailing = titleTrailingIcon,
-                            onTitleClick = if (state.isProjectsPage) null else openPlaces,
-                            titleClickDescription = stringResource(R.string.explorer_components_places),
+                            centerContent = centerPathTitle,
                             titleHorizontalPadding = 96.dp,
                             applyEdgeMaterial = false
                         ) {
@@ -422,7 +554,7 @@ internal fun FileExplorerTopBar(
                                         DsTopBarCapsuleAction(
                                             icon = DsRoundedIcons.Add,
                                             contentDescription = createDesc,
-                                            onClick = { state.menuOpen = false; createMenuOpen = true },
+                                            onClick = { pathMenuOpen = false; state.menuOpen = false; createMenuOpen = true },
                                             menuContent = {
                                                 DsAnchoredPopup(
                                                     expanded = createMenuOpen,
@@ -453,7 +585,7 @@ internal fun FileExplorerTopBar(
                                         DsTopBarCapsuleAction(
                                             icon = DsRoundedIcons.More,
                                             contentDescription = moreDesc,
-                                            onClick = { createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
+                                            onClick = { pathMenuOpen = false; createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
                                             menuContent = overflowMenu,
                                         ),
                                     )
@@ -490,880 +622,12 @@ internal fun FileExplorerTopBar(
                     enabled = state.busy == null
                 ) { state.switchSide(it) }
             }
-            DsExpandableContent(expanded = !state.searching && !state.isProjectsPage && crumbs.size > 1) {
-                BreadcrumbBar(
-                    crumbs = crumbs,
-                    onPlaces = {
-                        state.placesOpen = true
-                    },
-                    onCrumb = { c -> if (c.path != state.path) state.go(c.path) },
-                    onCopyPath = { copyText(context, state.path); state.snack(context.getString(R.string.workspace_file_path_copied)) },
-                    showPlacesButton = false
-                )
-            }
             val transferProgress = state.busyProgress.takeIf { state.busy != null }
             when {
                 transferProgress != null -> DsProgress(progress = transferProgress, modifier = Modifier.fillMaxWidth())
                 state.busy == null && (state.loading || state.deepLoading) -> DsLoadingRow(
                     label = stringResource(R.string.explorer_dialogs_reading),
                     modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun FileExplorerBottomBar(
-    state: FileExplorerState,
-    folderName: String,
-    confirmLabel: String,
-    dockCollapseProgress: () -> Float = { 0f },
-    onExpandDock: () -> Unit = {}
-) {
-    val context = state.context
-    val reducedMotion = AgclioDesign.reducedMotion
-    var lastSelection by remember { mutableStateOf<List<ExplorerEntry>>(emptyList()) }
-    if (state.selecting && state.selected.isNotEmpty()) {
-        lastSelection = state.selected.values.toList()
-    }
-    val swapEnter = remember(reducedMotion) {
-        if (reducedMotion) EnterTransition.None
-        else fadeIn(tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate)) +
-            slideInVertically(tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate)) { it / 4 } +
-            scaleIn(
-                initialScale = 0.96f,
-                transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = tween(AppMotion.Durations.NORMAL, easing = AppMotion.Easings.EmphasizedDecelerate)
-            )
-    }
-    val swapExit = remember(reducedMotion) {
-        if (reducedMotion) ExitTransition.None
-        else fadeOut(tween(AppMotion.Durations.MICRO, easing = AppMotion.Easings.Standard)) +
-            slideOutVertically(tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.Standard)) { it / 4 } +
-            scaleOut(
-                targetScale = 0.96f,
-                transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = tween(AppMotion.Durations.FAST, easing = AppMotion.Easings.Standard)
-            )
-    }
-    val collapseFraction = if (state.showFloatingBottomDock) dockCollapseProgress().coerceIn(0f, 1f) else 0f
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        DsExpandableContent(expanded = state.busy != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dsDockCollapseUpperStatus(progress = { collapseFraction }, sinkDistanceDp = 62.dp),
-                contentAlignment = Alignment.Center
-            ) {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .fillMaxWidth(1f - 0.24f * collapseFraction)
-                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                    .background(MaterialTheme.colorScheme.inverseSurface)
-                    .clickable(enabled = collapseFraction > 0.2f) { onExpandDock() }
-            ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DsActivityIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        (state.busy ?: "") + (state.busyTransferDetail?.let { "  " + it } ?: state.busyProgress?.let { "  ${(it * 100).toInt()}%" } ?: ""),
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    if (state.busyTransferJob != null) {
-                        DsButton(
-                            text = stringResource(R.string.accounts_ui_cancel),
-                            onClick = { state.busyTransferJob?.cancel() },
-                            kind = DsButtonKind.TEXT,
-                            containerColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f),
-                            contentColor = MaterialTheme.colorScheme.inverseOnSurface
-                        )
-                    }
-                }
-            }
-            }
-        }
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-        DsOverlayVisibility(
-            visible = state.showFloatingBottomDock,
-            enter = swapEnter,
-            exit = swapExit,
-        ) {
-            FileExplorerFloatingBottomDock(
-                state = state,
-                modifier = Modifier.dsDockCollapseLowerLayer(
-                    progress = dockCollapseProgress,
-                    slideDistanceDp = 72.dp
-                )
-            )
-        }
-        DsOverlayVisibility(
-            visible = state.selecting && state.onPickFiles == null,
-            enter = swapEnter,
-            exit = swapExit,
-        ) {
-            val sel = state.selected.values.toList().ifEmpty { lastSelection }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.sm)
-            ) {
-                DsSelectionToolbar(
-                    visible = true,
-                    actions = listOf(
-                        DsSelectionAction(
-                            icon = DsIconKind.Copy,
-                            label = stringResource(R.string.copy_text),
-                            onClick = {
-                                ExplorerClipboard.set(sel, move = false, state.side)
-                                state.selected.clear()
-                                state.snack(if (state.phoneTab) context.getString(R.string.workspace_file_copied_tabs) else context.getString(R.string.workspace_file_copied))
-                            }
-                        ),
-                        DsSelectionAction(
-                            icon = DsIconKind.Cut,
-                            label = stringResource(R.string.file_explorer_cut),
-                            onClick = {
-                                ExplorerClipboard.set(sel, move = true, state.side)
-                                state.selected.clear()
-                                state.snack(if (state.phoneTab) context.getString(R.string.workspace_file_cut_tabs) else context.getString(R.string.workspace_file_cut))
-                            }
-                        ),
-                        DsSelectionAction(
-                            icon = DsIconKind.Share,
-                            label = stringResource(R.string.share_text),
-                            onClick = { state.shareEntries(sel) }
-                        ),
-                        DsSelectionAction(
-                            icon = DsIconKind.Delete,
-                            label = stringResource(R.string.browser_screen_delete),
-                            destructive = true,
-                            onClick = { state.deleteTargets = sel }
-                        ),
-                        DsSelectionAction(
-                            icon = DsIconKind.More,
-                            label = stringResource(R.string.text_selection_more),
-                            onClick = { state.selMenuOpen = true }
-                        )
-                    )
-                )
-                Box(Modifier.align(Alignment.TopEnd)) {
-                    DsAnchoredPopup(expanded = state.selMenuOpen, onDismissRequest = { state.selMenuOpen = false }, fitContent = true) {
-                        DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_compress_to_zip)) }, leadingIcon = { Icon(DsRoundedIcons.FolderArchive, null) }, onClick = { state.selMenuOpen = false; state.compressTargets = sel })
-                        DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(DsRoundedIcons.Copy, null) }, onClick = { state.selMenuOpen = false; state.destRequest = DestRequest(DestOp.COPY, sel, state.side) })
-                        DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_move_to)) }, leadingIcon = { Icon(DsRoundedIcons.FolderMove, null) }, onClick = { state.selMenuOpen = false; state.destRequest = DestRequest(DestOp.MOVE, sel, state.side) })
-                        if (sel.size == 1) {
-                            DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(DsRoundedIcons.Edit, null) }, onClick = { state.selMenuOpen = false; state.renameTarget = sel.first() })
-                            DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = { state.selMenuOpen = false; state.detailsFor = sel.first() })
-                        }
-                        DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = {
-                            state.selMenuOpen = false; copyText(context, sel.joinToString("\n") { it.path }); state.snack(context.getString(R.string.workspace_file_paths_copied))
-                        })
-                    }
-                }
-            }
-        }
-        val clipVisible = state.showClipboard && ExplorerClipboard.entries.isNotEmpty() && !state.selecting
-        var lastClipCount by remember { mutableIntStateOf(0) }
-        var lastClipFirstName by remember { mutableStateOf("") }
-        var lastClipMove by remember { mutableStateOf(false) }
-        var lastClipSide by remember { mutableStateOf(state.side) }
-        if (ExplorerClipboard.entries.isNotEmpty()) {
-            lastClipCount = ExplorerClipboard.entries.size
-            lastClipFirstName = ExplorerClipboard.entries.first().name
-            lastClipMove = ExplorerClipboard.move
-            lastClipSide = ExplorerClipboard.side
-        }
-        DsExpandableContent(expanded = clipVisible, modifier = Modifier.fillMaxWidth()) {
-            if (lastClipCount > 0) {
-                // files from the other tab can be pasted here only where that tab exists (and not into a picker)
-                val clipSide = lastClipSide
-                val pasteable = clipSide == state.side || state.phoneTab
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .dsDockCollapseUpperStatus(progress = { collapseFraction }, sinkDistanceDp = 64.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ClipboardBar(
-                        count = lastClipCount,
-                        firstName = lastClipFirstName,
-                        move = lastClipMove,
-                        enabled = state.busy == null && state.loaded && pasteable,
-                        fromLabel = if (clipSide == state.side) null else if (clipSide == ExplorerSide.PHONE) stringResource(R.string.workspace_file_from_phone) else stringResource(R.string.workspace_file_from_bridge, bridgeTabName(context)),
-                        collapseProgress = collapseFraction,
-                        onExpandDock = onExpandDock,
-                        onPaste = {
-                            if (!ExplorerClipboard.isCurrent()) {
-                                ExplorerClipboard.clear()
-                                state.snack("剪贴板所属连接或 HOME 已切换，请重新选择文件。")
-                            } else state.transfer(ExplorerClipboard.entries.toList(), state.path, ExplorerClipboard.move, null, from = clipSide, to = state.side)
-                        },
-                        onCancel = { ExplorerClipboard.clear() }
-                    )
-                }
-            }
-        }
-        val onSave = state.onSave
-        val onConfirmFolder = state.onConfirmFolder
-        DsExpandableContent(expanded = onSave != null && !state.selecting, modifier = Modifier.fillMaxWidth()) {
-            onSave?.let { saveAction ->
-                SaveBar(
-                    name = state.saveName,
-                    folderName = folderName,
-                    onName = { state.saveName = it },
-                    enabled = state.loaded && state.saveName.isNotBlank() && !state.saveName.contains('/'),
-                    onSave = {
-                        val n = state.saveName.trim()
-                        val folder = state.path
-                        // checked now, not against the listing from when the folder was opened (a file may have
-                        // been created there since: an earlier save, the agent, another app)
-                        if (state.checkListing()) state.scope.launch {
-                            val generation = state.listingGeneration
-                            val result = if (state.side == ExplorerSide.BRIDGE)
-                                FileExplorerApi.listScoped(folder, state.listedConnection, state.listedMarker)
-                            else PhoneSource.list(folder)
-                            if (generation != state.listingGeneration || folder != state.path || !state.checkListing()) return@launch
-                            result.onSuccess { listing ->
-                                if (listing.entries.any { it.name == n }) state.confirmOverwrite = n else saveAction(folder, n)
-                            }.onFailure { state.snack(it.message ?: "无法检查目标文件是否已存在。") }
-                        }
-                    }
-                )
-            }
-        }
-        DsExpandableContent(expanded = onSave == null && onConfirmFolder != null && !state.selecting, modifier = Modifier.fillMaxWidth()) {
-            onConfirmFolder?.let { confirmFolderAction ->
-                ConfirmFolderBar(
-                    folderName = folderName,
-                    path = state.path,
-                    label = confirmLabel,
-                    storageHint = localStorageHint(context, state.side),
-                    enabled = state.loaded && state.busy == null
-                ) {
-                    if (state.checkListing()) {
-                        val confirmAt = state.onConfirmFolderAt
-                        if (confirmAt != null) confirmAt(state.path, state.side) else confirmFolderAction(state.path)
-                    }
-                }
-            }
-        }
-        }
-    }
-}
-
-// ---------------- bars ----------------
-
-@Composable
-private fun SelectionTopBarChrome(
-    count: Int,
-    onClear: () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-) {
-    val reducedMotion = AgclioDesign.reducedMotion
-    var previousCount by remember { mutableIntStateOf(count) }
-    val direction = if (count >= previousCount) 1 else -1
-    SideEffect { previousCount = count }
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    val navRotation by animateFloatAsState(
-        targetValue = if (entered || reducedMotion) 0f else -90f,
-        animationSpec = AppMotion.Springs.snappy(reducedMotion),
-        label = "selection_close_rotation",
-    )
-    val pillFill = dsMaterialCardColor(dsGroupedCardColor())
-    val pillBorder = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-    Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = AgclioDesign.sizes.listRow).padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
-        FileExplorerTopBarCircleButton(
-            icon = DsRoundedIcons.Close,
-            contentDescription = stringResource(R.string.file_explorer_clear_selection),
-            onClick = onClear,
-            modifier = Modifier.align(Alignment.CenterStart),
-            iconModifier = Modifier.graphicsLayer { rotationZ = navRotation },
-        )
-        DsTopBarCapsuleSurface(
-            color = pillFill, border = pillBorder, backdropBase = dsGroupedCardColor(),
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 64.dp).animateContentSize(AppMotion.Springs.snappy(reducedMotion)),
-        ) {
-            DsRollingText(
-                text = stringResource(R.string.file_explorer_selected, count.toString()),
-                style = AgclioDesign.typography.pageTitle, color = MaterialTheme.colorScheme.onSurface, direction = direction,
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
-            )
-        }
-        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), content = actions)
-    }
-}
-
-/** Picking several files: what is selected and the button that picks them. */
-@Composable
-internal fun PickSelectionBar(
-    count: Int,
-    label: String,
-    allSelected: Boolean,
-    onClear: () -> Unit,
-    onSelectAll: () -> Unit,
-    onPick: () -> Unit
-) {
-    SelectionTopBarChrome(count = count, onClear = onClear) {
-        DsIconButton(
-            icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
-            label = stringResource(if (allSelected) R.string.file_explorer_clear_selection else R.string.file_explorer_select_all_files),
-            onClick = onSelectAll,
-            tint = MaterialTheme.colorScheme.onSurface
-        )
-        DsButton(
-            text = "$label ($count)",
-            onClick = onPick,
-            enabled = count > 0,
-            modifier = Modifier.padding(end = AgclioDesign.spacing.xs)
-        )
-    }
-}
-
-@Composable
-internal fun SelectionBar(
-    count: Int,
-    allSelected: Boolean,
-    scrolled: Boolean,
-    onClear: () -> Unit,
-    onSelectAll: () -> Unit
-) {
-    SelectionTopBarChrome(count = count, onClear = onClear) {
-        DsIconButton(
-            icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
-            label = stringResource(if (allSelected) R.string.file_explorer_clear_selection else R.string.claude_providers_page_select_all),
-            onClick = onSelectAll,
-            tint = MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-@Composable
-internal fun SearchBar(
-    query: String,
-    folderName: String,
-    deep: Boolean,
-    onQuery: (String) -> Unit,
-    onBack: () -> Unit,
-    onDeep: (Boolean) -> Unit,
-    onSubmit: () -> Unit
-) {
-    val reducedMotion = AgclioDesign.reducedMotion
-    val focus = remember { FocusRequester() }
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        entered = true
-        focus.requestFocus()
-    }
-    val backRotation by animateFloatAsState(
-        targetValue = if (entered || reducedMotion) 0f else 90f,
-        animationSpec = AppMotion.Springs.snappy(reducedMotion),
-        label = "search_back_rotation",
-    )
-    Column(Modifier.fillMaxWidth().animateContentSize(AppMotion.Springs.snappy(reducedMotion))) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = AgclioDesign.sizes.listRow)
-                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-        ) {
-            FileExplorerTopBarCircleButton(
-                icon = DsRoundedIcons.Back,
-                contentDescription = stringResource(R.string.file_explorer_close_search),
-                onClick = onBack,
-                iconModifier = Modifier.graphicsLayer { rotationZ = backRotation },
-            )
-            DsSearchField(
-                value = query,
-                onValueChange = onQuery,
-                placeholder = stringResource(R.string.file_explorer_search_in, folderName.toString()),
-                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                onSearch = onSubmit,
-                floating = true,
-                modifier = Modifier.weight(1f).focusRequester(focus)
-            )
-        }
-        Row(Modifier.padding(start = AgclioDesign.spacing.screenHorizontal, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsPresetChip(label = stringResource(R.string.file_explorer_this_folder), selected = !deep, onClick = { onDeep(false) })
-            DsPresetChip(label = stringResource(R.string.file_explorer_all_subfolders), selected = deep, onClick = { onDeep(true) })
-        }
-    }
-}
-
-@Composable
-internal fun ClipboardBar(
-    count: Int,
-    firstName: String,
-    move: Boolean,
-    enabled: Boolean,
-    fromLabel: String? = null,
-    collapseProgress: Float = 0f,
-    onExpandDock: () -> Unit = {},
-    onPaste: () -> Unit,
-    onCancel: () -> Unit
-) {
-    val isDark = ai.antigem.theme.isAppInDarkTheme()
-    val p = collapseProgress.coerceIn(0f, 1f)
-    val barShape = RoundedCornerShape(AgclioDesign.radii.cardGroup + 6.dp * p)
-    val barBase = dsGroupedCardColor()
-    val barGlass = dsMaterialHasBackdrop()
-    val barBackdropMod = if (barGlass) {
-        Modifier.dsMaterialBackdrop(barShape, barBase, pressedScale = 1.01f)
-    } else {
-        Modifier.dsSubtleSpecularHighlight(barShape)
-    }
-    Surface(
-        shape = barShape,
-        color = if (barGlass) Color.Transparent else dsMaterialCardColor(barBase),
-        border = dsFloatingControlBorder(),
-        shadowElevation = AgclioDesign.elevation.flat,
-        modifier = Modifier
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 6.dp)
-            .fillMaxWidth(1f - 0.28f * p)
-            .dsFloatingControlElevation(shape = barShape, isDark = isDark)
-            .then(barBackdropMod)
-            .clickable(enabled = p > 0.25f) { onExpandDock() }
-    ) {
-        Row(
-            Modifier.padding(
-                start = 14.dp,
-                end = 10.dp,
-                top = (10f - 2f * p).dp,
-                bottom = (10f - 2f * p).dp
-            ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(if (move) DsRoundedIcons.Cut else DsRoundedIcons.Copy, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "${if (move) "移动" else "复制"} ${if (count == 1) "「$firstName」" else "$count 项"}",
-                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis
-                )
-                if (p < 0.7f) {
-                    Text(
-                        if (fromLabel != null) stringResource(R.string.file_explorer_open_the_destination_then_paste, (fromLabel.replaceFirstChar { it.uppercase() }).toString()) else stringResource(R.string.file_explorer_open_the_destination_then_paste_2),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = (1f - p * 1.6f).coerceIn(0f, 1f)),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (p < 0.65f) {
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_cancel),
-                    onClick = onCancel,
-                    kind = DsButtonKind.TEXT,
-                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
-                )
-                Spacer(Modifier.width(AgclioDesign.spacing.xs))
-            }
-            DsButton(
-                text = stringResource(R.string.paste_text),
-                leadingIcon = DsRoundedIcons.Paste,
-                kind = DsButtonKind.PRIMARY,
-                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                enabled = enabled,
-                onClick = onPaste
-            )
-        }
-    }
-}
-
-@Composable
-internal fun ConfirmFolderBar(
-    folderName: String,
-    path: String,
-    label: String,
-    storageHint: String? = null,
-    enabled: Boolean,
-    onConfirm: () -> Unit
-) {
-    val subtitle = if (!storageHint.isNullOrBlank()) "$path · $storageHint" else path
-    DsCard(
-        containerColor = dsMaterialCardColor(dsGroupedCardColor()),
-        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-        cornerRadius = AgclioDesign.radii.cardGroup,
-        contentPadding = PaddingValues(0.dp),
-        flat = true,
-        modifier = Modifier.padding(
-            horizontal = AgclioDesign.spacing.screenHorizontal,
-            vertical = AgclioDesign.spacing.sm
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ExplorerFolderIcon(24.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    folderName,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    subtitle,
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            DsPrimaryPillButton(
-                text = label,
-                leadingIcon = DsRoundedIcons.Check,
-                enabled = enabled,
-                onClick = onConfirm
-            )
-        }
-    }
-}
-
-@Composable
-internal fun SaveBar(name: String, folderName: String, onName: (String) -> Unit, enabled: Boolean, onSave: () -> Unit) {
-    Box(Modifier.fillMaxWidth().background(dsGroupedCardColor())) {
-        Column {
-            DsHairlineDivider()
-            Column(Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 10.dp)) {
-                Text(stringResource(R.string.file_explorer_save_in, folderName.toString()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DsTextField(
-                        value = name,
-                        onValueChange = onName,
-                        singleLine = true,
-                        placeholder = stringResource(R.string.file_explorer_file_name),
-                        leadingIcon = { Icon(DsRoundedIcons.File, null) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { if (enabled) onSave() }),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    DsButton(
-                        text = stringResource(R.string.claude_providers_page_save),
-                        onClick = onSave,
-                        enabled = enabled,
-                        leadingIcon = DsRoundedIcons.Save
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** The two tabs while the bridge is on another machine: its files, and this phone's. */
-@Composable
-internal fun SideTabs(
-    side: ExplorerSide,
-    bridgeName: String,
-    phoneName: String,
-    bridgeIcon: androidx.compose.ui.graphics.vector.ImageVector,
-    enabled: Boolean,
-    onSide: (ExplorerSide) -> Unit
-) {
-    val options = listOf(
-        DsSegmentOption(ExplorerSide.BRIDGE, bridgeName),
-        DsSegmentOption(ExplorerSide.PHONE, phoneName)
-    )
-    DsSlidingSelector(
-        options = options,
-        selected = side,
-        onSelect = onSide,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xs),
-        style = DsSlidingSelectorStyle.Soft,
-        size = DsSlidingSelectorSize.Compact,
-        equalWidth = true,
-        enabled = enabled,
-        interactionEnabled = enabled,
-        dragToSelect = true
-    ) { option, isHighlighted, contentColor ->
-        val icon = if (option.value == ExplorerSide.BRIDGE) bridgeIcon else DsRoundedIcons.Device
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
-        ) {
-            Icon(icon, null, tint = contentColor, modifier = Modifier.size(16.dp))
-            Text(
-                option.label,
-                fontSize = 13.sp,
-                fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = contentColor
-            )
-        }
-    }
-}
-
-internal data class FolderTab(val id: Long, val label: String, val side: ExplorerSide)
-
-/**
- * The Files screen's tabs: one folder each (tap to show it, × to close, + for a new one; with this phone and the bridge's
- * machine both there, + asks which).
- */
-@Composable
-internal fun FolderTabs(
-    tabs: List<FolderTab>,
-    active: Int,
-    showSides: Boolean,
-    bridgeName: String,
-    onOpen: (Int) -> Unit,
-    onClose: (Int) -> Unit,
-    onAdd: (ExplorerSide) -> Unit
-) {
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(active, tabs.size) { if (active in tabs.indices) listState.animateScrollToItem(active) }
-    var addMenu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.foundation.lazy.LazyRow(
-            state = listState,
-            modifier = Modifier.weight(1f).selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp)
-        ) {
-            items(tabs.size, key = { tabs[it].id }) { i ->
-                val t = tabs[i]
-                val on = i == active
-                val tabShape = RoundedCornerShape(AgclioDesign.radii.md)
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
-                        .clip(tabShape)
-                        .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
-                        .border(
-                            width = if (on) 1.dp else AgclioDesign.borders.hairline,
-                            color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            shape = tabShape
-                        )
-                        .selectable(selected = on, role = Role.Tab) { onOpen(i) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(Modifier.padding(start = 10.dp, end = if (tabs.size > 1) 2.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            when {
-                                showSides && t.side == ExplorerSide.PHONE -> DsRoundedIcons.Device
-                                showSides -> DsRoundedIcons.Monitor
-                                else -> DsRoundedIcons.Folder
-                            },
-                            null,
-                            tint = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            t.label, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)
-                        )
-                        if (tabs.size > 1) {
-                            DsIconButton(
-                                icon = DsRoundedIcons.Close,
-                                label = stringResource(R.string.browser_screen_close_tab),
-                                onClick = { onClose(i) },
-                                modifier = Modifier.size(AgclioDesign.sizes.composerActionButton),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                iconSize = AgclioDesign.iconSizes.xs
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        Box {
-            DsIconButton(
-                icon = DsRoundedIcons.Add,
-                label = stringResource(R.string.browser_screen_new_tab_2),
-                onClick = { if (showSides) addMenu = true else onAdd(ExplorerSide.BRIDGE) },
-                tint = LocalContentColor.current,
-                iconSize = 24.dp
-            )
-            DsAnchoredPopup(expanded = addMenu, onDismissRequest = { addMenu = false }, fitContent = true) {
-                DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on, bridgeName.toString())) }, leadingIcon = { Icon(DsRoundedIcons.Monitor, null) },
-                    onClick = { addMenu = false; onAdd(ExplorerSide.BRIDGE) })
-                DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on_this_phone)) }, leadingIcon = { Icon(DsRoundedIcons.Device, null) },
-                    onClick = { addMenu = false; onAdd(ExplorerSide.PHONE) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun FloatingDockTabContent(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    highlighted: Boolean,
-    contentColor: androidx.compose.ui.graphics.Color
-) {
-    Column(
-        modifier = Modifier.widthIn(min = 60.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-internal fun FileExplorerFloatingBottomDock(
-    state: FileExplorerState,
-    modifier: Modifier = Modifier
-) {
-    val context = state.context
-    val dockHeight = 58.dp
-    Row(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        val dockBase = dsGroupedCardColor()
-        DsTopBarCapsuleSurface(
-            color = dsMaterialCardColor(dockBase),
-            border = dsFloatingControlBorder(),
-            backdropBase = dockBase,
-            modifier = Modifier.height(dockHeight),
-        ) {
-            Box(Modifier.padding(4.dp)) {
-                DsMorphingContent(
-                    targetState = state.phoneTab,
-                    modifier = Modifier.fillMaxHeight(),
-                    contentAlignment = Alignment.Center,
-                    label = "file_explorer_dock_mode"
-                ) { isPhoneTab ->
-                    if (isPhoneTab) {
-                        val bridgeIcon = if (state.isRemote) DsRoundedIcons.Monitor else DsRoundedIcons.Terminal
-                        val options = listOf(
-                            DsSegmentOption(ExplorerSide.BRIDGE, bridgeTabName(context)),
-                            DsSegmentOption(ExplorerSide.PHONE, phoneTabName(context))
-                        )
-                        DsSlidingSelector(
-                            options = options,
-                            selected = state.side,
-                            onSelect = { target ->
-                                if (target != state.side && state.busy == null) {
-                                    if (state.showTabs) {
-                                        val existing = state.tabs.indexOfFirst { it.side == target }
-                                        if (existing >= 0) state.openTab(existing) else state.addTab(target)
-                                    } else {
-                                        state.switchSide(target)
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxHeight(),
-                            style = DsSlidingSelectorStyle.Soft,
-                            enabled = state.busy == null,
-                            interactionEnabled = state.busy == null,
-                            dragToSelect = true,
-                            contentPadding = PaddingValues(0.dp),
-                            itemSpacing = 2.dp,
-                            itemContentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp),
-                            minItemHeight = 50.dp
-                        ) { option, isHighlighted, contentColor ->
-                            FloatingDockTabContent(
-                                icon = if (option.value == ExplorerSide.BRIDGE) bridgeIcon else DsRoundedIcons.Device,
-                                label = option.label,
-                                highlighted = isHighlighted,
-                                contentColor = contentColor
-                            )
-                        }
-                    } else {
-                        val currentPath = state.path.trimEnd('/')
-                        val atHome = currentPath == "~" || (state.home.isNotBlank() && currentPath == state.home.trimEnd('/'))
-                        val options = listOf(
-                            DsSegmentOption(FileDockPage.HOME, stringResource(R.string.workspace_file_home)),
-                            DsSegmentOption(FileDockPage.PROJECTS, stringResource(R.string.agy_cloud_ui_projects))
-                        )
-                        DsSlidingSelector(
-                            options = options,
-                            selected = state.dockPage,
-                            onSelect = { target ->
-                                if (state.busy != null) return@DsSlidingSelector
-                                when (target) {
-                                    FileDockPage.HOME -> {
-                                        if (state.dockPage != FileDockPage.HOME) {
-                                            state.dockPage = FileDockPage.HOME
-                                        } else if (!atHome) {
-                                            state.go("~")
-                                        }
-                                    }
-                                    FileDockPage.PROJECTS -> {
-                                        state.dockPage = FileDockPage.PROJECTS
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxHeight(),
-                            style = DsSlidingSelectorStyle.Soft,
-                            enabled = state.busy == null,
-                            interactionEnabled = state.busy == null,
-                            dragToSelect = true,
-                            contentPadding = PaddingValues(0.dp),
-                            itemSpacing = 2.dp,
-                            itemContentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp),
-                            minItemHeight = 50.dp
-                        ) { option, isHighlighted, contentColor ->
-                            FloatingDockTabContent(
-                                icon = if (option.value == FileDockPage.HOME) DsRoundedIcons.Home else DsRoundedIcons.Folder,
-                                label = option.label,
-                                highlighted = isHighlighted,
-                                contentColor = contentColor
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        val searchInteraction = remember { MutableInteractionSource() }
-        DsTopBarCapsuleSurface(
-            color = dsMaterialCardColor(dockBase),
-            border = dsFloatingControlBorder(),
-            backdropBase = dockBase,
-            modifier = Modifier.size(dockHeight).pressScaleFeedback(searchInteraction),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = searchInteraction,
-                        indication = LocalIndication.current,
-                        role = Role.Button
-                    ) {
-                        state.dockPage = FileDockPage.HOME
-                        state.searching = true
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Search,
-                    contentDescription = stringResource(R.string.browser_screen_search),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(22.dp)
                 )
             }
         }

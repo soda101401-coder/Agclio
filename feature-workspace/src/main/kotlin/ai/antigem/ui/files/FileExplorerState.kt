@@ -2,7 +2,6 @@ package ai.antigem.ui.files
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.IdeApiClient
-import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.files.*
 import android.content.ClipData
@@ -12,7 +11,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -59,6 +57,17 @@ internal fun arrange(list: List<ExplorerEntry>, s: ExplorerSettings): List<Explo
 }
 
 internal fun parentOf(path: String) = path.trimEnd('/').substringBeforeLast('/', "").ifBlank { "/" }
+
+internal fun isForwardDirectoryMove(fromPath: String, toPath: String): Boolean {
+    val from = fromPath.trimEnd('/').ifBlank { "/" }
+    val to = toPath.trimEnd('/').ifBlank { "/" }
+    if (from == to) return true
+    if (to == "/" && from != "/") return false
+    if (from == "/" && to != "/") return true
+    if (to.startsWith("$from/")) return true
+    if (from.startsWith("$to/")) return false
+    return to.count { it == '/' } >= from.count { it == '/' }
+}
 
 internal fun copyText(context: Context, text: String) {
     runCatching {
@@ -213,6 +222,7 @@ internal class FileExplorerState(
     var searchJob by mutableStateOf<Job?>(null)
     var loadError by mutableStateOf<String?>(null)
     val history = mutableStateListOf<String>()
+    var navigationForward by mutableStateOf(true)
 
     // ----- interaction state -----
     val selected = mutableStateMapOf<String, ExplorerEntry>()
@@ -305,7 +315,7 @@ internal class FileExplorerState(
             }
         }
 
-    suspend fun load(target: String, pushFrom: String?): Boolean {
+    suspend fun load(target: String, pushFrom: String?, forceBackward: Boolean = false): Boolean {
         if (inDialog && !allowHomeDestination && (target.startsWith("/@agclio-guest/") ||
                 ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(target))) {
             snack("此选择器仅支持共享项目目录，请切换至共享项目。")
@@ -343,6 +353,9 @@ internal class FileExplorerState(
             listedConnection = requestedConnection
             listedMarker = if (requestedSide == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(l.path)) else null
             if (pushFrom != null && pushFrom != l.path) history.add(pushFrom)
+            if (l.path != path) {
+                navigationForward = if (forceBackward) false else isForwardDirectoryMove(path, l.path)
+            }
             path = l.path
             home = l.home
             entries = l.entries
@@ -487,7 +500,7 @@ internal class FileExplorerState(
         if (busy != null) return true
         invalidateSearch()
         val prev = history.removeLastOrNull() ?: return false
-        scope.launch { load(prev, pushFrom = null) }
+        scope.launch { load(prev, pushFrom = null, forceBackward = true) }
         return true
     }
 
@@ -764,80 +777,4 @@ internal class FileExplorerState(
             }
         }
     }
-}
-
-@Composable
-internal fun rememberFileExplorerState(
-    stateKey: String,
-    initialPath: String?,
-    inDialog: Boolean,
-    allowPhoneTab: Boolean,
-    initialSide: ExplorerSide,
-    allowHomeDestination: Boolean,
-    showClipboard: Boolean,
-    saveFileName: String?,
-    onClose: () -> Unit,
-    onConfirmFolder: ((String) -> Unit)?,
-    onPickFile: ((ExplorerEntry) -> Unit)?,
-    onPickFiles: ((List<ExplorerEntry>) -> Unit)?,
-    onSave: ((folder: String, name: String) -> Unit)?,
-    onOpenedInIde: (() -> Unit)?,
-    onOpenFolderInIde: ((String) -> Unit)?,
-    onProjectCreated: ((ProjectItem) -> Unit)?,
-    onConfirmFolderAt: ((String, ExplorerSide) -> Unit)?
-): FileExplorerState {
-    val context = LocalContext.current
-    remember { ExplorerPrefs.init(context); PhoneSource.init(context) }
-    val scope = rememberCoroutineScope()
-    val snackbar = ai.antigem.ui.components.LocalSnackbarHostState.current ?: remember { SnackbarHostState() }
-    val settingsState = ExplorerPrefs.settings.collectAsState()
-    val projectsState = IdeDaemonManager.projects.collectAsState()
-
-    val state = remember {
-        FileExplorerState(
-            stateKey = stateKey,
-            context = context,
-            scope = scope,
-            snackbar = snackbar,
-            settingsState = settingsState,
-            projectsState = projectsState,
-            initialPath = initialPath,
-            inDialog = inDialog,
-            allowPhoneTab = allowPhoneTab,
-            initialSide = initialSide,
-            allowHomeDestination = allowHomeDestination,
-            showClipboard = showClipboard,
-            saveFileName = saveFileName,
-            onClose = onClose,
-            onConfirmFolder = onConfirmFolder,
-            onPickFile = onPickFile,
-            onPickFiles = onPickFiles,
-            onSave = onSave,
-            onOpenedInIde = onOpenedInIde,
-            onOpenFolderInIde = onOpenFolderInIde,
-            onProjectCreated = onProjectCreated,
-            onConfirmFolderAt = onConfirmFolderAt
-        )
-    }
-
-    remember(saveFileName) {
-        state.saveName = saveFileName ?: ""
-        true
-    }
-
-    state.inDialog = inDialog
-    state.allowPhoneTab = allowPhoneTab
-    state.allowHomeDestination = allowHomeDestination
-    state.showClipboard = showClipboard
-    state.onClose = onClose
-    state.onConfirmFolder = onConfirmFolder
-    state.onPickFile = onPickFile
-    state.onPickFiles = onPickFiles
-    state.onSave = onSave
-    state.onOpenedInIde = onOpenedInIde
-    state.onOpenFolderInIde = onOpenFolderInIde
-    state.onProjectCreated = onProjectCreated
-    state.onConfirmFolderAt = onConfirmFolderAt
-
-    return state
 }

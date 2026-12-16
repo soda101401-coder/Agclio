@@ -1,6 +1,5 @@
 package ai.antigem.ui.files
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.theme.AppMotion
@@ -24,9 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -336,77 +333,6 @@ internal fun crumbsFor(path: String, home: String): List<Crumb> {
         crumbs += Crumb(seg, acc)
     }
     return crumbs
-}
-
-@Composable
-internal fun BreadcrumbBar(
-    crumbs: List<Crumb>,
-    onPlaces: () -> Unit,
-    onCrumb: (Crumb) -> Unit,
-    onCopyPath: () -> Unit,
-    showPlacesButton: Boolean = true
-) {
-    val scroll = rememberScrollState()
-    LaunchedEffect(crumbs) { scroll.animateScrollTo(scroll.maxValue) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = AgclioDesign.spacing.screenHorizontal, end = AgclioDesign.spacing.screenHorizontal, bottom = AgclioDesign.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (showPlacesButton) {
-            Box(
-                modifier = Modifier
-                    .size(AgclioDesign.sizes.topBarCircleButton)
-                    .clip(CircleShape)
-                    .background(dsSoftSelectedFill())
-                    .clickable(onClick = onPlaces),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(DsRoundedIcons.SdCard, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(AgclioDesign.iconSizes.sm))
-            }
-            Spacer(Modifier.width(AgclioDesign.spacing.sm))
-        }
-        Box(Modifier.weight(1f)) {
-            Row(
-                Modifier
-                    .horizontalScroll(scroll, overscrollEffect = ai.antigem.ui.components.rememberBouncyOverscrollEffect()),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                crumbs.forEachIndexed { i, c ->
-                    val last = i == crumbs.lastIndex
-                    Row(
-                        Modifier
-                            .clip(CircleShape)
-                            .then(if (last) Modifier.background(dsSoftSelectedFill()) else Modifier)
-                            .combinedClickableCompat(onClick = { onCrumb(c) }, onLongClick = onCopyPath)
-                            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        c.icon?.let {
-                            Icon(it, null, modifier = Modifier.size(AgclioDesign.iconSizes.sm), tint = if (last) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(AgclioDesign.spacing.xs))
-                        }
-                        Text(
-                            c.label,
-                            style = AgclioDesign.typography.sectionTitle,
-                            fontWeight = if (last) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (last) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                    if (!last) {
-                        Icon(
-                            DsRoundedIcons.Right,
-                            null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

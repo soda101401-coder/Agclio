@@ -7,15 +7,12 @@ import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.animatedProgress
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.rememberDsScrollDockCollapseState
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppMotion
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -277,14 +274,14 @@ private fun FileExplorerBody(
             ) {
                 ai.antigem.ui.designsystem.DsClearMaterialBackdrop {
                     CompositionLocalProvider(LocalExplorerSide provides state.side) {
-                        val reducedMotion = AgclioDesign.reducedMotion
-                        AnimatedContent(
-                            targetState = state.isProjectsPage,
-                            transitionSpec = { AppMotion.Transitions.pageSwitch(reducedMotion) },
+                        val activeDockPage = if (state.isProjectsPage) FileDockPage.PROJECTS else FileDockPage.HOME
+                        DsSegmentedContent(
+                            selected = activeDockPage,
+                            indexOf = { it.ordinal },
                             modifier = Modifier.fillMaxSize(),
                             label = "file_explorer_dock_page"
-                        ) { showingProjects ->
-                            if (showingProjects) {
+                        ) { page ->
+                            if (page == FileDockPage.PROJECTS) {
                                 FileExplorerProjectsPage(
                                     state = state,
                                     topOverlayPadding = topOverlayHeight,

@@ -3,6 +3,8 @@ package ai.antigem.ui.files
 import ai.antigem.core.resources.R
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.AnimatedContent
 import ai.antigem.ui.components.bounceWhenNotScrollable
 import ai.antigem.ui.components.rememberStoragePermission
 import ai.antigem.ui.designsystem.DsActivityIndicator
@@ -69,157 +71,202 @@ internal fun FileExplorerContent(
         val stateContentModifier = Modifier
             .fillMaxSize()
             .padding(top = topOverlayPadding, bottom = bottomOverlayPadding)
-        val contentState = when {
+        val reducedMotion = AgclioDesign.reducedMotion
+        val normalizedPath = state.path.trimEnd('/').ifBlank { "/" }
+        val gateState = when {
             !storageOk -> 0
             !state.loaded && state.loadError == null -> 1
             !state.loaded -> 2
-            state.searching && state.deep && state.deepLoading -> 3
-            state.searching && state.deep && state.deepSearchError != null -> 4
-            state.searching && visible.isEmpty() && state.query.isNotBlank() -> 5
-            visible.isEmpty() && !state.searching -> 6
-            else -> 7
+            else -> 3
         }
         DsMorphingContent(
-            targetState = contentState,
+            targetState = gateState,
             modifier = Modifier.fillMaxSize(),
-            label = "file_explorer_content_state"
-        ) { viewState ->
-            when (viewState) {
+            label = "file_explorer_gate_state"
+        ) { phase ->
+            when (phase) {
                 0 -> Box(stateContentModifier) {
-                EmptyState(
-                    DsRoundedIcons.Device, stringResource(R.string.agclio_file_ui_allow_access),
-                    stringResource(R.string.agclio_file_ui_allow_access_detail)
-                ) {
-                    DsButton(
-                        text = stringResource(R.string.app_permissions_dialog_allow),
-                        onClick = { ai.antigem.data.local.AppStoragePermissionManager.requestStoragePermission(context) }
-                    )
+                    EmptyState(
+                        DsRoundedIcons.Device, stringResource(R.string.agclio_file_ui_allow_access),
+                        stringResource(R.string.agclio_file_ui_allow_access_detail)
+                    ) {
+                        DsButton(
+                            text = stringResource(R.string.app_permissions_dialog_allow),
+                            onClick = { ai.antigem.data.local.AppStoragePermissionManager.requestStoragePermission(context) }
+                        )
+                    }
                 }
-            }
                 1 -> Box(stateContentModifier, contentAlignment = Alignment.Center) {
-                DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
-            }
+                    DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
+                }
                 2 -> Box(stateContentModifier) {
-                EmptyState(DsRoundedIcons.FolderOpen, stringResource(R.string.agclio_file_ui_cannot_open_directory), state.loadError ?: "") {
-                    DsButton(
-                        text = stringResource(R.string.file_explorer_go_home),
-                        onClick = { state.scope.launch { state.loadError = null; state.load("~", null) } },
-                        kind = DsButtonKind.SECONDARY
-                    )
+                    EmptyState(DsRoundedIcons.FolderOpen, stringResource(R.string.agclio_file_ui_cannot_open_directory), state.loadError ?: "") {
+                        DsButton(
+                            text = stringResource(R.string.file_explorer_go_home),
+                            onClick = { state.scope.launch { state.loadError = null; state.load("~", null) } },
+                            kind = DsButtonKind.SECONDARY
+                        )
+                    }
                 }
-            }
-                3 -> Box(stateContentModifier, contentAlignment = Alignment.Center) {
-                DsLoadingRow(label = stringResource(R.string.file_explorer_searching_all_subfolders_of, folderName.toString()))
-            }
-                4 -> Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = topOverlayPadding)
-                    .padding(AgclioDesign.spacing.md)
-            ) {
-                DsHintBanner(text = state.deepSearchError.orEmpty(), tone = DsStatusTone.DANGER)
-            }
-                5 -> Box(stateContentModifier) {
-                EmptyState(
-                    DsRoundedIcons.SearchOff, stringResource(R.string.agclio_file_ui_no_matches),
-                    if (state.deep) stringResource(R.string.agclio_file_ui_deep_no_matches, folderName, state.query) else stringResource(R.string.agclio_file_ui_search_tip),
-                    kind = DsEmptyStateKind.SEARCH
-                )
-            }
-                6 -> Box(stateContentModifier) {
-                EmptyState(
-                    DsRoundedIcons.FolderOpen,
-                    if (state.entries.isEmpty()) stringResource(R.string.agclio_file_ui_folder_empty) else stringResource(R.string.agclio_file_ui_only_hidden),
-                    if (state.entries.isEmpty()) stringResource(R.string.agclio_file_ui_create_tip) else stringResource(R.string.agclio_file_ui_hidden_tip)
-                )
-            }
-                else -> Box(Modifier.fillMaxSize()) {
-                // iOS bounce at both ends, also when the folder fits on screen. Pull-to-refresh rides on it:
-                // pulling down past the top only bounces, until the pull passes refreshPullPx; letting go then refreshes.
-                val listBounce = ai.antigem.ui.components.rememberBouncyOverscrollEffect()
-                val refreshPullPx = with(LocalDensity.current) { 72.dp.toPx() }
-                val currentRefreshing by rememberUpdatedState(state.refreshing)
-                val currentReload by rememberUpdatedState { state.reload(silent = false) }
-                DisposableEffect(listBounce, refreshPullPx) {
-                    listBounce.onPullReleased = { dy -> if (dy >= refreshPullPx && !currentRefreshing) currentReload() }
-                    onDispose { listBounce.onPullReleased = null }
-                }
-                val folders = visible.count { it.isDir }
-                val files = visible.size - folders
-                val summary = buildString {
-                    append(pluralStringResource(R.plurals.agclio_file_ui_folders, folders, folders))
-                    append("  ·  ")
-                    append(pluralStringResource(R.plurals.agclio_file_ui_files, files, files))
-                    val bytes = visible.filter { !it.isDir }.sumOf { it.size }
-                    if (bytes > 0) append("  ·  ${FileKinds.formatSize(bytes)}")
-                    if (state.searching && state.deep && state.deepTruncated) append(stringResource(R.string.agclio_file_ui_more_results))
-                }
-                val rowClick: (ExplorerEntry) -> Unit = { e -> if (state.selecting) state.toggle(e) else state.openEntry(e) }
-                val rowLong: (ExplorerEntry) -> Unit = { e -> state.toggle(e) }
-                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val listBottomPadding = maxOf(bottomOverlayPadding, navBottom) + 16.dp
-                DsMorphingContent(
-                    targetState = settings.grid,
+                else -> AnimatedContent(
+                    targetState = normalizedPath,
+                    transitionSpec = {
+                        AppMotion.Transitions.horizontalPush(
+                            forward = state.navigationForward,
+                            reducedMotion = reducedMotion,
+                        )
+                    },
                     modifier = Modifier.fillMaxSize(),
-                    label = "file_explorer_layout_mode"
-                ) { isGrid ->
-                    if (isGrid) {
-                        val gridState = rememberLazyGridState()
-                    val gridCanScroll by remember(gridState) { derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward } }
-                    LaunchedEffect(gridState.canScrollBackward) { state.contentScrolled = gridState.canScrollBackward }
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(108.dp),
-                        state = gridState,
-                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = topOverlayPadding + 6.dp, bottom = listBottomPadding),
-                        modifier = Modifier.fillMaxSize().bounceWhenNotScrollable(!gridCanScroll, listBounce),
-                        userScrollEnabled = gridCanScroll,
-                        overscrollEffect = listBounce
-                    ) {
-                        // one continuous grid: folders come first through the sort order, no section headers
-                        items(visible, key = { it.path }) { e ->
-                            EntryTile(
-                                e, state.selected.containsKey(e.path), state.selecting, settings.thumbnails,
-                                dimmed = state.pickingFolder && !e.isDir, cut = e.path in cutPaths,
-                                onClick = { rowClick(e) }, onLongClick = { rowLong(e) }
-                            )
-                        }
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "summary") { SummaryFooter(summary) }
+                    label = "file_explorer_directory_push"
+                ) { targetPath ->
+                    val isCurrentPath = targetPath == normalizedPath
+                    val paneVisibleState = remember(targetPath) { mutableStateOf(visible) }
+                    val paneFolderNameState = remember(targetPath) { mutableStateOf(folderName) }
+                    val paneEmptyEntriesState = remember(targetPath) { mutableStateOf(state.entries.isEmpty()) }
+                    if (isCurrentPath) {
+                        paneVisibleState.value = visible
+                        paneFolderNameState.value = folderName
+                        paneEmptyEntriesState.value = state.entries.isEmpty()
                     }
-                } else {
-                    val rowsState = rememberLazyListState()
-                    val rowsCanScroll by remember(rowsState) { derivedStateOf { rowsState.canScrollForward || rowsState.canScrollBackward } }
-                    LaunchedEffect(rowsState.canScrollBackward) { state.contentScrolled = rowsState.canScrollBackward }
-                    LazyColumn(
-                        Modifier.fillMaxSize().bounceWhenNotScrollable(!rowsCanScroll, listBounce),
-                        state = rowsState,
-                        contentPadding = PaddingValues(top = topOverlayPadding + 4.dp, bottom = listBottomPadding),
-                        userScrollEnabled = rowsCanScroll,
-                        overscrollEffect = listBounce
-                    ) {
-                        // one continuous list: folders come first through the sort order, no section headers
-                        items(visible, key = { it.path }) { e ->
-                            EntryRow(
-                                e, state.selected.containsKey(e.path), state.selecting, settings.thumbnails,
-                                dimmed = state.pickingFolder && !e.isDir, cut = e.path in cutPaths,
-                                subtitleOverride = if (state.searching && state.deep) e.path.removePrefix(state.path).trim('/').substringBeforeLast('/', "").let { rel -> if (rel.isBlank()) entrySubtitle(e) else stringResource(R.string.workspace_file_search_in, rel) } else null,
-                                onClick = { rowClick(e) }, onLongClick = { rowLong(e) }, onMore = { state.actionsFor = e }
-                            )
-                        }
-                        item(key = "summary") { SummaryFooter(summary) }
+                    val paneVisible = paneVisibleState.value
+                    val paneFolderName = paneFolderNameState.value
+                    val paneEntriesEmpty = paneEmptyEntriesState.value
+                    val dirContentState = when {
+                        isCurrentPath && state.searching && state.deep && state.deepLoading -> 0
+                        isCurrentPath && state.searching && state.deep && state.deepSearchError != null -> 1
+                        isCurrentPath && state.searching && paneVisible.isEmpty() && state.query.isNotBlank() -> 2
+                        paneVisible.isEmpty() && !(isCurrentPath && state.searching) -> 3
+                        else -> 4
                     }
+                    DsMorphingContent(
+                        targetState = dirContentState,
+                        modifier = Modifier.fillMaxSize(),
+                        label = "file_explorer_content_state"
+                    ) { viewState ->
+                        when (viewState) {
+                            0 -> Box(stateContentModifier, contentAlignment = Alignment.Center) {
+                                DsLoadingRow(label = stringResource(R.string.file_explorer_searching_all_subfolders_of, paneFolderName.toString()))
+                            }
+                            1 -> Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = topOverlayPadding)
+                                    .padding(AgclioDesign.spacing.md)
+                            ) {
+                                DsHintBanner(text = state.deepSearchError.orEmpty(), tone = DsStatusTone.DANGER)
+                            }
+                            2 -> Box(stateContentModifier) {
+                                EmptyState(
+                                    DsRoundedIcons.SearchOff, stringResource(R.string.agclio_file_ui_no_matches),
+                                    if (state.deep) stringResource(R.string.agclio_file_ui_deep_no_matches, paneFolderName, state.query) else stringResource(R.string.agclio_file_ui_search_tip),
+                                    kind = DsEmptyStateKind.SEARCH
+                                )
+                            }
+                            3 -> Box(stateContentModifier) {
+                                EmptyState(
+                                    DsRoundedIcons.FolderOpen,
+                                    if (paneEntriesEmpty) stringResource(R.string.agclio_file_ui_folder_empty) else stringResource(R.string.agclio_file_ui_only_hidden),
+                                    if (paneEntriesEmpty) stringResource(R.string.agclio_file_ui_create_tip) else stringResource(R.string.agclio_file_ui_hidden_tip)
+                                )
+                            }
+                            else -> Box(Modifier.fillMaxSize()) {
+                                // iOS bounce at both ends, also when the folder fits on screen. Pull-to-refresh rides on it:
+                                // pulling down past the top only bounces, until the pull passes refreshPullPx; letting go then refreshes.
+                                val listBounce = ai.antigem.ui.components.rememberBouncyOverscrollEffect()
+                                val refreshPullPx = with(LocalDensity.current) { 72.dp.toPx() }
+                                val currentRefreshing by rememberUpdatedState(state.refreshing)
+                                val currentReload by rememberUpdatedState { state.reload(silent = false) }
+                                DisposableEffect(listBounce, refreshPullPx, isCurrentPath) {
+                                    if (isCurrentPath) {
+                                        listBounce.onPullReleased = { dy -> if (dy >= refreshPullPx && !currentRefreshing) currentReload() }
+                                    }
+                                    onDispose { listBounce.onPullReleased = null }
+                                }
+                                val folders = paneVisible.count { it.isDir }
+                                val files = paneVisible.size - folders
+                                val summary = buildString {
+                                    append(pluralStringResource(R.plurals.agclio_file_ui_folders, folders, folders))
+                                    append("  ·  ")
+                                    append(pluralStringResource(R.plurals.agclio_file_ui_files, files, files))
+                                    val bytes = paneVisible.filter { !it.isDir }.sumOf { it.size }
+                                    if (bytes > 0) append("  ·  ${FileKinds.formatSize(bytes)}")
+                                    if (isCurrentPath && state.searching && state.deep && state.deepTruncated) append(stringResource(R.string.agclio_file_ui_more_results))
+                                }
+                                val rowClick: (ExplorerEntry) -> Unit = { e -> if (state.selecting) state.toggle(e) else state.openEntry(e) }
+                                val rowLong: (ExplorerEntry) -> Unit = { e -> state.toggle(e) }
+                                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                                val listBottomPadding = maxOf(bottomOverlayPadding, navBottom) + 16.dp
+                                DsMorphingContent(
+                                    targetState = settings.grid,
+                                    modifier = Modifier.fillMaxSize(),
+                                    label = "file_explorer_layout_mode"
+                                ) { isGrid ->
+                                    if (isGrid) {
+                                        val gridState = rememberLazyGridState()
+                                        val gridCanScroll by remember(gridState) { derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward } }
+                                        LaunchedEffect(gridState.canScrollBackward, isCurrentPath) {
+                                            if (isCurrentPath) state.contentScrolled = gridState.canScrollBackward
+                                        }
+                                        LazyVerticalGrid(
+                                            columns = GridCells.Adaptive(108.dp),
+                                            state = gridState,
+                                            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = topOverlayPadding + 6.dp, bottom = listBottomPadding),
+                                            modifier = Modifier.fillMaxSize().bounceWhenNotScrollable(!gridCanScroll, listBounce),
+                                            userScrollEnabled = gridCanScroll,
+                                            overscrollEffect = listBounce
+                                        ) {
+                                            // one continuous grid: folders come first through the sort order, no section headers
+                                            items(paneVisible, key = { it.path }) { e ->
+                                                EntryTile(
+                                                    e, state.selected.containsKey(e.path), state.selecting, settings.thumbnails,
+                                                    dimmed = state.pickingFolder && !e.isDir, cut = e.path in cutPaths,
+                                                    onClick = { rowClick(e) }, onLongClick = { rowLong(e) }
+                                                )
+                                            }
+                                            item(span = { GridItemSpan(maxLineSpan) }, key = "summary") { SummaryFooter(summary) }
+                                        }
+                                    } else {
+                                        val rowsState = rememberLazyListState()
+                                        val rowsCanScroll by remember(rowsState) { derivedStateOf { rowsState.canScrollForward || rowsState.canScrollBackward } }
+                                        LaunchedEffect(rowsState.canScrollBackward, isCurrentPath) {
+                                            if (isCurrentPath) state.contentScrolled = rowsState.canScrollBackward
+                                        }
+                                        LazyColumn(
+                                            Modifier.fillMaxSize().bounceWhenNotScrollable(!rowsCanScroll, listBounce),
+                                            state = rowsState,
+                                            contentPadding = PaddingValues(top = topOverlayPadding + 4.dp, bottom = listBottomPadding),
+                                            userScrollEnabled = rowsCanScroll,
+                                            overscrollEffect = listBounce
+                                        ) {
+                                            // one continuous list: folders come first through the sort order, no section headers
+                                            items(paneVisible, key = { it.path }) { e ->
+                                                EntryRow(
+                                                    e, state.selected.containsKey(e.path), state.selecting, settings.thumbnails,
+                                                    dimmed = state.pickingFolder && !e.isDir, cut = e.path in cutPaths,
+                                                    subtitleOverride = if (isCurrentPath && state.searching && state.deep) e.path.removePrefix(state.path).trim('/').substringBeforeLast('/', "").let { rel -> if (rel.isBlank()) entrySubtitle(e) else stringResource(R.string.workspace_file_search_in, rel) } else null,
+                                                    onClick = { rowClick(e) }, onLongClick = { rowLong(e) }, onMore = { state.actionsFor = e }
+                                                )
+                                            }
+                                            item(key = "summary") { SummaryFooter(summary) }
+                                        }
+                                    }
+                                }
+
+                                // Refresh indicator isolated in its own child composable so pull-frame offsetY reads never recompose the list.
+                                if (isCurrentPath) {
+                                    PullRefreshIndicator(
+                                        listBounce = listBounce,
+                                        refreshPullPx = refreshPullPx,
+                                        refreshing = state.refreshing,
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(top = topOverlayPadding)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-
-                // Refresh indicator isolated in its own child composable so pull-frame offsetY reads never recompose the list.
-                PullRefreshIndicator(
-                    listBounce = listBounce,
-                    refreshPullPx = refreshPullPx,
-                    refreshing = state.refreshing,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = topOverlayPadding)
-                )
-            }
             }
         }
     }
