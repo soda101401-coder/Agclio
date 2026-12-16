@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_background_start">后台继续</string>
+    <string name="chat_background_stop">停止本轮</string>
+    <string name="chat_background_available">让本轮在后台继续，最多保留 %1$d 分钟。</string>
+    <string name="chat_background_active">本轮正在后台保留，最长 %1$d 分钟。</string>
+    <string name="chat_background_waiting">这轮正在等你处理，请在原聊天中审批或回复。</string>
+    <string name="chat_background_check">App 重启过，请在原聊天核对本轮状态。没有重新发送。</string>
+    <string name="chat_background_stopping">已请求停止，请在原聊天确认结果。</string>
+    <string name="chat_background_ended">本轮后台保留已结束，请在原聊天查看结果。</string>
+    <string name="chat_background_expired">已到后台保留时限，请在原聊天查看本轮状态。</string>
+    <string name="chat_background_unavailable">无法确认所选模型的原回合仍在运行。没有重新发送。</string>
+</resources>

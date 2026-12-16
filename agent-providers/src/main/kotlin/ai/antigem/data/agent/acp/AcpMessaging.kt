@@ -341,9 +341,15 @@ internal fun AcpChatBackend.sendImpl(
         executor.backgroundMessageId = null
     }
     var firstWritten = false
+    val background = if (showDeliveryFeedback) prepareBackgroundPrompt(id, executor, client, checkpointUser.id) else null
     suspend fun submitNative(content: JsonArray, onNativeDispatched: (() -> Unit)? = null): JsonObject {
+        val dispatched = {
+            if (background != null) executor.backgroundPrompt = background
+            onNativeDispatched?.invoke()
+            Unit
+        }
         val pendingPrompt = firstPrompt?.takeUnless { firstWritten }
-            ?: return client.prompt(current.conversation.sessionId, content, onNativeDispatched)
+            ?: return client.prompt(current.conversation.sessionId, content, dispatched)
         return client.guardedFirstPrompt(current.conversation.sessionId, content,
             beforeWrite = {
                 if (!pendingPrompt.ownsConnection() || !pendingPrompt.beginWire()) {
@@ -363,7 +369,7 @@ internal fun AcpChatBackend.sendImpl(
                 } finally {
                     onDispatched?.invoke()
                 }
-                onNativeDispatched?.invoke()
+                dispatched()
             },
         )
     }
@@ -690,7 +696,7 @@ internal suspend fun AcpChatBackend.cancelNativeChildImpl(id: String, childId: S
     // A successful write is not confirmation that work has stopped.
 }
 
-internal fun AcpChatBackend.cancelImpl(id: String) {
+internal fun AcpChatBackend.cancelImpl(id: String, stillOwned: (() -> Boolean)? = null) {
     val executor = executors[id] ?: return
     val current = stateOrNull(id) ?: return
     val turn = executor.turn?.takeIf { it.isActive }
@@ -700,6 +706,7 @@ internal fun AcpChatBackend.cancelImpl(id: String) {
     if (turn == null && (!nativeAgy || !current.connected || root.isBlank() || executor.client?.isOpen != true)) return
     if (executor.cancel?.isActive == true) return
     val cancellation = scope.launch(start = CoroutineStart.LAZY) {
+        if (stillOwned?.invoke() == false) return@launch
         change(id) { it.copy(canSteer = false) }
         executor.steering?.cancel()
         cancelApprovals(id, root.takeIf { nativeAgy && it.isNotBlank() })

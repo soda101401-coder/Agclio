@@ -289,6 +289,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         var sharedAgy: AgyTransport? = null
         var client: AcpClient? = null
         var turn: Job? = null
+        @Volatile var backgroundPrompt: AcpBackgroundPrompt? = null
         var cancel: Job? = null
         var restoring = false
         val replay = mutableListOf<ChatMessage>()

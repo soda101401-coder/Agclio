@@ -141,6 +141,11 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             ai.antigem.data.service.AgclioService.stop(ctx)
         }
         ai.antigem.data.automation.LocalAutomationHooks.wake = LocalAutomationWorker.Companion::enqueue
+        ai.antigem.data.agent.BackgroundChatTurn.ensureForeground = { context ->
+            if (ai.antigem.data.service.AgclioService.isRunning) true
+            else runCatching { ai.antigem.data.service.AgclioService.start(context); true }.getOrDefault(false)
+        }
+        ai.antigem.data.agent.BackgroundChatTurn.initialize(this)
         ai.antigem.ui.components.CodeBlockHooks.commandRunDialog = { cmd, onDismiss ->
             ai.antigem.ui.components.ChatCommandRunDialog(command = cmd, onDismiss = onDismiss)
         }

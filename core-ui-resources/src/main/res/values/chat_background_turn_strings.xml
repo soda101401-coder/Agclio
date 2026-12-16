@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_background_start">Keep working in the background</string>
+    <string name="chat_background_stop">Stop this turn</string>
+    <string name="chat_background_available">Keep this turn active in the background for up to %1$d minutes.</string>
+    <string name="chat_background_active">Keeping this turn active in the background for up to %1$d minutes.</string>
+    <string name="chat_background_waiting">Waiting for you. Open this chat to review or reply.</string>
+    <string name="chat_background_check">The app restarted. Check this conversation for the last result. Nothing was resent.</string>
+    <string name="chat_background_stopping">Stop requested. Check the conversation for confirmation.</string>
+    <string name="chat_background_ended">Background retention ended. Check the conversation for the turn result.</string>
+    <string name="chat_background_expired">Background time limit reached. Check the conversation for the turn result.</string>
+    <string name="chat_background_unavailable">Could not confirm a live turn with the selected model. Nothing was sent again.</string>
+</resources>

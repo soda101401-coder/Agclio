@@ -29,6 +29,8 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import ai.antigem.MainActivity
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.BackgroundChatTurn
+import ai.antigem.data.agent.BackgroundTurnPhase
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeBindingInventory
 import kotlinx.coroutines.CoroutineScope
@@ -54,13 +56,14 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var wifiLock: WifiManager.WifiLock? = null
     private var manualWakeLockRequested: Boolean = false
     private var autoWakeSuppressed = false
+    private var retainChatTurn = false
     private var activeAgentWork: Boolean = false
     private var currentSessionCount: Int = 0
     /** Run panel / IDE commands still running (they keep this service, and so the app, alive). */
     private var currentRunCount: Int = 0
 
     private val shouldHoldWakeLock: Boolean
-        get() = manualWakeLockRequested || (activeAgentWork && !autoWakeSuppressed)
+        get() = manualWakeLockRequested || ((activeAgentWork || retainChatTurn) && !autoWakeSuppressed)
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -119,6 +122,16 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
         runStartForeground()
         observeTerminalSessions()
+        serviceScope.launch {
+            BackgroundChatTurn.receipt.collect { receipt ->
+                val requested = receipt?.phase == BackgroundTurnPhase.RETAINING
+                if (retainChatTurn != requested) {
+                    retainChatTurn = requested
+                    syncWakeLockState(userInitiated = false)
+                    updateNotification()
+                }
+            }
+        }
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
     }
 
@@ -151,6 +164,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     override fun onDestroy() {
         _isRunning = false
+        BackgroundChatTurn.revoke(this)
         serviceScope.cancel()
         manualWakeLockRequested = false
         activeAgentWork = false
@@ -406,7 +420,9 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun actionReleaseWakeLock() {
         // Respect explicit release until this batch of active work has finished.
-        autoWakeSuppressed = activeAgentWork
+        autoWakeSuppressed = activeAgentWork || retainChatTurn
+        retainChatTurn = false
+        BackgroundChatTurn.revoke(this)
         manualWakeLockRequested = false
         syncWakeLockState(userInitiated = true)
         updateNotification()
