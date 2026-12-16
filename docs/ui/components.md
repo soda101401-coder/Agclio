@@ -9,7 +9,7 @@
 | 设置与导航 | `DsSettingsGroup`、`DsSettingsRow`、`DsGroupedListRow`、`DsSectionHeader` |
 | 连续配置与预览 | `DsGroupedCard`、`DsKeyValueCard`、`DsInsetBlock` |
 | 状态摘要与指标卡 | `DsStatusHeroCard`、`DsMetricTileRow`、`DsUsageMeter` |
-| 普通、多行、搜索、密码、分组表单行 | `DsTextField`、`DsStateTextField`、`DsSearchField`、`DsPasswordField`、`DsFormGroup`、`DsFormFieldRow`、`DsPasswordFormFieldRow` |
+| 普通、多行、搜索、密码、分组表单行 | `DsTextField`、`DsStateTextField`、`DsSearchField`、`DsCollapsibleSearchBar`、`DsPasswordField`、`DsFormGroup`、`DsFormFieldRow`、`DsPasswordFormFieldRow` |
 | 开关、复选、单选、数值 | `DsSwitch`、`DsCheckbox`、`DsRadioButton`、`DsSlider` |
 | 少量就地选择 / 同级切换 | `DsAnchoredChoiceRow` / `DsSlidingSelector` |
 
@@ -24,7 +24,12 @@
 - 用 `DsButton` 表达主要、次要、轻量、危险；默认实色，不用描边作为层级。仅同级辅助操作可用 `DsJoinedActionPair`，各项保留独立语义及回调；重要和危险操作独立，窄屏允许改为纵向。
 - **输入框统一标准（无框横线规范）**：彻底弃用四边描边方框与聚焦外发光 Halo。
   - **多字段紧凑/数值/凭据表单**（名称、URL、端口、超时、数量、API Key 等）：统一收进 `DsFormGroup` + `DsFormFieldRow` / `DsPasswordFormFieldRow`（左标签 + 右输入 + 内缩细横线分隔），聚焦时只靠柔和行底提亮与清晰光标反馈，压缩纵向高度避免弹键盘顶撞顶栏；
-  - **独立单行与多行文本输入**（`DsTextField` / `DsPasswordField` / `DsStateTextField`）：单行采用无框透明底 + 底部细横线（聚焦/报错时横线提亮加粗），多行采用无框柔和底槽 + 底部横线；搜索胶囊（`DsSearchField` / `DsPillSearchField`）保持无框柔和胶囊填充。
+  - **独立单行与多行文本输入**（`DsTextField` / `DsPasswordField` / `DsStateTextField`）：单行采用无框透明底 + 底部细横线（聚焦/报错时横线提亮加粗），多行采用无框柔和底槽 + 底部横线。
+  - **统一搜索栏规范（`DsSearchField` / `DsCollapsibleSearchBar`）**：所有常规搜索统一使用 `46.dp` 胶囊高度的 `DsSearchField`（触控聚焦仅轻提填充、不画白色描边，仅键盘焦点显示焦点环；不再使用 `DsTextField` 充当搜索栏，`DsPillSearchField` 仅保留兼容委托）：
+    - **内嵌实色胶囊（默认 `floating = false`）**：用于抽屉、弹窗、设置页与列表顶部，无边框柔和实色底（画布上默认 `dsGroupedCardColor()`，卡片/弹窗内可传 `containerColor = dsGroupedCanvasColor()` 保持层次）；
+    - **悬浮玻璃胶囊（`floating = true`）**：用于盖在滚动内容之上的悬浮顶栏（如文件管理器、文本阅读器），走 `DsMaterial` 悬浮玻璃材质（`dsMaterialBackdrop` + `dsMaterialCardColor` + `dsSubtleSpecularHighlight` + `dsFloatingControlElevation`），无底层采样源时平滑回退为实色；
+    - **紧凑顶栏折叠搜索（`DsCollapsibleSearchBar`）**：当标题栏/工具栏横向空间紧张、放不下整宽胶囊时使用，默认折叠为圆形搜索触发按钮，点击后按 `AppMotion.Transitions.searchBarSwitch` 展开为完整 `DsSearchField`；
+    - **IDE / 日志微工具栏搜索（`DsCompactSearchField`）**：严格限定于 `36.dp` 密集 IDE 编辑器查找栏或日志工具栏，不用于常规页面。
 - 确认弹窗取消在左、确认在右，危险用对应语义色。保持真实范围、后果、关闭、返回、IME 和提交；业务负责校验。密码默认隐藏；数字输入选对键盘，不替代校验。
 - 设置列表选中使用公共无框勾号、不用「当前」字样；表单问答可用单选圆框。分段选择用紧凑或标准变体，选中块保持实色；等待后端时不移动原有布局，失败回到已确认项。大字体增高，不裁字。
 

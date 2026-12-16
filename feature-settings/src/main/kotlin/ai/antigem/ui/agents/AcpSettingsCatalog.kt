@@ -28,9 +28,7 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsTextFieldColors
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.background
@@ -220,13 +218,12 @@ internal fun AcpOfficialCatalogSection(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsTextField(
+            DsSearchField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 placeholder = stringResource(R.string.agclio_acp_catalog_search),
-                singleLine = true,
+                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                 modifier = Modifier.fillMaxWidth(),
-                colors = dsTextFieldColors(dsGroupedCardColor()),
             )
             DsAdaptiveSlidingSelector(
                 options = AcpCatalogFilter.entries.map { DsSegmentOption(it.name, stringResource(it.labelRes)) },

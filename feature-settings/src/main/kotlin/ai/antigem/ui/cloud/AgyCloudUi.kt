@@ -76,6 +76,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
@@ -551,7 +552,14 @@ private fun CloudProjectEditor(
             } else if (providers?.isEmpty() == true) {
                 Text("Hub 未返回资源提供方。")
             }
-            DsTextField(value = search, onValueChange = { search = it }, label = "搜索当前资源", singleLine = true, placeholder = "输入关键词筛选")
+            DsSearchField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = "搜索当前资源",
+                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = dsGroupedCanvasColor()
+            )
             val shown = available.orEmpty().filter { search.isBlank() ||
                 it.display_name.contains(search, true) || it.resource_id.contains(search, true) }
             if (available != null && shown.isEmpty()) Text("未返回匹配资源。", style = AgclioDesign.typography.rowSubtitle)

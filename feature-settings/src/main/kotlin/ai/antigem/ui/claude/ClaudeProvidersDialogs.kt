@@ -23,7 +23,9 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.settings.SettingsInsetBlock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -169,7 +171,14 @@ internal fun FetchedModelsDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (models.size > 8) {
-                DsTextField(value = query, onValueChange = { query = it }, placeholder = stringResource(R.string.browser_screen_search), modifier = Modifier.fillMaxWidth())
+                DsSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(R.string.browser_screen_search),
+                    clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = dsGroupedCanvasColor()
+                )
             }
             DsJoinedActionPair(
                 first = DsAction(

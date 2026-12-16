@@ -19,7 +19,7 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsPillSearchField
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
@@ -249,7 +249,7 @@ private fun HistorySearch(
     modifier: Modifier,
     onSearch: () -> Unit
 ) {
-    DsPillSearchField(
+    DsSearchField(
         value = query,
         onValueChange = onQueryChange,
         placeholder = hint,

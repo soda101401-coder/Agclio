@@ -337,25 +337,6 @@ internal fun <T> SettingsSegments(
 }
 
 @Composable
-fun SettingsSearch(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    hint: String,
-    modifier: Modifier = Modifier,
-    @Suppress("UNUSED_PARAMETER") focusedBorderColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    onSearch: (() -> Unit)? = null
-) {
-    DsSearchField(
-        value = query,
-        onValueChange = onQueryChange,
-        placeholder = hint,
-        clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-        modifier = modifier.fillMaxWidth(),
-        onSearch = onSearch
-    )
-}
-
-@Composable
 internal fun SettingsSectionTitle(title: String) {
     DsSectionHeader(title = title)
 }

@@ -887,6 +887,7 @@ internal fun SearchBar(
                 placeholder = stringResource(R.string.file_explorer_search_in, folderName.toString()),
                 clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                 onSearch = onSubmit,
+                floating = true,
                 modifier = Modifier.weight(1f).focusRequester(focus)
             )
         }

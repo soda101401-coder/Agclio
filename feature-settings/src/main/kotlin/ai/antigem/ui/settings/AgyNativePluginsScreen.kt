@@ -170,11 +170,11 @@ internal fun AgyNativePluginsScreen() {
                 size = DsSlidingSelectorSize.Compact,
                 modifier = Modifier.fillMaxWidth()
             )
-            DsTextField(
+            DsSearchField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                label = stringResource(R.string.agclio_agy_plugins_search),
-                singleLine = true,
+                placeholder = stringResource(R.string.agclio_agy_plugins_search),
+                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                 modifier = Modifier.fillMaxWidth()
             )
             val currentList = catalogs[browseMarketplace].orEmpty()

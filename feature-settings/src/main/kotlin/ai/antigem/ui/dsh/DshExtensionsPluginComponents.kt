@@ -21,6 +21,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsContentCard
 import android.content.Context
@@ -67,11 +68,14 @@ internal fun DshPluginMarketTab(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        DsTextField(
+        DsSearchField(
             value = marketQuery,
             onValueChange = onMarketQueryChange,
             placeholder = resources.getString(R.string.agclio_dsh_plugin_component_search_hint),
-            modifier = Modifier.weight(1f)
+            clearDescription = resources.getString(R.string.custom_system_prompt_dialog_clear),
+            modifier = Modifier.weight(1f),
+            enabled = !marketLoading,
+            onSearch = { if (!marketLoading) onSearch() }
         )
         DsButton(
             text = resources.getString(R.string.agclio_dsh_plugin_component_search),

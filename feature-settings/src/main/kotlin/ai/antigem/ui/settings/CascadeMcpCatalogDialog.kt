@@ -27,6 +27,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -66,7 +67,13 @@ fun CascadeMcpCatalogDialog(
     }
 
     SettingsSubPage(title = stringResource(R.string.agclio_mcp_catalog_title), onBack = onDismiss, scrollContent = false) {
-        SettingsSearch(query = searchQuery, onQueryChange = { searchQuery = it; onSearch(it) }, hint = stringResource(R.string.agclio_mcp_catalog_search))
+        DsSearchField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it; onSearch(it) },
+            placeholder = stringResource(R.string.agclio_mcp_catalog_search),
+            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+            modifier = Modifier.fillMaxWidth()
+        )
         when {
             isLoading && availablePlugins.isEmpty() -> DsLoadingRow(label = stringResource(R.string.cascade_mcp_catalog_dialog_loading_available_mcp_catalog))
             !errorMessage.isNullOrBlank() && availablePlugins.isEmpty() -> DsHintBanner(

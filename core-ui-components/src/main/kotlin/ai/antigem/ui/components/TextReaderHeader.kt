@@ -98,6 +98,7 @@ fun TextReaderHeader(
                             placeholder = stringResource(R.string.browser_screen_search),
                             clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                             onSearch = { onNextMatch?.invoke() },
+                            floating = true,
                             modifier = Modifier
                                 .weight(1f)
                                 .focusRequester(focusRequester),

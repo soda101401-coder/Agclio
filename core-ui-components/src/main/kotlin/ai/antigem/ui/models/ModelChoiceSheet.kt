@@ -6,7 +6,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.DsObjectRow
-import ai.antigem.ui.designsystem.DsPillSearchField
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.foundation.BorderStroke
@@ -125,14 +125,14 @@ fun ModelChoiceSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (showSearch) {
-                        DsPillSearchField(
+                        DsSearchField(
                             value = query,
                             onValueChange = { query = it },
                             placeholder = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
                             clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                             modifier = Modifier.weight(1f),
-                            containerColor = dsGroupedCanvasColor(),
-                            onSearch = { keyboardController?.hide() }
+                            onSearch = { keyboardController?.hide() },
+                            containerColor = dsGroupedCanvasColor()
                         )
                     } else {
                         Spacer(Modifier.weight(1f))

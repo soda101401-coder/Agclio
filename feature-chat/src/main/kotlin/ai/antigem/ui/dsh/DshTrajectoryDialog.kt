@@ -198,7 +198,8 @@ private fun TrajectoryTabContent(
         value = searchQuery,
         onValueChange = onSearchChange,
         placeholder = stringResource(R.string.agclio_dsh_trajectory_search),
-        clearDescription = stringResource(R.string.agclio_dsh_trajectory_clear_search)
+        clearDescription = stringResource(R.string.agclio_dsh_trajectory_clear_search),
+        modifier = Modifier.fillMaxWidth()
     )
 
     Row(

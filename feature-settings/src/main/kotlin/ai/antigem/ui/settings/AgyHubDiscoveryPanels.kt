@@ -3,7 +3,9 @@ package ai.antigem.ui.settings
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.services.AgyHubDiscovery
+import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.*
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -57,7 +59,13 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
             }
         }
     ) {
-        DsTextField(value = query, onValueChange = { query = it }, label = "搜索模板", singleLine = true, placeholder = "输入关键词搜索模板")
+        DsSearchField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = "输入关键词搜索模板",
+            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+            modifier = Modifier.fillMaxWidth()
+        )
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (error) DsHintBanner(text = "无法读取原生模板；当前版本或连接可能不支持。", tone = DsStatusTone.WARNING)
                 else if (catalog == null) DsLoadingRow(label = "读取模板…")
