@@ -1,0 +1,5 @@
+<resources>
+    <string name="root_companion_section">Root Linux</string>
+    <string name="root_companion_open_setup">打开 Root Linux 管理器</string>
+    <string name="root_companion_open_description">在独立管理器中确认权限并管理运行环境。</string>
+</resources>

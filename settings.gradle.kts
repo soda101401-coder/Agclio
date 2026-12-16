@@ -46,6 +46,7 @@ dependencyResolutionManagement {
 rootProject.name = "Agclio"
 include(":core-domain")
 include(":core-protocol")
+include(":root-terminal-contract")
 include(":protocol-agy-proto")
 include(":core-ui-resources")
 include(":core-prefs")

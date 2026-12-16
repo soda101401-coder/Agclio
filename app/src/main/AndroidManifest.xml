@@ -30,7 +30,10 @@
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <uses-permission android:name="ai.antigcn.rootchroot.permission.LIFECYCLE" />
+
     <queries>
+        <package android:name="ai.antigcn.rootchroot" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>

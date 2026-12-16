@@ -128,6 +128,7 @@ internal fun IndependentLinuxSettings(
         }
     }
     FixedTermuxTerminalSettings(cardBg, onOpenTerminal)
+    RootCompanionSettings(cardBg)
     detail?.let { (distro, installRequested) ->
         SettingsSubPage(title = distro.title, onBack = { detail = null }) {
             IndependentLinuxDetail(cardBg, onOpenTerminal, distro, installRequested)
