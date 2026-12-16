@@ -7,6 +7,8 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.ui.components.ChatToast
@@ -201,6 +203,28 @@ internal fun ChatHistoryDrawerHost(
     val paseoDirectoryReady by viewModel.paseoBackend.teamDirectoryReady.collectAsState()
     val paseoError by viewModel.paseoBackend.error.collectAsState()
     val acpForkSessions by viewModel.acpBackend.sessions.collectAsState()
+    val openCodeConnected by viewModel.openCodeBackend.focusedEventStreamConnected.collectAsStateWithLifecycle()
+    val openCodeChildren by viewModel.openCodeBackend.childInteractions.collectAsStateWithLifecycle()
+    val dshConnected by viewModel.dshBackend.connected.collectAsStateWithLifecycle()
+    val connectedAcpIds = remember(acpForkSessions) {
+        acpForkSessions.keys.filterTo(HashSet()) { id ->
+            acpForkSessions[id]?.let { it.connected && !it.connecting } == true
+        }
+    }
+    val unavailableNativeAgents = remember(openCodeConnected, dshConnected) {
+        buildSet {
+            if (!openCodeConnected) add(AgentKind.OPENCODE)
+            if (!dshConnected) add(AgentKind.DSH)
+        }
+    }
+    val openCodeChildWaits = remember(openCodeConnected, openCodeChildren) {
+        if (!openCodeConnected) emptyMap() else buildMap {
+            for (child in openCodeChildren) {
+                if (child.needsApproval) put(child.sessionId, AgentRunPhase.WAITING_APPROVAL)
+                else if (child.needsInput) put(child.sessionId, AgentRunPhase.WAITING_INPUT)
+            }
+        }
+    }
     val enabledAcpProviders by viewModel.acpProviders.collectAsStateWithLifecycle()
     var handoffTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var handoffBusy by remember { mutableStateOf(false) }
@@ -290,6 +314,9 @@ internal fun ChatHistoryDrawerHost(
                 enabledAgents = enabledAgents,
                 currentConversationId = currentConv?.id,
                 runStates = runStates,
+                connectedAcpIds = connectedAcpIds,
+                unavailableNativeAgents = unavailableNativeAgents,
+                openCodeChildWaits = openCodeChildWaits,
                 activeInstances = activeInstances,
                 isLoading = isConversationsLoading,
                 hasReceivedInitialSync = hasReceivedInitialSync,

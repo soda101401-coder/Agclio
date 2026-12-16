@@ -38,6 +38,7 @@ Open the **Chat History Drawer** to find and resume conversations. Workspace gro
 
 - **New Chat**: Starts a clean conversation with a fresh context.
 - **Search Conversations**: Use the existing search button at the top of the drawer. The search field expands in place; the Agent selector filters conversations by provider.
+- **Background conversation capsule**: The existing capsule puts live approval and reply requests first, including requests from collapsed child conversations when available. One item opens its chat directly; multiple items open a list above the capsule. Approve or reply in the original chat.
 - **Active CLI Process Dialog**:
   - When a chat has a live Antigravity CLI process active in the background, a green status pill appears. Tapping it opens the **Active CLI Process** dialog:
     - *"A live Antigravity CLI process is running in the background for this chat:"*

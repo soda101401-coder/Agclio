@@ -315,7 +315,11 @@ class OpenCodeChatBackend(
     internal val foregroundReconnectRevision = MutableStateFlow(0L)
     internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 80, { emitNow() })
     internal val historyPublisher = AgentCoalescingTask(backendScope, kotlin.coroutines.EmptyCoroutineContext, 700) { refreshSessions() }
-    internal var connected = false
+    private val _focusedEventStreamConnected = MutableStateFlow(false)
+    val focusedEventStreamConnected: StateFlow<Boolean> = _focusedEventStreamConnected.asStateFlow()
+    internal var connected: Boolean
+        get() = _focusedEventStreamConnected.value
+        set(value) { _focusedEventStreamConnected.value = value }
     // when the open chat's turn last started (System.nanoTime), and when its last event came (System.currentTimeMillis)
     internal var turnStartedAt = 0L
     internal var lastActivityAt = 0L

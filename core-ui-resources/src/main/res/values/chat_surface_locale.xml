@@ -76,4 +76,15 @@
     <string name="composer_scroll_pill_running">Running…</string>
     <string name="composer_scroll_pill_reply">Continue typing</string>
     <string name="drawer_running_session_view">Open</string>
+    <string name="drawer_session_needs_you">Needs you</string>
+    <string name="drawer_session_working">Running</string>
+    <string name="drawer_sessions_summary">%1$s · %2$s</string>
+    <plurals name="drawer_sessions_need_you">
+        <item quantity="one">%d needs you</item>
+        <item quantity="other">%d need you</item>
+    </plurals>
+    <plurals name="drawer_sessions_working">
+        <item quantity="one">%d running</item>
+        <item quantity="other">%d running</item>
+    </plurals>
 </resources>

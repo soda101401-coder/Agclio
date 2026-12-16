@@ -1,0 +1,87 @@
+package ai.antigem.ui.drawer
+
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.Conversation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HistoryDrawerRunTargetsTest {
+    private fun chat(id: String, running: Boolean = false, kind: AgentKind = AgentKind.CODEX) =
+        Conversation(id = id, sessionId = id, agent = kind, isRunning = running)
+
+    private fun phase(chat: Conversation, phase: AgentRunPhase) =
+        AgentRunSnapshot(conversationId = chat.id, agent = chat.agent, phase = phase)
+
+    @Test
+    fun foldedChildrenWithLiveRequestsSortBeforeRunningRoots() {
+        val root = chat("parent", running = true)
+        val approval = chat("approval").copy(parentConversationId = root.id, acpProvider = "agy")
+        val question = chat("question", kind = AgentKind.OPENCODE).copy(parentConversationId = root.id)
+        val result = historyDrawerRunTargets(
+            listOf(root, approval, question), null,
+            mapOf(approval.id to phase(approval, AgentRunPhase.WAITING_APPROVAL)),
+            connectedAcpIds = setOf(approval.id),
+            openCodeChildWaits = mapOf(question.id to AgentRunPhase.WAITING_INPUT),
+        )
+        assertEquals(listOf(approval.id, question.id, root.id), result.map { it.conversation.id })
+        assertEquals(2, result.count { it.kind.needsUser })
+    }
+
+    @Test
+    fun disconnectAndKnownTerminalStateSuppressStaleSummaries() {
+        val disconnected = chat("offline-acp", running = true).copy(acpProvider = "qoder")
+        val terminal = chat("completed", running = true)
+        val limited = chat("limited", running = true)
+        val reconnecting = chat("reconnecting", running = true)
+        val readOnly = chat("read-only").copy(readOnly = true)
+        val historical = chat("historical").copy(runPhase = AgentRunPhase.WAITING_APPROVAL, awaitingApproval = true)
+        val rows = historyDrawerRunTargets(
+            listOf(disconnected, terminal, limited, reconnecting, readOnly, historical), null,
+            mapOf(
+                disconnected.id to phase(disconnected, AgentRunPhase.WAITING_INPUT),
+                terminal.id to phase(terminal, AgentRunPhase.COMPLETED),
+                limited.id to phase(limited, AgentRunPhase.RATE_LIMITED),
+                reconnecting.id to phase(reconnecting, AgentRunPhase.RECONNECTING),
+                readOnly.id to phase(readOnly, AgentRunPhase.WAITING_INPUT),
+            ),
+        )
+        assertTrue(rows.isEmpty())
+    }
+
+    @Test
+    fun dshBackgroundRequestRequiresItsLiveProvider() {
+        val background = chat("dsh", kind = AgentKind.DSH).copy(awaitingApproval = true)
+        assertEquals(
+            DrawerRunKind.NEEDS_USER,
+            historyDrawerRunTargets(listOf(background), null, emptyMap()).single().kind,
+        )
+        assertTrue(historyDrawerRunTargets(
+            listOf(background), null, emptyMap(), unavailableNativeAgents = setOf(AgentKind.DSH),
+        ).isEmpty())
+    }
+
+    @Test
+    fun aliasesCountOnceAndNeverPointBackToTheCurrentSession() {
+        val original = chat("same-native", running = true)
+        val alias = original.copy(id = "different-visible-row")
+        val otherOwner = alias.copy(id = "different-provider", agent = AgentKind.CLAUDE)
+        val approval = phase(alias, AgentRunPhase.WAITING_APPROVAL)
+        val inputs = listOf(original, alias, alias, otherOwner)
+        assertEquals(listOf(alias.id, otherOwner.id),
+            historyDrawerRunTargets(inputs, null, mapOf(alias.id to approval)).map { it.conversation.id })
+        assertEquals(listOf(otherOwner.id),
+            historyDrawerRunTargets(inputs, original.id, mapOf(alias.id to approval)).map { it.conversation.id })
+    }
+
+    @Test
+    fun disconnectedPaseoDoesNotCountButUnrelatedNativeChatStillWorks() {
+        val paseo = chat("remote", running = true).copy(paseo = true)
+        val native = chat("local", running = true)
+        val entries = historyDrawerRunTargets(listOf(paseo, native), null, emptyMap())
+        assertEquals(native.id, entries.single().conversation.id)
+        assertEquals(DrawerRunKind.WORKING, entries.single().kind)
+    }
+}

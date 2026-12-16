@@ -76,4 +76,13 @@
     <string name="composer_scroll_pill_running">正在运行…</string>
     <string name="composer_scroll_pill_reply">继续输入</string>
     <string name="drawer_running_session_view">查看</string>
+    <string name="drawer_session_needs_you">等你处理</string>
+    <string name="drawer_session_working">运行中</string>
+    <string name="drawer_sessions_summary">%1$s · %2$s</string>
+    <plurals name="drawer_sessions_need_you">
+        <item quantity="other">%d 个等你</item>
+    </plurals>
+    <plurals name="drawer_sessions_working">
+        <item quantity="other">%d 个运行中</item>
+    </plurals>
 </resources>
