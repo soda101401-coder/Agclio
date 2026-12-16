@@ -1,18 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="local_project_review_title">本机项目巡检</string>
-    <string name="local_project_review_subtitle">准备巡检草稿</string>
-    <string name="local_project_review_local_only">切换到这部手机的 Linux 环境后，可编辑本机草稿。</string>
-    <string name="local_project_review_enable_codex">请先在设置启用 Codex，再选择巡检配置。保存草稿不需要登录。</string>
+    <string name="local_project_review_subtitle">检查源码，查看最近结果</string>
+    <string name="local_project_review_local_only">切换到这部手机的 Linux 环境后再巡检。</string>
     <string name="local_project_review_select_project">选择项目</string>
     <string name="local_project_review_no_projects">当前环境没有可用的已登记项目。</string>
-    <string name="local_project_review_select_agent">选择智能体</string>
-    <string name="local_project_review_codex_default">Codex · 当前配置</string>
+    <string name="local_project_review_select_agent">检查方式</string>
+    <string name="local_project_review_codex_default">Codex 复查草稿</string>
     <string name="local_project_review_task">巡检要求</string>
     <string name="local_project_review_default_task">只检查所选项目并汇报发现，不修改文件、不提交、不推送。</string>
-    <string name="local_project_review_data_boundary">草稿仅保存在本机，不读取或发送项目文件，也不会启动任务。</string>
-    <string name="local_project_review_blocked">暂不能运行：当前环境的只读执行尚未通过验证。</string>
+    <string name="local_project_review_data_boundary">只读检查常见源码的合并冲突标记和超千行文件。忽略隐藏目录、依赖和构建目录，不启动模型或上传文件。系统可能延迟唤醒。</string>
+    <string name="local_project_review_blocked">可复制草稿和最近的检查结果，自行在聊天中确认发送。当前 Codex 尚未验证工具隔离，不会在后台调用。</string>
     <string name="local_project_review_save">保存草稿</string>
     <string name="local_project_review_saved">草稿已保存在本机</string>
     <string name="local_project_review_save_failed">无法访问当前项目和配置的草稿。</string>
+    <string name="local_project_review_builtin">本机规则</string>
+    <string name="local_project_review_frequency">巡检频率</string>
+    <string name="local_project_review_hourly">每小时</string>
+    <string name="local_project_review_six_hours">每 6 小时</string>
+    <string name="local_project_review_day">每 24 小时</string>
+    <string name="local_project_review_schedule">保存并启用定时巡检</string>
+    <string name="local_project_review_manage">在下方任务列表可暂停或删除</string>
+    <string name="local_project_review_reselect">项目或环境已变化，请重新选择。</string>
+    <string name="local_project_review_copy">复制复查草稿与最近结果</string>
+    <string name="local_project_review_attention">待复查</string>
+    <string name="local_project_review_copied">已复制，请在聊天中核对后手动发送。</string>
 </resources>

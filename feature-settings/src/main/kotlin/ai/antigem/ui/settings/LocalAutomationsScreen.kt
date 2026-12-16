@@ -5,6 +5,9 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.automation.AutomationEngine
 import ai.antigem.data.automation.AutomationRunStatus
 import ai.antigem.data.automation.AutomationScheduleType
+import ai.antigem.data.automation.LOCAL_REVIEW
+import ai.antigem.data.automation.captureInspectionDraftScope
+import ai.antigem.data.automation.matchesInspection
 import ai.antigem.data.automation.LocalAutomationPermissions
 import ai.antigem.data.automation.LocalAutomationRun
 import ai.antigem.data.automation.LocalAutomationScheduler
@@ -46,7 +49,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,6 +183,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
             modifier = Modifier.fillMaxWidth()
         )
 
+        LocalProjectReviewEntry(cardBg, codex)
         ExternalMcpSettings(cardBg)
 
         // 3. Scheduled Tasks List
@@ -243,7 +250,6 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
             }
         }
 
-        LocalProjectReviewEntry(cardBg, codex)
     }
 
     if (showEditor) {
@@ -310,7 +316,9 @@ private fun LocalAutomationTaskCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            DsSwitch(checked = task.enabled, onCheckedChange = onToggle, enabled = !isRunning)
+            if (task.engine != AutomationEngine.INSPECTION || task.scheduleType != AutomationScheduleType.ONCE) {
+                DsSwitch(checked = task.enabled, onCheckedChange = onToggle, enabled = !isRunning)
+            }
         }
 
         if (task.pausedByCircuitBreaker) {
@@ -324,7 +332,7 @@ private fun LocalAutomationTaskCard(
 
         Spacer(Modifier.height(AgclioDesign.spacing.xs))
         Text(
-            text = task.prompt,
+            text = if (task.engine == AutomationEngine.INSPECTION) stringResource(R.string.local_project_review_title) else task.prompt,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
@@ -377,7 +385,7 @@ private fun LocalAutomationTaskCard(
                 leadingIcon = if (isRunning || task.manualPending) null else DsRoundedIcons.Play,
                 onClick = onRunNow
             )
-            DsIconButton(
+            if (task.engine != AutomationEngine.INSPECTION) DsIconButton(
                 icon = DsRoundedIcons.Edit,
                 label = stringResource(R.string.local_automations_edit),
                 enabled = !isRunning,
@@ -412,13 +420,29 @@ private fun LocalAutomationRunRow(
         )
         DsExpandableContent(expanded = expanded) {
             Text(
-                text = run.summary.ifBlank { "exit=${run.exitCode}" },
+                text = if (run.engine == AutomationEngine.INSPECTION) inspectionSummary(run)
+                    else run.summary.ifBlank { "exit=${run.exitCode}" },
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth()
             )
         }
     }
+}
+
+/** History is app-wide. Only expose relative paths to the original local scope. */
+@Composable
+private fun inspectionSummary(run: LocalAutomationRun): String {
+    if ('\n' !in run.summary) return run.summary.ifBlank { runStatusLabel(run.status) }
+    val context = LocalContext.current.applicationContext
+    val tasks by LocalAutomationScheduler.tasks.collectAsState()
+    val task = tasks.singleOrNull { it.id == run.taskId } ?: return run.summary.substringBefore('\n')
+    val verified by produceState<String?>(null, task, run.id) {
+        value = withContext(Dispatchers.IO) {
+            run.id.takeIf { task.matchesInspection(captureInspectionDraftScope(context, task.workingDir, LOCAL_REVIEW)) }
+        }
+    }
+    return if (verified == run.id) run.summary else run.summary.substringBefore('\n')
 }
 
 @Composable
@@ -501,7 +525,7 @@ private fun LocalAutomationEditorDialog(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             DsAdaptiveSlidingSelector(
-                options = AutomationEngine.entries.map { DsSegmentOption(it, it.displayName) },
+                options = AutomationEngine.entries.filterNot { it == AutomationEngine.INSPECTION }.map { DsSegmentOption(it, it.displayName) },
                 selected = engine,
                 onSelect = { engine = it },
                 style = DsSlidingSelectorStyle.Soft
@@ -607,6 +631,7 @@ private fun formatScheduleSummary(task: LocalAutomationTask): String = when (tas
 
 @Composable
 private fun runStatusLabel(status: AutomationRunStatus): String = when (status) {
+    AutomationRunStatus.REVIEW -> stringResource(R.string.local_project_review_attention)
     AutomationRunStatus.SUCCESS -> stringResource(R.string.local_automations_status_success)
     AutomationRunStatus.FAILED -> stringResource(R.string.local_automations_status_failed)
     AutomationRunStatus.TIMEOUT -> stringResource(R.string.local_automations_status_timeout)
@@ -619,7 +644,7 @@ private fun runStatusLabel(status: AutomationRunStatus): String = when (status) 
 private fun runStatusTone(status: AutomationRunStatus): DsStatusTone = when (status) {
     AutomationRunStatus.SUCCESS -> DsStatusTone.SUCCESS
     AutomationRunStatus.FAILED, AutomationRunStatus.TIMEOUT -> DsStatusTone.DANGER
-    AutomationRunStatus.BLOCKED, AutomationRunStatus.UNKNOWN, AutomationRunStatus.DEFERRED -> DsStatusTone.WARNING
+    AutomationRunStatus.REVIEW, AutomationRunStatus.BLOCKED, AutomationRunStatus.UNKNOWN, AutomationRunStatus.DEFERRED -> DsStatusTone.WARNING
     AutomationRunStatus.CANCELLED -> DsStatusTone.NEUTRAL
 }
 

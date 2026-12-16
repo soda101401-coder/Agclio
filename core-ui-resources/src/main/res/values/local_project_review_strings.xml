@@ -1,18 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="local_project_review_title">Local project review</string>
-    <string name="local_project_review_subtitle">Prepare a review draft</string>
-    <string name="local_project_review_local_only">Switch to this phone’s Linux environment to edit a local draft.</string>
-    <string name="local_project_review_enable_codex">Enable Codex in Settings to choose it for this draft. You do not have to sign in to save a draft.</string>
+    <string name="local_project_review_subtitle">Check source files and review recent results</string>
+    <string name="local_project_review_local_only">Switch to Linux on this phone to check a project.</string>
     <string name="local_project_review_select_project">Choose a project</string>
     <string name="local_project_review_no_projects">No registered project is available in the current environment.</string>
-    <string name="local_project_review_select_agent">Choose an agent</string>
-    <string name="local_project_review_codex_default">Codex · Current settings</string>
+    <string name="local_project_review_select_agent">Review mode</string>
+    <string name="local_project_review_codex_default">Codex draft</string>
     <string name="local_project_review_task">Review request</string>
     <string name="local_project_review_default_task">Review only the selected project and report findings. Do not change files, commit, or push.</string>
-    <string name="local_project_review_data_boundary">Saving keeps the draft on this phone. It does not read or send project files or start a task.</string>
-    <string name="local_project_review_blocked">Run unavailable: read-only execution in this environment has not been verified.</string>
+    <string name="local_project_review_data_boundary">Checks common source files for conflict markers and files over 1,000 lines. Skips hidden, dependency and build folders. No model or upload. Android may delay checks.</string>
+    <string name="local_project_review_blocked">Copy the draft and latest report for manual review in chat. Background Codex is off because tool isolation is unverified.</string>
     <string name="local_project_review_save">Save draft</string>
     <string name="local_project_review_saved">Draft saved on this phone</string>
     <string name="local_project_review_save_failed">Could not access the draft in the current project and configuration.</string>
+    <string name="local_project_review_builtin">On-device checks</string>
+    <string name="local_project_review_frequency">Frequency</string>
+    <string name="local_project_review_hourly">Every hour</string>
+    <string name="local_project_review_six_hours">Every 6 hours</string>
+    <string name="local_project_review_day">Every 24 hours</string>
+    <string name="local_project_review_schedule">Save and enable schedule</string>
+    <string name="local_project_review_manage">Pause or delete in the task list below</string>
+    <string name="local_project_review_reselect">Project or runtime changed. Select again.</string>
+    <string name="local_project_review_copy">Copy draft and latest report</string>
+    <string name="local_project_review_attention">Review needed</string>
+    <string name="local_project_review_copied">Copied. Review the contents before sending in chat.</string>
 </resources>

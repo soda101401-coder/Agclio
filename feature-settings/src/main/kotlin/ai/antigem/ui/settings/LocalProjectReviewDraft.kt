@@ -1,6 +1,14 @@
 package ai.antigem.ui.settings
 
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ClipDescription
+import android.os.PersistableBundle
+import ai.antigem.data.automation.LOCAL_REVIEW
+import ai.antigem.data.automation.matchesInspection
+import ai.antigem.data.automation.LocalAutomationScheduler
+import ai.antigem.data.automation.AutomationEngine
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.automation.InspectionDraft
@@ -49,7 +57,7 @@ import java.security.MessageDigest
 
 private data class DraftTarget(val project: ProjectItem, val scope: InspectionDraftScope)
 
-/** Configures a local draft only: no Agent invocation, project reads, or task registration. */
+/** On-device checks and isolated Codex drafts share one validated project selector. */
 @Composable
 internal fun LocalProjectReviewEntry(cardBg: Color, codex: CodexChatBackend?) {
     var expanded by remember { mutableStateOf(false) }
@@ -80,36 +88,33 @@ private fun LocalProjectReviewDraft(cardBg: Color, codex: CodexChatBackend?) {
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         if (remote || AuthPreferences.isRemoteEndpoint()) {
             SettingsSectionFooter(stringResource(R.string.local_project_review_local_only))
-        } else if (agentId == null) {
-            SettingsSectionFooter(stringResource(R.string.local_project_review_enable_codex))
         } else {
             key(runtime, agentId) {
-                ProjectDraftSelection(cardBg, checkNotNull(codex), agentId, projects)
+                ProjectDraftSelection(cardBg, codex, agentId, projects)
             }
         }
-        SettingsSectionFooter(stringResource(R.string.local_project_review_data_boundary))
-        DsHintBanner(
-            text = stringResource(R.string.local_project_review_blocked),
-            tone = DsStatusTone.WARNING
-        )
     }
 }
 
 @Composable
 private fun ProjectDraftSelection(
     cardBg: Color,
-    codex: CodexChatBackend,
-    agentId: String,
+    codex: CodexChatBackend?,
+    codexId: String?,
     projects: List<ProjectItem>
 ) {
+    var agentId by remember { mutableStateOf(LOCAL_REVIEW) }
     val context = LocalContext.current.applicationContext
-    val loaded by produceState<Pair<List<DraftTarget>, String?>?>(null, projects, agentId) {
-        value = withContext(Dispatchers.IO) {
-            val targets = projects.mapNotNull { project ->
-                projectDraftTarget(context, codex, agentId, project)
-            }.distinctBy { it.scope.projectId }
-            val remembered = targets.firstOrNull()?.let { savedProject(context, it.scope) }
-            targets to targets.singleOrNull { digest(it.scope.projectId) == remembered }?.scope?.projectId
+    var picked by remember { mutableStateOf<String?>(null) }
+    val loaded by key(projects, agentId) {
+        produceState<Pair<List<DraftTarget>, String?>?>(null) {
+            value = withContext(Dispatchers.IO) {
+                val targets = projects.mapNotNull { project ->
+                    projectDraftTarget(context, codex, agentId, project)
+                }.distinctBy { it.scope.projectId }
+                val remembered = targets.firstOrNull()?.let { savedProject(context, it.scope) }
+                targets to targets.singleOrNull { digest(it.scope.projectId) == remembered }?.scope?.projectId
+            }
         }
     }
     val (targets, remembered) = loaded ?: run {
@@ -121,13 +126,12 @@ private fun ProjectDraftSelection(
         return
     }
 
-    var projectId by remember { mutableStateOf(remembered) }
-    var selectedAgentId by remember { mutableStateOf(if (remembered != null) agentId else null) }
+    val projectId = picked ?: remembered
     var picking by remember { mutableStateOf(false) }
     val selected = targets.singleOrNull { it.scope.projectId == projectId }
     val codexLabel = stringResource(R.string.local_project_review_codex_default)
 
-    DsSettingsGroup(count = 2, containerColor = cardBg) { index ->
+    DsSettingsGroup(count = if (codexId == null) 1 else 2, containerColor = cardBg) { index ->
         if (index == 0) {
             DsSettingsRow(
                 title = stringResource(R.string.local_project_review_select_project),
@@ -136,11 +140,14 @@ private fun ProjectDraftSelection(
                 onClick = { picking = true }
             )
         } else {
-            DsAnchoredChoiceRow<String?>(
+            DsAnchoredChoiceRow(
                 title = stringResource(R.string.local_project_review_select_agent),
-                selected = selectedAgentId,
-                options = listOf(DsSegmentOption<String?>(agentId, codexLabel)),
-                onSelect = { selectedAgentId = it }
+                selected = agentId,
+                options = listOf(
+                    DsSegmentOption(LOCAL_REVIEW, stringResource(R.string.local_project_review_builtin)),
+                    DsSegmentOption(checkNotNull(codexId), codexLabel)
+                ),
+                onSelect = { agentId = it }
             )
         }
     }
@@ -150,7 +157,7 @@ private fun ProjectDraftSelection(
             activeProject = selected?.project,
             onSelectProject = { project ->
                 targets.singleOrNull { it.project.path == project?.path }?.let {
-                    projectId = it.scope.projectId
+                    picked = it.scope.projectId
                     true
                 } ?: false
             },
@@ -161,9 +168,68 @@ private fun ProjectDraftSelection(
             onDismiss = { picking = false }
         )
     }
-    if (selected != null && selectedAgentId == agentId) {
-        key(selected.scope) { ProjectReviewEditor(cardBg, codex, selected) }
+    if (agentId == LOCAL_REVIEW) {
+        if (selected != null) key(selected.scope) { InspectionActions(cardBg, selected) }
+        SettingsSectionFooter(stringResource(R.string.local_project_review_data_boundary))
+    } else {
+        if (selected != null && codex != null) {
+            key(selected.scope) { ProjectReviewEditor(cardBg, codex, selected) }
+        }
+        SettingsSectionFooter(stringResource(R.string.local_project_review_blocked))
     }
+}
+
+@Composable
+private fun InspectionActions(cardBg: Color, target: DraftTarget) {
+    val context = LocalContext.current.applicationContext
+    val coroutine = rememberCoroutineScope()
+    val tasks by LocalAutomationScheduler.tasks.collectAsState()
+    val task = tasks.singleOrNull { it.matchesInspection(target.scope) }
+    val busy = task != null && (task.activeRun.isNotEmpty() || task.manualPending)
+    var minutes by remember(task?.revision) { mutableStateOf(if (task?.enabled == true) task.intervalMinutes else 0) }
+    var invalid by remember { mutableStateOf(false) }
+    DsSettingsGroup(count = 2, containerColor = cardBg) { index ->
+        if (index == 0) {
+            DsAnchoredChoiceRow(
+                title = stringResource(R.string.local_project_review_frequency),
+                selected = minutes,
+                options = listOf(
+                    DsSegmentOption(0, stringResource(R.string.local_automations_run_now)),
+                    DsSegmentOption(60, stringResource(R.string.local_project_review_hourly)),
+                    DsSegmentOption(360, stringResource(R.string.local_project_review_six_hours)),
+                    DsSegmentOption(1440, stringResource(R.string.local_project_review_day))
+                ),
+                onSelect = { minutes = it }
+            )
+        } else {
+            val action = when {
+                busy -> R.string.local_automations_stop
+                minutes == 0 -> R.string.local_automations_run_now
+                else -> R.string.local_project_review_schedule
+            }
+            DsSettingsRow(
+                title = stringResource(action),
+                subtitle = if (task != null) stringResource(R.string.local_project_review_manage) else null,
+                onClick = {
+                    if (busy) LocalAutomationScheduler.stop(context, task.id)
+                    else {
+                        val interval = minutes
+                        coroutine.launch {
+                            invalid = !withContext(Dispatchers.IO) {
+                                if (projectDraftTarget(context, null, LOCAL_REVIEW, target.project) != target) false
+                                else {
+                                    rememberProject(context, target.scope)
+                                    LocalAutomationScheduler.requestInspection(context, target.scope, target.project.name, interval)
+                                    true
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+    if (invalid) SettingsSectionFooter(stringResource(R.string.local_project_review_reselect))
 }
 
 @Composable
@@ -190,6 +256,7 @@ private fun ProjectReviewEditor(cardBg: Color, codex: CodexChatBackend, target: 
         is InspectionDraftLoad.Stored -> result.draft.prompt
     }
     var edited by remember { mutableStateOf<String?>(null) }
+    var copied by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf<Boolean?>(null) }
     val text = edited ?: initial
@@ -197,7 +264,7 @@ private fun ProjectReviewEditor(cardBg: Color, codex: CodexChatBackend, target: 
     SettingsContentCard(containerColor = cardBg) {
         DsTextField(
             value = text,
-            onValueChange = { edited = it.take(1_024); saved = null },
+            onValueChange = { edited = it.take(1_024); saved = null; copied = false },
             label = stringResource(R.string.local_project_review_task),
             modifier = Modifier.fillMaxWidth(),
             enabled = !saving,
@@ -231,6 +298,36 @@ private fun ProjectReviewEditor(cardBg: Color, codex: CodexChatBackend, target: 
             }
         )
     }
+    val tasks by LocalAutomationScheduler.tasks.collectAsState()
+    val runs by LocalAutomationScheduler.runs.collectAsState()
+    val inspection = tasks.singleOrNull { it.matchesInspection(target.scope.copy(agentId = LOCAL_REVIEW)) }
+    val report = runs.firstOrNull { it.taskId == inspection?.id && it.engine == AutomationEngine.INSPECTION }
+    if (draft != null && report != null && report.summary.isNotBlank()) {
+        DsSettingsGroup(count = 1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = stringResource(R.string.local_project_review_copy),
+                subtitle = report.summary,
+                onClick = {
+                    coroutine.launch {
+                        val valid = withContext(Dispatchers.IO) {
+                            projectDraftTarget(context, codex, target.scope.agentId, target.project) == target
+                        }
+                        if (valid && report in LocalAutomationScheduler.runs.value) {
+                            val clip = ClipData.newPlainText("Agclio", draft.prompt + "\n\n" + report.summary)
+                            clip.description.extras = PersistableBundle().apply {
+                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                            }
+                            copied = runCatching {
+                                checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+                            }.isSuccess
+                            saved = if (copied) null else false
+                        } else saved = false
+                    }
+                }
+            )
+        }
+    }
+    if (copied) SettingsSectionFooter(stringResource(R.string.local_project_review_copied))
     saved?.let {
         val label = if (it) R.string.local_project_review_saved else R.string.local_project_review_save_failed
         DsHintBanner(
@@ -241,10 +338,11 @@ private fun ProjectReviewEditor(cardBg: Color, codex: CodexChatBackend, target: 
 }
 
 private fun projectDraftTarget(
-    context: Context, codex: CodexChatBackend, agentId: String, project: ProjectItem
+    context: Context, codex: CodexChatBackend?, agentId: String, project: ProjectItem
 ): DraftTarget? {
     if (AuthPreferences.isRemoteEndpoint() || IdeDaemonManager.projects.value.none { it.path == project.path } ||
-        codexDraftId(codex.selectedModelId.value, codex.effort.value, codex.permissionMode.value) != agentId
+        (agentId != LOCAL_REVIEW && (codex == null ||
+            codexDraftId(codex.selectedModelId.value, codex.effort.value, codex.permissionMode.value) != agentId))
     ) return null
     return captureInspectionDraftScope(context, project.path, agentId)?.let { DraftTarget(project, it) }
 }

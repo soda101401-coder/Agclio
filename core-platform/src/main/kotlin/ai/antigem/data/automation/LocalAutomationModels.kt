@@ -12,7 +12,8 @@ enum class AutomationEngine(val id: String, val displayName: String) {
     CODEX("codex", "Codex"),
     CLAUDE("claude", "Claude Code"),
     OPENCODE("opencode", "OpenCode"),
-    DSH("dsh", "DeepSeek DSH");
+    DSH("dsh", "DeepSeek DSH"),
+    INSPECTION("local-source-inspection", "Agclio");
 
     companion object {
         fun fromId(id: String?): AutomationEngine =
@@ -33,6 +34,7 @@ enum class AutomationScheduleType(val id: String) {
 
 enum class AutomationRunStatus(val id: String) {
     SUCCESS("success"),
+    REVIEW("review"),
     FAILED("failed"),
     TIMEOUT("timeout"),
     DEFERRED("deferred"),
@@ -129,6 +131,7 @@ fun computeNextRunAtMs(
 
 /** Builds the argv executed inside the active local Linux runtime for each supported engine. */
 fun buildAutomationArgv(engine: AutomationEngine, prompt: String): List<String> = when (engine) {
+    AutomationEngine.INSPECTION -> error("On-device inspections never use CLI arguments")
     AutomationEngine.CODEX -> listOf("codex", "exec", prompt)
     AutomationEngine.CLAUDE -> listOf("claude", "-p", prompt)
     AutomationEngine.OPENCODE -> listOf("opencode", "run", prompt)
@@ -157,10 +160,10 @@ fun applyRunOutcome(
         ) to false
     }
 
-    if (manual && status in setOf(AutomationRunStatus.SUCCESS, AutomationRunStatus.FAILED, AutomationRunStatus.TIMEOUT)) {
+    if (manual && status in setOf(AutomationRunStatus.SUCCESS, AutomationRunStatus.REVIEW, AutomationRunStatus.FAILED, AutomationRunStatus.TIMEOUT)) {
         return task.copy(lastRunAtMs = nowMs, lastStatus = status) to false
     }
-    if (status == AutomationRunStatus.SUCCESS) {
+    if (status == AutomationRunStatus.SUCCESS || status == AutomationRunStatus.REVIEW) {
         val stillEnabled = task.enabled && task.scheduleType != AutomationScheduleType.ONCE
         val base = task.copy(
             enabled = stillEnabled,

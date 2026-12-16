@@ -257,10 +257,22 @@ object LocalAutomationScheduler {
         }
     }
 
+    /** Only a freshly selected project can create a local inspection. Zero means manual only. */
+    fun requestInspection(context: Context, scope: InspectionDraftScope, name: String, minutes: Int) {
+        val app = context.applicationContext
+        update(app, done = { if (minutes == 0) wake(app) {} }) { state ->
+            require(scope == captureInspectionDraftScope(app, scope.guestProjectRoot, LOCAL_REVIEW))
+            val previous = state.tasks.singleOrNull { it.matchesInspection(scope) }
+            val saved = inspectionTask(scope, name, minutes, previous, System.currentTimeMillis())
+            if (previous == null) state.copy(tasks = listOf(saved) + state.tasks) else state.replace(saved)
+        }
+    }
+
     fun upsertTask(context: Context, task: LocalAutomationTask) {
         val app = context.applicationContext
         update(app) { state ->
             val old = state.tasks.singleOrNull { it.id == task.id }
+            require(task.engine != AutomationEngine.INSPECTION && old?.engine != AutomationEngine.INSPECTION)
             require((old?.revision ?: 0L) == task.revision && old?.activeRun.orEmpty().isEmpty())
             val runtime = RuntimeEnvironments.current(app)
             val base = task.copy(
@@ -388,7 +400,8 @@ object LocalAutomationScheduler {
                     throw e
                 }
                 if (run.status != AutomationRunStatus.DEFERRED &&
-                    (!task.notifyOnlyOnIssue || run.status != AutomationRunStatus.SUCCESS)) {
+                    (!task.notifyOnlyOnIssue || run.status != AutomationRunStatus.SUCCESS ||
+                        (manual && task.engine == AutomationEngine.INSPECTION))) {
                     runCatching { notify(app, run) }
                 }
             } finally {
@@ -412,6 +425,10 @@ object LocalAutomationScheduler {
         manual: Boolean): LocalAutomationRun {
         if (!manual && ((task.requireWifi && !isOnWifi(app)) || (task.requireCharging && !isCharging(app)))) {
             return result(task, id, now, false, AutomationRunStatus.DEFERRED)
+        }
+        if (task.engine == AutomationEngine.INSPECTION) {
+            val outcome = inspectProject(app, task)
+            return result(task, id, now, manual, outcome.status, summary = outcome.summary)
         }
         val runtime = RuntimeEnvironments.current(app)
         val profile = AgentPersistentStorage.activeProfile(app)
@@ -451,6 +468,7 @@ object LocalAutomationScheduler {
         require(!task.prompt.trimStart().startsWith("-"))
         val root = AgentPersistentStorage.hostProfileRoot(app, profile)
         val auth = when (task.engine) {
+            AutomationEngine.INSPECTION -> error("Inspections have no CLI credentials")
             AutomationEngine.CODEX -> "codex/auth.json"
             AutomationEngine.CLAUDE -> "claude/.credentials.json"
             AutomationEngine.DSH -> "dsh/.credentials.yaml"

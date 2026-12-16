@@ -17,9 +17,13 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 | **Data & Security** | Backups, project checkpoints, preserved legacy chats, storage cleanup and data protection. |
 | **About** | Version, updates and repository. |
 
-## Local project inspection draft
+## Local project review
 
-In **Settings → Local Automations**, choose **Local project review** to save a task draft for a registered project on this phone. Saving the draft does not start a CLI, read project files, contact a model, or create a schedule. The draft stays with the current local profile and environment. Running the inspection remains unavailable until the installed Agent can prove that access is restricted. Existing scheduled tasks use their own settings.
+In **Settings → Local Automations → Local project review**, select a registered local Linux project and choose **On-device checks**. Run once, or explicitly enable a check every 1, 6 or 24 hours. Android may delay a wake-up; delayed runs are not replayed in a burst. Stop a running check, pause a schedule or delete it in the task list. If the project is replaced, the environment changes or the process is interrupted, review the paused task before enabling it again.
+
+Open a run in recent history to see the counts and up to six findings. The check looks for paired merge-conflict markers and source files over 1,000 lines. It ignores hidden, build and dependency folders and does not follow links. Large files, unreadable entries, incomplete scans and empty scans are flagged for review. Each run is limited to 30 seconds, 12,000 entries, 24 MiB total and 512 KiB per file.
+
+This is a read-only local check, not an AI review. It never runs repository scripts or uploads files. If **Codex draft** is available, save a request or copy it with the latest report, review it, then paste and send it in chat yourself. The draft does not enable background model access.
 
 ## 4. Chat History, Context, and Instructions
 
