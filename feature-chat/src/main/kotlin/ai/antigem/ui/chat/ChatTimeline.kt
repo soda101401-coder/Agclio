@@ -326,6 +326,7 @@ internal fun ChatTimeline(
                             ai.antigem.ui.components.LocalDockedQuestionId provides state.dockedQuestionId,
                             ai.antigem.ui.components.LocalQuestionInteractionEnabled provides !isReadOnlyChat,
                             ai.antigem.ui.components.LocalChatWebViewCache provides chatWebViewCache,
+                            ai.antigem.ui.components.LocalChatMarkdownStatusPalette provides true,
                             ai.antigem.ui.components.LocalAgentQuoteHandler provides if (isReadOnlyChat) null else callbacks.onQuote
                         ) {
                                 // iOS-style vertical bounce at the top and bottom (also for a short chat that cannot scroll);

@@ -53,7 +53,7 @@
 
 #### 聊天内容语义色（已确认）
 
-配色由 [`ChatContentColors`](../../core-designsystem/src/main/kotlin/ai/antigem/theme/ChatContentColors.kt) 统一维护，与主题、品牌、正文样式分离；通知共享 [`AppleChatPalette`](../../core-ui-resources/src/main/kotlin/ai/antigem/core/resources/AppleChatPalette.kt)。切换配色须同步更新实时与历史正文；不覆盖代码、Diff 和 ANSI 的专用配色。动作色和结果色分开：成功、失败、等待审批、待回复各有语义，排队、取消和拒绝保持中性。计划进度只代表真实完成。
+配色由 [`ChatContentColors`](../../core-designsystem/src/main/kotlin/ai/antigem/theme/ChatContentColors.kt) 统一维护，与主题、品牌、正文样式分离；通知共享 [`AppleChatPalette`](../../core-ui-resources/src/main/kotlin/ai/antigem/core/resources/AppleChatPalette.kt)。切换配色须同步更新实时与历史正文；聊天正文的成功、失败、警告图标与对应提示沿用同一语义色，非聊天 Markdown 保留主题状态色；不覆盖代码、Diff 和 ANSI 的专用配色。动作色和结果色分开：成功、失败、等待审批、待回复各有语义，排队、取消和拒绝保持中性。计划进度只代表真实完成。
 
 #### 代码与工具输出（已确认）
 
