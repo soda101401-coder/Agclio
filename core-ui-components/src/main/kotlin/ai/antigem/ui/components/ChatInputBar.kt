@@ -862,7 +862,8 @@ fun ChatInputBar(
                                 Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(ai.antigem.theme.AppColors.success.copy(alpha = pulseAlpha))
+                                    .graphicsLayer { alpha = pulseAlpha?.value ?: 1f }
+                                    .background(ai.antigem.theme.AppColors.success)
                             )
                             Text(
                                 text = stringResource(R.string.composer_scroll_pill_running),
@@ -873,7 +874,7 @@ fun ChatInputBar(
                             )
                             ai.antigem.ui.designsystem.DsButton(
                                 text = stringResource(R.string.chat_input_bar_stop),
-                                onClick = onStop,
+                                onClick = onStopStreaming,
                                 kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
                                 size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
                             )
