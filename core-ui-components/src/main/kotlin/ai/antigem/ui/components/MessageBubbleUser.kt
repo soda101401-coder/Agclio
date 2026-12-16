@@ -54,6 +54,9 @@ fun UserMessageBubble(
 ) {
     val context = LocalContext.current
     val supplement = message.isSupplement
+    val sendRetry = LocalMessageSendRetry.current?.takeIf {
+        it.conversationId == message.conversationId && message.id in it.failedMessageIds
+    }
     var showUserActions by remember { mutableStateOf(false) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     // the prompt as it was sent, hidden parts included (for debugging)
@@ -301,6 +304,8 @@ fun UserMessageBubble(
         }
         }
 
+        if (sendRetry != null) MessageSendFailureRow { sendRetry.retry(message.id) }
+
         // a project checkpoint was saved right before this message: one tap to go back to it
         if (checkpoint != null && onRestoreCheckpoint != null) {
             Row(
@@ -368,8 +373,8 @@ fun UserMessageBubble(
                 }
 
                 // Edit Prompt
-                if (canEdit) Spacer(modifier = Modifier.width(4.dp))
-                if (canEdit) DsIconButton(
+                if (canEdit && sendRetry == null) Spacer(modifier = Modifier.width(4.dp))
+                if (canEdit && sendRetry == null) DsIconButton(
                     icon = DsIconKind.Edit.vector,
                     label = stringResource(R.string.message_bubble_undo_and_edit_prompt),
                     onClick = {

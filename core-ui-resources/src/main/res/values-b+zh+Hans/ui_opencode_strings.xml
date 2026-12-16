@@ -52,4 +52,7 @@
     <string name="open_code_pty_open">打开终端</string>
     <string name="open_code_pty_detach">断开连接</string>
     <string name="open_code_pty_attached">原生终端已连接</string>
+    <string name="open_code_prompt_not_sent">消息未发出</string>
+    <string name="open_code_prompt_delivery_unknown">送达未确认，请先核对对话再发送。</string>
+    <string name="open_code_prompt_retry_location_changed">OpenCode 连接已变化，这条消息没有重试。</string>
 </resources>

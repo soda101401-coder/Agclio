@@ -55,6 +55,10 @@
 
 配色由 [`ChatContentColors`](../../core-designsystem/src/main/kotlin/ai/antigem/theme/ChatContentColors.kt) 统一维护，与主题、品牌、正文样式分离；通知共享 [`AppleChatPalette`](../../core-ui-resources/src/main/kotlin/ai/antigem/core/resources/AppleChatPalette.kt)。切换配色须同步更新实时与历史正文；聊天正文的成功、失败、警告图标与对应提示沿用同一语义色，非聊天 Markdown 保留主题状态色；不覆盖代码、Diff 和 ANSI 的专用配色。动作色和结果色分开：成功、失败、等待审批、待回复各有语义，排队、取消和拒绝保持中性。计划进度只代表真实完成。
 
+#### 消息发送反馈
+
+确认未发出的本机 OpenCode 消息保留原气泡，只在下方显示红色短提示和「重试」。重试沿用原会话、附件、消息 ID 和已验证的连接，不动当前输入框或重排原生队列。送达未知不标未发出，不自动重发，也不提供该重试动作。
+
 #### 代码与工具输出（已确认）
 
 复用 `CodeSyntax` 与 `CodeBlock`，保留原始命令、长行横滑、复制和全屏。只读记录不提供重新执行或网页预览。普通输出不按内容猜语言；只有明确语言的代码采用语法高亮。

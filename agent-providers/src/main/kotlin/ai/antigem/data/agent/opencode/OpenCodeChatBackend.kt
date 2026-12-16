@@ -224,6 +224,11 @@ class OpenCodeChatBackend(
 
     internal val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts: SharedFlow<String> = _toasts
+    internal val promptRetries = OpenCodePromptRetries()
+    val rejectedPromptMessages: StateFlow<List<ChatMessage>> get() = promptRetries.messages
+
+    fun retryRejectedPrompt(conversationId: String, messageId: String) =
+        retryRejectedPromptImpl(conversationId, messageId)
     internal val _mcpRevision = MutableStateFlow(0L)
     val mcpRevision = _mcpRevision.asStateFlow()
     internal val _nativePluginRevision = MutableStateFlow(0L)

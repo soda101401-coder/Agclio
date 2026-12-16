@@ -706,6 +706,7 @@ internal fun OpenCodeChatBackend.scheduleRefresh() = historyPublisher.schedule()
 internal fun OpenCodeChatBackend.emitNow() {
     val id = attachedId ?: return
     _messages.value = transcript.toChatMessages(id)
+    clearPromptRejectionsWithNativeEcho(id)
     _pendingForms.value = transcript.pendingForms.values.filterNot { it.isQuestion }
     _pendingPermissions.value = transcript.pendingPermissions.values.toList()
     _isStreaming.value = transcript.isTurnActive

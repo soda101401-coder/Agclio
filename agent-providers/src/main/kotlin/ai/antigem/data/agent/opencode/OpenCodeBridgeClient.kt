@@ -288,7 +288,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 val msg = runCatching { OpenCodeJson.parseToJsonElement(text).obj() }.getOrNull()
                     ?.let { it.str("error") ?: it.str("message") }
                     ?: text.trim().take(200)
-                error(msg.ifBlank { "HTTP ${resp.code}" })
+                throw OpenCodePromptHttpError(resp.code, msg.ifBlank { "HTTP ${resp.code}" })
             }
             text
         }

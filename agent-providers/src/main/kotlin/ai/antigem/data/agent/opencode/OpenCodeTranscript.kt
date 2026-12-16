@@ -261,6 +261,16 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
         addError(title, message)
     }
 
+    /** A rejected local draft is not a provider turn or a tool failure. */
+    fun discardRejectedPrompt(id: String): Boolean {
+        val local = messages[id] ?: return false
+        if (!local.local || !local.pending) return false
+        val wasCurrent = messages.values.lastOrNull { it.role == "user" }?.id == id
+        messages.remove(id)
+        if (wasCurrent) endTurn(null)
+        return wasCurrent
+    }
+
     /** Applies one event of this session; returns true when something visible changed. */
     fun apply(type: String, d: JsonObject): Boolean = applyImpl(type, d)
 

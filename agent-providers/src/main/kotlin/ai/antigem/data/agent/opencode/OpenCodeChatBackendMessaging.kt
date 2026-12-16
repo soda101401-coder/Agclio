@@ -384,25 +384,38 @@ internal fun OpenCodeChatBackend.submitMessage(content: String, onNotSent: (Stri
             }
             return@launch
         }
-        val r = client.post("/session/${conv.id}/prompt", buildJsonObject {
+        val body = buildJsonObject {
             put("id", msgId)
             put("text", promptText.ifBlank { "See the attached file." })
             if (files.isNotEmpty()) put("files", JsonArray(files))
             if (slashName != null && inventory?.skillIds?.contains(slashName) == true) put("skills", buildJsonArray { add(buildJsonObject { put("id", slashName) }) })
-        }, slashLocation)
-        if (r.isFailure) {
-            if (busy) {
-                removePendingQueued(conv.id, msgId)
-                _toasts.tryEmit("OpenCode 没有接收这条消息：${r.exceptionOrNull()?.message ?: "未知错误"}")
-            } else {
-                fail(conv.id, msgId, "OpenCode 没有接收这条消息", r.exceptionOrNull())
-            }
-        } else if (busy) {
-            if (attachedId == conv.id) refreshNativeInbox(conv.id, slashLocation)
-            removePendingQueued(conv.id, msgId)
-        } else {
-            onAccepted(conv.id)
         }
+        // Pin the same authenticated local daemon for the original prompt and a manual retry.
+        val location = slashLocation ?: if (!AuthPreferences.isRemoteEndpoint()) {
+            try {
+                client.mcpLocation(null, conv.id)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (busy) removePendingQueued(conv.id, msgId)
+                else fail(conv.id, msgId, "无法连接 OpenCode", error)
+                onNotSent(conv.id)
+                return@launch
+            }
+        } else null
+        if (store.currentConversation.value?.id != conv.id ||
+            store.currentConversation.value?.workspaceUri != conv.workspaceUri) {
+            if (busy) removePendingQueued(conv.id, msgId)
+            else discardRejectedOpenCodePrompt(conv.id, msgId)
+            onNotSent(conv.id)
+            return@launch
+        }
+        val input = OpenCodeRetryPrompt(
+            ChatMessage(id = msgId, conversationId = conv.id, role = ai.antigem.domain.model.MessageRole.USER,
+                content = text, attachments = atts, createdAt = updated.updatedAt),
+            conv.workspaceUri, body, location, onAccepted,
+        )
+        postOpenCodePrompt(input, busy, onNotSent)
     }
     return true
 }
@@ -520,6 +533,7 @@ internal fun OpenCodeChatBackend.deleteConversationImpl(id: String) {
             return@launch
         }
         backendScope.launch(worker) {
+            promptRetries.removeConversation(id)
             conversationCatalog.localRows.remove(id)
             conversationCatalog.nativeRows = conversationCatalog.nativeRows.filter { it.id != id }
             created.remove(id)

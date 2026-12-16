@@ -52,4 +52,7 @@
     <string name="open_code_pty_open">Open terminal</string>
     <string name="open_code_pty_detach">Detach</string>
     <string name="open_code_pty_attached">Native terminal connected</string>
+    <string name="open_code_prompt_not_sent">Message not sent</string>
+    <string name="open_code_prompt_delivery_unknown">Delivery not confirmed. Check the chat before trying again.</string>
+    <string name="open_code_prompt_retry_location_changed">OpenCode connection changed. This message was not retried.</string>
 </resources>
