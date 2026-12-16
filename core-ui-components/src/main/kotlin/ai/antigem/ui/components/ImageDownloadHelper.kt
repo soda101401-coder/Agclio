@@ -211,6 +211,7 @@ object ImageDownloadHelper {
                 "opus" -> "opus" to "audio/opus"
                 "flac" -> "flac" to "audio/flac"
                 "aac" -> "aac" to "audio/aac"
+                "webm", "amr" -> rawExt to "audio/$rawExt"
                 else -> when (dataMime) {
                     "audio/mpeg", "audio/mp3" -> "mp3" to "audio/mpeg"
                     "audio/wav", "audio/x-wav" -> "wav" to "audio/wav"
@@ -218,7 +219,10 @@ object ImageDownloadHelper {
                     "audio/opus" -> "opus" to "audio/opus"
                     "audio/flac" -> "flac" to "audio/flac"
                     "audio/aac" -> "aac" to "audio/aac"
-                    else -> "m4a" to "audio/mp4"
+                    else -> dataMime?.let { type ->
+                        extensionForMediaMimeType(type).takeUnless { it == ".bin" }
+                            ?.let { it.removePrefix(".") to type }
+                    } ?: ("m4a" to "audio/mp4")
                 }
             }
 
