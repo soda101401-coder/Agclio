@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.obj
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -74,10 +76,10 @@ internal fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRev
         try {
             val location = backend.client.mcpLocation(directory, existingObservedOnly = true)
             if (location.isNative && !location.isNativeConnected) {
-                error(context.getString(ai.antigem.core.resources.R.string.agclio_settings_not_connected))
+                error(context.getString(R.string.agclio_settings_not_connected))
             }
             val registered = backend.client.get("/skill", location).getOrThrow().obj()?.a("data")
-                ?: error("OpenCode 未返回技能目录。")
+                ?: error(context.getString(R.string.open_code_registered_skills_directory_missing))
             skills = registered.mapNotNull { entry ->
                 val item = entry.obj() ?: return@mapNotNull null
                 val id = item.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -86,23 +88,33 @@ internal fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRev
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            failure = e.message ?: "无法读取原生技能。"
+            failure = e.message ?: context.getString(R.string.open_code_registered_skills_read_failed)
         } finally {
             loading = false
         }
     }
     SettingsSection(
-        footer = "此处显示 OpenCode 原生注册结果；实际加载仍由当前 Agent 的权限和策略决定。下方仅管理已导入的技能文件。"
+        footer = stringResource(R.string.open_code_registered_skills_footer)
     ) {
         SettingsContentCard {
-            DsSectionHeader("OpenCode 已注册技能", subtitle = directory ?: "服务默认工作区")
+            DsSectionHeader(
+                stringResource(R.string.open_code_registered_skills_title),
+                subtitle = directory ?: stringResource(R.string.open_code_registered_skills_default_workspace)
+            )
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            if (loading) Text("正在读取 OpenCode 技能目录…", style = AgclioDesign.typography.rowSubtitle)
+            if (loading) Text(stringResource(R.string.open_code_registered_skills_loading), style = AgclioDesign.typography.rowSubtitle)
             skills?.let { entries ->
-                if (entries.isEmpty()) Text("当前未返回已注册技能。", style = AgclioDesign.typography.rowSubtitle)
+                if (entries.isEmpty()) Text(stringResource(R.string.open_code_registered_skills_empty), style = AgclioDesign.typography.rowSubtitle)
                 else {
-                    DsButton(text = if (expanded) "收起技能（${entries.size}）" else "查看技能（${entries.size}）",
-                        kind = DsButtonKind.TEXT, onClick = { expanded = !expanded })
+                    DsButton(
+                        text = stringResource(
+                            if (expanded) R.string.open_code_registered_skills_hide
+                            else R.string.open_code_registered_skills_show,
+                            entries.size
+                        ),
+                        kind = DsButtonKind.TEXT,
+                        onClick = { expanded = !expanded }
+                    )
                     DsExpandableContent(expanded = expanded) {
                         entries.forEachIndexed { index, (id, description) ->
                             if (index > 0) DsHairlineDivider()

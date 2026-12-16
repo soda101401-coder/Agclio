@@ -54,4 +54,13 @@
     <string name="open_code_pty_attached">原生终端已连接</string>
     <string name="open_code_prompt_delivery_unknown">送达未确认，请先核对对话再发送。</string>
     <string name="open_code_prompt_retry_location_changed">OpenCode 连接已变化，这条消息没有重试。</string>
+    <string name="open_code_registered_skills_directory_missing">OpenCode 未返回技能目录。</string>
+    <string name="open_code_registered_skills_read_failed">无法读取原生技能。</string>
+    <string name="open_code_registered_skills_footer">此处显示 OpenCode 已注册的技能。能否加载取决于当前智能体的权限和策略；下方只管理已导入的技能文件。</string>
+    <string name="open_code_registered_skills_title">OpenCode 已注册技能</string>
+    <string name="open_code_registered_skills_default_workspace">服务默认工作区</string>
+    <string name="open_code_registered_skills_loading">正在读取 OpenCode 技能目录…</string>
+    <string name="open_code_registered_skills_empty">当前未返回已注册技能。</string>
+    <string name="open_code_registered_skills_hide">收起技能（%1$d）</string>
+    <string name="open_code_registered_skills_show">查看技能（%1$d）</string>
 </resources>

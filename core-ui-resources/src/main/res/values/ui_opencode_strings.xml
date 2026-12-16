@@ -54,4 +54,13 @@
     <string name="open_code_pty_attached">Native terminal connected</string>
     <string name="open_code_prompt_delivery_unknown">Delivery not confirmed. Check the chat before trying again.</string>
     <string name="open_code_prompt_retry_location_changed">OpenCode connection changed. This message was not retried.</string>
+    <string name="open_code_registered_skills_directory_missing">OpenCode did not return a skill catalog.</string>
+    <string name="open_code_registered_skills_read_failed">Could not read native skills.</string>
+    <string name="open_code_registered_skills_footer">These skills are registered with OpenCode. The current agent’s permissions and policy determine what loads. Manage imported skill files below.</string>
+    <string name="open_code_registered_skills_title">Registered OpenCode skills</string>
+    <string name="open_code_registered_skills_default_workspace">Service default workspace</string>
+    <string name="open_code_registered_skills_loading">Loading the OpenCode skill catalog…</string>
+    <string name="open_code_registered_skills_empty">No registered skills returned.</string>
+    <string name="open_code_registered_skills_hide">Hide skills (%1$d)</string>
+    <string name="open_code_registered_skills_show">Show skills (%1$d)</string>
 </resources>
