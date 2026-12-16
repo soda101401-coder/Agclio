@@ -136,6 +136,20 @@ fn verify_keystore_cert(
     Ok(())
 }
 
+fn apk_source_baseline(root: &Path) -> String {
+    Command::new("git")
+        .current_dir(root)
+        .args(["rev-parse", "--verify", "HEAD"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|head| head.trim().to_owned())
+        .filter(|head| head.len() == 40 && head.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|head| head[..12].to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
 pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     let total_timer = StageTimer::start("apk-total");
     let mut mode = ApkMode::Debug;
@@ -327,6 +341,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         .map_err(|e| format!("Failed to create {}: {e}", output_dir.display()))?;
 
     let mut gradle_cmd = Command::new("sh");
+    gradle_cmd.env("AGCLIO_SOURCE_COMMIT", apk_source_baseline(root));
     gradle_cmd
         .current_dir(root)
         .arg(root.join("gradlew"))

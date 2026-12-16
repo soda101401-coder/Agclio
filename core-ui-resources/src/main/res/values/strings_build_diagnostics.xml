@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_copy_build_diagnostics">Copy troubleshooting info</string>
+    <string name="agclio_copy_build_diagnostics_hint">Build and phone runtime only. No chats, accounts or logs.</string>
+    <string name="agclio_build_diagnostics_copied">Troubleshooting info copied</string>
+</resources>

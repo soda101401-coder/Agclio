@@ -55,6 +55,10 @@ val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.le
     }
 }
 
+// Packaging records the verified checkout, not the remote main or a runtime-derived guess.
+val sourceCommit = providers.environmentVariable("AGCLIO_SOURCE_COMMIT").orNull
+    ?.takeIf { it.matches(Regex("[0-9a-f]{12}")) }.orEmpty()
+
 val rustCodexPackaged = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")?.isFile == true
 
 // One shared release keystore for CI and every local/agent checkout: an APK can only upgrade over the one
@@ -139,6 +143,7 @@ android {
             abiFilters += "arm64-v8a"
         }
         buildConfigField("String", "TARGET_ABI", "\"$targetAbi\"")
+        buildConfigField("String", "SOURCE_COMMIT", "\"$sourceCommit\"")
         // Preserve the legacy ARM64 update suffix for existing installations.
         buildConfigField("String", "APK_SUFFIX", "\"$apkSuffix\"")
     }

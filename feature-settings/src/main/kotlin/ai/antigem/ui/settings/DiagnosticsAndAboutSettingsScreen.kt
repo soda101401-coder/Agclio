@@ -181,8 +181,9 @@ internal fun AboutSubScreen(
                 stringResource(R.string.settings_dialog_build_type) to if (AppBuildConfig.isDebug) "DEBUG" else "RELEASE",
                 stringResource(R.string.settings_dialog_native_architecture) to (Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
             )
-            DsSettingsGroup(values.size, containerColor = cardBg) { index ->
-                DsSettingsRow(
+            DsSettingsGroup(values.size + 1, containerColor = cardBg) { index ->
+                if (index == values.size) CopyBuildDiagnosticsRow()
+                else DsSettingsRow(
                     values[index].first,
                     trailingText = values[index].second,
                     onClick = if (index == 0) onVersionTap else null

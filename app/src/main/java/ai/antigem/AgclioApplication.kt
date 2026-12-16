@@ -71,7 +71,8 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             hubPort = BuildConfig.HUB_PORT,
             browserMcpPort = BuildConfig.BROWSER_MCP_PORT,
             apkSuffix = BuildConfig.APK_SUFFIX,
-            isDebug = BuildConfig.DEBUG
+            isDebug = BuildConfig.DEBUG,
+            sourceCommit = BuildConfig.SOURCE_COMMIT
         )
         ai.antigem.data.preferences.AuthPreferences.configureBuildPorts(
             bridgePort = BuildConfig.BRIDGE_PORT,

@@ -92,6 +92,8 @@ To try a successfully prepared package, stop local DSH, use a separate test prof
 
 ## 📊 7. Reporting a problem
 
+In **Settings → About → Build information**, use **Copy troubleshooting info** for a small shareable summary. It includes the APK version, packaged source baseline when recorded, the selected phone Linux executor preference, and the last recorded install stage. It does not include logs, paths, account data or messages.
+
 If you encounter an issue that cannot be resolved:
 1. Record the app version and commit from **Settings → About**.
 2. Record the selected runtime, agent, and the exact error shown in the app or CLI.

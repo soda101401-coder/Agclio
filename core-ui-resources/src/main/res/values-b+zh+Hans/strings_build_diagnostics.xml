@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_copy_build_diagnostics">复制排查信息</string>
+    <string name="agclio_copy_build_diagnostics_hint">只复制构建和本机运行环境信息，不含聊天、账号或日志。</string>
+    <string name="agclio_build_diagnostics_copied">已复制排查信息</string>
+</resources>
