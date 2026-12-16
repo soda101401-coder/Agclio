@@ -8,6 +8,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -20,8 +21,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.termux.terminal.KeyHandler
 import com.termux.view.TerminalView
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -270,21 +277,25 @@ fun LocalTerminalContent(
         termView?.requestFocus()
     }
 
-    DisposableEffect(activeSession, currentTerminalView) {
-        val tv = currentTerminalView
-        if (tv != null) {
-            val listener: () -> Unit = {
-                tv.post {
-                    tv.onScreenUpdated()
-                    tv.invalidate()
+    // Keep consuming PTY output in the session, but repaint only when this view can be seen
+    // (including predictive Back preview). Repaint once from the retained emulator on return.
+    val renderOutput = LocalMaterialPageActive.current ?: isVisible
+    val terminalView = currentTerminalView
+    if (renderOutput && terminalView != null) {
+        val lifecycleOwner = LocalLifecycleOwner.current
+        LaunchedEffect(activeSession, terminalView, lifecycleOwner) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                callbackFlow {
+                    val listener: () -> Unit = { trySend(Unit) }
+                    activeSession.addTextChangedListener(listener)
+                    trySend(Unit)
+                    awaitClose { activeSession.removeTextChangedListener(listener) }
+                }.conflate().collect {
+                    if (terminalView.currentSession === activeSession.terminalSession) {
+                        terminalView.onScreenUpdated()
+                    }
                 }
             }
-            activeSession.addTextChangedListener(listener)
-            onDispose {
-                activeSession.removeTextChangedListener(listener)
-            }
-        } else {
-            onDispose {}
         }
     }
 

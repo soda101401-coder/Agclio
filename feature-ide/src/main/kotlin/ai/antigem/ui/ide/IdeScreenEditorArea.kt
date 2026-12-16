@@ -550,6 +550,7 @@ internal fun ColumnScope.IdeEditorContentArea(
 @Composable
 internal fun IdeRunnerTerminalOverlay(
     session: LocalPtySession,
+    isVisible: Boolean,
     isRunnerMaximized: Boolean,
     runnerHeightFraction: Float,
     onRunnerMaximizedChange: (Boolean) -> Unit,
@@ -592,6 +593,7 @@ internal fun IdeRunnerTerminalOverlay(
         ) {
             LocalTerminalContent(
                 customSession = session,
+                isVisible = isVisible,
                 showFloatingPill = false,
                 backgroundColor = ai.antigem.theme.AppColors.terminalBg,
                 isMaximized = isRunnerMaximized,

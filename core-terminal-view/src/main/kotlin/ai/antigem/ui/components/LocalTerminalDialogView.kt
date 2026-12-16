@@ -298,6 +298,9 @@ internal fun LocalTerminalViewHost(
                     }
                     currentTerminalView = tv
                 },
+                onRelease = { tv ->
+                    if (currentTerminalView === tv) currentTerminalView = null
+                },
                 modifier = Modifier.fillMaxSize()
             )
         }

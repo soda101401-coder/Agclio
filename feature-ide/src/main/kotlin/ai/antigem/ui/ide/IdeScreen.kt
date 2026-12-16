@@ -49,7 +49,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
@@ -71,7 +70,6 @@ fun IdeScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val conversationList by conversations.collectAsState()
     val allProjects by IdeDaemonManager.projects.collectAsState()
     val activeProject by IdeDaemonManager.activeProject.collectAsState()
     val openTabs by IdeDaemonManager.openTabs.collectAsState()
@@ -224,26 +222,20 @@ fun IdeScreen(
 
     fun refreshProjects() {
         coroutineScope.launch {
-            IdeDaemonManager.loadProjects(conversationList)
+            IdeDaemonManager.loadProjects(conversations.value)
         }
     }
 
-    // Refresh project registry when the editor becomes visible
-    LaunchedEffect(isVisible) {
-        if (isVisible) {
-            refreshProjects()
-        }
-    }
-
-    // React immediately whenever daemon reconnects in the background
-    LaunchedEffect(Unit) {
-        IdeDaemonManager.serverReconnectedEvent.collect {
-            refreshProjects()
+    // Refresh on visible entry or app resume. Chat owns the shared reconnect subscription.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(isVisible, lifecycleOwner, conversations) {
+        if (!isVisible) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            IdeDaemonManager.loadProjects(conversations.value)
         }
     }
 
     // Detect external edits only while the editor is actually visible.
-    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(isVisible, activeProject?.path, activeTabPath, lifecycleOwner) {
         if (!isVisible) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -273,19 +265,6 @@ fun IdeScreen(
         if (autoUpdateNotification != null) {
             delay(3000)
             autoUpdateNotification = null
-        }
-    }
-
-    // Recheck the project registry when the visible editor resumes.
-    DisposableEffect(lifecycleOwner, isVisible) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (isVisible && event == Lifecycle.Event.ON_RESUME) {
-                refreshProjects()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -477,6 +456,7 @@ fun IdeScreen(
                 runnerSession?.let { session ->
                     IdeRunnerTerminalOverlay(
                         session = session,
+                        isVisible = isVisible,
                         isRunnerMaximized = isRunnerMaximized,
                         runnerHeightFraction = runnerHeightFraction,
                         onRunnerMaximizedChange = { isRunnerMaximized = it },

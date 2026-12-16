@@ -193,6 +193,7 @@ internal fun RunsView(
                 ai.antigem.ui.components.LocalTerminalContent(
                     onClose = { RunManager.remove(selected.id) },
                     customSession = selected.session,
+                    isVisible = isVisible,
                     showFloatingPill = false,
                     showSessionHeader = false,
                     focusScreenMode = null,

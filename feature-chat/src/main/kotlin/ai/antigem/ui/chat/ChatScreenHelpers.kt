@@ -46,6 +46,7 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 
 @Stable
@@ -639,7 +640,6 @@ internal fun ChatScreenGlobalEffects(
     viewModel: ChatViewModel,
     drawerState: DrawerState,
     isVisible: Boolean,
-    conversations: List<ai.antigem.domain.model.Conversation>,
     systemCanSend: Boolean,
     cloudEnabled: Boolean,
     onOpenOpenCodeProviders: () -> Unit,
@@ -754,8 +754,9 @@ internal fun ChatScreenGlobalEffects(
             }
         }
     }
-    LaunchedEffect(Unit) { IdeDaemonManager.loadProjects(conversations) }
-    LaunchedEffect(Unit) {
-        IdeDaemonManager.serverReconnectedEvent.collect { IdeDaemonManager.loadProjects(conversations) }
+    LaunchedEffect(viewModel) {
+        IdeDaemonManager.serverReconnectedEvent.onSubscription { emit(Unit) }.collect {
+            IdeDaemonManager.loadProjects(viewModel.conversations.value)
+        }
     }
 }

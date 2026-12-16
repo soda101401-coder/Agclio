@@ -126,7 +126,6 @@ fun ChatScreen(
         viewModel = viewModel,
         drawerState = drawerState,
         isVisible = isVisible,
-        conversations = conversations,
         systemCanSend = systemConnectionState.canSend,
         cloudEnabled = cloudEnabled,
         onOpenOpenCodeProviders = {
