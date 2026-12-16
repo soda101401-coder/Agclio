@@ -4,6 +4,8 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import ai.antigem.theme.AppMotion
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -177,5 +179,92 @@ class ChatUserEnterTrackerTest {
             listOf(promoted.copy(id = "other"))).isEmpty())
         assertTrue(retainDraftSendAcrossPromotion("empty", "thread", previous,
             listOf(promoted.copy(conversationId = "old-thread"))).isEmpty())
+    }
+
+    @Test
+    fun liveSendRelaysWorkingRowAndShrinksRemainingDelay() {
+        val tracker = ChatUserEnterTracker()
+        val u1 = userItem("u1", "hi", createdAt = 10_000L)
+        val u2 = userItem("u2", "check animation", createdAt = 20_000L)
+
+        tracker.onFeedUpdated("conv-1", listOf(u1), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_000L)
+        assertNull(tracker.workingRowEnterSpec(nowMs = 20_000L))
+
+        tracker.onFeedUpdated("conv-1", listOf(u1, u2), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_000L)
+        val atZero = tracker.workingRowEnterSpec(nowMs = 20_000L)
+        assertEquals(ChatUserEnterTracker.StatusEnterSpec(u2.key, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS), atZero)
+
+        val atForty = tracker.workingRowEnterSpec(nowMs = 20_040L)
+        assertEquals(ChatUserEnterTracker.StatusEnterSpec(u2.key, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - 40L), atForty)
+
+        tracker.markWorkingRowFinished(u2.key)
+        assertNull(tracker.workingRowEnterSpec(nowMs = 20_050L))
+    }
+
+    @Test
+    fun supplementSendDoesNotRetriggerWorkingRowRelay() {
+        val tracker = ChatUserEnterTracker()
+        val u1 = userItem("u1", "refactor auth", createdAt = 20_000L)
+        val supplement = userItem("s1", "keep legacy adapter", isSupplement = true, createdAt = 20_500L)
+
+        tracker.onFeedUpdated("conv-1", listOf(u1), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_000L)
+        tracker.onFeedUpdated("conv-1", listOf(u1, supplement), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_500L)
+
+        assertTrue(tracker.shouldAnimate(supplement.key))
+        assertNull(tracker.workingRowEnterSpec(nowMs = 20_500L))
+    }
+
+    @Test
+    fun draftPromotionPreservesInFlightWorkingRowRelay() {
+        val tracker = ChatUserEnterTracker()
+        val first = userItem("u1", "你好", createdAt = 20_000L)
+
+        tracker.onFeedUpdated("new", emptyList(), isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
+        tracker.onFeedUpdated("new", listOf(first), isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
+        assertEquals(AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS, tracker.workingRowEnterSpec(nowMs = 20_000L)?.delayMs)
+
+        val promoted = listOf(ChatFeedItem.User(first.message.copy(conversationId = "conv-codex-1")))
+        tracker.onFeedUpdated("conv-codex-1", promoted, isExistingConversation = true, isLoadingConversation = false, nowMs = 20_040L)
+        val spec = tracker.workingRowEnterSpec(nowMs = 20_040L)
+        assertEquals(ChatUserEnterTracker.StatusEnterSpec(first.key, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - 40L), spec)
+    }
+
+    @Test
+    fun streamingThinkingUsesRemainingRelayDelayWhileHistoricalThinkingNeverAnimates() {
+        val tracker = ChatUserEnterTracker()
+        val oldUser = userItem("u1", "old", createdAt = 1_000L)
+        val oldThought = ChatFeedItem.AssistantThinking(
+            messageId = "a1",
+            thoughtText = "past reasoning",
+            durationMs = 1_200L,
+            isStreaming = false
+        )
+        tracker.onFeedUpdated("conv-1", listOf(oldUser, oldThought), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_000L)
+        assertNull(tracker.thinkingEnterDelayMs(oldThought.key))
+
+        val newUser = userItem("u2", "new question", createdAt = 20_000L)
+        tracker.onFeedUpdated("conv-1", listOf(oldUser, oldThought, newUser), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_000L)
+
+        val earlyThought = ChatFeedItem.AssistantThinking(
+            messageId = "a2",
+            thoughtText = "checking...",
+            durationMs = null,
+            isStreaming = true
+        )
+        tracker.onFeedUpdated("conv-1", listOf(oldUser, oldThought, newUser, earlyThought), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_040L)
+        assertEquals(AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - 40L, tracker.thinkingEnterDelayMs(earlyThought.key))
+
+        tracker.markThinkingFinished(earlyThought.key)
+        assertNull(tracker.thinkingEnterDelayMs(earlyThought.key))
+
+        val lateThought = ChatFeedItem.AssistantThinking(
+            messageId = "a2",
+            thoughtText = "step 2",
+            durationMs = null,
+            isStreaming = true,
+            blockId = "thought_2"
+        )
+        tracker.onFeedUpdated("conv-1", listOf(oldUser, oldThought, newUser, earlyThought, lateThought), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_500L)
+        assertEquals(0L, tracker.thinkingEnterDelayMs(lateThought.key))
     }
 }

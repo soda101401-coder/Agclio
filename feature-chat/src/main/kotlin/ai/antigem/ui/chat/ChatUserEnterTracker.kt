@@ -1,11 +1,19 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.theme.AppMotion
+
 /**
- * Tracks which [ChatFeedItem.User] rows in the active conversation were newly sent
- * so enter animations only play once for live sends—never on history load,
- * conversation switch, Paseo pending->canonical ID swaps, or LazyColumn item recycling.
+ * Tracks which [ChatFeedItem.User] rows, live [ChatFeedItem.AssistantThinking] blocks, and
+ * tail working-status rows in the active conversation belong to a live send so enter animations
+ * only play once for live sends—never on history load, conversation switch, Paseo
+ * pending->canonical ID swaps, or LazyColumn item recycling.
  */
 internal class ChatUserEnterTracker {
+    data class StatusEnterSpec(
+        val enterKey: String,
+        val delayMs: Long
+    )
+
     private var lastConversationKey: String? = null
     private var lastFeedRef: List<ChatFeedItem>? = null
     private var lastFeedWasEmpty = false
@@ -14,6 +22,12 @@ internal class ChatUserEnterTracker {
     private val seenKeys = HashSet<String>()
     private val animatingKeys = HashSet<String>()
     private var lastUserByKey: Map<String, Fingerprint> = emptyMap()
+
+    private var workingRowRelayKey: String? = null
+    private var workingRowRelayAtMs: Long = 0L
+    private var workingRowFinishedKey: String? = null
+    private val seenThinkingKeys = HashSet<String>()
+    private val animatingThinkingDelays = HashMap<String, Long>()
 
     private data class Fingerprint(
         val isSupplement: Boolean,
@@ -37,6 +51,7 @@ internal class ChatUserEnterTracker {
         lastFeedRef = feedItems
 
         val currentUsers = feedItems.filterIsInstance<ChatFeedItem.User>()
+        val currentThinking = feedItems.filterIsInstance<ChatFeedItem.AssistantThinking>()
 
         if (lastConversationKey != conversationKey) {
             val promotedFromEmptyDraft = lastConversationKey != null &&
@@ -53,12 +68,24 @@ internal class ChatUserEnterTracker {
                     item.key.takeIf { it in animatingKeys && item.message.conversationId == conversationKey }
                 }
             }
+            val preserveRelay = workingRowRelayKey != null && workingRowRelayKey in preservedAnimating
             lastConversationKey = conversationKey
             seenKeys.clear()
             animatingKeys.clear()
             animatingKeys.addAll(preservedAnimating)
             lastUserByKey = emptyMap()
             waitingForInitialHistory = false
+            if (preserveRelay) {
+                val liveThinkingKeys = currentThinking.mapTo(HashSet()) { it.key }
+                seenThinkingKeys.retainAll(liveThinkingKeys)
+                animatingThinkingDelays.keys.retainAll(liveThinkingKeys)
+            } else {
+                workingRowRelayKey = null
+                workingRowRelayAtMs = 0L
+                workingRowFinishedKey = null
+                seenThinkingKeys.clear()
+                animatingThinkingDelays.clear()
+            }
             // When sending the first message in a brand-new chat, the draft key ("new" / "paseo-draft:*")
             // can flip to the newly created conversation ID in the same frame the first user message arrives.
             // Distinguish that from tapping an existing history chat from an empty draft by requiring
@@ -79,12 +106,14 @@ internal class ChatUserEnterTracker {
                     // Brand-new empty chat: ready immediately for the first live send.
                     initialized = true
                 }
+                recordAllThinkingAsSeen(currentThinking)
                 return
             }
             // First non-empty snapshot for an existing or loading conversation is history.
             initialized = true
             waitingForInitialHistory = false
             recordAllAsSeen(currentUsers)
+            recordAllThinkingAsSeen(currentThinking)
             return
         }
 
@@ -92,6 +121,7 @@ internal class ChatUserEnterTracker {
             if (currentUsers.isNotEmpty()) {
                 waitingForInitialHistory = false
                 recordAllAsSeen(currentUsers)
+                recordAllThinkingAsSeen(currentThinking)
             }
             return
         }
@@ -102,45 +132,94 @@ internal class ChatUserEnterTracker {
         }
 
         val added = currentUsers.filter { it.key !in seenKeys }
-        if (added.isEmpty()) {
+        if (added.isNotEmpty()) {
+            // Bulk history insertions (e.g. pagination / reconnect resync) never animate.
+            if (added.size > MAX_LIVE_SEND_BATCH) {
+                recordAllAsSeen(currentUsers)
+            } else {
+                // Fingerprints of user items removed in this exact diff (e.g. Paseo pending.id -> canonical.id).
+                val removedFingerprints = HashSet<Fingerprint>()
+                for ((oldKey, oldFp) in lastUserByKey) {
+                    if (oldKey !in currentByKey) {
+                        removedFingerprints.add(oldFp)
+                    }
+                }
+
+                // Only newly appended tail user items (not prepended older history) are eligible to animate.
+                val lastSeenIndex = currentUsers.indexOfLast { it.key in seenKeys }
+                for ((index, item) in currentUsers.withIndex()) {
+                    if (item.key in seenKeys) continue
+                    val fp = currentByKey.getValue(item.key)
+                    seenKeys.add(item.key)
+                    val isTailAppend = index > lastSeenIndex
+                    val isIdSwapReplacement = fp in removedFingerprints
+                    if (isTailAppend && !isIdSwapReplacement) {
+                        animatingKeys.add(item.key)
+                        if (!item.message.isSupplement) {
+                            workingRowRelayKey = item.key
+                            workingRowRelayAtMs = nowMs
+                            if (workingRowFinishedKey == item.key) {
+                                workingRowFinishedKey = null
+                            }
+                        }
+                    }
+                }
+                lastUserByKey = currentByKey
+            }
+        } else {
             lastUserByKey = currentByKey
-            return
         }
 
-        // Bulk history insertions (e.g. pagination / reconnect resync) never animate.
-        if (added.size > MAX_LIVE_SEND_BATCH) {
-            recordAllAsSeen(currentUsers)
-            return
-        }
-
-        // Fingerprints of user items removed in this exact diff (e.g. Paseo pending.id -> canonical.id).
-        val removedFingerprints = HashSet<Fingerprint>()
-        for ((oldKey, oldFp) in lastUserByKey) {
-            if (oldKey !in currentByKey) {
-                removedFingerprints.add(oldFp)
+        val addedThinking = currentThinking.filter { it.key !in seenThinkingKeys }
+        if (addedThinking.isNotEmpty()) {
+            if (addedThinking.size > MAX_LIVE_SEND_BATCH) {
+                recordAllThinkingAsSeen(currentThinking)
+            } else {
+                for (item in addedThinking) {
+                    seenThinkingKeys.add(item.key)
+                    if (item.isStreaming) {
+                        animatingThinkingDelays[item.key] = remainingRelayDelayMs(nowMs)
+                    }
+                }
             }
         }
-
-        // Only newly appended tail user items (not prepended older history) are eligible to animate.
-        val lastSeenIndex = currentUsers.indexOfLast { it.key in seenKeys }
-        for ((index, item) in currentUsers.withIndex()) {
-            if (item.key in seenKeys) continue
-            val fp = currentByKey.getValue(item.key)
-            seenKeys.add(item.key)
-            val isTailAppend = index > lastSeenIndex
-            val isIdSwapReplacement = fp in removedFingerprints
-            if (isTailAppend && !isIdSwapReplacement) {
-                animatingKeys.add(item.key)
-            }
-        }
-
-        lastUserByKey = currentByKey
     }
 
     fun shouldAnimate(key: String): Boolean = key in animatingKeys
 
     fun markFinished(key: String) {
         animatingKeys.remove(key)
+    }
+
+    fun workingRowEnterSpec(nowMs: Long = System.currentTimeMillis()): StatusEnterSpec? {
+        val key = workingRowRelayKey ?: return null
+        if (key == workingRowFinishedKey) return null
+        val elapsed = (nowMs - workingRowRelayAtMs).coerceAtLeast(0L)
+        if (elapsed > STATUS_RELAY_WINDOW_MS) return null
+        return StatusEnterSpec(
+            enterKey = key,
+            delayMs = (AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - elapsed)
+                .coerceIn(0L, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS)
+        )
+    }
+
+    fun markWorkingRowFinished(enterKey: String) {
+        if (workingRowRelayKey == enterKey) {
+            workingRowFinishedKey = enterKey
+        }
+    }
+
+    fun thinkingEnterDelayMs(key: String): Long? = animatingThinkingDelays[key]
+
+    fun markThinkingFinished(key: String) {
+        animatingThinkingDelays.remove(key)
+    }
+
+    private fun remainingRelayDelayMs(nowMs: Long): Long {
+        if (workingRowRelayKey == null) return 0L
+        val elapsed = (nowMs - workingRowRelayAtMs).coerceAtLeast(0L)
+        return (AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - elapsed)
+            .coerceIn(0L, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS)
     }
 
     private fun recordAllAsSeen(users: List<ChatFeedItem.User>) {
@@ -150,6 +229,12 @@ internal class ChatUserEnterTracker {
             map[item.key] = fingerprintOf(item)
         }
         lastUserByKey = map
+    }
+
+    private fun recordAllThinkingAsSeen(thinkingItems: List<ChatFeedItem.AssistantThinking>) {
+        for (item in thinkingItems) {
+            seenThinkingKeys.add(item.key)
+        }
     }
 
     private fun fingerprintOf(item: ChatFeedItem.User): Fingerprint =
@@ -164,5 +249,6 @@ internal class ChatUserEnterTracker {
     private companion object {
         const val MAX_LIVE_SEND_BATCH = 2
         const val FRESH_SEND_WINDOW_MS = 5_000L
+        const val STATUS_RELAY_WINDOW_MS = 2_000L
     }
 }

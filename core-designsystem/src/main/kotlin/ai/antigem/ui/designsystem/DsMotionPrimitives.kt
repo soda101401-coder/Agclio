@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -642,5 +643,66 @@ fun Modifier.dsMessageSendEnter(
         translationX = offsetXPx * (1f - p)
         translationY = offsetYPx * (1f - p)
         alpha = (clamped / AppMotion.MessageEnter.ALPHA_RAMP).coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * Render-layer choreographed entrance for Agent live status rows and streaming thinking blocks
+ * that follow a newly sent user message.
+ *
+ * Keeps layout height reserved from frame 0 (preserving single-scroll tail anchoring with zero
+ * secondary layout jump) while staggering visual reveal by [delayMs] and springing in from a
+ * left-anchored upward offset via [graphicsLayer] only. When [animate] is false or system
+ * Reduced Motion is active, returns [this] untouched with zero layer overhead.
+ */
+@Composable
+fun Modifier.dsAgentStatusEnter(
+    animate: Boolean,
+    enterKey: Any = Unit,
+    delayMs: Long = AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS,
+    onFinished: () -> Unit = {},
+): Modifier {
+    val reducedMotion = AgclioDesign.reducedMotion
+    val latestOnFinished by rememberUpdatedState(onFinished)
+
+    if (!animate || reducedMotion) {
+        if (animate) {
+            LaunchedEffect(enterKey) { latestOnFinished() }
+        }
+        return this
+    }
+
+    val density = LocalDensity.current
+    val progress = remember(enterKey) { Animatable(0f) }
+
+    DisposableEffect(enterKey) {
+        onDispose { latestOnFinished() }
+    }
+    LaunchedEffect(enterKey) {
+        try {
+            if (delayMs > 0L) {
+                delay(delayMs)
+            }
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = AppMotion.MessageEnter.statusSpringSpec(reducedMotion = false)
+            )
+        } finally {
+            latestOnFinished()
+        }
+    }
+
+    val startScale = AppMotion.MessageEnter.STATUS_START_SCALE
+    val offsetYPx = with(density) { AppMotion.MessageEnter.STATUS_OFFSET_Y_DP.dp.toPx() }
+
+    return this.graphicsLayer {
+        val p = progress.value
+        val clamped = p.coerceAtLeast(0f)
+        val scale = startScale + (1f - startScale) * clamped
+        transformOrigin = AppMotion.MessageEnter.StatusOrigin
+        scaleX = scale
+        scaleY = scale
+        translationY = offsetYPx * (1f - p)
+        alpha = (clamped / AppMotion.MessageEnter.STATUS_ALPHA_RAMP).coerceIn(0f, 1f)
     }
 }

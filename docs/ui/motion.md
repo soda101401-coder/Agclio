@@ -40,7 +40,7 @@
 | 编号 | 用途 | 统一引用 | 规格来源 |
 | --- | --- | --- | --- |
 | M15 | 分段滑动选择 | DsSlidingSelector | [基础控件](components.md#基础控件-v1设计定稿)：双边缘果冻物理，点击/拖动、指示块与材质同步 |
-| M16 | 列表变化 | `dsObjectItemMotion`，稳定 key | 聊天仅淡入；以可渲染消息切换，发送、流式、输入栏及 IME 共用尾部锚点。手动拖动或定位历史时暂停跟随。 |
+| M16 | 列表变化 | `dsObjectItemMotion`，稳定 key | 聊天普通列表项仅淡入；新发气泡用 `dsMessageSendEnter`，随后运行提示和流式思考用 `dsAgentStatusEnter` 绘制层接力，不重复触发列表布局或改变真实发送状态；减少动效直接显示。发送、流式、输入栏及 IME 共用尾部锚点，手动拖动或定位历史时暂停跟随。 |
 | M17 | 圆形未知加载 | DsActivityIndicator / DsLoadingRow | [圆形加载](feedback.md#圆形加载已确认)：Fluent 单弧伸缩旋转 |
 | M18 | 横向未知进度 | DsIndeterminateTrack | [进度规范](feedback.md#横向进度与确定进度圆环已确认)：往复式活动指示 |
 | M19 | 确定进度（横条、圆环） | DsProgress / DsProgressRing；上下文胶囊轮廓保留专用几何 | [进度规范](feedback.md#横向进度与确定进度圆环已确认)：平滑追随真实进度 |
