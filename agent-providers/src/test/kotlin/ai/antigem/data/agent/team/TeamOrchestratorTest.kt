@@ -412,4 +412,42 @@ class TeamOrchestratorTest {
         assertTrue(wake.message.contains("COMPLETED"))
         assertTrue(wake.message.contains(child.lastSummary))
     }
+    @Test
+    fun retiringRootPreservesLastConfirmedChildStatusWithoutChangingProtocolFailure() = runBlocking {
+        var now = 1_000L
+        val orchestrator = TeamOrchestrator(FakeDirectory(defaultProfiles), FakeDriver(), clockMs = { now })
+        orchestrator.registerRootSession("root", AgentKind.CODEX, "codex")
+        val child = orchestrator.handleMcpToolCall("root", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "Review the task") })
+        val id = child.structured!!["session_id"]!!.jsonPrimitive.content
+        now = 2_000
+        orchestrator.markChildPhase(id, TeamSessionStatus.WAITING_INPUT)
+        now = 3_000
+        orchestrator.closeRoot("root")
+
+        val closed = orchestrator.sessions.value.single { it.sessionId == id }
+        assertEquals(TeamSessionStatus.FAILED, closed.status)
+        assertEquals(TeamStatusReceipt(TeamSessionStatus.WAITING_INPUT, 2_000), closed.unconfirmedReceipt)
+        // Terminal details from the old attempt cannot wake the closed parent.
+        now = 4_000
+        orchestrator.onChildTurnFinished(id, TeamSessionStatus.COMPLETED, "Old run finished")
+        val ended = orchestrator.sessions.value.single { it.sessionId == id }
+        assertEquals(TeamSessionStatus.FAILED, ended.status)
+        assertEquals(TeamStatusReceipt(TeamSessionStatus.COMPLETED, 4_000), ended.endReceiptAfterClose)
+    }
+
+    @Test
+    fun retiringRootWithoutConfirmedCancellationDoesNotClaimAChildExited() = runBlocking {
+        val orchestrator = TeamOrchestrator(FakeDirectory(defaultProfiles), FakeDriver())
+        orchestrator.registerRootSession("root", AgentKind.CODEX, "codex")
+        val child = orchestrator.handleMcpToolCall("root", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "Review the task") })
+        val id = child.structured!!["session_id"]!!.jsonPrimitive.content
+        orchestrator.closeRoot("root", includeChildren = false)
+        val snapshot = orchestrator.sessions.value.single { it.sessionId == id }
+        assertEquals(TeamSessionStatus.RUNNING, snapshot.status)
+        assertEquals(TeamSessionStatus.RUNNING, snapshot.unconfirmedReceipt?.status)
+        assertEquals(null, snapshot.endReceiptAfterClose)
+    }
+
 }

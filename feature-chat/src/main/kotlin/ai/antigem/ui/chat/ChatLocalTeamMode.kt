@@ -13,12 +13,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.agent.team.TeamStatusReceipt
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.ChatToastType
@@ -33,6 +35,8 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsStatusContentColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
 
 /** Select only through the existing run-mode picker, before the first native Codex turn. */
 internal fun ChatViewModel.chooseLocalTeam(expectedId: String?, enabled: Boolean): Boolean {
@@ -78,6 +82,7 @@ internal fun ChatLocalTeamStatus(
         sessions.filter { it.rootSessionId == rootId && it.parentSessionId != null && it.sessionId != rootId }
     }
     if (children.isEmpty()) return
+    val statusFeedReady by team.statusFeedReady.collectAsStateWithLifecycle(initialValue = false)
 
     var cancelingIds by remember(rootId) { mutableStateOf(emptySet<String>()) }
     val notConfirmed = stringResource(R.string.chat_local_team_cancel_unconfirmed)
@@ -89,8 +94,14 @@ internal fun ChatLocalTeamStatus(
         val child = children[index]
         key(child.sessionId) {
             val title = child.title.ifBlank { child.agentKind.label() }
-            val status = child.status
-            val canCancel = status.canRequestCancel
+            val status = child.endReceiptAfterClose?.status ?: child.status
+            val lastKnown = when {
+                child.endReceiptAfterClose != null -> null
+                child.unconfirmedReceipt != null -> child.unconfirmedReceipt
+                !status.isTerminal && !statusFeedReady -> TeamStatusReceipt(status, child.updatedAtMs)
+                else -> null
+            }
+            val canCancel = lastKnown == null && status.canRequestCancel
             val canceling = child.sessionId in cancelingIds
             val cancelAction: (@Composable () -> Unit)? = if (canCancel) {
                 {
@@ -125,8 +136,11 @@ internal fun ChatLocalTeamStatus(
             } else null
             DsSettingsRow(
                 title = title,
-                subtitle = stringResource(status.labelRes),
-                leading = { Icon(DsRoundedIcons.Agent, contentDescription = null, tint = dsStatusContentColor(status.tone)) },
+                subtitle = lastKnown?.let { unconfirmedTeamStatus(it) } ?: stringResource(status.labelRes),
+                leading = {
+                    val tone = if (lastKnown != null) DsStatusTone.WARNING else status.tone
+                    Icon(DsRoundedIcons.Agent, contentDescription = null, tint = dsStatusContentColor(tone))
+                },
                 showChevron = true,
                 onClick = {
                     if (viewModel.store.currentConversation.value?.id == rootId) {
@@ -137,6 +151,18 @@ internal fun ChatLocalTeamStatus(
             )
         }
     }
+}
+
+@Composable
+private fun unconfirmedTeamStatus(receipt: TeamStatusReceipt): String {
+    val locale = LocalConfiguration.current.locales.get(0)
+    val lastSeen = remember(receipt.observedAtMs, locale) {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale)
+            .format(Date(receipt.observedAtMs))
+    }
+    return stringResource(
+        R.string.chat_local_team_status_unconfirmed, stringResource(receipt.status.labelRes), lastSeen,
+    )
 }
 
 private val TeamSessionStatus.canRequestCancel: Boolean

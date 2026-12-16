@@ -30,6 +30,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
     private val selections = MutableStateFlow(emptySet<String>())
     val selected = selections.asStateFlow()
     val sessions get() = runtime.sessions
+    val statusFeedReady get() = runtime.statusFeedReady
     private val unresolvedWake = MutableStateFlow(emptySet<String>())
     val unconfirmedWakeRoots = unresolvedWake.asStateFlow()
 

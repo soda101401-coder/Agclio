@@ -47,6 +47,9 @@ enum class TeamDeliveryMode {
     INTERRUPT,
 }
 
+/** A provider-observed phase, kept independently of the internal orchestration outcome. */
+data class TeamStatusReceipt(val status: TeamSessionStatus, val observedAtMs: Long)
+
 data class TeamSessionNode(
     val sessionId: String,
     val parentSessionId: String?,
@@ -63,6 +66,8 @@ data class TeamSessionNode(
     val turnCount: Int,
     val createdAtMs: Long,
     val updatedAtMs: Long,
+    val unconfirmedReceipt: TeamStatusReceipt? = null,
+    val endReceiptAfterClose: TeamStatusReceipt? = null,
 )
 
 data class TeamGuardrails(
@@ -174,9 +179,18 @@ class TeamOrchestrator(
         registryMutex.withLock {
             nodes[id]?.takeIf { it.parentSessionId == null } ?: return@withLock
             nodes.replaceAll { _, node ->
-                if ((node.sessionId == id || includeChildren && node.rootSessionId == id) && !node.status.isTerminal)
-                    node.copy(status = TeamSessionStatus.FAILED, updatedAtMs = clockMs())
-                else node
+                when {
+                    node.status.isTerminal -> node
+                    node.sessionId == id -> node.copy(status = TeamSessionStatus.FAILED, updatedAtMs = clockMs())
+                    node.rootSessionId != id -> node
+                    else -> {
+                        // Retiring our binding does not confirm what happened inside the child runtime.
+                        val receipt = node.unconfirmedReceipt ?: TeamStatusReceipt(node.status, node.updatedAtMs)
+                        if (includeChildren) node.copy(
+                            status = TeamSessionStatus.FAILED, updatedAtMs = clockMs(), unconfirmedReceipt = receipt,
+                        ) else node.copy(unconfirmedReceipt = receipt)
+                    }
+                }
             }
             requestedChildren.keys.removeIf { nodes[it.caller]?.rootSessionId == id }
             publishSnapshotLocked()
@@ -209,11 +223,22 @@ class TeamOrchestrator(
         val wakeTarget: Pair<String, TeamSessionNode>? = laneFor(sessionId).withLock {
             registryMutex.withLock {
                 val existing = nodes[sessionId] ?: return@withLock null
-                if (existing.parentSessionId == null || existing.status.isTerminal || !status.isTerminal) return@withLock null
+                if (existing.parentSessionId == null || !status.isTerminal) return@withLock null
+                if (existing.status.isTerminal) {
+                    // A late explicit end updates the row only. It never wakes a retired parent.
+                    if (existing.unconfirmedReceipt != null && existing.endReceiptAfterClose == null &&
+                        status != TeamSessionStatus.FAILED
+                    ) {
+                        nodes[sessionId] = existing.copy(endReceiptAfterClose = TeamStatusReceipt(status, clockMs()))
+                        publishSnapshotLocked()
+                    }
+                    return@withLock null
+                }
                 val updated = existing.copy(
                     status = status,
                     lastSummary = clipped,
                     updatedAtMs = clockMs(),
+                    unconfirmedReceipt = existing.unconfirmedReceipt.takeIf { status == TeamSessionStatus.FAILED },
                 )
                 nodes[sessionId] = updated
                 publishSnapshotLocked()

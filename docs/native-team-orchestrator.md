@@ -5,3 +5,5 @@
 - 首条实接 Codex 父会话 → AGY ACP 子会话；同一父工作区及执行器，审批不绕开。各 Agent 只适配原生能力，尚无已验能力的不显示可用。
 - 派工按父会话和请求去重；终态只回原父会话一次，Codex 用原生队列。Host 停止或换代不重派。无实际权限时不接受单靠提示词的只读或另开 worktree。
 - 正常链路、拒绝、取消和退出仍需真机验收。正式出包遵循 [构建 Agclio](build-zh-cn.md)。
+
+The parent chat keeps the original child link. If the host connection or binding is lost, it shows the last confirmed phase and its time as unconfirmed, not a confirmed remote failure. A later explicit child completion can update the display without waking the retired parent. This receipt is in memory for the current app process; it does not replay tasks or approvals.

@@ -18,6 +18,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -62,6 +64,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
 
     private val orchestrator = TeamOrchestrator(this, this)
     val sessions = orchestrator.sessions
+    val statusFeedReady = ready.map { it != null }.distinctUntilChanged()
 
     internal data class Enrollment(
         val actor: String,
