@@ -53,4 +53,12 @@
     <string name="agclio_git_workbench_committed">Committed locally: %1$s</string>
     <string name="agclio_git_workbench_pushed">Committed and pushed: %1$s</string>
     <string name="agclio_git_workbench_target_exists">The destination already exists: %1$s</string>
+    <string name="git_review_create">Create review worktree</string>
+    <string name="git_review_create_hint">Uses the current commit without creating a branch or starting an Agent.</string>
+    <string name="git_review_open">Review</string>
+    <string name="git_review_back">Back to worktrees</string>
+    <string name="git_review_base">Compared with %1$s</string>
+    <string name="git_review_note">Read-only preview. Untracked files are listed without opening their contents.</string>
+    <string name="git_review_untracked">Untracked file · contents not loaded</string>
+    <string name="git_review_unconfirmed">Could not verify the review worktree or read its changes. Refresh the list before retrying. No files will be removed.</string>
 </resources>

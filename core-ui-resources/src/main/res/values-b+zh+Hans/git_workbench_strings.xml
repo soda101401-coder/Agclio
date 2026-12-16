@@ -53,4 +53,12 @@
     <string name="agclio_git_workbench_committed">已本地提交：%1$s</string>
     <string name="agclio_git_workbench_pushed">已提交并推送：%1$s</string>
     <string name="agclio_git_workbench_target_exists">目标目录已存在：%1$s</string>
+    <string name="git_review_create">创建审阅工作树</string>
+    <string name="git_review_create_hint">基于当前提交，不建分支，也不启动 Agent。</string>
+    <string name="git_review_open">审阅</string>
+    <string name="git_review_back">返回工作树</string>
+    <string name="git_review_base">对比基准 %1$s</string>
+    <string name="git_review_note">只读预览。未跟踪文件只列路径，不读取内容。</string>
+    <string name="git_review_untracked">未跟踪文件 · 未读取内容</string>
+    <string name="git_review_unconfirmed">未能确认审阅工作树或读取改动。请先刷新列表再重试，不会自动删除文件。</string>
 </resources>

@@ -9,3 +9,7 @@
 OpenCode 需先手动启用内置 ACP，使用「询问」权限档，并在同一项目、同一运行环境成功完成一轮普通 OpenCode ACP。只有仍连接、原生模型已确认的会话作为资格证据；派工另建会话，通过实际模型核对才发送，不更改 OpenCode 的全局或仓库权限规则。客户端不加全自动覆盖；CLI 发出的审批仍在子会话由用户处理。OpenCode 取消时若没有原生停止回执，就显示待核对，不将本地关连接当成确认停止。暂不接 OpenCode 原生内嵌子会话。
 
 The parent chat keeps the original child link. If the host connection or binding is lost, it shows the last confirmed phase and its time as unconfirmed, not a confirmed remote failure. A later explicit child completion can update the display without waking the retired parent. The app keeps a bounded private journal of task/attempt IDs, provider phase and result queue evidence (not prompts, summaries, approval decisions or tokens). After restart, the same local profile, runtime, workspace and parent chat can see the previous receipt. It is read-only: the app does not re-dispatch, re-send results, reattach to an unknown process or retry a stop. A result queued in the parent is not evidence the parent resumed or read it.
+
+## 手动审阅工作树
+
+Git 工作台可从用户确认时看到的完整提交新建 detached 审阅工作树。限定本机共享项目，保留原工作区和分支，不自动分配给 Agent。绑定核对 Linux 代次、Git common directory 和实际 checkout。只读预览按固定基准比较，未跟踪文件只列路径，不读内容；不是可应用补丁，不自动提交、推送或删除。创建时跳过 Git 外部检出过滤器与 hooks，不主动联网；含 LFS 等过滤内容可显示原始指针而非还原结果。没有准确状态回执时先刷新核对，不重复建树。

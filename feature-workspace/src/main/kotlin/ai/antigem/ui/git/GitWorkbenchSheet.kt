@@ -2,10 +2,13 @@ package ai.antigem.ui.git
 
 import ai.antigem.core.resources.R
 
+import ai.antigem.data.git.GitDetachedReviewRepository
+import ai.antigem.data.git.GitReviewIdentity
 import ai.antigem.data.git.GitFileChange
 import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.data.git.GitWorktreeEntry
 import ai.antigem.data.git.WorkspaceGitRepository
+import ai.antigem.data.local.SharedProjectGitScope
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
@@ -53,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +72,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class GitWorkbenchTab { CHANGES, WORKTREES }
 
@@ -100,6 +106,8 @@ fun GitWorkbenchSheet(
     var loadingDiffPath by remember { mutableStateOf<String?>(null) }
     var pendingDiscard by remember { mutableStateOf<GitFileChange?>(null) }
     var pendingRemoveWt by remember { mutableStateOf<GitWorktreeEntry?>(null) }
+    var reviewScope by remember(workspacePath) { mutableStateOf<SharedProjectGitScope?>(null) }
+    var review by remember(workspacePath) { mutableStateOf<GitDetachedReviewRepository.Review?>(null) }
 
     var commitMsg by remember { mutableStateOf("") }
     var newBranch by remember { mutableStateOf("") }
@@ -107,13 +115,18 @@ fun GitWorkbenchSheet(
     suspend fun reload() {
         loading = true
         error = null
+        val capturedReviewScope = withContext(Dispatchers.IO) {
+            runCatching { SharedProjectGitScope.capture(context, workspacePath) }.getOrNull()
+        }
         WorkspaceGitRepository.inspect(context, workspacePath)
             .onSuccess {
                 snapshot = it
+                reviewScope = capturedReviewScope
                 diffCache.clear()
             }
             .onFailure {
                 snapshot = null
+                reviewScope = null
                 error = it.message ?: context.getString(R.string.agclio_git_workbench_read_failed)
             }
         loading = false
@@ -122,6 +135,10 @@ fun GitWorkbenchSheet(
     LaunchedEffect(workspacePath) { reload() }
 
     DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
+        review?.let { selected ->
+            key(selected) { GitDetachedReviewContent(selected) { review = null } }
+            return@DsBottomSheet
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -272,6 +289,32 @@ fun GitWorkbenchSheet(
                                     onDismiss()
                                 },
                                 onRequestRemove = { pendingRemoveWt = it },
+                                onReviewWorktree = { wt ->
+                                    val pinned = reviewScope ?: return@GitWorktreesTabContent
+                                    busy = true
+                                    notice = null
+                                    scope.launch {
+                                        GitDetachedReviewRepository.open(context, pinned, snap.repoRoot, wt.path)
+                                            .onSuccess { review = it }
+                                            .onFailure { noticeTone = DsStatusTone.WARNING; notice = it.message }
+                                        busy = false
+                                    }
+                                },
+                                canReview = reviewScope != null,
+                                onCreateReview = { head ->
+                                    val pinned = reviewScope ?: return@GitWorktreesTabContent
+                                    busy = true
+                                    notice = null
+                                    scope.launch {
+                                        GitDetachedReviewRepository.create(context, pinned, snap.repoRoot, head)
+                                            .onSuccess {
+                                                reload()
+                                                review = it
+                                            }
+                                            .onFailure { noticeTone = DsStatusTone.WARNING; notice = it.message }
+                                        busy = false
+                                    }
+                                },
                                 onCreateWorktree = {
                                     busy = true
                                     notice = null
@@ -372,7 +415,7 @@ fun GitWorkbenchSheet(
 }
 
 @Composable
-private fun GitChangesTabContent(
+internal fun GitChangesTabContent(
     snap: GitRepoSnapshot,
     expandedPath: String?,
     diffCache: Map<String, String>,
@@ -383,6 +426,7 @@ private fun GitChangesTabContent(
     onRequestDiscard: (GitFileChange) -> Unit,
     onCommitMsgChange: (String) -> Unit,
     onCommit: (push: Boolean) -> Unit,
+    readOnly: Boolean = false,
 ) {
     if (snap.changes.isEmpty()) {
         DsEmptyState(
@@ -472,7 +516,7 @@ private fun GitChangesTabContent(
                         } else {
                             DiffBlock(diffCache[change.path].orEmpty())
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        if (!readOnly) Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             DsButton(
                                 text = stringResource(R.string.agclio_git_workbench_discard_file),
                                 kind = DsButtonKind.DANGER,
@@ -486,6 +530,7 @@ private fun GitChangesTabContent(
         }
     }
 
+    if (readOnly) return
     DsGroupedCard {
         Column(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -521,6 +566,9 @@ private fun GitWorktreesTabContent(
     onSelectWorktree: (GitWorktreeEntry) -> Unit,
     onRequestRemove: (GitWorktreeEntry) -> Unit,
     onCreateWorktree: () -> Unit,
+    canReview: Boolean,
+    onReviewWorktree: (GitWorktreeEntry) -> Unit,
+    onCreateReview: (String) -> Unit,
 ) {
     if (snap.worktrees.isNotEmpty()) {
         DsGroupedCard {
@@ -573,7 +621,15 @@ private fun GitWorktreesTabContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (!wt.isCurrent && canSwitch) {
+                    val reviewBase = GitReviewIdentity.base(wt.path).takeIf { wt.branch.startsWith("detached@") }
+                    if (reviewBase != null && canReview) {
+                        DsButton(
+                            text = stringResource(R.string.git_review_open),
+                            kind = DsButtonKind.SECONDARY,
+                            enabled = !busy,
+                            onClick = { onReviewWorktree(wt) },
+                        )
+                    } else if (!wt.isCurrent && canSwitch) {
                         DsButton(
                             text = stringResource(R.string.agclio_git_workbench_switch),
                             kind = DsButtonKind.SECONDARY,
@@ -581,7 +637,7 @@ private fun GitWorktreesTabContent(
                             onClick = { onSelectWorktree(wt) },
                         )
                     }
-                    if (!wt.isMain) {
+                    if (!wt.isMain && reviewBase == null) {
                         DsButton(
                             text = stringResource(R.string.agclio_git_workbench_remove),
                             kind = DsButtonKind.DANGER,
@@ -628,6 +684,18 @@ private fun GitWorktreesTabContent(
                 onClick = onCreateWorktree,
                 modifier = Modifier.fillMaxWidth(),
             )
+            val base = snap.worktrees.firstOrNull { it.isCurrent }?.head?.takeIf(GitReviewIdentity::validOid)
+            if (base != null && canReview) {
+                DsButton(
+                    text = stringResource(R.string.git_review_create),
+                    kind = DsButtonKind.SECONDARY,
+                    enabled = !busy,
+                    onClick = { onCreateReview(base) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(stringResource(R.string.git_review_create_hint), style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

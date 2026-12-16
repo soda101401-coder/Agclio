@@ -138,7 +138,7 @@ object WorkspaceGitRepository {
             )
         }
 
-        val wtRes = read(listOf("worktree", "list", "--porcelain"), repoRoot)
+        val wtRes = read(listOf("worktree", "list", "--porcelain", "-z"), repoRoot)
         val worktrees = if (wtRes.exitCode == 0) parseWorktrees(wtRes.output, repoRoot) else emptyList()
 
         GitRepoSnapshot(
@@ -232,20 +232,20 @@ object WorkspaceGitRepository {
     }.onFailure { if (it is CancellationException) throw it }
 
     private fun parseWorktrees(porcelain: String, currentRoot: String): List<GitWorktreeEntry> {
-        val blocks = porcelain.trim().split(Regex("\\r?\\n\\r?\\n")).filter { it.isNotBlank() }
+        val blocks = porcelain.split("\u0000\u0000").filter { it.isNotBlank() }
         val normalizedCurrent = currentRoot.trimEnd('/')
         return blocks.mapIndexedNotNull { idx, block ->
             var path = ""
             var head = ""
             var branch = ""
             var bare = false
-            for (line in block.lines()) {
+            for (line in block.split('\u0000')) {
                 when {
-                    line.startsWith("worktree ") -> path = line.removePrefix("worktree ").trim()
-                    line.startsWith("HEAD ") -> head = line.removePrefix("HEAD ").trim().take(7)
+                    line.startsWith("worktree ") -> path = line.removePrefix("worktree ")
+                    line.startsWith("HEAD ") -> head = line.removePrefix("HEAD ").trim()
                     line.startsWith("branch ") -> branch = line.removePrefix("branch ").trim().removePrefix("refs/heads/")
                     line == "bare" -> bare = true
-                    line == "detached" && branch.isBlank() -> branch = "detached@${head.ifBlank { "HEAD" }}"
+                    line == "detached" && branch.isBlank() -> branch = "detached@${head.take(7).ifBlank { "HEAD" }}"
                 }
             }
             if (path.isBlank() || bare) return@mapIndexedNotNull null
