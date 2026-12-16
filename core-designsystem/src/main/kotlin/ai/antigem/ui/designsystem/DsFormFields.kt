@@ -267,7 +267,7 @@ fun DsPasswordFormFieldRow(
         visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             DsIconButton(
-                icon = if (revealed) DsRoundedIcons.VisibilityOff else DsRoundedIcons.Visibility,
+                icon = if (revealed) DsRoundedIcons.EyeOff else DsRoundedIcons.Eye,
                 label = if (revealed) hideDescription else showDescription,
                 onClick = { revealed = !revealed },
                 enabled = enabled,
