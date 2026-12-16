@@ -101,7 +101,7 @@ object ConversationShareHelper {
                 Pair(content.toByteArray(Charsets.UTF_8), fn)
             }
 
-            // 1. Auto-save to Downloads/AntiGem/Exports
+            // 1. Auto-save the explicitly shared conversation to Downloads/Agclio/Exports
             val savedFileName = saveToDownloadsExports(context, fileName, bytes)
 
             // 2. Save a copy to cache for sharing via FileProvider
@@ -120,6 +120,7 @@ object ConversationShareHelper {
             withContext(Dispatchers.Main) {
                 launchShareChooser(context, shareUri, title)
 
+                if (savedFileName == null) return@withContext
                 if (snackbarHostState != null) {
                     kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
                         snackbarHostState.showSnackbar(
@@ -159,17 +160,18 @@ object ConversationShareHelper {
         }
     }
 
-    private fun saveToDownloadsExports(context: Context, fileName: String, bytes: ByteArray): String {
+    private suspend fun saveToDownloadsExports(context: Context, fileName: String, bytes: ByteArray): String? =
         try {
             writePublicDownload(context, fileName, "application/octet-stream", export = true) { out ->
                 out.write(bytes)
                 out.flush()
-            }
+            }?.displayName
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed saving to Downloads/Agclio/Exports: ${e.message}", e)
+            null
         }
-        return fileName
-    }
 
     private fun generateAntigemJsonl(
         title: String,

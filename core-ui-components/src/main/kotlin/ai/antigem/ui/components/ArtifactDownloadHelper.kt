@@ -32,9 +32,10 @@ object ArtifactDownloadHelper {
             return
         }
 
+        val sourceKey = HubMediaResolver.stableDiskCacheKey(targetUri)
         coroutineScope.launch {
             val (savedUri, mimeType, fileName) = withContext(Dispatchers.IO) {
-                saveArtifactToDownloads(context, artifact)
+                saveArtifactToDownloads(context, targetUri, artifact.name, sourceKey)
             }
 
             if (savedUri != null) {
@@ -67,21 +68,23 @@ object ArtifactDownloadHelper {
 
     private suspend fun saveArtifactToDownloads(
         context: Context,
-        artifact: ArtifactSnapshot
+        rawSource: String,
+        artifactName: String,
+        sourceKey: String
     ): Triple<Uri?, String, String> = withContext(Dispatchers.IO) {
         var staged: File? = null
-        var fileName = artifact.name
+        var fileName = artifactName
         try {
-            val rawSource = artifact.absoluteUri.ifBlank { artifact.name }
+            fun current() = sourceKey == HubMediaResolver.stableDiskCacheKey(rawSource)
+            if (!current()) return@withContext Triple(null, "*/*", fileName)
             val temp = File.createTempFile("artifact-", ".part", context.cacheDir)
             staged = temp
-            if (!HubMediaResolver.copySourceTo(context, rawSource, temp)) return@withContext Triple(null, "*/*", fileName)
+            if (!HubMediaResolver.copySourceTo(context, rawSource, temp) || !current()) return@withContext Triple(null, "*/*", fileName)
 
             val sourceName = HubMediaResolver.displayNameOf(rawSource)
-            fileName = artifact.name.substringAfterLast('/').substringAfterLast('\\').ifBlank { sourceName }
+            fileName = artifactName.substringAfterLast('/').substringAfterLast('\\').ifBlank { sourceName }
             if (!fileName.contains('.') && sourceName.contains('.')) fileName += "." + sourceName.substringAfterLast('.')
-            fileName = fileName.map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }.joinToString("")
-                .takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "artifact"
+            fileName = safePublicDownloadName(fileName)
             var extension = fileName.substringAfterLast('.', "").lowercase()
             if (extension.isBlank()) {
                 val prefix = ByteArray(12)
@@ -105,10 +108,10 @@ object ArtifactDownloadHelper {
                 }
 
             val item = writePublicDownload(context, fileName, mimeType,
-                beforePublish = { coroutineContext.ensureActive() }) { out ->
+                beforePublish = { check(current()) { "Download source changed" } }) { out ->
                 copyFile(temp, out)
             } ?: return@withContext Triple(null, mimeType, fileName)
-            Triple(item, mimeType, fileName)
+            Triple(item.uri, mimeType, item.displayName)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

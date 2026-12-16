@@ -188,7 +188,7 @@ fun InteractiveUiView(
         if (payload.isNotBlank()) {
             val fileName = buildHtmlDownloadFileName(spec.title, spec.filePath)
             scope.launch {
-                val uri = withContext(Dispatchers.IO) {
+                val download = withContext(Dispatchers.IO) {
                     runCatching {
                         writePublicDownload(
                             context = context,
@@ -197,10 +197,10 @@ fun InteractiveUiView(
                         ) { out ->
                             out.write(payload.toByteArray(Charsets.UTF_8))
                         }
-                    }.getOrNull()
+                    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
                 }
-                if (uri != null) {
-                    AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_downloaded, fileName))
+                if (download != null) {
+                    AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_downloaded, download.displayName))
                 } else {
                     AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_download_failed))
                 }

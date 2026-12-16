@@ -3,7 +3,7 @@
     <string name="artifacts_drawer_content_artifacts">"产物"</string>
     <string name="artifacts_drawer_content_no_artifacts_generated_yet">"尚未生成任何产物"</string>
     <string name="artifacts_drawer_content_plans_walkthroughs_and_generated_images_will_appear">"计划、操作指南和生成的图片会显示在这里。"</string>
-    <string name="artifacts_drawer_content_download_to_downloads_agclio">"下载到 Downloads/Agclio"</string>
+    <string name="artifacts_drawer_content_download_to_downloads">"保存到系统下载"</string>
     <string name="artifacts_drawer_section_documents">"文档与计划"</string>
     <string name="artifacts_drawer_section_media">"媒体"</string>
     <string name="artifacts_drawer_generated_image">"生成图片 %1$d"</string>

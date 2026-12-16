@@ -3,7 +3,7 @@
     <string name="artifacts_drawer_content_artifacts">"Artifacts"</string>
     <string name="artifacts_drawer_content_no_artifacts_generated_yet">"No artifacts generated yet"</string>
     <string name="artifacts_drawer_content_plans_walkthroughs_and_generated_images_will_appear">"Plans, walkthroughs, and generated images will appear here."</string>
-    <string name="artifacts_drawer_content_download_to_downloads_agclio">"Download to Downloads/Agclio"</string>
+    <string name="artifacts_drawer_content_download_to_downloads">"Save to Downloads"</string>
     <string name="artifacts_drawer_section_documents">"Documents &amp; plans"</string>
     <string name="artifacts_drawer_section_media">"Media"</string>
     <string name="artifacts_drawer_generated_image">"Generated image %1$d"</string>

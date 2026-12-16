@@ -25,7 +25,7 @@ object ConversationExportHelper {
     }
 
     /**
-     * Exports a conversation by ID, saving it to Downloads/AntiGem/Exports and opening it.
+     * Exports a conversation by ID, saving it to Downloads/Agclio/Exports and opening it.
      */
     suspend fun exportConversation(
         context: Context,
@@ -58,7 +58,7 @@ object ConversationExportHelper {
                 ExportFormat.HTML -> generateHtml(title, conversationId, messages)
             }
 
-            // Save to Downloads/AntiGem/Exports
+            // Save to Downloads/Agclio/Exports
             val (savedUri, mimeType, savedFileName) = saveToAgclioExports(context, fileName, content, format.mimeType)
 
             withContext(Dispatchers.Main) {
@@ -115,7 +115,7 @@ object ConversationExportHelper {
         }
     }
 
-    private fun saveToAgclioExports(
+    private suspend fun saveToAgclioExports(
         context: Context,
         fileName: String,
         content: String,
@@ -123,12 +123,14 @@ object ConversationExportHelper {
     ): Triple<Uri?, String, String> {
         val bytes = content.toByteArray(Charsets.UTF_8)
         try {
-            val itemUri = writePublicDownload(context, fileName, mimeType, export = true) { out ->
+            val download = writePublicDownload(context, fileName, mimeType, export = true) { out ->
                 out.write(bytes)
                 out.flush()
             } ?: return Triple(null, mimeType, fileName)
 
-            return Triple(itemUri, mimeType, fileName)
+            return Triple(download.uri, mimeType, download.displayName)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed saving to Agclio/Exports: ${e.message}", e)
             return Triple(null, mimeType, fileName)
