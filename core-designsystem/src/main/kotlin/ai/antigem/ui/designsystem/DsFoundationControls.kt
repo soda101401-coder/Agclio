@@ -8,7 +8,6 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -307,8 +306,8 @@ private fun dsKeyboardFocusBorder(): Color =
     else dsHighContrastFill()
 
 private val DsFieldCornerRadius = 12.dp
-private val DsFieldFocusBorderWidth = 1.25.dp
-private val DsFieldFocusHaloSpread = 3.dp
+private val DsFieldRestLineWidth = 0.75.dp
+private val DsFieldFocusLineWidth = 1.5.dp
 
 /** Clean surface fill for bordered form inputs: pure white in light mode, crisp recessed dark in dark mode. */
 @Composable
@@ -318,7 +317,7 @@ fun dsFieldContainerColor(): Color {
     return if (isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
 }
 
-/** Shared crisp-outlined input palette: clean surface + 1dp hairline at rest, high-contrast border and soft halo on focus. */
+/** 统一无框横线输入框色板：去掉四边方框与外发光光晕，默认轻盈表面/透明底 + 底部细横线，聚焦时横线与光标提亮。 */
 @Composable
 fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFieldColors {
     val colors = MaterialTheme.colorScheme
@@ -410,74 +409,58 @@ private fun DsFieldFrame(
         focused -> colors.focusedTrailingIconColor
         else -> colors.unfocusedTrailingIconColor
     }
-    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    val isPill = shape == CircleShape
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
-    val floatSpec = AppMotion.standardTween<Float>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
-    val animatedFillState = animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "dsFieldFill")
-    val animatedBorderState = animateColorAsState(targetValue = targetBorder, animationSpec = colorSpec, label = "dsFieldBorder")
-    val targetHaloAlpha = when {
-        !enabled -> 0f
-        focused && isError -> if (isDark) 0.22f else 0.14f
-        focused -> if (isDark) 0.18f else 0.10f
-        else -> 0f
+    val resolvedFill = when {
+        isPill -> targetFill
+        !singleLine -> targetFill
+        isError -> colors.errorContainerColor
+        focused && enabled -> colors.focusedContainerColor.copy(alpha = 0.55f)
+        else -> Color.Transparent
     }
-    val animatedHaloAlphaState = animateFloatAsState(targetValue = targetHaloAlpha, animationSpec = floatSpec, label = "dsFieldHalo")
-    val haloColor = if (isError) colors.errorIndicatorColor else colors.focusedIndicatorColor
-    val borderWidth = if (focused || isError) DsFieldFocusBorderWidth else AgclioDesign.borders.thin
+    val animatedFillState = animateColorAsState(targetValue = resolvedFill, animationSpec = colorSpec, label = "dsFieldFill")
+    val animatedLineState = animateColorAsState(targetValue = targetBorder, animationSpec = colorSpec, label = "dsFieldLine")
+    val lineWidth = if (focused || isError) DsFieldFocusLineWidth else DsFieldRestLineWidth
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (singleLine) 44.dp else 48.dp)
             .drawBehind {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val haloAlpha = animatedHaloAlphaState.value
-                if (haloAlpha > 0.001f) {
-                    val spreadPx = DsFieldFocusHaloSpread.toPx()
-                    val haloFill = haloColor.copy(alpha = haloAlpha)
-                    val haloSize = Size(size.width + spreadPx * 2f, size.height + spreadPx * 2f)
-                    when (outline) {
-                        is Outline.Rounded -> {
-                            val rr = outline.roundRect
-                            val radius = CornerRadius(
-                                rr.topLeftCornerRadius.x + spreadPx,
-                                rr.topLeftCornerRadius.y + spreadPx
-                            )
-                            drawRoundRect(haloFill, Offset(-spreadPx, -spreadPx), haloSize, radius)
-                        }
-                        is Outline.Rectangle -> drawRect(haloFill, Offset(-spreadPx, -spreadPx), haloSize)
-                        is Outline.Generic -> drawOutline(
-                            outline = outline,
-                            color = haloFill,
-                            style = Stroke(width = spreadPx * 2f)
-                        )
-                    }
+                val fillColor = animatedFillState.value
+                if (fillColor.alpha > 0.001f) {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    drawOutline(outline = outline, color = fillColor)
                 }
-                drawOutline(outline = outline, color = animatedFillState.value)
-                val borderColor = animatedBorderState.value
-                if (borderColor.alpha > 0.001f) {
-                    val strokePx = borderWidth.toPx()
-                    val half = strokePx / 2f
-                    val insetSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
-                    val stroke = Stroke(width = strokePx)
-                    when (outline) {
-                        is Outline.Rounded -> {
-                            val rr = outline.roundRect
-                            val radius = CornerRadius(
-                                (rr.topLeftCornerRadius.x - half).coerceAtLeast(0f),
-                                (rr.topLeftCornerRadius.y - half).coerceAtLeast(0f)
-                            )
-                            drawRoundRect(borderColor, Offset(half, half), insetSize, radius, stroke)
-                        }
-                        is Outline.Rectangle -> drawRect(borderColor, Offset(half, half), insetSize, style = stroke)
-                        is Outline.Generic -> drawOutline(outline = outline, color = borderColor, style = stroke)
-                    }
+                val lineColor = animatedLineState.value
+                if (!isPill && lineColor.alpha > 0.001f) {
+                    val strokePx = lineWidth.toPx()
+                    val y = size.height - strokePx / 2f
+                    drawLine(
+                        color = lineColor,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = strokePx
+                    )
                 }
             }
             .clip(shape)
             .padding(
-                start = if (leadingIcon != null) 12.dp else 14.dp,
-                end = if (trailingIcon != null) 2.dp else 14.dp
+                start = when {
+                    isPill && leadingIcon != null -> 12.dp
+                    isPill -> 14.dp
+                    !singleLine -> 12.dp
+                    leadingIcon != null -> 4.dp
+                    else -> 2.dp
+                },
+                end = when {
+                    isPill && trailingIcon != null -> 2.dp
+                    isPill -> 14.dp
+                    !singleLine && trailingIcon != null -> 2.dp
+                    !singleLine -> 12.dp
+                    trailingIcon != null -> 0.dp
+                    else -> 2.dp
+                }
             ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
@@ -514,7 +497,7 @@ private fun DsFieldFrame(
     }
 }
 
-/** Standard text field with a quiet external label, crisp hairline border, soft focus halo and native IME support. */
+/** 标准无框横线输入框：去掉四边方框与外发光，单行默认透明底 + 底部细横线，多行采用柔和无框底槽 + 底部横线。 */
 @Composable
 fun DsTextField(
     value: String,

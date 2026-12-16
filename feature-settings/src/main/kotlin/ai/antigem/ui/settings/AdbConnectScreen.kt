@@ -20,6 +20,8 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
@@ -31,7 +33,6 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import android.content.Intent
@@ -400,27 +401,32 @@ private fun AdbManualConnectExpandableRow(
         expanded = expanded,
         onToggle = onToggle
     ) {
-        if (!serverMode) DsTextField(
-            value = host,
-            onValueChange = { host = it.trim() },
-            label = stringResource(R.string.settings_form_adb_host),
-            placeholder = "192.168.1.20",
-            isError = attempted && !hostValid,
-            supportingText = stringResource(R.string.settings_form_adb_host_error).takeIf { attempted && !hostValid },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
-        )
-        DsTextField(
-            value = port,
-            onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
-            label = stringResource(R.string.settings_form_adb_connect_port),
-            supportingText = stringResource(
-                if (attempted && validPort == null) R.string.settings_form_adb_port_error
-                else R.string.settings_form_adb_connect_port_hint
-            ),
-            isError = attempted && validPort == null,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() })
-        )
+        DsFormGroup {
+            if (!serverMode) {
+                DsFormFieldRow(
+                    label = stringResource(R.string.settings_form_adb_host),
+                    value = host,
+                    onValueChange = { host = it.trim() },
+                    placeholder = "192.168.1.20",
+                    supportingText = stringResource(R.string.settings_form_adb_host_error).takeIf { attempted && !hostValid },
+                    isError = attempted && !hostValid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
+                )
+            }
+            DsFormFieldRow(
+                label = stringResource(R.string.settings_form_adb_connect_port),
+                value = port,
+                onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
+                supportingText = stringResource(
+                    if (attempted && validPort == null) R.string.settings_form_adb_port_error
+                    else R.string.settings_form_adb_connect_port_hint
+                ),
+                isError = attempted && validPort == null,
+                showDivider = false,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() })
+            )
+        }
         DsActionPair(
             secondaryLabel = stringResource(R.string.accounts_ui_cancel),
             primaryLabel = stringResource(R.string.agy_cloud_ui_connect),
@@ -456,21 +462,24 @@ private fun ManualPairing(enabled: Boolean) {
         onToggle = { expanded = !expanded }
     ) {
         Hint(stringResource(R.string.adb_connect_screen_use_this_on_a_split_screen_or))
-        DsTextField(
-            value = port,
-            onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
-            label = stringResource(R.string.settings_form_adb_pair_port),
-            isError = port.isNotEmpty() && validPort == null,
-            supportingText = stringResource(R.string.settings_form_adb_port_error).takeIf { port.isNotEmpty() && validPort == null },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
-        )
-        DsTextField(
-            value = code,
-            onValueChange = { code = it.filter { c -> c in '0'..'9' }.take(6) },
-            label = stringResource(R.string.settings_form_adb_pair_code),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() })
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.settings_form_adb_pair_port),
+                value = port,
+                onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
+                supportingText = stringResource(R.string.settings_form_adb_port_error).takeIf { port.isNotEmpty() && validPort == null },
+                isError = port.isNotEmpty() && validPort == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.settings_form_adb_pair_code),
+                value = code,
+                onValueChange = { code = it.filter { c -> c in '0'..'9' }.take(6) },
+                showDivider = false,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() })
+            )
+        }
         DsActionPair(
             secondaryLabel = stringResource(R.string.accounts_ui_cancel),
             primaryLabel = stringResource(R.string.adb_connect_screen_pair),

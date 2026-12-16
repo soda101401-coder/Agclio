@@ -6,12 +6,13 @@ import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -145,16 +146,19 @@ internal fun WebSearchSettingsEditor(
     // DeepSeek Search API sub-panel
     DsExpandableContent(expanded = searchProvider == PROVIDER_API_SEARCH && apiNs != null) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DsTextField(
-                value = countText,
-                onValueChange = { countText = it },
-                label = stringResource(R.string.agclio_dsh_engine_search_count),
-                placeholder = stringResource(R.string.agclio_dsh_engine_search_default),
-                supportingText = if (countInvalid) stringResource(R.string.agclio_dsh_engine_search_invalid) else stringResource(R.string.agclio_dsh_engine_search_count_help),
-                isError = countInvalid,
-                enabled = !disabled,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.agclio_dsh_engine_search_count),
+                    value = countText,
+                    onValueChange = { countText = it },
+                    placeholder = stringResource(R.string.agclio_dsh_engine_search_default),
+                    supportingText = if (countInvalid) stringResource(R.string.agclio_dsh_engine_search_invalid) else stringResource(R.string.agclio_dsh_engine_search_count_help),
+                    isError = countInvalid,
+                    enabled = !disabled,
+                    showDivider = false,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
 
             BillingSelector(
                 label = stringResource(R.string.agclio_dsh_engine_search_billing),

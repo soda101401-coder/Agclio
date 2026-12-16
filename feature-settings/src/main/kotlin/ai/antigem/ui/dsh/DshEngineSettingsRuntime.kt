@@ -9,11 +9,12 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -95,27 +96,33 @@ internal fun ShellSettingsEditor(
         return
     }
 
-    DsTextField(
-        value = timeoutText,
-        onValueChange = { timeoutText = it },
-        label = stringResource(R.string.agclio_dsh_engine_timeout),
-        placeholder = shellNs!!.base.longField("timeoutMs")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-        supportingText = if (timeoutInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_timeout_help),
-        isError = timeoutInvalid,
-        enabled = !disabled,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-    )
+    val targetNs = shellNs ?: return
 
-    DsTextField(
-        value = maxOutputText,
-        onValueChange = { maxOutputText = it },
-        label = stringResource(R.string.agclio_dsh_engine_max_output),
-        placeholder = shellNs.base.longField("maxOutputBytes")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-        supportingText = if (maxOutputInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_output_help),
-        isError = maxOutputInvalid,
-        enabled = !disabled,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-    )
+    DsFormGroup {
+        DsFormFieldRow(
+            label = stringResource(R.string.agclio_dsh_engine_timeout),
+            value = timeoutText,
+            onValueChange = { timeoutText = it },
+            placeholder = targetNs.base.longField("timeoutMs")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+            unit = "ms",
+            supportingText = if (timeoutInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_timeout_help),
+            isError = timeoutInvalid,
+            enabled = !disabled,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        )
+        DsFormFieldRow(
+            label = stringResource(R.string.agclio_dsh_engine_max_output),
+            value = maxOutputText,
+            onValueChange = { maxOutputText = it },
+            placeholder = targetNs.base.longField("maxOutputBytes")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+            unit = "Bytes",
+            supportingText = if (maxOutputInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_output_help),
+            isError = maxOutputInvalid,
+            enabled = !disabled,
+            showDivider = false,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        )
+    }
 
     SectionActionRow(
         saving = saving,
@@ -138,7 +145,7 @@ internal fun ShellSettingsEditor(
                     }
                 }
             }
-            if (ops.isNotEmpty()) onSave(shellNs, ops)
+            if (ops.isNotEmpty()) onSave(targetNs, ops)
         }
     )
 }
@@ -183,16 +190,21 @@ internal fun AgentLoopSettingsEditor(
         return
     }
 
-    DsTextField(
-        value = maxParallelText,
-        onValueChange = { maxParallelText = it },
-        label = stringResource(R.string.agclio_dsh_engine_parallel_tools),
-        placeholder = loopNs!!.base.intField("maxParallelToolCalls")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-        supportingText = if (invalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_parallel_help),
-        isError = invalid,
-        enabled = !disabled,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-    )
+    val targetNs = loopNs ?: return
+
+    DsFormGroup {
+        DsFormFieldRow(
+            label = stringResource(R.string.agclio_dsh_engine_parallel_tools),
+            value = maxParallelText,
+            onValueChange = { maxParallelText = it },
+            placeholder = targetNs.base.intField("maxParallelToolCalls")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
+            supportingText = if (invalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_parallel_help),
+            isError = invalid,
+            enabled = !disabled,
+            showDivider = false,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        )
+    }
 
     SectionActionRow(
         saving = saving,
@@ -208,7 +220,7 @@ internal fun AgentLoopSettingsEditor(
                     }
                 }
             }
-            if (ops.isNotEmpty()) onSave(loopNs, ops)
+            if (ops.isNotEmpty()) onSave(targetNs, ops)
         }
     )
 }

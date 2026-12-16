@@ -12,12 +12,14 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import android.content.Context
@@ -26,7 +28,6 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -118,48 +119,51 @@ internal fun ExternalExtensionAddCard(
 
                 when (addType) {
                     0 -> {
-                        DsTextField(
-                            value = nameInput,
-                            onValueChange = { nameInput = it },
-                            label = "名称",
-                            placeholder = "my-remote-mcp",
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !submitting
-                        )
-                        DsTextField(
-                            value = targetInput,
-                            onValueChange = { targetInput = it },
-                            label = "远程 MCP 地址（Streamable HTTP / SSE）",
-                            placeholder = "https://example.com/mcp",
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !submitting
-                        )
-                        DsTextField(
-                            value = keyInput,
-                            onValueChange = { keyInput = it },
-                            label = stringResource(R.string.ext_plaza_api_key_label),
-                            placeholder = stringResource(R.string.ext_plaza_api_key_optional_hint),
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !submitting
-                        )
+                        DsFormGroup {
+                            DsFormFieldRow(
+                                label = "名称",
+                                value = nameInput,
+                                onValueChange = { nameInput = it },
+                                placeholder = "my-remote-mcp",
+                                enabled = !submitting
+                            )
+                            DsFormFieldRow(
+                                label = "远程 MCP 地址（Streamable HTTP / SSE）",
+                                value = targetInput,
+                                onValueChange = { targetInput = it },
+                                placeholder = "https://example.com/mcp",
+                                enabled = !submitting
+                            )
+                            DsPasswordFormFieldRow(
+                                label = stringResource(R.string.ext_plaza_api_key_label),
+                                value = keyInput,
+                                onValueChange = { keyInput = it },
+                                showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                                hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
+                                placeholder = stringResource(R.string.ext_plaza_api_key_optional_hint),
+                                enabled = !submitting,
+                                showDivider = false
+                            )
+                        }
                     }
                     1 -> {
-                        DsTextField(
-                            value = targetInput,
-                            onValueChange = { targetInput = it },
-                            label = "GitHub 仓库（owner/repo）",
-                            placeholder = "vercel-labs/agent-skills",
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !submitting
-                        )
-                        DsTextField(
-                            value = nameInput,
-                            onValueChange = { nameInput = it },
-                            label = "显示名称（可选）",
-                            placeholder = "留空则自动使用仓库名",
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !submitting
-                        )
+                        DsFormGroup {
+                            DsFormFieldRow(
+                                label = "GitHub 仓库（owner/repo）",
+                                value = targetInput,
+                                onValueChange = { targetInput = it },
+                                placeholder = "vercel-labs/agent-skills",
+                                enabled = !submitting
+                            )
+                            DsFormFieldRow(
+                                label = "显示名称（可选）",
+                                value = nameInput,
+                                onValueChange = { nameInput = it },
+                                placeholder = "留空则自动使用仓库名",
+                                enabled = !submitting,
+                                showDivider = false
+                            )
+                        }
                     }
                     else -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
@@ -171,14 +175,16 @@ internal fun ExternalExtensionAddCard(
                                 })
                             }
                         }
-                        DsTextField(
-                            value = targetInput,
-                            onValueChange = { targetInput = it },
-                            label = "插件市场仓库（GitHub owner/repo）",
-                            placeholder = "wshobson/agents",
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !submitting
-                        )
+                        DsFormGroup {
+                            DsFormFieldRow(
+                                label = "插件市场仓库（GitHub owner/repo）",
+                                value = targetInput,
+                                onValueChange = { targetInput = it },
+                                placeholder = "wshobson/agents",
+                                enabled = !submitting,
+                                showDivider = false
+                            )
+                        }
                     }
                 }
 

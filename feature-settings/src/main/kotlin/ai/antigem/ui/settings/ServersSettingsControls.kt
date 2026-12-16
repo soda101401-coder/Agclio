@@ -18,6 +18,8 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -30,7 +32,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.designsystem.dsStatusContentColor
@@ -121,27 +122,30 @@ internal fun PortForwardsCard(
         title = stringResource(if (formIndex < 0) R.string.forward_add else R.string.forward_edit),
         label = "port_forward_expand_card"
     ) {
-        DsTextField(
-            value = name,
-            onValueChange = { name = it.take(40) },
-            label = stringResource(R.string.forward_name_optional)
-        )
-        DsTextField(
-            value = serverPort,
-            onValueChange = { serverPort = it; serverError = null; if (localPort.isBlank()) localError = null },
-            label = stringResource(R.string.forward_server_port),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            supportingText = serverError?.let { stringResource(it) },
-            isError = serverError != null
-        )
-        DsTextField(
-            value = localPort,
-            onValueChange = { localPort = it; localError = null },
-            label = stringResource(R.string.forward_phone_port),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            supportingText = stringResource(localError ?: R.string.forward_phone_port_hint),
-            isError = localError != null
-        )
+        DsFormGroup {
+            DsFormFieldRow(
+                label = stringResource(R.string.forward_name_optional),
+                value = name,
+                onValueChange = { name = it.take(40) }
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.forward_server_port),
+                value = serverPort,
+                onValueChange = { serverPort = it; serverError = null; if (localPort.isBlank()) localError = null },
+                supportingText = serverError?.let { stringResource(it) },
+                isError = serverError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            DsFormFieldRow(
+                label = stringResource(R.string.forward_phone_port),
+                value = localPort,
+                onValueChange = { localPort = it; localError = null },
+                supportingText = stringResource(localError ?: R.string.forward_phone_port_hint),
+                isError = localError != null,
+                showDivider = false,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+        }
         list.getOrNull(formIndex)?.let { item ->
             DsHairlineDivider()
             DsSettingsRow(

@@ -8,7 +8,7 @@
 | --- | --- |
 | 设置与导航 | `DsSettingsGroup`、`DsSettingsRow`、`DsGroupedListRow`、`DsSectionHeader` |
 | 连续配置与预览 | `DsGroupedCard`、`DsKeyValueCard`、`DsInsetBlock` |
-| 普通、多行、搜索、密码 | `DsTextField`、`DsStateTextField`、`DsSearchField`、`DsPasswordField` |
+| 普通、多行、搜索、密码、分组表单行 | `DsTextField`、`DsStateTextField`、`DsSearchField`、`DsPasswordField`、`DsFormGroup`、`DsFormFieldRow`、`DsPasswordFormFieldRow` |
 | 开关、复选、单选、数值 | `DsSwitch`、`DsCheckbox`、`DsRadioButton`、`DsSlider` |
 | 少量就地选择 / 同级切换 | `DsAnchoredChoiceRow` / `DsSlidingSelector` |
 
@@ -19,6 +19,9 @@
 - **不设刷新按钮**：页面进入、连接恢复时自动加载；失败时在错误提示处给「重试」。需要手动刷新时用下拉刷新，不在工具栏放刷新按钮。
 - **胶囊预算**：一屏最多一个实色主操作；刷新、检查更新这类辅助动作改用 `DsIconButton` 或对象菜单，不要并排堆多个胶囊。导航用行 + chevron，不用胶囊代替列表。
 - 用 `DsButton` 表达主要、次要、轻量、危险；默认实色，不用描边作为层级。仅同级辅助操作可用 `DsJoinedActionPair`，各项保留独立语义及回调；重要和危险操作独立，窄屏允许改为纵向。
+- **输入框统一标准（无框横线规范）**：彻底弃用四边描边方框与聚焦外发光 Halo。
+  - **多字段紧凑/数值/凭据表单**（名称、URL、端口、超时、数量、API Key 等）：统一收进 `DsFormGroup` + `DsFormFieldRow` / `DsPasswordFormFieldRow`（左标签 + 右输入 + 内缩细横线分隔），聚焦时只靠柔和行底提亮与清晰光标反馈，压缩纵向高度避免弹键盘顶撞顶栏；
+  - **独立单行与多行文本输入**（`DsTextField` / `DsPasswordField` / `DsStateTextField`）：单行采用无框透明底 + 底部细横线（聚焦/报错时横线提亮加粗），多行采用无框柔和底槽 + 底部横线；搜索胶囊（`DsSearchField` / `DsPillSearchField`）保持无框柔和胶囊填充。
 - 确认弹窗取消在左、确认在右，危险用对应语义色。保持真实范围、后果、关闭、返回、IME 和提交；业务负责校验。密码默认隐藏；数字输入选对键盘，不替代校验。
 - 设置列表选中使用公共无框勾号、不用「当前」字样；表单问答可用单选圆框。分段选择用紧凑或标准变体，选中块保持实色；等待后端时不移动原有布局，失败回到已确认项。大字体增高，不裁字。
 
