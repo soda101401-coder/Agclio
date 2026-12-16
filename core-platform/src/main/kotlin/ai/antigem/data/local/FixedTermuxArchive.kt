@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.zip.ZipFile
 import java.io.File
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -31,12 +32,30 @@ object FixedTermuxArchive {
 
     internal fun installed(context: Context): Boolean {
         if (!supported(context)) return false
-        val root = LocalEnvironmentManager.getPrefixDir(context)
+        return installedIn(context.filesDir)
+    }
+
+    internal fun installedIn(filesDir: File): Boolean {
         return runCatching {
+            val root = File(filesDir.canonicalFile, "usr")
             val marker = File(root, MARKER)
-            root.canonicalFile == root.absoluteFile && Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) &&
+            Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) && Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) &&
                 marker.readText() == SHA && File(root, "bin/bash").canExecute()
         }.getOrDefault(false)
+    }
+
+    /** Import intentionally omits the archived HOME; first launch must still have a private cwd. */
+    internal fun prepareTerminalHome(filesDir: File): File {
+        val home = File(filesDir.canonicalFile, "home")
+        try {
+            Files.createDirectory(home.toPath())
+        } catch (_: FileAlreadyExistsException) {
+            // Reopening the terminal must preserve the user's existing home.
+        }
+        check(Files.isDirectory(home.toPath(), NOFOLLOW_LINKS) && home.canExecute()) {
+            "The Termux home directory is unavailable."
+        }
+        return home
     }
 
     suspend fun install(context: Context, uri: Uri) = withContext(Dispatchers.IO) {

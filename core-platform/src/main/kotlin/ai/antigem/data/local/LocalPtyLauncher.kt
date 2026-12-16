@@ -47,7 +47,7 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     usePreferredShell: Boolean
 ): LocalPtyLaunch {
     val bin = LocalEnvironmentManager.getBinDir(context)
-    val home = LocalEnvironmentManager.getHomeDir(context)
+    val home = FixedTermuxArchive.prepareTerminalHome(context.filesDir)
 
     if (termuxPtyEnvPrepared.compareAndSet(false, true)) {
         try {
