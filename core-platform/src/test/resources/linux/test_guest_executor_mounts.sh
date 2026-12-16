@@ -67,6 +67,39 @@ if [ -d /dev/shm ] && [ -w /dev/shm ] && [ "$(stat -c %d /dev/shm)" != "$(stat -
     check shell-semantics pass
     check boundary missing
 fi
+# Exercise the real IPC result collector without compiling or starting a CLI.
+# The fake compiler provides a disposable probe with controlled output/status.
+: >"$t/guest-ipc-probe.c"
+cat >"$t/cc" <<'CC'
+#!/bin/sh
+set -eu
+test "$3" = -o
+cat >"$4" <<'PROBE'
+#!/bin/sh
+case "$IPC_RESULT" in
+    empty) exit 0 ;;
+    short) echo 'named-temp-commit=available'; exit 0 ;;
+    failed) echo 'fcntl-record-lock=available'; exit 2 ;;
+    complete) echo 'fcntl-record-lock=unavailable'; exit 0 ;;
+esac
+PROBE
+chmod +x "$4"
+CC
+chmod +x "$t/cc"
+(
+    export PATH="$t:$PATH"
+    export IPC_RESULT
+    expected=1
+    for IPC_RESULT in empty short failed; do
+        run
+        grep -Fx 'agclio-suite:ipc.suite=fail' "$t/checks" >/dev/null
+    done
+    expected=0
+    IPC_RESULT=complete
+    run
+    grep -Fx 'agclio-suite:ipc.fcntl-record-lock=unsupported' "$t/checks" >/dev/null
+)
+rm "$t/guest-ipc-probe.c"
 # A partial runtime collector must not look like a successful run.
 printf '%s\n' 'exit 0' >"$t/guest-runtime-signals.sh"
 expected=1

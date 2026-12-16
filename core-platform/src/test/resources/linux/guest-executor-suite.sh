@@ -180,19 +180,19 @@ else
     if [ "$ipc_compiled" -eq 1 ]; then
         "$BIN_DIR/guest-ipc-probe" >"$LOG_DIR/ipc.log" 2>&1
         ipc_rc=$?
-        ipc_seen=0
         while IFS= read -r line; do
             case "$line" in
                 *=*)
                     k=${line%%=*}
                     v=${line#*=}
                     emit_check "ipc" "$k" "$(map_compat_status "$v")"
-                    ipc_seen=1
                     ;;
             esac
         done <"$LOG_DIR/ipc.log"
-        if [ "$ipc_seen" -eq 0 ]; then
-            emit_check "ipc" "suite" "$([ "$ipc_rc" -eq 0 ] && printf pass || printf fail)"
+        # fcntl-record-lock is the final report of guest-ipc-probe.c.
+        # Earlier successful checks do not certify completion or cleanup.
+        if [ "$ipc_rc" -ne 0 ] || ! grep -q '^fcntl-record-lock=' "$LOG_DIR/ipc.log"; then
+            emit_check "ipc" "suite" "fail"
         fi
     else
         emit_check "ipc" "suite" "fail"
