@@ -197,7 +197,7 @@ internal fun FileExplorerTopBar(
                     val overflowMenu: @Composable () -> Unit = {
                         DsAnchoredPopup(
                             expanded = state.menuOpen,
-                            onDismissRequest = { state.menuOpen = false; state.viewOptionsOpen = false },
+                            onDismissRequest = { state.menuOpen = false },
                             fitContent = true
                         ) {
                             val menuPage = if (state.viewOptionsOpen) FileMenuPage.VIEW_OPTIONS else FileMenuPage.MAIN
