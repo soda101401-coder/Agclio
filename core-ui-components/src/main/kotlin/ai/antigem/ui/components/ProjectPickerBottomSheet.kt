@@ -58,6 +58,7 @@ fun ProjectPickerDialog(
     editable: Boolean = true,
     allowNoWorkspace: Boolean = true,
     workingDirectoryContent: (@Composable () -> Unit)? = null,
+    showBoundHint: Boolean = !editable,
     onDismiss: () -> Unit
 ) {
     DsBottomSheet(
@@ -78,6 +79,7 @@ fun ProjectPickerDialog(
             cloudSection = cloudSection,
             cloudSelected = cloudSelected,
             editable = editable,
+            showBoundHint = showBoundHint,
             allowNoWorkspace = allowNoWorkspace,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismiss
@@ -98,6 +100,7 @@ private fun ProjectPickerSheetBody(
     cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)?,
     cloudSelected: Boolean,
     editable: Boolean,
+    showBoundHint: Boolean,
     allowNoWorkspace: Boolean,
     workingDirectoryContent: (@Composable () -> Unit)?,
     onDismiss: () -> Unit
@@ -172,7 +175,7 @@ private fun ProjectPickerSheetBody(
             ) {
                 DsSheetHeader(
                     title = stringResource(R.string.workspace_picker_title),
-                    subtitle = if (!editable) stringResource(R.string.workspace_picker_bound) else null
+                    subtitle = if (showBoundHint) stringResource(R.string.workspace_picker_bound) else null
                 )
                 LazyColumn(
                     modifier = Modifier.weight(1f, fill = false).fillMaxWidth().selectableGroup(),

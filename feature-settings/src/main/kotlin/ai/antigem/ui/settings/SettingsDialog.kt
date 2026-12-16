@@ -755,7 +755,10 @@ fun SettingsDialog(
                             onOpenSharedMcp = { openShortcut(section, SettingsSection.EXTENSIONS) }
                         )
 
-                        SettingsSection.LOCAL_AUTOMATIONS -> LocalAutomationsScreen(cardBg = cardBg)
+                        SettingsSection.LOCAL_AUTOMATIONS -> LocalAutomationsScreen(
+                            cardBg = cardBg,
+                            codex = codex.takeIf { ai.antigem.domain.model.AgentKind.CODEX in enabledAgents }
+                        )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
                     }

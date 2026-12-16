@@ -95,11 +95,14 @@ object AgentPersistentStorage {
 
     /** Active storage profile for isolating native Agent state, logins, and configs. */
     fun activeProfile(context: Context): String = runCatching {
-        val raw = context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_ACTIVE_PROFILE, DEFAULT_PROFILE)
-        normalizeProfile(raw)
+        configuredProfile(context)
     }.getOrDefault(DEFAULT_PROFILE)
+
+    /** Operations which must not fall back to a different profile on a bad preference. */
+    internal fun configuredProfile(context: Context): String = normalizeProfile(
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_PROFILE, DEFAULT_PROFILE),
+    )
 
     /** Root directory of decoupled persistent Agent data under Android `filesDir`. */
     fun hostRoot(context: Context): File =

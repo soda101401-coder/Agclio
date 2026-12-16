@@ -17,6 +17,10 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 | **Data & Security** | Backups, project checkpoints, preserved legacy chats, storage cleanup and data protection. |
 | **About** | Version, updates and repository. |
 
+## Local project inspection draft
+
+In **Settings → Local Automations**, choose **Local project review** to save a task draft for a registered project on this phone. Saving the draft does not start a CLI, read project files, contact a model, or create a schedule. The draft stays with the current local profile and environment. Running the inspection remains unavailable until the installed Agent can prove that access is restricted. Existing scheduled tasks use their own settings.
+
 ## 4. Chat History, Context, and Instructions
 
 - Keep using the **chat sidebar** to find and continue a conversation. **Preserved legacy chats** are for reading or exporting old archives, not resuming the original process. OpenCode's JSON import lives in OpenCode settings.
