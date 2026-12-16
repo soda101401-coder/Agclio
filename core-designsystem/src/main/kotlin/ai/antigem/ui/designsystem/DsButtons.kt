@@ -3,7 +3,10 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.ThemeTokens
 import androidx.compose.ui.graphics.compositeOver
+import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.pressScaleFeedback
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -105,34 +108,50 @@ fun DsButton(
         else dsReadableForeground(paintedFill, scheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), minimum = 3f)
     val interaction = remember { MutableInteractionSource() }
     val padding = buttonHorizontalPadding(compact)
-    Surface(
-        modifier = modifier.heightIn(min = resolvedMinHeight).pressScaleFeedback(interaction),
-        shape = CircleShape,
-        color = paintedFill,
-        contentColor = tint
+    val clickableEnabled = enabled && inputEnabled && !loading
+    val tactileEnabled = clickableEnabled && !LocalReducedMotion.current && paintedFill.alpha > 0.01f
+    val tactile = rememberDsTactileState(DsTactilePreset.BUTTON)
+    Box(
+        modifier = modifier
+            .heightIn(min = resolvedMinHeight)
+            .zIndex(if (tactileEnabled && tactile.isActive) 1f else 0f)
+            .then(if (!tactileEnabled) Modifier.pressScaleFeedback(interaction) else Modifier)
+            .dsTactilePointer(tactile, enabled = tactileEnabled),
+        contentAlignment = Alignment.Center,
+        propagateMinConstraints = true,
     ) {
-        Row(
-            Modifier
-                .clickable(
-                    interactionSource = interaction,
-                    indication = LocalIndication.current,
-                    enabled = enabled && inputEnabled && !loading,
-                    role = Role.Button,
-                    onClick = onClick
-                )
-                .padding(horizontal = padding, vertical = if (compact) AgclioDesign.spacing.xs else AgclioDesign.spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (loading) {
-                DsActivityIndicator(diameter = 14.dp, color = tint)
-            } else if (leadingContent != null) {
-                leadingContent()
-            } else if (leadingIcon != null) {
-                Icon(leadingIcon, null, Modifier.size(AgclioDesign.iconSizes.sm), tint)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .dsTactileShell(tactile, CircleShape, enabled = tactileEnabled)
+                .background(paintedFill, CircleShape)
+        )
+        CompositionLocalProvider(LocalContentColor provides tint) {
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = if (tactileEnabled) null else LocalIndication.current,
+                        enabled = clickableEnabled,
+                        role = Role.Button,
+                        onClick = onClick
+                    )
+                    .dsTactileContent(tactile, enabled = tactileEnabled)
+                    .padding(horizontal = padding, vertical = if (compact) AgclioDesign.spacing.xs else AgclioDesign.spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (loading) {
+                    DsActivityIndicator(diameter = 14.dp, color = tint)
+                } else if (leadingContent != null) {
+                    leadingContent()
+                } else if (leadingIcon != null) {
+                    Icon(leadingIcon, null, Modifier.size(AgclioDesign.iconSizes.sm), tint)
+                }
+                Text(text, style = buttonLabelStyle(kind, compact),
+                    color = tint, textAlign = TextAlign.Center)
             }
-            Text(text, style = buttonLabelStyle(kind, compact),
-                color = tint, textAlign = TextAlign.Center)
         }
     }
 }

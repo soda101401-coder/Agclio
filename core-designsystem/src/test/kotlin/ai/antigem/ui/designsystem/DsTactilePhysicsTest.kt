@@ -1,0 +1,85 @@
+package ai.antigem.ui.designsystem
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.hypot
+
+class DsTactilePhysicsTest {
+
+    @Test
+    fun rubberBandIsRadiallyIsotropicAndBounded() {
+        val maxTravel = 18f
+        val resistance = 120f
+
+        val (hx, hy) = DsTactilePhysics.rubberBand(240f, 0f, resistance, maxTravel)
+        assertEquals(0f, hy, 1e-4f)
+        assertTrue(hx in 0f..maxTravel)
+
+        val diag = 240f / kotlin.math.sqrt(2f)
+        val (dx, dy) = DsTactilePhysics.rubberBand(diag, diag, resistance, maxTravel)
+        val diagMag = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        assertEquals(hx, diagMag, 1e-3f)
+        assertTrue(diagMag < maxTravel)
+    }
+
+    @Test
+    fun shellPreservesAreaWhileContentRemainsStrictlyIsotropic() {
+        val t = DsTactilePhysics.compute(
+            preset = DsTactilePreset.BUTTON,
+            pressProgress = 1f,
+            offsetX = 12f,
+            offsetY = 0f,
+            maxTravelPx = 16f,
+            touchX = 180f,
+            touchY = 24f,
+            widthPx = 200f,
+            heightPx = 48f,
+        )
+        val baseScale = DsTactilePreset.BUTTON.pressedScale
+        // Horizontal pull widens X and compresses Y while preserving exact area.
+        assertTrue(t.shellScaleX > baseScale)
+        assertTrue(t.shellScaleY < baseScale)
+        assertEquals(baseScale * baseScale, t.shellScaleX * t.shellScaleY, 1e-4f)
+
+        // Content stays strictly isotropic (no squashed glyphs) with parallax travel.
+        assertEquals(baseScale, t.contentScale, 1e-5f)
+        assertEquals(12f * DsTactilePreset.BUTTON.contentParallax, t.contentTranslationX, 1e-4f)
+        assertEquals(0f, t.contentTranslationY, 1e-4f)
+        // Touch near right edge biases pivot gently right of center.
+        assertTrue(t.pivotX > 0.5f && t.pivotX < 0.6f)
+    }
+
+    @Test
+    fun invalidOrZeroInputsFailSafeToIdentity() {
+        val (rx, ry) = DsTactilePhysics.rubberBand(Float.NaN, Float.POSITIVE_INFINITY, 0f, -5f)
+        assertEquals(0f, rx, 1e-5f)
+        assertEquals(0f, ry, 1e-5f)
+
+        val t = DsTactilePhysics.compute(
+            preset = DsTactilePreset.CARD,
+            pressProgress = Float.NaN,
+            offsetX = Float.NaN,
+            offsetY = 0f,
+            maxTravelPx = 0f,
+            touchX = Float.NaN,
+            touchY = Float.NaN,
+            widthPx = 0f,
+            heightPx = 0f,
+        )
+        assertEquals(1f, t.shellScaleX, 1e-5f)
+        assertEquals(1f, t.shellScaleY, 1e-5f)
+        assertEquals(1f, t.contentScale, 1e-5f)
+        assertEquals(0.5f, t.pivotX, 1e-5f)
+        assertEquals(0.5f, t.pivotY, 1e-5f)
+    }
+
+    @Test
+    fun dampedReleaseVelocityIsBoundedAndSignPreserving() {
+        val positive = DsTactilePhysics.dampedReleaseVelocity(4_000f, 120f, 16f)
+        val negative = DsTactilePhysics.dampedReleaseVelocity(-4_000f, 120f, 16f)
+        assertTrue(positive > 0f && positive <= 16f * 18f)
+        assertEquals(-positive, negative, 1e-4f)
+        assertEquals(0f, DsTactilePhysics.dampedReleaseVelocity(Float.NaN, 120f, 16f), 1e-5f)
+    }
+}

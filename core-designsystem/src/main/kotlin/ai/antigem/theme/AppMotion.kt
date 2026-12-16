@@ -306,6 +306,18 @@ object AppMotion {
         fun liquidGlassPress(): SpringSpec<Float> =
             spring(dampingRatio = 0.45f, stiffness = 320f, visibilityThreshold = 0.001f)
 
+        /** Crisp tactile press-in for shell/content elastic controls. */
+        fun tactilePressIn(): SpringSpec<Float> =
+            spring(dampingRatio = 0.78f, stiffness = 620f, visibilityThreshold = 0.001f)
+
+        /** Resilient velocity-inheriting release snap-back (single restrained overshoot). */
+        fun tactileRelease(): SpringSpec<Float> =
+            spring(dampingRatio = 0.70f, stiffness = 420f, visibilityThreshold = 0.001f)
+
+        /** Critically damped zero-overshoot settle when parent scrolling claims the gesture. */
+        fun tactileScrollCancel(): SpringSpec<Float> =
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f, visibilityThreshold = 0.001f)
+
         fun capsuleStretchX(): SpringSpec<Float> =
             spring(dampingRatio = 0.48f, stiffness = 260f, visibilityThreshold = 0.001f)
 

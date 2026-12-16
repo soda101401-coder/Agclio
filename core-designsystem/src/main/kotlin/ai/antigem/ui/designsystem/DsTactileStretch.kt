@@ -1,0 +1,478 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.animation.core.Animatable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.tanh
+
+/**
+ * Calibrated physical profiles for interactive elastic surfaces.
+ *
+ * Buttons and floating capsules receive firmer tactile travel; scrollable cards stay restrained
+ * so long lists never feel floaty or jittery.
+ */
+enum class DsTactilePreset(
+    val pressedScale: Float,
+    val maxTranslationDp: Float,
+    val dragResistanceDp: Float,
+    val maxStretch: Float,
+    val pivotInfluence: Float,
+    val contentParallax: Float,
+    val glowAlphaDark: Float,
+    val glowAlphaLight: Float,
+    val glowRadiusScale: Float,
+) {
+    BUTTON(
+        pressedScale = 0.976f,
+        maxTranslationDp = 5.5f,
+        dragResistanceDp = 52f,
+        maxStretch = 0.042f,
+        pivotInfluence = 0.14f,
+        contentParallax = 0.65f,
+        glowAlphaDark = 0.18f,
+        glowAlphaLight = 0.34f,
+        glowRadiusScale = 1.25f,
+    ),
+    CAPSULE(
+        pressedScale = 1.032f,
+        maxTranslationDp = 6.5f,
+        dragResistanceDp = 56f,
+        maxStretch = 0.048f,
+        pivotInfluence = 0.16f,
+        contentParallax = 0.68f,
+        glowAlphaDark = 0.20f,
+        glowAlphaLight = 0.38f,
+        glowRadiusScale = 1.30f,
+    ),
+    CARD(
+        pressedScale = 0.992f,
+        maxTranslationDp = 3.5f,
+        dragResistanceDp = 48f,
+        maxStretch = 0.018f,
+        pivotInfluence = 0.10f,
+        contentParallax = 0.65f,
+        glowAlphaDark = 0.12f,
+        glowAlphaLight = 0.22f,
+        glowRadiusScale = 1.15f,
+    ),
+}
+
+/**
+ * Per-frame physical transform output split cleanly into an elastic outer shell and an
+ * isotropic, parallax-following inner content layer so typography and icons never distort.
+ */
+internal data class DsTactileTransform(
+    val shellTranslationX: Float,
+    val shellTranslationY: Float,
+    val shellScaleX: Float,
+    val shellScaleY: Float,
+    val contentTranslationX: Float,
+    val contentTranslationY: Float,
+    val contentScale: Float,
+    val pivotX: Float,
+    val pivotY: Float,
+)
+
+internal object DsTactilePhysics {
+    private const val EPSILON = 1e-4f
+
+    /**
+     * Maps raw pointer displacement into isotropic radial rubber-band translation using `tanh`,
+     * preventing diagonal pulls from travelling further than cardinal pulls.
+     */
+    fun rubberBand(
+        rawDeltaX: Float,
+        rawDeltaY: Float,
+        resistancePx: Float,
+        maxTravelPx: Float,
+    ): Pair<Float, Float> {
+        if (!rawDeltaX.isFinite() || !rawDeltaY.isFinite() ||
+            resistancePx <= EPSILON || maxTravelPx <= 0f
+        ) {
+            return 0f to 0f
+        }
+        val distance = hypot(rawDeltaX.toDouble(), rawDeltaY.toDouble()).toFloat()
+        if (distance <= EPSILON) return 0f to 0f
+        val magnitude = maxTravelPx * tanh((distance / resistancePx).toDouble()).toFloat()
+        val factor = magnitude / distance
+        return (rawDeltaX * factor) to (rawDeltaY * factor)
+    }
+
+    /**
+     * Computes exact area-preserving shell deformation (`shellScaleX * shellScaleY == baseScale^2`)
+     * paired with a strictly isotropic content layer (`contentScale` on both axes) moving at
+     * [DsTactilePreset.contentParallax] of the shell displacement.
+     */
+    fun compute(
+        preset: DsTactilePreset,
+        pressProgress: Float,
+        offsetX: Float,
+        offsetY: Float,
+        maxTravelPx: Float,
+        touchX: Float,
+        touchY: Float,
+        widthPx: Float,
+        heightPx: Float,
+    ): DsTactileTransform {
+        val press = pressProgress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+        val tx = offsetX.takeIf { it.isFinite() } ?: 0f
+        val ty = offsetY.takeIf { it.isFinite() } ?: 0f
+        val baseScale = lerp(1f, preset.pressedScale, press)
+
+        val travelDist = hypot(tx.toDouble(), ty.toDouble()).toFloat()
+        val stretchFactor = if (travelDist > EPSILON && maxTravelPx > EPSILON) {
+            val normalizedPull = (travelDist / maxTravelPx).coerceIn(0f, 1f)
+            val directionalBias = (abs(tx) - abs(ty)) / travelDist
+            1f + preset.maxStretch * normalizedPull * directionalBias
+        } else {
+            1f
+        }
+
+        val shellScaleX = baseScale * stretchFactor
+        val shellScaleY = baseScale / stretchFactor
+
+        val pivotX = if (widthPx > EPSILON && touchX.isFinite()) {
+            val normX = (touchX / widthPx).coerceIn(0f, 1f)
+            0.5f + (normX - 0.5f) * preset.pivotInfluence * press
+        } else {
+            0.5f
+        }
+        val pivotY = if (heightPx > EPSILON && touchY.isFinite()) {
+            val normY = (touchY / heightPx).coerceIn(0f, 1f)
+            0.5f + (normY - 0.5f) * preset.pivotInfluence * press
+        } else {
+            0.5f
+        }
+
+        return DsTactileTransform(
+            shellTranslationX = tx,
+            shellTranslationY = ty,
+            shellScaleX = shellScaleX,
+            shellScaleY = shellScaleY,
+            contentTranslationX = tx * preset.contentParallax,
+            contentTranslationY = ty * preset.contentParallax,
+            contentScale = baseScale,
+            pivotX = pivotX,
+            pivotY = pivotY,
+        )
+    }
+
+    /** Scales raw pointer release velocity down through the rubber-band derivative at rest. */
+    fun dampedReleaseVelocity(
+        rawVelocityPxPerSec: Float,
+        resistancePx: Float,
+        maxTravelPx: Float,
+    ): Float {
+        if (!rawVelocityPxPerSec.isFinite() || resistancePx <= EPSILON || maxTravelPx <= 0f) return 0f
+        val gain = (maxTravelPx / resistancePx).coerceIn(0.05f, 0.35f)
+        val cap = maxTravelPx * 18f
+        return (rawVelocityPxPerSec * gain).coerceIn(-cap, cap)
+    }
+}
+
+/**
+ * Observe-only tactile rubber-band interaction state for buttons, capsules, and interactive cards.
+ *
+ * Tracks press depth, damped drag displacement, touch point, and release velocity without
+ * consuming pointer events, so wrapped `clickable`, `LazyColumn`, and `verticalScroll` keep
+ * full native priority. When a parent scrollable takes over, the surface returns with a
+ * critically damped zero-overshoot spring so scrolling lists stay rock-solid.
+ */
+@Stable
+class DsTactileState internal constructor(
+    val preset: DsTactilePreset,
+    private val animationScope: CoroutineScope,
+) {
+    private val pressInSpec = AppMotion.Springs.tactilePressIn()
+    private val releaseSpec = AppMotion.Springs.tactileRelease()
+    private val scrollCancelSpec = AppMotion.Springs.tactileScrollCancel()
+
+    private val pressAnim = Animatable(0f, 0.001f)
+    private val offsetXAnim = Animatable(0f, 0.05f)
+    private val offsetYAnim = Animatable(0f, 0.05f)
+
+    private var pressJob: Job? = null
+    private var offsetXJob: Job? = null
+    private var offsetYJob: Job? = null
+
+    val pressProgress: Float get() = pressAnim.value.coerceIn(0f, 1f)
+    val offsetX: Float get() = offsetXAnim.value
+    val offsetY: Float get() = offsetYAnim.value
+
+    var touchPosition by mutableStateOf(Offset.Zero)
+        private set
+
+    var size by mutableStateOf(IntSize.Zero)
+        internal set
+
+    /**
+     * True while pressed or snapping back; flips only on gesture start and settle completion so
+     * callers elevating `zIndex` never recompose per animation frame.
+     */
+    var isActive by mutableStateOf(false)
+        private set
+
+    private var settleJob: Job? = null
+
+    internal fun resetImmediate() {
+        settleJob?.cancel()
+        pressJob?.cancel()
+        offsetXJob?.cancel()
+        offsetYJob?.cancel()
+        isActive = false
+        animationScope.launch {
+            pressAnim.snapTo(0f)
+            offsetXAnim.snapTo(0f)
+            offsetYAnim.snapTo(0f)
+        }
+    }
+
+    internal suspend fun detect(pointer: PointerInputScope) {
+        val density = pointer.density
+        val resistancePx = (preset.dragResistanceDp * density).coerceAtLeast(1f)
+        val maxTravelPx = (preset.maxTranslationDp * density).coerceAtLeast(0f)
+        val velocityTracker = VelocityTracker()
+        var origin = Offset.Zero
+
+        try {
+            with(pointer) {
+                dsInspectDragGestures(
+                    ignoreConsumed = false,
+                    onDragStart = { down ->
+                        velocityTracker.resetTracking()
+                        velocityTracker.addPosition(down.uptimeMillis, down.position)
+                        origin = down.position
+                        touchPosition = down.position
+                        settleJob?.cancel()
+                        pressJob?.cancel()
+                        offsetXJob?.cancel()
+                        offsetYJob?.cancel()
+                        isActive = true
+                        pressJob = animationScope.launch { pressAnim.animateTo(1f, pressInSpec) }
+                    },
+                    onDragEnd = { up ->
+                        velocityTracker.addPosition(up.uptimeMillis, up.position)
+                        val v = velocityTracker.calculateVelocity()
+                        val vx = DsTactilePhysics.dampedReleaseVelocity(v.x, resistancePx, maxTravelPx)
+                        val vy = DsTactilePhysics.dampedReleaseVelocity(v.y, resistancePx, maxTravelPx)
+                        animateRest(canceled = false, initialVx = vx, initialVy = vy)
+                    },
+                    onDragCancel = {
+                        // Parent scrollable or gesture arena claimed the pointer: settle silently.
+                        animateRest(canceled = true, initialVx = 0f, initialVy = 0f)
+                    },
+                ) { change, _ ->
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    touchPosition = change.position
+                    val delta = change.position - origin
+                    val (rx, ry) = DsTactilePhysics.rubberBand(delta.x, delta.y, resistancePx, maxTravelPx)
+                    offsetXJob?.cancel()
+                    offsetYJob?.cancel()
+                    offsetXJob = animationScope.launch { offsetXAnim.snapTo(rx) }
+                    offsetYJob = animationScope.launch { offsetYAnim.snapTo(ry) }
+                }
+            }
+        } finally {
+            animateRest(canceled = true, initialVx = 0f, initialVy = 0f)
+        }
+    }
+
+    private fun animateRest(canceled: Boolean, initialVx: Float, initialVy: Float) {
+        val spec = if (canceled) scrollCancelSpec else releaseSpec
+        settleJob?.cancel()
+        pressJob?.cancel()
+        offsetXJob?.cancel()
+        offsetYJob?.cancel()
+        val pJob = animationScope.launch { pressAnim.animateTo(0f, spec) }
+        val xJob = animationScope.launch { offsetXAnim.animateTo(0f, spec, initialVelocity = initialVx) }
+        val yJob = animationScope.launch { offsetYAnim.animateTo(0f, spec, initialVelocity = initialVy) }
+        pressJob = pJob
+        offsetXJob = xJob
+        offsetYJob = yJob
+        settleJob = animationScope.launch {
+            pJob.join()
+            xJob.join()
+            yJob.join()
+            isActive = false
+        }
+    }
+}
+
+@Composable
+fun rememberDsTactileState(preset: DsTactilePreset): DsTactileState {
+    val scope = rememberCoroutineScope()
+    return remember(scope, preset) { DsTactileState(preset, scope) }
+}
+
+/**
+ * Attaches observe-only pointer tracking and size measurement for [DsTactileState].
+ * Never intercepts clicks or parent scrolling.
+ */
+@Composable
+fun Modifier.dsTactilePointer(
+    state: DsTactileState,
+    enabled: Boolean = true,
+): Modifier {
+    val reducedMotion = LocalReducedMotion.current
+    val active = enabled && !reducedMotion
+    LaunchedEffect(state, active) {
+        if (!active) state.resetImmediate()
+    }
+    if (!active) return this
+    return this
+        .onSizeChanged { state.size = it }
+        .pointerInput(state) { state.detect(this) }
+}
+
+/**
+ * Applies elastic outer-shell deformation (damped rubber-band travel, exact area-preserving
+ * anisotropic stretch, touch-biased pivot, and pointer-following radial glow) in the graphics
+ * and draw phases with zero recomposition per frame.
+ */
+@Composable
+fun Modifier.dsTactileShell(
+    state: DsTactileState,
+    shape: Shape,
+    enabled: Boolean = true,
+    includeGlow: Boolean = true,
+): Modifier {
+    val reducedMotion = LocalReducedMotion.current
+    if (!enabled || reducedMotion) return this
+    val isDark = isAppInDarkTheme()
+    val accent = MaterialTheme.colorScheme.primary
+    val preset = state.preset
+
+    val transformed = this.graphicsLayer {
+        val maxTravelPx = preset.maxTranslationDp.dp.toPx()
+        val t = DsTactilePhysics.compute(
+            preset = preset,
+            pressProgress = state.pressProgress,
+            offsetX = state.offsetX,
+            offsetY = state.offsetY,
+            maxTravelPx = maxTravelPx,
+            touchX = state.touchPosition.x,
+            touchY = state.touchPosition.y,
+            widthPx = size.width,
+            heightPx = size.height,
+        )
+        transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
+        translationX = t.shellTranslationX
+        translationY = t.shellTranslationY
+        scaleX = t.shellScaleX
+        scaleY = t.shellScaleY
+    }
+
+    if (!includeGlow) return transformed
+
+    return transformed.drawWithCache {
+        val hasSize = size.width > 0f && size.height > 0f
+        val clipOutlinePath = if (hasSize) {
+            Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+        } else {
+            null
+        }
+        val radius = (size.minDimension * preset.glowRadiusScale).coerceAtLeast(1f)
+        onDrawWithContent {
+            drawContent()
+            val press = state.pressProgress
+            if (press > 0.001f && clipOutlinePath != null) {
+                val center = state.touchPosition
+                clipPath(clipOutlinePath) {
+                    if (isDark) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = preset.glowAlphaDark * press),
+                                    Color.Transparent,
+                                ),
+                                center = center,
+                                radius = radius,
+                            ),
+                            blendMode = BlendMode.Plus,
+                        )
+                    } else {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = preset.glowAlphaLight * press),
+                                    accent.copy(alpha = 0.05f * press),
+                                    Color.Transparent,
+                                ),
+                                center = center,
+                                radius = radius,
+                            ),
+                            blendMode = BlendMode.SrcOver,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Applies strictly isotropic scale + parallax translation to inner labels and icons so they
+ * track the outer shell with layered depth while remaining 100% distortion-free.
+ */
+@Composable
+fun Modifier.dsTactileContent(
+    state: DsTactileState,
+    enabled: Boolean = true,
+): Modifier {
+    val reducedMotion = LocalReducedMotion.current
+    if (!enabled || reducedMotion) return this
+    val preset = state.preset
+    return this.graphicsLayer {
+        val maxTravelPx = preset.maxTranslationDp.dp.toPx()
+        val t = DsTactilePhysics.compute(
+            preset = preset,
+            pressProgress = state.pressProgress,
+            offsetX = state.offsetX,
+            offsetY = state.offsetY,
+            maxTravelPx = maxTravelPx,
+            touchX = state.touchPosition.x,
+            touchY = state.touchPosition.y,
+            widthPx = size.width,
+            heightPx = size.height,
+        )
+        transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
+        translationX = t.contentTranslationX
+        translationY = t.contentTranslationY
+        scaleX = t.contentScale
+        scaleY = t.contentScale
+    }
+}

@@ -52,6 +52,7 @@ fun DsObjectCard(
     DsGroupedCard(
         modifier = modifier,
         containerColor = dsGroupedCardColor(),
+        tactile = onClick != null,
     ) {
         Column(
             modifier = Modifier

@@ -27,12 +27,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -152,24 +155,60 @@ fun DsGroupedCard(
     containerColor: Color = dsGroupedCardColor(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    tactile: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
     val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = groupShape,
-        color = containerColor,
-        contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
-        border = dsStaticCardBorder(isDark),
-        tonalElevation = AgclioDesign.elevation.flat,
-        shadowElevation = dsStaticCardShadow(isDark, containerColor)
+    val contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
+    if (!tactile) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = groupShape,
+            color = containerColor,
+            contentColor = contentColor,
+            border = dsStaticCardBorder(isDark),
+            tonalElevation = AgclioDesign.elevation.flat,
+            shadowElevation = dsStaticCardShadow(isDark, containerColor)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(contentPadding),
+                verticalArrangement = verticalArrangement,
+                content = content
+            )
+        }
+        return
+    }
+    val tactileState = rememberDsTactileState(DsTactilePreset.CARD)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(if (tactileState.isActive) 1f else 0f)
+            .dsTactilePointer(tactileState, enabled = true),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(contentPadding),
-            verticalArrangement = verticalArrangement,
-            content = content
+        Surface(
+            modifier = Modifier
+                .matchParentSize()
+                .dsTactileShell(tactileState, groupShape, enabled = true),
+            shape = groupShape,
+            color = containerColor,
+            contentColor = contentColor,
+            border = dsStaticCardBorder(isDark),
+            tonalElevation = AgclioDesign.elevation.flat,
+            shadowElevation = dsStaticCardShadow(isDark, containerColor),
+            content = {}
         )
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dsTactileContent(tactileState, enabled = true)
+                    .clip(groupShape)
+                    .padding(contentPadding),
+                verticalArrangement = verticalArrangement,
+                content = content
+            )
+        }
     }
 }
 
