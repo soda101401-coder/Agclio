@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -104,7 +105,10 @@ object RootChrootCompanion {
     fun openSetupFromSettings(context: Context): Boolean {
         val component = setupComponent(context) ?: return false
         return try {
-            context.startActivity(Intent().setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(
+                Intent().setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle(),
+            )
             true
         } catch (_: ActivityNotFoundException) {
             false

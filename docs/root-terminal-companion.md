@@ -1,6 +1,6 @@
 # Optional Root Linux companion
 
-Root Linux is for already-rooted devices and is separate from independent Linux, Termux, and Agent execution. The Agclio APK does not request Root and includes no privileged driver. No UI row is shown without a trusted companion on the same Android profile.
+Root Linux is for already-rooted devices and is separate from independent Linux, Termux, and Agent execution. The Agclio APK does not request Root and includes no privileged driver. Onboarding lists the Root-only option without probing; it opens setup only when there is a trusted companion on the same Android profile.
 
 ## Client boundary
 
@@ -19,3 +19,13 @@ On an explicit local open, current authorization is checked before observing an 
 ## Community references
 
 [Tessera's chroot backend](https://github.com/daryan044/tessera-linux/blob/v0.9.0/app/src/main/java/com/daryan/tessera/container/ChrootBackend.kt) demonstrates a separate opt-in rooted option and private mount layout. [Chroot-Distro's session registry](https://github.com/sabamdarif/chroot-distro/blob/v3.4.3/src/chroot_distro/helpers/session_registry.py) and [stop logic](https://github.com/sabamdarif/chroot-distro/blob/v3.4.3/src/chroot_distro/helpers/session_stop.py) track process identity and reconcile cleanup. The contract uses those design ideas; it does not import or execute their scripts or the former Agclio Root launcher.
+
+## Optional companion source
+
+The companion is excluded from normal Agclio builds. The release operator may opt into the separate module with `-PincludeRootUbuntuCompanion=true`; use the installed Agclio release certificate and the same release signing variables. It does not share the main app's UID and is not included in its APK or automatic release job.
+
+The main App shares its identity only when explicitly opening this component. The companion checks the package and UID supplied by Android, the Android profile and the signature. It ignores intent data. The actual local Start button asks the existing Root manager; Linux permission probes never run just from looking at the list. The companion does not expose an Agent command or a Binder method.
+
+The native ARM64 target validates Canonical's pinned 24.04.5 Ubuntu Base, accepts only its own fixed operations and assigns the worker a private PID and mount namespace. The ordinary guest uses a dedicated non-Root UID, no retained capabilities and no host directory mounts. Supervisor-only READY and CLEAN frames identify the exact worker and are never interpreted from guest PTY output. Unknown owner state is not reclaimed automatically.
+
+The companion still requires a separately authorized build and an already-rooted ARM64 phone check of permission denial, install, terminal, exit and reopen before distributing it. No hidden fallback uses the ordinary Linux executors or changes their data.

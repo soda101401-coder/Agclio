@@ -66,3 +66,5 @@ include(":feature-settings")
 include(":feature-chat")
 include(":feature-ide")
 include(":app")
+
+if (providers.gradleProperty("includeRootUbuntuCompanion").orNull == "true") include(":root-ubuntu-companion")
