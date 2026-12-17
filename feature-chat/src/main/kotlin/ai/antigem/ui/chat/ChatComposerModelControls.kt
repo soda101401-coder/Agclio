@@ -12,6 +12,7 @@ import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentQuotaStatus
+import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.Conversation
@@ -198,7 +199,14 @@ internal fun ChatComposerModelControls(
     val matchingPaseoAcpProvider = acpProvider?.let { id ->
         state.paseoProviders.firstOrNull { it.available && it.id.equals(id, ignoreCase = true) }?.id
     }
-    val paseoTarget = nativePaseoProvider ?: matchingPaseoAcpProvider
+    val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsStateWithLifecycle()
+    val paseoStartupPhase by viewModel.paseoBackend.startupPhase.collectAsStateWithLifecycle()
+    val paseoTarget = paseoDraftSwitchTarget(
+        nativePaseoProvider ?: matchingPaseoAcpProvider,
+        enabled = paseoConfig.enabled,
+        catalogReady = state.paseoConnected && paseoStartupPhase == PaseoStartupPhase.READY,
+        providers = state.paseoProviders,
+    )
     val isLoading by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
     val isUnsent = state.messages.isEmpty() && !state.isActivelyRunning && !state.isReadOnlyChat && !isLoading
     val isNativeDraft = isUnsent && !isPaseoChat && currentConv?.isCloud != true &&
