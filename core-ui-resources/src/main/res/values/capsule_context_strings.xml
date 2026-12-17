@@ -35,4 +35,5 @@
     <string name="agclio_status_collapse">Collapse</string>
     <string name="agclio_status_waiting_count">Needs approval · %1$d</string>
     <string name="agclio_workspace_button_desc">Workspace, Git &amp; runtime</string>
+    <string name="agclio_delivery_files_count">Delivered files · %1$d</string>
 </resources>

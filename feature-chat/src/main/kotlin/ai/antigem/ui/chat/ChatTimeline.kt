@@ -16,6 +16,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppIconImage
+import ai.antigem.ui.components.ArtifactDeliveryGroupFrame
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.agents.AgentSetupPrompt
 import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.*
@@ -333,6 +335,7 @@ internal fun ChatTimeline(
                         ) {
                                 // iOS-style vertical bounce at the top and bottom (also for a short chat that cannot scroll);
                                 // only this list: code blocks and other sideways scrollers keep Android's own edge effect
+                                val (artifactGroups, hiddenArtifactRows) = remember(feedItems) { artifactDeliveryGroups(feedItems) }
                                 val chatBounce = pullUpState.rememberChatBounce(listState)
                                 LazyColumn(
                                     state = listState,
@@ -461,12 +464,24 @@ internal fun ChatTimeline(
                                                 }
                                             }
                                         }
-                                        is ChatFeedItem.Structured -> {
+                                        is ChatFeedItem.Structured -> if (feedItem.key !in hiddenArtifactRows) {
                                             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
                                                 CompositionLocalProvider(
                                                     ai.antigem.ui.components.LocalDiagnosticActionsInFooter provides (feedItem.messageId in diagnosticFooterIds)
                                                 ) {
-                                                    renderExecutionRecord(feedItem, null)
+                                                    val group = artifactGroups[feedItem.key]
+                                                    if (group == null) {
+                                                        renderExecutionRecord(feedItem, null)
+                                                    } else {
+                                                        ArtifactDeliveryGroupFrame(group.size) {
+                                                            group.forEachIndexed { index, record ->
+                                                                key(record.key) {
+                                                                    if (index > 0) DsHairlineDivider()
+                                                                    renderExecutionRecord(record, null)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }

@@ -10,7 +10,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.isAppInDarkTheme
-import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
@@ -70,60 +69,6 @@ private fun formatCategoryCounts(counts: List<OperationSummaryCount>): String = 
 @Composable
 internal fun executionStateColor(state: ExecutionState): Color =
     chatContentColors().executionActionColor(state, agentThinkingForeground(state == ExecutionState.RUNNING), agentThinkingForeground())
-
-/**
- * Highlights user-facing deliverable artifacts (shown even in Concise mode).
- */
-@Composable
-fun ArtifactDeliveryCard(
-    block: StructuredBlock.ArtifactDelivery,
-    onOpenUri: ((String) -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    val canOpen = block.uri.isNotBlank() && onOpenUri != null
-    val links = LocalFileLinkHandler.current
-    AgentExecutionSurface(active = false, modifier = modifier) {
-        DsCompactRow(
-            title = block.name,
-            titleColor = if (canOpen) chatContentColors().link else null,
-            subtitle = block.summary.ifBlank { block.uri.takeIf { it.isNotBlank() } },
-            onClick = { if (canOpen) onOpenUri?.invoke(block.uri) },
-            enabled = canOpen,
-            leading = {
-                val iconTarget = block.uri.ifBlank { block.name }
-                Icon(
-                    imageVector = DsRoundedIcons.File,
-                    contentDescription = null,
-                    tint = fileTypeIconColor(
-                        targetPath = iconTarget,
-                        isDir = isDirectoryReference(iconTarget),
-                        isDark = isAppInDarkTheme(),
-                        fallback = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier.size(AgclioDesign.iconSizes.sm)
-                )
-            },
-            trailing = if (canOpen) {
-                {
-                    val openWith = links.onOpenWith
-                    if (openWith != null && (!block.uri.contains("://") || block.uri.startsWith("file://"))) {
-                        DsIconButton(
-                            icon = DsRoundedIcons.More,
-                            label = stringResource(R.string.file_link_handler_open_with),
-                            onClick = { openWith(block.uri) }
-                        )
-                    } else Icon(
-                        imageVector = DsRoundedIcons.External,
-                        contentDescription = stringResource(R.string.agclio_execution_open_file),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(AgclioDesign.iconSizes.sm)
-                    )
-                }
-            } else null,
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs)
-        )
-    }
-}
 
 /**
  * Subtle divider/banner indicating a context compaction event and optional token delta.

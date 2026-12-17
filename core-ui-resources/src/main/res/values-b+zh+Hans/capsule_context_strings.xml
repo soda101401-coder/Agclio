@@ -35,4 +35,5 @@
     <string name="agclio_status_collapse">收起</string>
     <string name="agclio_status_waiting_count">待确认 · %1$d</string>
     <string name="agclio_workspace_button_desc">工作区、Git 与运行时</string>
+    <string name="agclio_delivery_files_count">交付文件 · %1$d 项</string>
 </resources>
