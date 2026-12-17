@@ -67,8 +67,9 @@ internal fun MainSettingsMenuScreen(
 @Composable
 internal fun currentSettingsRuntimeLabel(): String {
     val context = LocalContext.current
+    val initialRuntime = remember(context) { ai.antigem.data.local.RuntimeEnvironments.current(context) }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsState(initial = initialRuntime)
     val linuxStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsState()
     return when {
         AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel -> stringResource(R.string.agclio_ui_runtime_tunnel)
@@ -276,8 +277,9 @@ private fun MainSettingsMenu(
     val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsState()
     val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsState()
     LaunchedEffect(Unit) { ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings() }
+    val initialLocalToolsInstalled = remember(context) { ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled }
     val isLocalToolsInstalled by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeInstalled(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled)
+        .collectAsState(initial = initialLocalToolsInstalled)
     val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
     val historyChanges by ai.antigem.data.memory.AgentMemory.changes.collectAsState()
     var hasLegacyHistory by remember(storageScope) { mutableStateOf(false) }
