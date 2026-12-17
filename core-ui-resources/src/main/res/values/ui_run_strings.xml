@@ -22,6 +22,15 @@
     <string name="run_screen_nothing_running">"Nothing running."</string>
     <string name="run_screen_show_commands">"Show commands"</string>
     <string name="run_screen_stop_and_close">"Stop and close"</string>
+    <string name="run_screen_stop_and_close_message">“%1$s” is still running. Closing the tab will stop the command.</string>
+    <string name="run_screen_status_running">Running · %1$s · %2$s</string>
+    <string name="run_screen_status_succeeded">Finished in %1$s · Exit code 0 · %2$s</string>
+    <string name="run_screen_status_failed">Failed after %1$s · %2$s</string>
+    <string name="run_screen_status_failed_with_exit">Failed after %1$s · Exit code %2$d · %3$s</string>
+    <string name="run_screen_status_stopped">Stopped after %1$s · %2$s</string>
+    <string name="run_screen_elapsed_seconds">%1$d s</string>
+    <string name="run_screen_elapsed_minutes_seconds">%1$d min %2$d s</string>
+    <string name="run_screen_elapsed_hours_minutes">%1$d h %2$d min</string>
     <string name="run_screen_send_output_to_chat">"Send output to chat"</string>
     <string name="run_screen_run_again">"Run again"</string>
     <string name="run_screen_failed_send_the_output_to_the_chat">"Failed. Send the output to the chat so the agent can fix it"</string>

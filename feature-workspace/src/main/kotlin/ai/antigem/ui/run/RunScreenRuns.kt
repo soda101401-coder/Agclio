@@ -212,7 +212,7 @@ internal fun RunsView(
     runToStopAndClose?.let { target ->
         DsConfirmDialog(
             title = stringResource(R.string.run_screen_stop_and_close),
-            message = "「${target.name}」仍在运行中，关闭标签页将停止该命令。",
+            message = stringResource(R.string.run_screen_stop_and_close_message, target.name),
             confirmLabel = stringResource(R.string.run_screen_stop_and_close),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -249,10 +249,12 @@ private fun statusLine(run: RunEntry, isVisible: Boolean): String {
     val took = duration(((run.finishedAt ?: now) - run.startedAt).coerceAtLeast(0))
     val where = shortPath(run.folder)
     return when (run.status) {
-        RunStatus.RUNNING -> "运行中 · $took · $where"
-        RunStatus.SUCCEEDED -> "完成，用时 $took · 退出码 0 · $where"
-        RunStatus.FAILED -> "失败，用时 $took" + (run.exitCode?.let { " · 退出码 $it" } ?: "") + " · $where"
-        RunStatus.STOPPED -> "已停止，用时 $took · $where"
+        RunStatus.RUNNING -> stringResource(R.string.run_screen_status_running, took, where)
+        RunStatus.SUCCEEDED -> stringResource(R.string.run_screen_status_succeeded, took, where)
+        RunStatus.FAILED -> run.exitCode?.let { code ->
+            stringResource(R.string.run_screen_status_failed_with_exit, took, code, where)
+        } ?: stringResource(R.string.run_screen_status_failed, took, where)
+        RunStatus.STOPPED -> stringResource(R.string.run_screen_status_stopped, took, where)
     }
 }
 
@@ -357,12 +359,13 @@ internal fun resolveCwd(cwd: String?, folder: String): String {
 internal fun shortPath(path: String): String =
     path.replace(Regex("^/data/(data|user/0)/[^/]+/files/home"), "~")
 
+@Composable
 private fun duration(ms: Long): String {
     val s = ms / 1000
     return when {
-        s < 60 -> "${s} 秒"
-        s < 3600 -> "${s / 60} 分 ${s % 60} 秒"
-        else -> "${s / 3600} 小时 ${(s % 3600) / 60} 分"
+        s < 60 -> stringResource(R.string.run_screen_elapsed_seconds, s)
+        s < 3600 -> stringResource(R.string.run_screen_elapsed_minutes_seconds, s / 60, s % 60)
+        else -> stringResource(R.string.run_screen_elapsed_hours_minutes, s / 3600, (s % 3600) / 60)
     }
 }
 
