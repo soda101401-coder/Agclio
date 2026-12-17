@@ -37,4 +37,15 @@ class ChatExactRenderIdentityTest {
         assertEquals(emptyList<ChatFeedItem>(), retainDraftSendAcrossPromotion("new", "session",
             draft, listOf(row("other", "foreign", "c1").message, row("wrong", "session").message)))
     }
+
+    @Test fun firstBubbleUsesTheSameRowsBeforeTheAsyncFeedArrives() {
+        val user = row("local", clientId = "c1").message
+        val reply = user.copy(id = "reply", role = MessageRole.ASSISTANT, isStreaming = true)
+        val messages = listOf(user, reply)
+        val immediate = firstUserFeed("session", messages)
+        val full = withExactUserRenderIdentity(ChatFeedCache.buildFeedItems(messages, "", dividers = true))
+        assertEquals(full.take(2), immediate)
+        assertEquals(emptyList<ChatFeedItem>(), firstUserFeed("other", messages))
+        assertEquals(emptyList<ChatFeedItem>(), firstUserFeed("session", messages + user.copy(id = "second")))
+    }
 }

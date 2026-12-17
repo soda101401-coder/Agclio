@@ -73,6 +73,7 @@ The bottom input bar is packed with productivity controls:
 ### A. Typing and Prompt Placeholders
 - **Reply Quote**: The input box displays **Reply to [Model]...** (e.g. *"Reply to Gemini..."* or *"Reply to Claude..."*).
 - Type your prompt and press the **Send** button (arrow icon on the right).
+- In a new conversation, your first message appears in the conversation stream as soon as the app has the message to display. The Agent's execution status appears below it as work starts.
 - When the agent is responding, the send button transforms into a **Red Square (Stop button)**. Tap it anytime to immediately abort generation.
 
 ### Keep an existing turn working in the background

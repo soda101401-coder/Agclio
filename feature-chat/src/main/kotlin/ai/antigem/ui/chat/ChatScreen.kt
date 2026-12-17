@@ -164,14 +164,10 @@ fun ChatScreen(
     }
 
     val paseoSubmissions = if (mode.isPaseo) {
-        key(currentConv?.id) {
-            val id = currentConv?.id
-            val focused = remember(viewModel, id) {
-                viewModel.paseoBackend.submissions.map { submissions ->
-                    submissions.values.filter { it.conversationId == id }.associateBy { it.id }
-                }.distinctUntilChanged()
-            }
-            focused.collectAsStateWithLifecycle(initialValue = emptyMap()).value
+        val submissions by viewModel.paseoBackend.submissions.collectAsStateWithLifecycle()
+        val id = currentConv?.id
+        remember(submissions, id) {
+            submissions.filterValues { it.conversationId == id }
         }
     } else emptyMap()
     val deliveryBackend = currentConv?.takeUnless { isReadOnlyChat }?.let(viewModel.backendRegistry::messageDeliveryBackend)

@@ -205,24 +205,20 @@ internal fun ChatTimeline(
                         conversations.any { it.id == currentConv.id }
                     val userEnterTracker = remember { ChatUserEnterTracker() }
                     userEnterTracker.onFeedUpdated(
-                        conversationKey = state.activeConversationKey,
+                        conversationKey = currentConv?.id ?: "new",
                         feedItems = feedItems,
                         isExistingConversation = isExistingConversation,
                         isLoadingConversation = isLoadingConversation
                     )
                     val engineStatus = state.engineStatus?.takeUnless { it.isReady }
-                    val isExistingChat = isExistingConversation && isLoadingConversation
+                    val isLoadingHistory = isExistingConversation &&
+                        (isLoadingConversation || messages.any { it.role == MessageRole.USER })
 
                     val acpStripHandlesError = currentConv?.acpProvider != null && !isReadOnlyChat
                     val loadError = conversationError?.takeIf { it.isNotBlank() && currentConv != null && !acpStripHandlesError }
 
-                    // The feed is projected asynchronously. Never mount an empty message list
-                    // between accepting a message and receiving its first renderable item.
-                    if (engineStatus == null && loadError == null && feedItems.isEmpty() && isExistingChat) {
+                    if (engineStatus == null && loadError == null && feedItems.isEmpty() && isLoadingHistory) {
                         ai.antigem.ui.components.ConversationLoadingSkeleton(Modifier.padding(top = topOverlayPadding))
-                    } else if (feedItems.isEmpty() && messages.isNotEmpty()) {
-                        // Canonical messages are already present while the feed is projected.
-                        Box(Modifier.fillMaxSize())
                     } else if (feedItems.isEmpty()) {
                         BoxWithConstraints(
                             modifier = Modifier.fillMaxSize().padding(top = topOverlayPadding)

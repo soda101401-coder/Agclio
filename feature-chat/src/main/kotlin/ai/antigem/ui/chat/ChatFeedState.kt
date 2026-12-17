@@ -220,11 +220,9 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
             if (awaitingSelectedMessages) {
                 // Focus and message flows publish independently; do not relabel inputs from
                 // the old chat just because a new conversation key has arrived.
-                if (currentInput.messages.isEmpty() || currentInput.messages.any { message ->
-                    if (currentConvKey == "empty") {
-                        message.conversationId.isNotEmpty() && message.conversationId != "empty" && message.conversationId != "new"
-                    } else message.conversationId != currentConvKey
-                }) return@collect
+                if (currentInput.messages.isEmpty() ||
+                    currentInput.messages.any { !it.belongsToFeed(currentConvKey) }
+                ) return@collect
                 awaitingSelectedMessages = false
             }
             if (currentInput.messages.isEmpty()) {
@@ -289,10 +287,27 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
             val (owner, items) = projectedFeed
             val (selected, latest) = keyedInput
             if (latest.messages.isEmpty()) emptyList()
-            else if (owner == selected) items
-            else retainDraftSendAcrossPromotion(owner, selected, items, latest.messages)
+            else {
+                val current = if (owner == selected) items
+                else retainDraftSendAcrossPromotion(owner, selected, items, latest.messages)
+                current.ifEmpty { firstUserFeed(selected, latest.messages) }
+            }
         }
     }
+}
+
+private fun ChatMessage.belongsToFeed(conversationKey: String): Boolean =
+    if (conversationKey == "empty") conversationId.isEmpty() || conversationId == "empty" || conversationId == "new"
+    else conversationId == conversationKey
+
+/** The first bubble and its divider are cheap to project before the full feed is ready. */
+internal fun firstUserFeed(conversationKey: String, messages: List<ChatMessage>): List<ChatFeedItem> {
+    val user = messages.firstOrNull { it.role != MessageRole.SYSTEM } ?: return emptyList()
+    if (user.role != MessageRole.USER || user.isSupplement ||
+        messages.count { it.role == MessageRole.USER } != 1 ||
+        messages.any { !it.belongsToFeed(conversationKey) }
+    ) return emptyList()
+    return withExactUserRenderIdentity(ChatFeedCache.buildFeedItems(listOf(user), "", dividers = true))
 }
 
 internal fun retainDraftSendAcrossPromotion(
