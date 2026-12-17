@@ -422,9 +422,20 @@ class DshChatBackend(
             combine(permissionPresets, activePermissionPreset) { a, b -> a to b },
             combine(agentPresets, activeAgentPreset, service.agentPresetLock, currentConversation) { presets, active, lock, chat ->
                 dshAgentPresetControl(presets, active, lock?.forSession(chat?.id))
+            },
+            combine(currentConversation, connected, service.isStreaming, slashCommands, planModeActive) { chat, online, running, commands, planning ->
+                if (chat?.sessionId.isNullOrBlank() || chat?.readOnly == true || !online || running ||
+                    commands.none { it.type == "command" && it.command.equals("/plan", ignoreCase = true) }
+                ) null else AgentControl(
+                    id = "plan_mode",
+                    label = "Mode",
+                    selectedId = if (planning) "plan" else "execute",
+                    choices = listOf(AgentControlChoice("execute", "Execute"), AgentControlChoice("plan", "Plan")),
+                    category = "mode",
+                )
             }
-        ) { (catalog, selectedEffort), (permPresets, activePerm), presetControl ->
-            val controls = ArrayList<AgentControl>(3)
+        ) { (catalog, selectedEffort), (permPresets, activePerm), presetControl, planControl ->
+            val controls = ArrayList<AgentControl>(4)
             val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             val spec = if (modelId.isBlank()) {
                 catalog.defaultSelection?.compositeId?.let { defaultId ->
@@ -478,6 +489,7 @@ class DshChatBackend(
                     category = "permission"
                 )
             }
+            planControl?.let { controls += it }
             presetControl?.let { controls += it }
             controls
         }
@@ -492,6 +504,15 @@ class DshChatBackend(
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
         when (optionId) {
+            "plan_mode" -> {
+                val id = conversationId ?: return
+                val planning = when (choiceId) {
+                    "plan" -> true
+                    "execute" -> false
+                    else -> return
+                }
+                scope.launch { service.changeComposerPlanMode(id, planning) }
+            }
             "reasoning" -> scope.launch {
                 if (modelId.contains(':')) {
                     service.selectModel(modelId, reasoningEffort = choiceId)

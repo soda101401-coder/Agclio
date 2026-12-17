@@ -236,6 +236,7 @@ internal fun ChatComposerModelControls(
     // Keep selectedModelId out of the popover key so switching reasoning tiers
     // (including AGY Hub model-variant tiers) preserves DsSlidingSelector spring
     // animations instead of tearing down and recreating the popup on every slide.
+    val foldSteps = ai.antigem.ui.components.LocalChatDisplayMode.current != ai.antigem.domain.model.ChatDisplayMode.DETAILED
     val unifiedControlGroups = buildList {
         addAll(sections.controlGroups)
         if (primaryAgent == AgentKind.AGY && isNativeDraft &&
@@ -285,15 +286,26 @@ internal fun ChatComposerModelControls(
                 )
             )
         }
-    }
-    val foldSteps = ai.antigem.ui.components.LocalChatDisplayMode.current != ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    val shortcutActions = buildList<Pair<String, () -> Unit>> {
-        callbacks.onRetainBackgroundTurn?.let { add(stringResource(R.string.chat_background_start) to it) }
         if (isPaseoChat && state.messages.isNotEmpty()) {
-            val label = stringResource(if (foldSteps) R.string.paseo_composer_show_steps else R.string.paseo_composer_fold_steps)
-            add(label to { callbacks.onSetPaseoFoldOverride(!foldSteps) })
+            add(ComposerOptionGroup(
+                category = AgentControlCategory.OTHER,
+                title = stringResource(R.string.paseo_composer_steps),
+                id = "paseo-step-visibility",
+                advanced = false,
+                options = listOf(
+                    ComposerControlOption("fold", stringResource(R.string.paseo_composer_fold_steps), foldSteps) {
+                        if (!foldSteps) callbacks.onSetPaseoFoldOverride(true)
+                    },
+                    ComposerControlOption("show", stringResource(R.string.paseo_composer_show_steps), !foldSteps) {
+                        if (foldSteps) callbacks.onSetPaseoFoldOverride(false)
+                    },
+                ),
+            ))
         }
     }
+    val shortcutActions = callbacks.onRetainBackgroundTurn?.let {
+        listOf(stringResource(R.string.chat_background_start) to it)
+    }.orEmpty()
     key(state.activeConversationKey, source, nativeOptionsBackend) {
         ComposerModelCardPopover(
             currentModel = currentModel,

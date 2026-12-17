@@ -548,6 +548,24 @@ internal suspend fun DshBackendService.selectAgentPresetImpl(presetId: String, s
     _toasts.tryEmit("切换预设失败：${err.message ?: "未知错误"}")
 }
 
+internal suspend fun DshBackendService.changeComposerPlanMode(conversationId: String, planning: Boolean) {
+    val chat = _currentConversation.value?.takeIf { it.id == conversationId && !it.readOnly } ?: return
+    val nativeId = chat.sessionId.takeIf { it.isNotBlank() } ?: return
+    if (!connected.value || isStreaming.value || planModeActive.value == planning) return
+    withRpc(replaySafe = false) { client ->
+        if (client.listCommands(nativeId).none { it.name.equals("plan", ignoreCase = true) }) return@withRpc
+        val current = _currentConversation.value ?: return@withRpc
+        if (rpc !== client || current.id != chat.id || current.sessionId != nativeId ||
+            current.readOnly || isStreaming.value || planModeActive.value == planning
+        ) return@withRpc
+        client.executeCommand(nativeId, if (planning) "/plan" else "/plan off")
+    }.onFailure {
+        if (_currentConversation.value?.id == conversationId) {
+            _toasts.tryEmit(it.message ?: context.getString(ai.antigem.core.resources.R.string.dsh_plan_switch_failed))
+        }
+    }
+}
+
 /** Leaves DSH plan mode via the official `/plan off` host command. */
 internal suspend fun DshBackendService.exitPlanModeImpl(): Result<Unit> = withRpc { client ->
     val sessionId = _currentConversation.value?.id ?: return@withRpc

@@ -8,6 +8,7 @@ import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlType
+import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.updateConversationRow
@@ -216,6 +217,7 @@ internal fun ClaudeChatBackend.observeChatOptionsImpl(modelId: String): Flow<Lis
                 add(AgentControl("ultracode", "Ultracode", flags.ultracodeRequested.toString(),
                     listOf(AgentControlChoice("false", "关闭"), AgentControlChoice("true", "开启")),
                     category = "model_config", type = AgentControlType.TOGGLE,
+                    placement = AgentControlPlacement.QUICK,
                     description = "每次任务启用动态工作流"))
             }
         }

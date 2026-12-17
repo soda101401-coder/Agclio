@@ -81,6 +81,8 @@
     <string name="reply_usage_requests">Model requests</string>
     <string name="reply_usage_updated_at">Updated at</string>
     <string name="reply_usage_model_copied">Model name copied</string>
+    <string name="paseo_composer_steps">Tool steps</string>
+    <string name="dsh_plan_switch_failed">Could not change DSH plan mode.</string>
     <string name="paseo_composer_show_steps">Show all tool steps</string>
     <string name="paseo_composer_fold_steps">Collapse completed tool steps</string>
     <string name="paseo_composer_delegate">Delegate task</string>

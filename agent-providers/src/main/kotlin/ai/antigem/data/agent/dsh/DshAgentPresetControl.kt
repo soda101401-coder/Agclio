@@ -2,6 +2,7 @@ package ai.antigem.data.agent.dsh
 
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.protocol.dsh.DshAgentPreset
 import kotlinx.serialization.json.JsonObject
@@ -28,14 +29,14 @@ internal fun dshAgentPresetControl(
     if (lock != null) {
         val name = presets.firstOrNull { it.id == lock.presetId }?.let(::agentPresetLabel) ?: lock.presetId
         return AgentControl(
-            id = "agent_preset", category = "mode", type = AgentControlType.READ_ONLY,
+            id = "agent_preset", type = AgentControlType.READ_ONLY, placement = AgentControlPlacement.QUICK,
             label = if (name == null) "预设已固定" else "预设已固定 · $name",
             selectedId = lock.presetId, choices = emptyList()
         )
     }
     if (presets.size <= 1) return null
     return AgentControl(
-        id = "agent_preset", category = "mode", label = "预设",
+        id = "agent_preset", label = "预设", placement = AgentControlPlacement.QUICK,
         selectedId = active.takeIf { id -> presets.any { it.id == id } }
             ?: presets.firstOrNull { it.isDefault }?.id ?: presets.first().id,
         choices = presets.map { AgentControlChoice(it.id, agentPresetLabel(it), it.description.orEmpty()) }
