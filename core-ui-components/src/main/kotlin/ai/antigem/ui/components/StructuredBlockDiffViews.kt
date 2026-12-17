@@ -78,6 +78,8 @@ fun FileDiffCard(
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }
     val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
+    val isDark = isAppInDarkTheme()
+    val dividerColor = scheme.onSurface.copy(alpha = if (isDark) 0.14f else 0.08f)
     val allKeys = remember(block.entries) { block.entries.mapIndexed { idx, e -> "${idx}_${e.path}" }.toSet() }
     val allExpanded = allKeys.isNotEmpty() && expandedPaths.containsAll(allKeys)
     val visibleEntries = if (showAllFiles) block.entries else block.entries.take(DEFAULT_VISIBLE_FILES)
@@ -88,7 +90,7 @@ fun FileDiffCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.md, vertical = 9.dp),
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
@@ -145,7 +147,10 @@ fun FileDiffCard(
             }
         }
         visibleEntries.forEachIndexed { idx, entry ->
-            DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md))
+            DsHairlineDivider(
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                color = dividerColor,
+            )
             val rowKey = "${idx}_${entry.path}"
             val rowExpanded = showDiffPreview && rowKey in expandedPaths
             val fileName = entry.path.substringAfterLast('/').ifBlank { entry.path }
@@ -156,7 +161,7 @@ fun FileDiffCard(
             val dotColor = when {
                 entry.changeType.equals("add", ignoreCase = true) -> contentColors.success
                 entry.changeType.equals("delete", ignoreCase = true) -> contentColors.error
-                else -> scheme.primary
+                else -> contentColors.editing
             }
             val chevronRotation = AppMotion.disclosureRotation(rowExpanded)
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -170,7 +175,7 @@ fun FileDiffCard(
                                 links.onOpenFile(entry.path)
                             }
                         }
-                        .padding(horizontal = AgclioDesign.spacing.md, vertical = 8.dp),
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
@@ -253,7 +258,10 @@ fun FileDiffCard(
             }
         }
         if (block.entries.size > DEFAULT_VISIBLE_FILES) {
-            DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md))
+            DsHairlineDivider(
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                color = dividerColor,
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -269,7 +277,7 @@ fun FileDiffCard(
                             expandedPaths = expandedPaths.intersect(keptKeys)
                         }
                     }
-                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 9.dp),
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {

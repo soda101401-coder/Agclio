@@ -7,7 +7,6 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
@@ -108,7 +107,6 @@ internal fun ChatTopBar(
     contextHudState: TopBarContextHudState? = null,
     workspaceLayoutMode: ai.antigem.data.preferences.ChatWorkspaceLayoutMode = ai.antigem.data.preferences.ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND,
     activeSubagents: List<ai.antigem.domain.model.StructuredBlock.SubagentActivity> = emptyList(),
-    currentRunPhase: AgentRunPhase? = null,
     showTopWorkspaceButton: Boolean = false,
     showLocalRuntime: Boolean = false,
     workspaceRuntimeId: String? = null,
@@ -368,7 +366,6 @@ internal fun ChatTopBar(
                             orderedAgents = orderedAgents,
                             activeAgent = activeAgent,
                             activeAgentLabel = activeAgentLabel,
-                            currentRunPhase = currentRunPhase,
                             enabledCustomAcp = enabledCustomAcp,
                             activeCustomAcp = activeCustomAcp,
                             showAgentDropdown = showAgentDropdown,

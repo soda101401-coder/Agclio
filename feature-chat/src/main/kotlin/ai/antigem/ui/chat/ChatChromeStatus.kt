@@ -1,19 +1,9 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.domain.model.AgentRunPhase
-import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
-
-internal fun currentChatCapsuleRunPhase(
-    conversation: Conversation?,
-    snapshot: AgentRunSnapshot,
-    readOnly: Boolean,
-): AgentRunPhase? = snapshot.phase.takeIf {
-    !readOnly && conversation != null && conversation.id.isNotBlank() &&
-        snapshot.conversationId == conversation.id && snapshot.agent == conversation.agent && it.isActive
-}
 
 internal fun hasChatAttachedStatus(
     topWorkspace: Boolean,
@@ -26,3 +16,63 @@ internal fun chatChromeTaskMessages(
     messages: List<ChatMessage>,
 ): List<ChatMessage> = if (conversationId.isNullOrBlank()) emptyList()
     else messages.filter { it.conversationId == conversationId }
+
+private fun Conversation.toSubagentExecutionState(): ExecutionState {
+    val raw = runStatus.orEmpty().uppercase()
+    return when {
+        raw.contains("WAITING") -> ExecutionState.WAITING_APPROVAL
+        isRunning || notFullyIdle -> ExecutionState.RUNNING
+        raw.contains("ERROR") || raw.contains("FAIL") -> ExecutionState.FAILED
+        raw.contains("CANCEL") -> ExecutionState.CANCELED
+        else -> ExecutionState.SUCCESS
+    }
+}
+
+/**
+ * Overlays live AGY Hub child-conversation states onto turn-projected subagent entries and keeps
+ * still-running background child conversations visible across follow-up user turns.
+ */
+internal fun mergeHubSubagentConversations(
+    parentId: String?,
+    projected: List<StructuredBlock.SubagentActivity>,
+    conversations: List<Conversation>,
+): List<StructuredBlock.SubagentActivity> {
+    if (parentId.isNullOrBlank()) return projected
+    val children = conversations.filter { conv ->
+        !conv.archived &&
+            conv.parentConversationId == parentId &&
+            (conv.subagentRole != null || conv.subagentTypeName != null)
+    }
+    if (children.isEmpty()) return projected
+    val childById = children.associateBy { it.id }
+    val seenIds = HashSet<String>()
+    val merged = projected.map { entry ->
+        val childId = entry.childConversationId
+        val child = childId?.let { childById[it] } ?: return@map entry
+        seenIds += child.id
+        entry.copy(
+            status = child.toSubagentExecutionState(),
+            timestampMs = if (entry.timestampMs > 0L) entry.timestampMs else child.createdAt,
+            role = entry.role.ifBlank { child.subagentRole.orEmpty() },
+            agentType = entry.agentType.ifBlank { child.subagentTypeName.orEmpty() },
+        )
+    }.toMutableList()
+
+    children.forEach { child ->
+        if (child.id in seenIds) return@forEach
+        val state = child.toSubagentExecutionState()
+        if (!state.isActive) return@forEach
+        merged += StructuredBlock.SubagentActivity(
+            id = "hub-child:${child.id}",
+            sequence = merged.size,
+            timestampMs = child.createdAt,
+            status = state,
+            nativeEventId = child.id,
+            childConversationId = child.id,
+            role = child.subagentRole.orEmpty().ifBlank { child.title },
+            agentType = child.subagentTypeName.orEmpty(),
+            taskPrompt = child.summary.ifBlank { child.title },
+        )
+    }
+    return merged
+}

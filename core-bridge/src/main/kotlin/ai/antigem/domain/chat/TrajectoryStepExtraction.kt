@@ -309,6 +309,8 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             CortexStepType.CORTEX_STEP_TYPE_GENERATE_IMAGE -> "generate_image"
             CortexStepType.CORTEX_STEP_TYPE_MCP_TOOL -> "call_mcp_tool"
             CortexStepType.CORTEX_STEP_TYPE_ASK_QUESTION -> "ask_question"
+            CortexStepType.CORTEX_STEP_TYPE_INVOKE_SUBAGENT -> "invoke_subagent"
+            CortexStepType.CORTEX_STEP_TYPE_BROWSER_SUBAGENT -> "browser_subagent"
             else -> when {
                 step.run_command != null -> "run_command"
                 step.view_file != null -> "view_file"
@@ -322,6 +324,8 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
                 step.generate_image != null -> "generate_image"
                 step.mcp_tool != null -> "call_mcp_tool"
                 step.ask_question != null || step.requested_interaction?.ask_question != null -> "ask_question"
+                step.invoke_subagent != null -> "invoke_subagent"
+                step.browser_subagent != null -> "browser_subagent"
                 else -> meta?.tool_summary?.takeIf { it.isNotBlank() } ?: "unknown_tool"
             }
         }
@@ -422,7 +426,8 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             val lineRange = if (startLine != null && endLine != null) " (lines $startLine-$endLine)" else ""
             command = if (fileName.isNotBlank()) "$fileName$lineRange" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
             val diff = codeAct?.action_result?.edit?.diff?.unified_diff?.lines?.joinToString("\n") { it.text }
-            output = if (!diff.isNullOrBlank()) diff else run {
+            val genericResult = step.generic?.result?.result?.takeIf { it.isNotBlank() }
+            output = if (!diff.isNullOrBlank()) diff else genericResult ?: run {
                 val target = argsMap["TargetContent"] ?: argsMap["Target"] ?: ""
                 val replacement = argsMap["ReplacementContent"] ?: argsMap["Replacement"] ?: ""
                 if (target.isNotBlank() || replacement.isNotBlank()) {
@@ -597,7 +602,9 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             command = meta?.tool_action?.takeIf { it.isNotBlank() }
                 ?: meta?.tool_summary?.takeIf { it.isNotBlank() }
                 ?: rawName
-            output = fullOutputUri?.let { "[Output at $it]" } ?: ""
+            output = step.generic?.result?.result?.takeIf { it.isNotBlank() }
+                ?: fullOutputUri?.let { "[Output at $it]" }
+                ?: ""
         }
     }
 
@@ -663,6 +670,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
         stepIndex = stepIndex,
         trajectoryId = trajectoryId,
         filePaths = filePaths,
+        inputRaw = if (isHubSubagentToolName(rawName)) extractHubSubagentInputRaw(step, argsMap, tcMeta?.arguments_json) else null,
         interactionType = when {
             step.requested_interaction?.permission != null -> "permission"
             step.requested_interaction?.mcp != null -> "mcp"

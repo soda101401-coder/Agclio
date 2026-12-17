@@ -222,8 +222,14 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                                 toolCalls.add(block.toolCall)
                                 contentParts.add("<!-- tool_call:${block.toolCall.id} -->")
                                 val tc = block.toolCall
+                                val subagent = extractHubSubagentActivity(
+                                    toolCall = tc,
+                                    id = "${aId}_subagent_${block.stepIndex}",
+                                    sequence = structuredBlocks.size,
+                                    stepIndex = block.stepIndex,
+                                )
                                 structuredBlocks.add(
-                                    StructuredBlock.ToolExecution(
+                                    subagent ?: StructuredBlock.ToolExecution(
                                         id = "${aId}_tool_${block.stepIndex}",
                                         sequence = structuredBlocks.size,
                                         status = ExecutionState.fromLegacyStatus(tc.status),

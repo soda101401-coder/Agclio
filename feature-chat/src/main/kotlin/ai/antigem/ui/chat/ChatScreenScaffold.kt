@@ -113,7 +113,11 @@ internal fun ChatScreenScaffold(
         if (isReadOnlyChat) emptyList() else chatChromeTaskMessages(currentConv?.id, messages)
     }
     val latestPlan = remember(taskMessages) { activeSessionPlan(taskMessages) }
-    val activeSubagents = remember(taskMessages) { activeSessionSubagents(taskMessages) }
+    val activeSubagents = remember(taskMessages, currentConv?.id, conversations, isReadOnlyChat) {
+        val projected = activeSessionSubagents(taskMessages)
+        if (isReadOnlyChat) projected
+        else mergeHubSubagentConversations(currentConv?.id, projected, conversations)
+    }
     val topBarShowLocalRuntime = isTopWorkspaceCard && !mode.isPaseo && currentConv?.isCloud != true &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var topBarWorkspaceRuntimeId by remember(currentConv?.id, topBarShowLocalRuntime) { mutableStateOf<String?>(null) }
@@ -229,7 +233,6 @@ internal fun ChatScreenScaffold(
                                 contextHudState = contextHudState,
                                 workspaceLayoutMode = workspaceLayoutMode,
                                 activeSubagents = activeSubagents,
-                                currentRunPhase = currentChatCapsuleRunPhase(currentConv, composerUiState.activeRunState, isReadOnlyChat),
                                 showTopWorkspaceButton = isTopWorkspaceCard,
                                 showLocalRuntime = topBarShowLocalRuntime,
                                 workspaceRuntimeId = topBarWorkspaceRuntimeId,

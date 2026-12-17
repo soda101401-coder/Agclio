@@ -6,23 +6,18 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.dsCollapseRebound
-import ai.antigem.ui.components.compactLabelResource
-import ai.antigem.ui.components.toDsStatusTone
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
-import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.dsMaterialCardColor
-import ai.antigem.ui.designsystem.dsStatusContentColor
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -79,7 +74,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -96,7 +90,6 @@ internal fun ChatTopBarGestureSwipeCapsule(
     orderedAgents: List<ai.antigem.domain.model.AgentKind>,
     activeAgent: ai.antigem.domain.model.AgentKind,
     activeAgentLabel: String,
-    currentRunPhase: AgentRunPhase?,
     enabledCustomAcp: List<ai.antigem.data.agent.acp.AcpProvider>,
     activeCustomAcp: ai.antigem.data.agent.acp.AcpProvider?,
     showAgentDropdown: Boolean,
@@ -362,7 +355,6 @@ internal fun ChatTopBarGestureSwipeCapsule(
                 ) {
                     AnimatedContent(
                         targetState = activeAgent to activeAgentLabel,
-                        modifier = if (currentRunPhase != null) Modifier.weight(1f, fill = false) else Modifier,
                         transitionSpec = {
                             AppMotion.Transitions.tickerSlide(
                                 horizontal = true,
@@ -407,18 +399,6 @@ internal fun ChatTopBarGestureSwipeCapsule(
                                 direction = lastSwipeDir,
                             )
                         }
-                    }
-                    if (currentRunPhase != null) {
-                        val tone = currentRunPhase.toDsStatusTone()
-                        Text(
-                            text = stringResource(currentRunPhase.compactLabelResource()),
-                            modifier = Modifier.weight(1f, fill = false),
-                            color = if (tone == DsStatusTone.NEUTRAL) MaterialTheme.colorScheme.onSurfaceVariant
-                                else dsStatusContentColor(tone),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }

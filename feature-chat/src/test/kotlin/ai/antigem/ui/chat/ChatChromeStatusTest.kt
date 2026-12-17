@@ -1,8 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.AgentRunPhase
-import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ExecutionState
@@ -11,37 +8,10 @@ import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.StructuredBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatChromeStatusTest {
-    @Test
-    fun sameConversationShowsActualPhaseAcrossAgentOwners() {
-        val conversations = AgentKind.entries.map { Conversation(id = it.name, agent = it) } +
-            listOf(Conversation(id = "acp", acpProvider = "custom"), Conversation(id = "paseo", paseo = true))
-        for (conversation in conversations) {
-            val snapshot = AgentRunSnapshot(conversationId = conversation.id, agent = conversation.agent)
-            for (phase in listOf(AgentRunPhase.QUEUED, AgentRunPhase.RUNNING_COMMAND,
-                AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.WAITING_INPUT)) {
-                assertEquals(phase, currentChatCapsuleRunPhase(conversation, snapshot.copy(phase = phase), readOnly = false))
-            }
-        }
-    }
-
-    @Test
-    fun doesNotShowOtherConversationAgentOrOldTerminalState() {
-        val conversation = Conversation(id = "chat", agent = AgentKind.CODEX)
-        val current = AgentRunSnapshot(conversationId = conversation.id, agent = conversation.agent,
-            phase = AgentRunPhase.GENERATING)
-        assertNull(currentChatCapsuleRunPhase(conversation, current.copy(conversationId = "other"), readOnly = false))
-        assertNull(currentChatCapsuleRunPhase(conversation, current.copy(agent = AgentKind.AGY), readOnly = false))
-        assertNull(currentChatCapsuleRunPhase(conversation, current, readOnly = true))
-        assertNull(currentChatCapsuleRunPhase(null, current, readOnly = false))
-        assertNull(currentChatCapsuleRunPhase(conversation, current.copy(phase = AgentRunPhase.FAILED), readOnly = false))
-        assertNull(currentChatCapsuleRunPhase(conversation, current.copy(phase = AgentRunPhase.IDLE), readOnly = false))
-    }
-
     @Test
     fun staleOtherChatDoesNotOwnATaskCapsule() {
         val previous = ChatMessage(id = "previous", conversationId = "previous-chat", role = MessageRole.ASSISTANT,
@@ -64,5 +34,55 @@ class ChatChromeStatusTest {
         val plan = StructuredBlock.PlanProgress("plan", steps = listOf(PlanStepItem("Review", "pending")))
         assertFalse(hasChatAttachedStatus(topWorkspace = false, plan = plan, subagents = emptyList()))
         assertFalse(hasChatAttachedStatus(topWorkspace = true, plan = null, subagents = emptyList()))
+    }
+
+    @Test
+    fun mergeHubSubagentConversationsOverlaysLiveStateAndKeepsRunningChildren() {
+        val projected = listOf(
+            StructuredBlock.SubagentActivity(
+                id = "tool-1",
+                status = ExecutionState.SUCCESS,
+                childConversationId = "child-1",
+                role = "Auditor",
+                agentType = "research",
+            ),
+        )
+        val conversations = listOf(
+            Conversation(
+                id = "child-1",
+                parentConversationId = "parent",
+                subagentRole = "Auditor",
+                subagentTypeName = "research",
+                isRunning = true,
+                createdAt = 100L,
+            ),
+            Conversation(
+                id = "child-2",
+                parentConversationId = "parent",
+                subagentRole = "Inspector",
+                subagentTypeName = "research",
+                isRunning = true,
+                createdAt = 200L,
+                title = "Inspect layout",
+            ),
+            Conversation(
+                id = "child-done",
+                parentConversationId = "parent",
+                subagentRole = "Finished",
+                isRunning = false,
+            ),
+            Conversation(
+                id = "other-child",
+                parentConversationId = "other",
+                subagentRole = "Other",
+                isRunning = true,
+            ),
+        )
+        val merged = mergeHubSubagentConversations("parent", projected, conversations)
+        assertEquals(listOf("child-1", "child-2"), merged.map { it.childConversationId })
+        assertEquals(ExecutionState.RUNNING, merged[0].status)
+        assertEquals(100L, merged[0].timestampMs)
+        assertEquals("Inspector", merged[1].role)
+        assertEquals(ExecutionState.RUNNING, merged[1].status)
     }
 }

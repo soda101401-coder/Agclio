@@ -48,7 +48,7 @@ internal fun applyDisplayPolicyAndFolding(
                             if (!process || active || policy.showToolCalls) {
                                 val adjusted = if (!policy.showToolResults && process &&
                                     t.output.isNotEmpty() && t.toolType != ToolType.SYSTEM_NOTIFICATION &&
-                                    t.name != "system_notice") {
+                                    t.toolType != ToolType.EDIT_FILE && t.name != "system_notice") {
                                     item.copy(block = b.copy(toolCall = t.copy(output = "")))
                                 } else item
                                 add(adjusted)
@@ -90,7 +90,15 @@ internal fun applyDisplayPolicyAndFolding(
             }
         }
     }
-    val mergedDiffs = mergeTurnFileDiffsInFeed(filtered)
+    val mergedRaw = mergeTurnFileDiffsInFeed(filtered)
+    val mergedDiffs = if (policy.showToolResults) mergedRaw else mergedRaw.map { item ->
+        val assistant = item as? ChatFeedItem.AssistantBlock
+        val b = assistant?.block as? MarkdownBlock.AgentTool
+        val t = b?.toolCall
+        if (assistant != null && t != null && t.toolType == ToolType.EDIT_FILE && t.isRoutineProcess() && t.output.isNotEmpty()) {
+            assistant.copy(block = b.copy(toolCall = t.copy(output = "")))
+        } else item
+    }
     if (policy.mode == ChatDisplayMode.DETAILED) return mergedDiffs
     // The display mode owns whether records fold. Legacy zero/unset thresholds
     // must not silently disable STANDARD; DETAILED is the explicit opt-out.
@@ -302,6 +310,7 @@ private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
 }
 
 private val EDIT_LINE_RANGE_SUFFIX = Regex("""\s*\((?:lines\s+\d+(?:-\d+)?|multi-replace)\)\s*$""", RegexOption.IGNORE_CASE)
+private val INLINE_DIFF_SUMMARY_REGEX = Regex("""\(\+(\d+)/-(\d+)\s+lines?\)""", RegexOption.IGNORE_CASE)
 
 private fun toolEditDiffEntry(tool: ToolCall): ai.antigem.domain.model.FileDiffEntry? {
     if (tool.toolType != ToolType.EDIT_FILE) return null
@@ -332,12 +341,23 @@ private fun toolEditDiffEntry(tool: ToolCall): ai.antigem.domain.model.FileDiffE
             }
         }
     }
+    val inlineSummary = if (!hasUnified && preview.isNotBlank()) INLINE_DIFF_SUMMARY_REGEX.find(preview) else null
+    val resolvedAdded = when {
+        hasUnified -> added
+        inlineSummary != null -> inlineSummary.groupValues[1].toIntOrNull()
+        else -> null
+    }
+    val resolvedRemoved = when {
+        hasUnified -> removed
+        inlineSummary != null -> inlineSummary.groupValues[2].toIntOrNull()
+        else -> null
+    }
     return ai.antigem.domain.model.FileDiffEntry(
         path = rawPath,
         changeType = changeType,
-        addedLines = if (hasUnified) added else null,
-        removedLines = if (hasUnified) removed else null,
-        diffPreview = preview
+        addedLines = resolvedAdded,
+        removedLines = resolvedRemoved,
+        diffPreview = if (hasUnified) preview else ""
     )
 }
 
