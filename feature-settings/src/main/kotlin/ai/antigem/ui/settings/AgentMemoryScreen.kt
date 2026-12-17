@@ -70,10 +70,8 @@ private fun AgentMemoryScopedScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     var memories by remember { mutableStateOf<List<MemoryBridgeClient.Memory>>(emptyList()) }
 
-    var query by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    var searchError by remember { mutableStateOf<String?>(null) }
-    var results by remember { mutableStateOf<MemoryBridgeClient.SearchResult?>(null) }
+    var search by remember { mutableStateOf(AgentMemorySearch<MemoryBridgeClient.SearchResult>()) }
+    val query = search.query
 
     var publishProject by remember { mutableStateOf<String?>(null) }
 
@@ -93,18 +91,12 @@ private fun AgentMemoryScopedScreen(
     }
 
     LaunchedEffect(query, changes) {
-        val q = query.trim()
-        if (q.isEmpty()) {
-            results = null; searchError = null; searching = false
-            return@LaunchedEffect
-        }
-        searching = true
+        if (query.isEmpty() || search.query != query) return@LaunchedEffect
+        search = search.copy(response = null)
         delay(300)
-        val r = MemoryBridgeClient.search(q, scope = storageScope)
+        val response = MemoryBridgeClient.search(query, scope = storageScope)
         ensureActive()
-        r.onSuccess { results = it; searchError = null }
-            .onFailure { searchError = it.message ?: resources.getString(R.string.agclio_memory_ui_search_failed) }
-        searching = false
+        search = search.finish(query, response)
     }
 
     val activeProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
@@ -223,21 +215,26 @@ private fun AgentMemoryScopedScreen(
                 leadingIcon = DsRoundedIcons.Add
             )
         }
-        if (loading || searching) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+        if (if (query.isEmpty()) loading else search.pending) {
+            DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+        }
         Spacer(Modifier.height(AgclioDesign.spacing.sm))
         DsSearchField(
-            value = query,
-            onValueChange = { query = it },
+            value = search.input,
+            onValueChange = { search = search.withInput(it) },
             placeholder = stringResource(R.string.agent_memory_screen_search_memories_and_past_chats),
             clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(4.dp))
 
-        if (query.isNotBlank()) {
-            searchError?.let { ErrorText(it) }
-            results?.let { r ->
-                if (r.memories.isEmpty() && !searching) {
+        if (query.isNotEmpty()) {
+            val response = search.response
+            response?.exceptionOrNull()?.let { error ->
+                ErrorText(error.message ?: resources.getString(R.string.agclio_memory_ui_search_failed))
+            }
+            response?.getOrNull()?.let { r ->
+                if (r.memories.isEmpty()) {
                     DsEmptyState(
                         icon = DsRoundedIcons.Memory,
                         title = stringResource(R.string.memory_manage_no_results),
