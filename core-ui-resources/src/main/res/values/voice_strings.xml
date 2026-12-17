@@ -99,4 +99,28 @@
     <string name="voice_muted">Muted</string>
     <string name="voice_error">Voice session error</string>
     <string name="voice_mode_blocked">Resolve pending files or references and wait for the current task to finish.</string>
+
+    <!-- Voice Settings: shared local offline STT server (sherpa-onnx) -->
+    <string name="voice_local_srv_section">Shared Local Offline STT</string>
+    <string name="voice_local_srv_title">SenseVoice (sherpa-onnx)</string>
+    <string name="voice_local_srv_checking">Checking local voice service…</string>
+    <string name="voice_local_srv_not_installed">Not installed · downloads engine and 239 MB model</string>
+    <string name="voice_local_srv_not_installed_reuse_dsh">Not installed · reuses DSH engine, downloads 239 MB model</string>
+    <string name="voice_local_srv_installing">Installing local voice engine…</string>
+    <string name="voice_local_srv_downloading">Downloading %1$s… %2$d%%</string>
+    <string name="voice_local_srv_stopped">Installed · stopped</string>
+    <string name="voice_local_srv_starting">Starting local voice service…</string>
+    <string name="voice_local_srv_running">Running · %1$s</string>
+    <string name="voice_local_srv_running_reuse_dsh">Running (DSH engine) · %1$s</string>
+    <string name="voice_local_srv_install">Install &amp; Start</string>
+    <string name="voice_local_srv_start">Start</string>
+    <string name="voice_local_srv_stop">Stop</string>
+    <string name="voice_local_srv_use">Use</string>
+    <string name="voice_local_srv_mirror">Use hf-mirror.com</string>
+    <string name="voice_local_srv_mirror_desc">Download SenseVoice weights via mirror</string>
+    <string name="voice_local_srv_remove_model">Remove offline model</string>
+    <string name="voice_local_srv_remove_model_desc">Free about 239 MB (keeps engine)</string>
+    <string name="voice_local_srv_remove_title">Remove SenseVoice model?</string>
+    <string name="voice_local_srv_remove_message">This stops the local voice server and deletes the downloaded SenseVoice int8 weights.</string>
+    <string name="voice_local_srv_footer">Runs in your local Linux runtime and exposes an OpenAI-compatible /v1/audio/transcriptions endpoint shared by all agents and chat dictation.</string>
 </resources>

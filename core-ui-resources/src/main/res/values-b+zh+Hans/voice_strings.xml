@@ -99,4 +99,28 @@
     <string name="voice_muted">已静音</string>
     <string name="voice_error">语音会话出错</string>
     <string name="voice_mode_blocked">请先处理附件或引用，等当前任务结束后再开始语音会话。</string>
+
+    <!-- 语音设置：共享本机离线 STT 服务（sherpa-onnx） -->
+    <string name="voice_local_srv_section">共享本机离线语音识别</string>
+    <string name="voice_local_srv_title">SenseVoice（sherpa-onnx）</string>
+    <string name="voice_local_srv_checking">正在检查本机语音服务…</string>
+    <string name="voice_local_srv_not_installed">未安装 · 需下载引擎与约 239 MB 模型</string>
+    <string name="voice_local_srv_not_installed_reuse_dsh">未安装 · 将复用 DSH 引擎，仅下载约 239 MB 模型</string>
+    <string name="voice_local_srv_installing">正在安装离线语音引擎…</string>
+    <string name="voice_local_srv_downloading">正在下载 %1$s… %2$d%%</string>
+    <string name="voice_local_srv_stopped">已安装 · 未启动</string>
+    <string name="voice_local_srv_starting">正在启动本机语音服务…</string>
+    <string name="voice_local_srv_running">运行中 · %1$s</string>
+    <string name="voice_local_srv_running_reuse_dsh">运行中（复用 DSH 引擎）· %1$s</string>
+    <string name="voice_local_srv_install">一键安装并启动</string>
+    <string name="voice_local_srv_start">启动</string>
+    <string name="voice_local_srv_stop">停止</string>
+    <string name="voice_local_srv_use">设为听写</string>
+    <string name="voice_local_srv_mirror">使用 hf-mirror 镜像</string>
+    <string name="voice_local_srv_mirror_desc">通过镜像站下载 SenseVoice 模型权重</string>
+    <string name="voice_local_srv_remove_model">删除离线模型</string>
+    <string name="voice_local_srv_remove_model_desc">释放约 239 MB 空间（保留引擎）</string>
+    <string name="voice_local_srv_remove_title">删除 SenseVoice 模型？</string>
+    <string name="voice_local_srv_remove_message">将停止本机语音服务并删除已下载的 SenseVoice int8 模型文件。</string>
+    <string name="voice_local_srv_footer">运行在本机 Linux 环境中，提供 OpenAI 兼容的 /v1/audio/transcriptions 接口，所有智能体与聊天框麦克风均可共用，不增加 APK 体积。</string>
 </resources>

@@ -546,6 +546,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
         }
 
         VoiceOfflineModels(settings.dictationLanguage, cardBg)
+        VoiceLocalServerCard(settings, cardBg)
     }
 }
 
