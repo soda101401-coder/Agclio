@@ -475,7 +475,7 @@ fun DsSearchField(
         label = "dsSearchFieldFill"
     )
     val focusBorder = if (focused && enabled) dsKeyboardFocusBorder() else Color.Transparent
-    val referenceFill = dsGlassSurfaceTint(dsMaterialCardColor(animatedFill), isDark)
+    val referenceFill = dsMaterialCardColor(animatedFill)
     val textColor = if (enabled) {
         dsReadableForeground(referenceFill, colors.onSurface)
     } else {
