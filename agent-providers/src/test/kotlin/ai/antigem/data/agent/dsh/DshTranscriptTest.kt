@@ -14,6 +14,21 @@ import org.junit.Test
 
 class DshTranscriptTest {
     @Test
+    fun userEchoKeepsTheRpcIdentityWithoutChangingItsNativeActionId() {
+        val transcript = DshTranscript("session")
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+            "type":"snapshot","events":[
+              {"seq":1,"type":"user/message","data":{"source":{"kind":"user","rpcId":"request-1"},
+                "content":[{"type":"text","text":"hello"}]}},
+              {"seq":2,"type":"user/message","data":{"content":[{"type":"text","text":"hello"}]}}
+            ]
+        }"""))
+        val messages = transcript.toChatMessages()
+        assertEquals(listOf("dsh-u-1", "dsh-u-2"), messages.map { it.id })
+        assertEquals(listOf("request-1", null), messages.map { it.renderClientId })
+    }
+
+    @Test
     fun agentPresetLockIsSnapshotScopedAndIndependentOfPermissions() {
         val transcript = DshTranscript("session")
         transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{

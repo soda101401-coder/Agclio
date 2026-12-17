@@ -194,13 +194,14 @@ internal class ChatListScrollState(
 internal fun rememberChatListScrollState(
     convKey: String,
     feedItems: List<ChatFeedItem>,
+    viewportKey: String,
 ): ChatListScrollState {
     val focusManager = LocalFocusManager.current
     val hasFeedItems = feedItems.isNotEmpty()
-    val initialSavedPos = remember(convKey) { ConversationScrollCache.get(convKey) }
+    val initialSavedPos = remember(viewportKey) { ConversationScrollCache.get(convKey) }
     // Keep the same scroll state while the asynchronous feed is prepared. The first real
     // layout clamps a restored index; the timeline owns any subsequent tail positioning.
-    val listState = remember(convKey) {
+    val listState = remember(viewportKey) {
         LazyListState(
             firstVisibleItemIndex = initialSavedPos?.index?.coerceAtLeast(0) ?: 0,
             firstVisibleItemScrollOffset = initialSavedPos?.offset?.coerceAtLeast(0) ?: 0
@@ -223,12 +224,12 @@ internal fun rememberChatListScrollState(
             overflowPx > scrollAwayThresholdPx
         }
     }
-    var showWorkspaceCapsule by remember(convKey) { mutableStateOf(true) }
-    var shouldAutoScroll by remember(convKey) { mutableStateOf(initialSavedPos?.isNearBottom ?: true) }
+    var showWorkspaceCapsule by remember(listState) { mutableStateOf(true) }
+    var shouldAutoScroll by remember(listState) { mutableStateOf(initialSavedPos?.isNearBottom ?: true) }
     val hideWorkspaceThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
     val showWorkspaceThresholdPx = remember(density) { with(density) { 36.dp.toPx() } }
-    var isUserDragging by remember(convKey) { mutableStateOf(false) }
-    var pendingSendFeed by remember(convKey) {
+    var isUserDragging by remember(listState) { mutableStateOf(false) }
+    var pendingSendFeed by remember(listState) {
         mutableStateOf<List<ChatFeedItem>?>(null, referentialEqualityPolicy())
     }
     val latestFeed by rememberUpdatedState(feedItems)

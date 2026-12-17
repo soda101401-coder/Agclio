@@ -7,6 +7,7 @@ import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.FirstPromptHandoff
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -133,13 +134,17 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
             ?: "Paseo 未返回已创建的 Agent")
     }
     val conv = agent.toConversation(parentId)
+    val handoff = idempotencyKey?.takeIf { it.startsWith("paseo-draft:") }?.let { draftId ->
+        clientMessageId?.let { FirstPromptHandoff(draftId, conv.id, it) }
+    }
     observeSessionControls(agent)
     upsert(conv)
     onCreated(conv)
     if (!openConversation) return conv
+    if (handoff != null && store.currentConversation.value?.id != handoff.draftId) return conv
     currentId = conv.id
-    store.currentConversation.value = conv
     store.messages.value = emptyList()
+    store.currentConversation.value = conv.copy(firstPromptHandoff = handoff)
     try {
         client.request("agent.timeline.set_subscription.request", JSONObject().put("agentIds", JSONArray(listOf(conv.id))))
     } catch (timeout: TimeoutCancellationException) {
@@ -251,7 +256,8 @@ internal fun PaseoChatBackend.sendMessageImpl(
         conversationId = conv.id,
         text = text,
         serverId = originServer,
-        attachments = attachments
+        attachments = attachments,
+        draftId = conv.id.takeIf { it.startsWith("paseo-draft:") },
     )
     _submissions.update { it + (submission.id to submission) }
     scope.launch {

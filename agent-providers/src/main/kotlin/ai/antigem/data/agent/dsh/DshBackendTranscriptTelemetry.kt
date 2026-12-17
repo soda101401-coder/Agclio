@@ -36,7 +36,12 @@ internal fun DshBackendService.refreshRunState(sessionId: String?) {
             pendingApprovalCount = approvalsForSession,
             pendingInputCount = questionsForSession,
             isCompactingOverride = compactingCommand
-        )
+        ).let { snapshot ->
+            val pending = pendingOptimisticMessage?.takeIf { it.sessionId == sid }
+            if (snapshot.phase == AgentRunPhase.IDLE && pending != null)
+                snapshot.copy(phase = AgentRunPhase.WAITING_MODEL, startedAtMs = pending.message.createdAt)
+            else snapshot
+        }
     } else {
         val phase = when {
             approvalsForSession > 0 -> AgentRunPhase.WAITING_APPROVAL
@@ -68,7 +73,10 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
     transcript.liveFailures = runtimeFailures
     activeTranscript = transcript
     val opt = pendingOptimisticMessage
-    if (opt != null && (opt.sessionId.isBlank() || opt.sessionId == sessionId)) {
+    val handoff = _currentConversation.value?.firstPromptHandoff?.takeIf { it.conversationId == sessionId }
+    if (opt != null && (opt.sessionId == sessionId ||
+            (handoff != null && opt.sessionId == handoff.draftId && opt.message.renderClientId == handoff.clientId))
+    ) {
         val rebound = opt.copy(
             sessionId = sessionId,
             message = opt.message.copy(conversationId = sessionId)
@@ -182,8 +190,9 @@ internal fun DshBackendService.publishFollowTranscript(
     val enrichedMsgs = enrichMessagesWithTurnCosts(rawMsgs)
     val pendingOpt = pendingOptimisticMessage
     val msgs = if (pendingOpt != null && (pendingOpt.sessionId.isBlank() || pendingOpt.sessionId == sessionId)) {
-        val durableUserCount = enrichedMsgs.count { it.role == MessageRole.USER }
-        val echoed = durableUserCount > pendingOpt.baseUserCount
+        val newUsers = enrichedMsgs.asSequence().filter { it.role == MessageRole.USER }.drop(pendingOpt.baseUserCount)
+        // Older DSH hosts may omit source.rpcId. Keep their count-based acknowledgement.
+        val echoed = newUsers.any { it.renderClientId == pendingOpt.message.renderClientId || it.renderClientId == null }
         if (echoed) {
             pendingOptimisticMessage = null
             enrichedMsgs

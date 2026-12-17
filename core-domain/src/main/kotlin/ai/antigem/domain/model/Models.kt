@@ -172,8 +172,8 @@ data class ChatAttachment(
     val reference: Boolean = false
 )
 
-/** In-memory receipt for a single optimistic prompt moved by a successful Codex thread/start. */
-data class CodexFirstPromptHandoff(val draftId: String, val threadId: String, val clientId: String)
+/** In-memory link between the same first prompt in a draft and its newly created conversation. */
+data class FirstPromptHandoff(val draftId: String, val conversationId: String, val clientId: String)
 
 @Serializable
 data class Conversation(
@@ -219,7 +219,7 @@ data class Conversation(
     val hasUnread: Boolean = false,
     /** Pending interactive approval or user-question indicator for background sessions. */
     val awaitingApproval: Boolean = false,
-    @kotlinx.serialization.Transient val codexFirstPromptHandoff: CodexFirstPromptHandoff? = null,
+    @kotlinx.serialization.Transient val firstPromptHandoff: FirstPromptHandoff? = null,
 ) {
     val isCloud: Boolean get() = cloudProjectId != null
 }

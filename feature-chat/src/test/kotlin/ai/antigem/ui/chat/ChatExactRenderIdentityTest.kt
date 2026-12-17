@@ -1,12 +1,13 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.domain.model.CodexFirstPromptHandoff
+import ai.antigem.domain.model.FirstPromptHandoff
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.data.remote.PromptExpansion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -76,7 +77,7 @@ class ChatExactRenderIdentityTest {
         val threadId = "59cddaf2-9e22-4192-b956-0d5f611d57a0"
         val optimistic = row("local", draftId, "agm-first").message
         val draft = firstUserFeed(draftId, listOf(optimistic))
-        val handoff = CodexFirstPromptHandoff(draftId, threadId, "agm-first")
+        val handoff = FirstPromptHandoff(draftId, threadId, "agm-first")
         val native = row("wire", threadId, "agm-first").message
 
         val late = feedForSelection(draftId, draft, threadId, emptyList(), handoff)
@@ -91,16 +92,38 @@ class ChatExactRenderIdentityTest {
         assertEquals("wire", projected.filterIsInstance<ChatFeedItem.User>().single().message.id)
     }
 
+    @Test fun everyFirstPromptHandoffUsesTheNormalDisplayProjection() {
+        for (draftId in listOf("codex-new-local", "", "paseo-draft:local")) {
+            val optimistic = row("local", draftId, "request").message
+            val wireText = PromptExpansion.hidden("internal context") + optimistic.content
+            val echoed = optimistic.copy(id = "wire", conversationId = "native", content = wireText)
+            val draftFeed = firstUserFeed(draftId, listOf(optimistic))
+            val handoff = FirstPromptHandoff(draftId, "native", "request")
+            val transitions = listOf(listOf(optimistic), emptyList(), listOf(echoed))
+            for (messages in transitions) {
+                val displayed = feedForSelection(draftId, draftFeed, "native", messages, handoff)
+                    .filterIsInstance<ChatFeedItem.User>().single()
+                assertEquals(draftFeed.last().key, displayed.key)
+                assertEquals("native", displayed.message.conversationId)
+                assertEquals(optimistic.content, displayed.message.content)
+                if (messages == listOf(echoed)) {
+                    assertEquals("wire", displayed.message.id)
+                    assertEquals(wireText, displayed.message.sentContent)
+                }
+            }
+        }
+    }
+
     @Test fun codexHandoffDoesNotExposeAnUnrelatedOrRejectedPrompt() {
         val draftId = "codex-new-draft-a"
         val optimistic = row("local", draftId, "agm-first").message
         val draft = firstUserFeed(draftId, listOf(optimistic))
-        val handoff = CodexFirstPromptHandoff(draftId, "thread", "agm-first")
+        val handoff = FirstPromptHandoff(draftId, "thread", "agm-first")
         assertEquals(emptyList<ChatFeedItem>(), feedForSelection(draftId, draft, "another", emptyList(), handoff))
         assertEquals(emptyList<ChatFeedItem>(), feedForSelection(draftId, draft, "thread", emptyList(),
-            CodexFirstPromptHandoff("codex-new-draft-b", "thread", "agm-first")))
+            FirstPromptHandoff("codex-new-draft-b", "thread", "agm-first")))
         assertEquals(emptyList<ChatFeedItem>(), feedForSelection(draftId, draft, "thread", emptyList(),
-            CodexFirstPromptHandoff(draftId, "thread", "agm-other")))
+            FirstPromptHandoff(draftId, "thread", "agm-other")))
         val failed = optimistic.copy(id = "failure", conversationId = "thread", role = MessageRole.ASSISTANT,
             renderClientId = null)
         assertEquals(emptyList<ChatFeedItem>(), feedForSelection(draftId, draft, "thread", listOf(failed), handoff))
@@ -108,8 +131,8 @@ class ChatExactRenderIdentityTest {
     @Test fun codexPendingStatusRemainsUnderTheSamePromptDuringHandoffAndStopsOnFailure() {
         val draftId = "codex-new-during-first-send"
         val optimistic = row("local", draftId, "agm-first").message
-        val handoff = CodexFirstPromptHandoff(draftId, "thread", "agm-first")
-        val thread = Conversation(id = "thread", agent = AgentKind.CODEX, codexFirstPromptHandoff = handoff)
+        val handoff = FirstPromptHandoff(draftId, "thread", "agm-first")
+        val thread = Conversation(id = "thread", agent = AgentKind.CODEX, firstPromptHandoff = handoff)
         val pending = AgentRunSnapshot(conversationId = draftId, agent = AgentKind.CODEX,
             phase = AgentRunPhase.WAITING_MODEL)
         val feed = feedForSelection(draftId, firstUserFeed(draftId, listOf(optimistic)), "thread",

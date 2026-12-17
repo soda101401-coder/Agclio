@@ -122,7 +122,8 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                 turnStartTime = nativeTime
             }
             "user/message" -> {
-                val sourceKind = (data["source"] as? JsonObject)?.str("kind")
+                val source = data["source"] as? JsonObject
+                val sourceKind = source?.str("kind")
                 if (sourceKind != null && sourceKind != "user") continue
                 val parts = (data["content"] as? JsonArray) ?: ((data["message"] as? JsonObject)?.get("content") as? JsonArray)
                 val rawText = extractPartsByType(parts, "text")
@@ -142,7 +143,8 @@ private fun DshTranscript.buildDurableProjectionCache(): DurableProjectionCache 
                     content = text,
                     attachments = attachments,
                     createdAt = ts,
-                    sequence = seq
+                    sequence = seq,
+                    renderClientId = source?.str("rpcId")?.takeIf(String::isNotBlank),
                 )
             }
             "assistant/message" -> {

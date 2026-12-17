@@ -5,6 +5,7 @@ import ai.antigem.data.agent.AgentChatBackend
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
@@ -33,7 +34,9 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.
     ) { native, acp, paseo ->
         buildMap {
             native.forEach { snapshot ->
-                if (snapshot.conversationId.isNotBlank()) put(snapshot.conversationId, snapshot)
+                if (snapshot.conversationId.isNotBlank() ||
+                    (snapshot.agent == AgentKind.DSH && snapshot.phase == AgentRunPhase.WAITING_MODEL)
+                ) put(snapshot.conversationId, snapshot)
             }
             putAll(acp)
             putAll(paseo)

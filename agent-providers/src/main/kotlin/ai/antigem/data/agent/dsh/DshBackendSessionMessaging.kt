@@ -8,6 +8,7 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.FirstPromptHandoff
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelFamily
@@ -130,7 +131,8 @@ internal fun DshBackendService.stageOptimisticUserMessageImpl(
     text: String,
     attachments: List<ai.antigem.domain.model.ChatAttachment>
 ): String {
-    val id = "dsh-opt-${java.util.UUID.randomUUID()}"
+    val requestId = java.util.UUID.randomUUID().toString()
+    val id = "dsh-opt-$requestId"
     val now = System.currentTimeMillis()
     val effectiveSessionId = sessionId.ifBlank { _currentConversation.value?.id.orEmpty() }
     val currentMsgs = _messages.value
@@ -141,7 +143,8 @@ internal fun DshBackendService.stageOptimisticUserMessageImpl(
         role = MessageRole.USER,
         content = text,
         attachments = attachments,
-        createdAt = now
+        createdAt = now,
+        renderClientId = requestId,
     )
     pendingOptimisticMessage = PendingOptimisticMessage(
         id = id,
@@ -158,13 +161,15 @@ internal fun DshBackendService.stageOptimisticUserMessageImpl(
         startedAtMs = now,
         updatedAtMs = now
     )
-    return id
+    return requestId
 }
 
-internal fun DshBackendService.clearOptimisticUserMessageImpl(optimisticId: String) {
-    val current = pendingOptimisticMessage
-    if (current != null && current.id == optimisticId) {
-        pendingOptimisticMessage = null
+internal fun DshBackendService.clearOptimisticUserMessageImpl(requestId: String) {
+    val optimisticId = "dsh-opt-$requestId"
+    if (pendingOptimisticMessage?.id != optimisticId) return
+    pendingOptimisticMessage = null
+    _currentConversation.value?.takeIf { it.firstPromptHandoff?.clientId == requestId }?.let {
+        _currentConversation.compareAndSet(it, it.copy(firstPromptHandoff = null))
     }
     val filtered = _messages.value.filterNot { it.id == optimisticId }
     if (filtered.size != _messages.value.size) {
@@ -172,7 +177,9 @@ internal fun DshBackendService.clearOptimisticUserMessageImpl(optimisticId: Stri
     }
     if (activeTranscript?.isRunning != true) {
         _isStreaming.value = false
-        refreshRunState(_currentConversation.value?.id)
+        val sessionId = _currentConversation.value?.id
+        if (sessionId.isNullOrBlank()) _runState.value = AgentRunSnapshot.IDLE
+        else refreshRunState(sessionId)
     }
 }
 
@@ -265,6 +272,7 @@ internal fun DshBackendService.resolveRuntimeCwd(rawPath: String?): String? {
 }
 
 internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? = null): Result<String> = withRpc { client ->
+    val draftPrompt = pendingOptimisticMessage?.takeIf { it.sessionId.isBlank() }
     val effectiveCwd = resolveRuntimeCwd(
         cwd?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
             ?: pendingWorkspaceCwd
@@ -291,9 +299,13 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
             .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "apply default permission preset failed: ${it.message}") }
             .getOrNull()
     } else null
+    if (draftPrompt != null) check(draftPrompt === pendingOptimisticMessage) { "SESSION_CHANGED" }
     selectSessionImpl(created.sessionId,
         initialCwd = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, effectiveCwd).takeIf { it.isNotBlank() },
-        confirmedPermission = confirmed)
+        confirmedPermission = confirmed,
+        firstPromptHandoff = draftPrompt?.message?.renderClientId?.let {
+            FirstPromptHandoff("", created.sessionId, it)
+        })
     if (confirmed != null && confirmed != desiredPerm) showAdjustedPermission(confirmed)
     scope.launch { refreshCatalogAndSessions() }
     created.sessionId
@@ -367,6 +379,7 @@ internal fun DshBackendService.reportErrorImpl(message: String?) {
 
 internal fun DshBackendService.selectSessionImpl(
     sessionId: String, initialCwd: String? = null, confirmedPermission: String? = null,
+    firstPromptHandoff: FirstPromptHandoff? = null,
 ) {
     val conv = _conversations.value.firstOrNull { it.id == sessionId }
         ?: Conversation(
@@ -375,9 +388,12 @@ internal fun DshBackendService.selectSessionImpl(
             workingDirectory = initialCwd
         )
     if (_currentConversation.value?.id != sessionId) _activePermissionPreset.value = confirmedPermission.orEmpty()
-    _currentConversation.value = conv.copy(hasUnread = false)
+    _currentConversation.value = conv.copy(hasUnread = false, firstPromptHandoff = firstPromptHandoff)
     _error.value = null
-    _runState.value = AgentRunSnapshot.IDLE
+    val draftRun = _runState.value
+    _runState.value = if (firstPromptHandoff != null && draftRun.conversationId == firstPromptHandoff.draftId &&
+        draftRun.phase == AgentRunPhase.WAITING_MODEL
+    ) draftRun.copy(conversationId = sessionId) else AgentRunSnapshot.IDLE
     val readState = sessionReadStates[sessionId]
     if (readState != null && readState.isUnread) {
         sessionReadStates[sessionId] = readState.copy(readTurn = readState.completedTurn, manualUnread = false)
@@ -399,6 +415,7 @@ internal suspend fun DshBackendService.sendMessageImpl(
     fileReceiptIds: List<String> = emptyList(),
     mode: String = "queue",
     expectedSession: String? = null,
+    optimisticRequestId: String? = null,
 ): Result<String> = withRpc(replaySafe = false) { client ->
     check(expectedSession == null || _currentConversation.value?.id == expectedSession) { "SESSION_CHANGED" }
     _error.value = null
@@ -407,7 +424,7 @@ internal suspend fun DshBackendService.sendMessageImpl(
         val queue = pendingLocalSentImages.getOrPut(sessionId) { ArrayDeque() }
         synchronized(queue) { queue.addLast(images) }
     }
-    val requestId = java.util.UUID.randomUUID().toString()
+    val requestId = optimisticRequestId ?: java.util.UUID.randomUUID().toString()
     val origins = activeTranscript?.takeIf { it.conversationId == sessionId }?.fileLinks
     fileLinkRuntimeId(client)?.let { origins?.sent(requestId, it, client) }
     val reqId = try {

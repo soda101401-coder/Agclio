@@ -17,7 +17,7 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
-import ai.antigem.domain.model.CodexFirstPromptHandoff
+import ai.antigem.domain.model.FirstPromptHandoff
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
@@ -71,6 +71,7 @@ internal fun chatDisplayModel(
     openCodeModelsFailed: Boolean,
     codexModelsFailed: Boolean,
     dshModelsFailed: Boolean = false,
+    codexModelScope: String? = null,
 ): AiModel {
     val model = when {
         mode.isAcp -> enabledModels.find { it.id == selectedModelId }
@@ -96,6 +97,14 @@ internal fun chatDisplayModel(
                     val bareSelected = selectedModelId.substringAfter(':', selectedModelId)
                     models.find { it.id.substringAfter(':', it.id).equals(bareSelected, ignoreCase = true) }
                 } else null
+            val retainedCodexLabel = if (mode.isCodex) {
+                val handoff = conversation?.firstPromptHandoff
+                var label by remember(codexModelScope, handoff?.draftId ?: conversation?.id, selectedModelId) {
+                    mutableStateOf<String?>(null)
+                }
+                matchedModel?.let { matched -> SideEffect { label = matched.displayName } }
+                label.takeIf { handoff != null && !codexModelsFailed }
+            } else null
             matchedModel ?: run {
                 val failed = when {
                     mode.isClaude -> claudeModelsFailed
@@ -104,6 +113,7 @@ internal fun chatDisplayModel(
                     else -> codexModelsFailed
                 }
                 val name = when {
+                    retainedCodexLabel != null -> retainedCodexLabel
                     refreshing -> stringResource(R.string.main_ui_loading_models)
                     failed && mode.isClaude -> stringResource(R.string.main_ui_models_unavailable)
                     failed -> stringResource(R.string.main_ui_no_models)
@@ -194,7 +204,7 @@ internal data class FeedInput(
     val policy: ai.antigem.domain.model.ChatDisplayPolicy,
     val minimum: Int,
     val planInComposer: Boolean,
-    val codexFirstPromptHandoff: CodexFirstPromptHandoff? = null,
+    val firstPromptHandoff: FirstPromptHandoff? = null,
 )
 
 /** Own the message projection and cache warming for one conversation. */
@@ -290,7 +300,7 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
         derivedStateOf {
             val (owner, items) = projectedFeed
             val (selected, latest) = keyedInput
-            feedForSelection(owner, items, selected, latest.messages, latest.codexFirstPromptHandoff)
+            feedForSelection(owner, items, selected, latest.messages, latest.firstPromptHandoff)
         }
     }
 }
@@ -300,28 +310,28 @@ internal fun feedForSelection(
     items: List<ChatFeedItem>,
     selected: String,
     messages: List<ChatMessage>,
-    handoff: CodexFirstPromptHandoff?,
+    handoff: FirstPromptHandoff?,
 ): List<ChatFeedItem> {
-    if (handoff?.draftId == owner && handoff.threadId == selected) {
+    if (handoff?.draftId == owner && handoff.conversationId == selected) {
         val draftItems = items.ifEmpty { firstUserFeed(owner, messages) }
         val draftUser = draftItems.filterIsInstance<ChatFeedItem.User>().singleOrNull()
         if (draftUser?.message?.conversationId == owner && draftUser.stableClientKey == handoff.clientId &&
             draftItems.all { it is ChatFeedItem.User || it is ChatFeedItem.Divider } &&
             !draftUser.message.isSupplement && ConversationScrollCache.get(selected) == null
         ) {
-            // Only the first prompt confirmed by thread/start can bridge the old and new publications.
+            // The backend binds this exact prompt to the new conversation.
             val samePrompt = messages.singleOrNull {
                 it.role == MessageRole.USER && it.renderClientId == handoff.clientId && !it.isSupplement
             }
-            val user = when {
+            val userRow = when {
                 messages.isNotEmpty() && messages.all { it.belongsToFeed(selected) } ->
-                    samePrompt
+                    samePrompt?.let(ChatFeedCache::userRow)
                 messages.isEmpty() || (samePrompt != null && messages.all { it.belongsToFeed(owner) }) ->
-                    draftUser.message.copy(conversationId = selected)
+                    draftUser.copy(message = draftUser.message.copy(conversationId = selected))
                 else -> null
             }
-            if (user != null) {
-                return withExactUserRenderIdentity(draftItems.map { if (it is ChatFeedItem.User) ChatFeedItem.User(user) else it })
+            if (userRow != null) {
+                return withExactUserRenderIdentity(draftItems.map { if (it is ChatFeedItem.User) userRow else it })
             }
         }
     }
@@ -337,9 +347,9 @@ internal fun focusedChatRunSnapshot(
 ): AgentRunSnapshot {
     if (conversation == null) return AgentRunSnapshot.IDLE
     return snapshots[conversation.id]
-        ?: conversation.codexFirstPromptHandoff?.takeIf { it.threadId == conversation.id }?.let { handoff ->
+        ?: conversation.firstPromptHandoff?.takeIf { it.conversationId == conversation.id }?.let { handoff ->
             snapshots[handoff.draftId]
-                ?.takeIf { it.agent == AgentKind.CODEX && it.phase == AgentRunPhase.WAITING_MODEL }
+                ?.takeIf { it.agent == conversation.agent && it.phase == AgentRunPhase.WAITING_MODEL }
                 ?.copy(conversationId = conversation.id)
         }
         ?: AgentRunSnapshot.IDLE
@@ -382,7 +392,7 @@ internal fun retainDraftSendAcrossPromotion(
                 (user.stableClientKey != null && it.renderClientId == user.stableClientKey))
     } ?: return emptyList()
     // Rebuild from the new conversation's source message so actions point at the new ID.
-    return withExactUserRenderIdentity(items.map { if (it is ChatFeedItem.User) ChatFeedItem.User(promoted) else it })
+    return withExactUserRenderIdentity(items.map { if (it is ChatFeedItem.User) ChatFeedCache.userRow(promoted) else it })
 }
 
 private val CHAT_LEADING_SLASH_CMD_REGEX = Regex("""^/([A-Za-z][A-Za-z0-9_-]*)(?:\s|$)""")
@@ -421,13 +431,13 @@ internal fun applySlashCommandRunStatus(
 internal fun isLatestTurnInFeed(
     messages: List<ChatMessage>,
     feedItems: List<ChatFeedItem>,
-    handoff: CodexFirstPromptHandoff? = null,
+    handoff: FirstPromptHandoff? = null,
 ): Boolean {
     val user = messages.lastOrNull { it.role == MessageRole.USER && !it.isSupplement } ?: return true
     val displayed = feedItems.lastOrNull { it is ChatFeedItem.User && !it.message.isSupplement } as? ChatFeedItem.User
         ?: return false
     if (displayed.message.conversationId != user.conversationId &&
-        (handoff?.draftId != user.conversationId || handoff.threadId != displayed.message.conversationId ||
+        (handoff?.draftId != user.conversationId || handoff.conversationId != displayed.message.conversationId ||
             displayed.stableClientKey != handoff.clientId ||
             user.renderClientId != handoff.clientId)
     ) return false
@@ -446,7 +456,7 @@ internal fun chatTailWorkingSnapshot(
     isActivelyRunning: Boolean,
     feedItems: List<ChatFeedItem>,
     pendingNativeInteraction: Boolean,
-    handoff: CodexFirstPromptHandoff? = null,
+    handoff: FirstPromptHandoff? = null,
 ): AgentRunSnapshot? {
     val last = messages.lastOrNull()
     if (run.phase.isTerminal || pendingNativeInteraction ||

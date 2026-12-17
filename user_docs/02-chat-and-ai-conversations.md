@@ -29,6 +29,7 @@ When you are on the Chat screen, you will see:
    - **Antigravity Disconnected**: Displays at the top if the connection to the AGY Hub is lost, alongside an automatic reconnection indicator (*"Connecting to Antigravity..."*).
    - **Account Verification Required**: Displays if your account session needs re-authentication.
 3. **Conversation Stream**: The feed displaying your messages and the AI's replies.
+   - Your first message stays visible as Codex, DeepSeek Harness, or Paseo opens the native session. The bubble displays the text you entered.
    - **Jump to Bottom**: Tap the floating down arrow to return to the latest message.
 4. **Chat Input Bar**: The bottom area where you type messages, attach files, dictate a draft, or start a voice conversation.
 

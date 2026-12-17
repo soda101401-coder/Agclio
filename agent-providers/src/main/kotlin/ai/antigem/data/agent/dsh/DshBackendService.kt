@@ -422,7 +422,7 @@ class DshBackendService(
         attachments: List<ai.antigem.domain.model.ChatAttachment>
     ): String =
         stageOptimisticUserMessageImpl(sessionId, text, attachments)
-    fun clearOptimisticUserMessage(optimisticId: String) = clearOptimisticUserMessageImpl(optimisticId)
+    fun clearOptimisticUserMessage(requestId: String) = clearOptimisticUserMessageImpl(requestId)
     suspend fun refreshCatalogAndSessions(coalesce: Boolean = false) = refreshCatalogAndSessionsImpl(coalesce)
     suspend fun refreshPresets() = refreshPresetsImpl()
     suspend fun ensureActiveSessionId(): Result<String> = ensureActiveSessionIdImpl()

@@ -51,7 +51,8 @@ data class PaseoSubmission(
     val nativeQueueId: String? = null,
     val queueOperation: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
-    val attachments: List<ChatAttachment> = emptyList()
+    val attachments: List<ChatAttachment> = emptyList(),
+    val draftId: String? = null,
 )
 
 data class PaseoPermissionAction(val id: String?, val label: String, val behavior: String)

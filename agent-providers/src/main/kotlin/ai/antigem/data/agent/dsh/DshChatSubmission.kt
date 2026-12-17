@@ -38,7 +38,7 @@ internal class DshChatSubmission(
             )
         val submissionCheckpoint = service.runtimeFailures.submissionCheckpoint()
         val isLikelyHostSlash = atts.isEmpty() && isKnownHostSlash()
-        val optimisticId = if (!isLikelyHostSlash && !service.isStreaming.value) {
+        val optimisticRequestId = if (!isLikelyHostSlash && !service.isStreaming.value) {
             service.stageOptimisticUserMessage(
                 sessionId = targetConversationId,
                 text = text,
@@ -48,7 +48,7 @@ internal class DshChatSubmission(
         scope.launch {
             var owner = targetConversationId
             fun failSend(message: String, phase: RuntimeFailureStage = RuntimeFailureStage.SEND, source: String = "prepare") {
-                optimisticId?.let { service.clearOptimisticUserMessage(it) }
+                optimisticRequestId?.let { service.clearOptimisticUserMessage(it) }
                 if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty() &&
                     store.currentConversation.value?.let { it.agent == AgentKind.DSH && it.id == owner } == true) {
                     store.attachments.value = atts
@@ -145,7 +145,8 @@ internal class DshChatSubmission(
             val result = if (isHostSlashCommand) {
                 service.executeSlashCommand(text).map { "cmd-${System.currentTimeMillis()}" }
             } else {
-                service.sendMessageImpl(wireText, images, fileReceiptIds, expectedSession = sessionId)
+                service.sendMessageImpl(wireText, images, fileReceiptIds, expectedSession = sessionId,
+                    optimisticRequestId = optimisticRequestId)
             }
             result.onSuccess { onAccepted(sessionId) }
                 .onFailure { err ->

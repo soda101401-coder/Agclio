@@ -560,7 +560,9 @@ internal fun PaseoChatBackend.applySnapshot(agent: JSONObject) {
     observeSessionControls(agent)
     updateUsage(conv.id, agent.optJSONObject("lastUsage"))
     upsert(conv)
-    if (store.currentConversation.value?.id == conv.id) store.currentConversation.value = conv
+    store.currentConversation.updateFocusedConversation(conv.id) { focused ->
+        conv.copy(firstPromptHandoff = focused.firstPromptHandoff)
+    }
     turnPhases.update { phases ->
         val previous = phases[conv.id]
         when {

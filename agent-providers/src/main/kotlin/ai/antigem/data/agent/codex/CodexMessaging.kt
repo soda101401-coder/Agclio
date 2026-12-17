@@ -14,7 +14,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.CodexFirstPromptHandoff
+import ai.antigem.domain.model.FirstPromptHandoff
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
@@ -182,7 +182,7 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
     _nativeServiceTierChoice.value = null
     val conv = _conversations.value.find { it.id == id }
         ?: focused ?: Conversation(id = id, title = "Codex 聊天", sessionId = id, agent = AgentKind.CODEX)
-    store.currentConversation.value = conv.copy(codexFirstPromptHandoff = focused?.codexFirstPromptHandoff)
+    store.currentConversation.value = conv.copy(firstPromptHandoff = focused?.firstPromptHandoff)
     restorePermissionChoice(conv)
     _selectedModelId.value = conv.modelId
     _effort.value = ""
@@ -646,12 +646,12 @@ internal fun CodexChatBackend.remap(tempId: String, threadId: String, firstPromp
         sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))
     }
     val cur = store.currentConversation.value
-    val firstPrompt = firstPromptClientId?.let { CodexFirstPromptHandoff(tempId, threadId, it) }
+    val firstPrompt = firstPromptClientId?.let { FirstPromptHandoff(tempId, threadId, it) }
     store.currentConversation.update { current ->
-        if (current?.id == tempId) current.copy(id = threadId, sessionId = threadId, codexFirstPromptHandoff = firstPrompt)
+        if (current?.id == tempId) current.copy(id = threadId, sessionId = threadId, firstPromptHandoff = firstPrompt)
         else current
     }
-    if (firstPrompt != null && store.currentConversation.value?.codexFirstPromptHandoff == firstPrompt) emitNow()
+    if (firstPrompt != null && store.currentConversation.value?.firstPromptHandoff == firstPrompt) emitNow()
     conversationCatalog.localRows[threadId] = (local ?: cur ?: Conversation(id = threadId, agent = AgentKind.CODEX)).copy(id = threadId, sessionId = threadId)
     conversationCatalog.localRows[threadId]?.let { saveWorkingDirectory(it) }
     // thread/start only creates the thread. Delivery is confirmed by turn/start.

@@ -189,6 +189,13 @@ object ChatFeedCache {
         return msgItems
     }
 
+    fun userRow(message: ChatMessage): ChatFeedItem.User {
+        val shown = ai.antigem.data.remote.PromptExpansion.collapse(message.content)
+        return ChatFeedItem.User(
+            if (shown == message.content) message else message.copy(content = shown, sentContent = message.content)
+        )
+    }
+
     private fun parseMessageItems(msg: ChatMessage, isStreaming: Boolean): List<ChatFeedItem> {
         val msgItems = mutableListOf<ChatFeedItem>()
         when (msg.role) {
@@ -200,12 +207,7 @@ object ChatFeedCache {
             MessageRole.SUMMARY -> {
                 msgItems.add(ChatFeedItem.Summary(msg))
             }
-            MessageRole.USER -> {
-                // Show the slash command the user typed, not the instructions it expanded to
-                val shown = ai.antigem.data.remote.PromptExpansion.collapse(msg.content)
-                // (the full text stays along for "View full prompt")
-                msgItems.add(ChatFeedItem.User(if (shown === msg.content) msg else msg.copy(content = shown, sentContent = msg.content)))
-            }
+            MessageRole.USER -> msgItems.add(userRow(msg))
             MessageRole.ASSISTANT -> {
                 if (msg.structuredBlocks.isNotEmpty()) {
                     emitStructuredBlocks(msg, isStreaming, msgItems)

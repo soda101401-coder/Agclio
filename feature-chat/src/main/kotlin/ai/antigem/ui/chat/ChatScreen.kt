@@ -173,23 +173,24 @@ fun ChatScreen(
         val submissions by viewModel.paseoBackend.submissions.collectAsStateWithLifecycle()
         val id = currentConv?.id
         remember(submissions, id) {
-            submissions.filterValues { it.conversationId == id }
+            submissions.filterValues { it.conversationId == id || (id != null && it.draftId == id) }
         }
     } else emptyMap()
     val deliveryBackend = currentConv?.takeUnless { isReadOnlyChat }?.let(viewModel.backendRegistry::messageDeliveryBackend)
     val localDelivery = rememberLocalDeliveryMessages(deliveryBackend, currentConv?.id)
     val sendActions = rememberMessageSendActions(deliveryBackend, currentConv?.id)
-    val messages = remember(canonicalMessages, paseoSubmissions, localDelivery) {
+    val messages = remember(canonicalMessages, paseoSubmissions, localDelivery, currentConv?.id) {
         if (paseoSubmissions.isEmpty()) mergeLocalDeliveryMessages(canonicalMessages, localDelivery) else {
             val nativeIds = canonicalMessages.mapTo(HashSet()) { it.id }
+            val echoedIds = canonicalMessages.mapNotNullTo(HashSet()) { it.renderClientId }
             val userTexts = if (paseoSubmissions.values.any { it.initial })
                 canonicalMessages.filter { it.role == MessageRole.USER }.mapTo(HashSet()) { it.content }
             else emptySet()
             canonicalMessages + paseoSubmissions.values
-                .filter { it.id !in nativeIds && (!it.initial || it.text !in userTexts) }
+                .filter { it.id !in nativeIds && it.id !in echoedIds && (!it.initial || it.text !in userTexts) }
                 .map { pending ->
                     ChatMessage(
-                        id = pending.id, conversationId = pending.conversationId,
+                        id = pending.id, conversationId = currentConv?.id ?: pending.conversationId,
                         role = MessageRole.USER, content = pending.text,
                         createdAt = pending.createdAt, attachments = pending.attachments,
                         renderClientId = pending.id
@@ -250,21 +251,22 @@ fun ChatScreen(
         { id -> if (mode.isClaude) names[id]?.takeIf { it.isNotBlank() } ?: id.removePrefix("claude-") else names[id] ?: id }
     }
     val convKey = currentConv?.id ?: "empty"
+    val firstPromptHandoff = currentConv?.firstPromptHandoff
     val shouldFoldTools = chatDisplayPolicy.mode != ai.antigem.domain.model.ChatDisplayMode.DETAILED
     val foldMinimum = if (defaultFoldMinimum <= 0) 0 else defaultFoldMinimum
     var expandedToolRuns by remember(convKey) { mutableStateOf(emptySet<String>()) }
     val feedItems by rememberChatFeedItems(
         convKey, FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, foldMinimum,
-            planInComposer = currentConv != null && !isReadOnlyChat, codexFirstPromptHandoff = currentConv?.codexFirstPromptHandoff)
+            planInComposer = currentConv != null && !isReadOnlyChat, firstPromptHandoff = firstPromptHandoff)
     )
-    val scrollState = rememberChatListScrollState(convKey, feedItems)
+    val scrollState = rememberChatListScrollState(convKey, feedItems, firstPromptHandoff?.draftId ?: convKey)
     val workingSnapshot = if (isReadOnlyChat) null else chatTailWorkingSnapshot(
         messages = messages,
         run = activeRunState.takeIf { it.conversationId == currentConv?.id }
             ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE,
         isActivelyRunning = isActivelyRunning,
         feedItems = feedItems,
-        handoff = currentConv?.codexFirstPromptHandoff,
+        handoff = firstPromptHandoff,
         pendingNativeInteraction = (mode.isClaude && statuses.claudePending.isNotEmpty()) ||
             (mode.isOpenCode && statuses.openCodePending.isNotEmpty()) ||
             (mode.isCodex && statuses.codexPending.isNotEmpty()) ||
@@ -276,6 +278,10 @@ fun ChatScreen(
         availableModels, enabledModels, preferredModelName, isRefreshingModels,
         statuses.claudeModelsFailed, statuses.openCodeModelsFailed, statuses.codexModelsFailed,
         statuses.dshModelsFailed,
+        codexModelScope = if (mode.isCodex) {
+            if (AuthPreferences.isRemoteEndpoint()) AuthPreferences.currentBridgeHttpUrl
+            else currentConv?.id?.let(viewModel.codexBackend::nativeRuntimeId) ?: statuses.runtimeSelection.id
+        } else null,
     )
     val agyAcpQuota = observeAgyAcpQuotaPresentation(
         viewModel, currentConv, backendControls, mode.isAcp && isVisible && showModelQuota,
