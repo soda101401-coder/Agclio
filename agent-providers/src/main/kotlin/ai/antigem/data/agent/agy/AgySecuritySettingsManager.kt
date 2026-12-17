@@ -60,6 +60,7 @@ class AgySecuritySettingsManager(
     @Volatile private var settingsHub: String? = null
     @Volatile private var settingsOrigin: AgyHubPinnedOperation? = null
     private var settingsRead: Job? = null
+    private var settingsReadOrigin: AgyHubPinnedOperation? = null
 
     private fun currentSettingsOrigin(): AgyHubPinnedOperation? =
         settingsOrigin?.takeIf { settingsHub == AuthPreferences.currentHubUrl &&
@@ -80,54 +81,77 @@ class AgySecuritySettingsManager(
     private val _isProjectsLoading = MutableStateFlow(false)
     val isProjectsLoading: StateFlow<Boolean> = _isProjectsLoading.asStateFlow()
 
+    private fun AgyHubPinnedOperation.verifyReadTarget() {
+        verify()
+        check(runtimeId == AgyHubPinnedOperation.capture().runtimeId) { "AGY Hub 运行环境已切换。" }
+    }
+
+    @Synchronized
     fun loadSecurityAndProjectSettings(targetHubUrl: String = AuthPreferences.currentHubUrl): Job {
-        settingsRead?.cancel()
+        val hubUrl = targetHubUrl.trim()
+        if (hubUrl != AuthPreferences.currentHubUrl) return Job().apply { complete() }
+        val origin = runCatching {
+            check(hubUrl.isNotBlank()) { "AGY Hub 尚未连接。" }
+            AgyHubPinnedOperation.capture()
+        }
+        val pinned = origin.getOrNull()
+        val runningOrigin = settingsReadOrigin
+        val running = settingsRead
+        if (running?.isActive == true && pinned != null && runningOrigin != null &&
+            runningOrigin.runtimeId == pinned.runtimeId && runCatching { runningOrigin.verify() }.isSuccess
+        ) return running
+
+        running?.cancel()
+        settingsReadOrigin = pinned
         return backendScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            val hubUrl = targetHubUrl.trim()
-            val pinned = try {
-                check(hubUrl.isNotBlank() && hubUrl == AuthPreferences.currentHubUrl) { "目标 AGY Hub 已切换" }
-                AgyHubPinnedOperation.capture()
-            } catch (failure: Exception) {
-                settingsOrigin = null
-                _globalSecuritySettings.value = null
-                _projectsList.value = emptyList()
-                _globalSettingsError.value = failure.message
-                _isGlobalSettingsLoading.value = false
-                _isProjectsLoading.value = false
-                return@launch
-            }
-            if (currentSettingsOrigin() == null) {
-                settingsOrigin = null
-                _globalSecuritySettings.value = null
-                _projectsList.value = emptyList()
-            }
-            _isGlobalSettingsLoading.value = true
-            _isProjectsLoading.value = true
-            _globalSettingsError.value = null
+            val owner = currentCoroutineContext()[Job]
             try {
-                withContext(pinned) {
-                    // Both the settings page and chat refresh this snapshot. Reading it must
-                    // never rewrite the Hub's sandbox, approval policy or project overrides.
+                synchronized(this@AgySecuritySettingsManager) {
+                    if (settingsRead != owner || hubUrl != AuthPreferences.currentHubUrl) return@launch
+                    pinned?.verifyReadTarget()
+                    val current = currentSettingsOrigin()
+                    if (current == null || current.runtimeId != pinned?.runtimeId) {
+                        settingsOrigin = null
+                        _globalSecuritySettings.value = null
+                        _projectsList.value = emptyList()
+                    }
+                    _isGlobalSettingsLoading.value = true
+                    _isProjectsLoading.value = true
+                    _globalSettingsError.value = null
+                }
+                val verified = origin.getOrThrow()
+                withContext(verified) {
                     val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
                     val projectRes = agyHubClient.fetchAllProjects(hubUrl)
-                    pinned.verify()
-                    settingsHub = hubUrl
-                    settingsOrigin = pinned.takeIf { globalRes.isSuccess }
-                    _projectsList.value = projectRes.getOrNull().orEmpty()
-                    _globalSecuritySettings.value = globalRes.getOrNull()
-                    _globalSettingsError.value = globalRes.exceptionOrNull()?.message
+                    synchronized(this@AgySecuritySettingsManager) {
+                        if (settingsRead != owner) return@withContext
+                        verified.verifyReadTarget()
+                        settingsHub = hubUrl
+                        settingsOrigin = verified.takeIf { globalRes.isSuccess }
+                        _projectsList.value = projectRes.getOrNull().orEmpty()
+                        _globalSecuritySettings.value = globalRes.getOrNull()
+                        _globalSettingsError.value = globalRes.exceptionOrNull()?.message
+                    }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                settingsOrigin = null
-                _globalSecuritySettings.value = null
-                _projectsList.value = emptyList()
-                _globalSettingsError.value = failure.message
+                synchronized(this@AgySecuritySettingsManager) {
+                    if (settingsRead == owner && hubUrl == AuthPreferences.currentHubUrl &&
+                        (pinned == null || runCatching { pinned.verifyReadTarget() }.isSuccess)
+                    ) {
+                        settingsOrigin = null
+                        _globalSecuritySettings.value = null
+                        _projectsList.value = emptyList()
+                        _globalSettingsError.value = failure.message
+                    }
+                }
             } finally {
-                if (settingsRead == currentCoroutineContext()[Job]) {
-                    _isGlobalSettingsLoading.value = false
-                    _isProjectsLoading.value = false
+                synchronized(this@AgySecuritySettingsManager) {
+                    if (settingsRead == owner) {
+                        _isGlobalSettingsLoading.value = false
+                        _isProjectsLoading.value = false
+                    }
                 }
             }
         }.also { settingsRead = it; it.start() }

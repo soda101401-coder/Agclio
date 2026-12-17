@@ -226,8 +226,7 @@ fun SettingsDialog(
             initialDshPage?.let { dshPage = it }
         }
     }
-    val useNativeAgyForSettings = agySettingsUseAcp ?: usesNativeAgySettings()
-    LaunchedEffect(enabledAgents, useNativeAgyForSettings) {
+    LaunchedEffect(enabledAgents) {
         when {
             currentSection == SettingsSection.CLAUDE_PAGE && ai.antigem.domain.model.AgentKind.CLAUDE !in enabledAgents ->
                 currentSection = SettingsSection.CLAUDE
@@ -237,9 +236,6 @@ fun SettingsDialog(
                 currentSection = SettingsSection.OPENCODE
             currentSection == SettingsSection.DSH_PAGE && ai.antigem.domain.model.AgentKind.DSH !in enabledAgents ->
                 currentSection = SettingsSection.DSH
-        }
-        if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents && !useNativeAgyForSettings) {
-            securityManager.loadSecurityAndProjectSettings()
         }
     }
 

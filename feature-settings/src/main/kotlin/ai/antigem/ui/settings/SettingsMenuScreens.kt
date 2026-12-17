@@ -456,6 +456,9 @@ internal fun AntigravitySettingsMenu(
     val nativeSettings = usesNativeAgySettings()
     val acpPreferences = remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context) }
     val fullAccess by acpPreferences.agyFullAccessState.collectAsState()
+    LaunchedEffect(nativeSettings, securityManager) {
+        if (!nativeSettings) securityManager.loadSecurityAndProjectSettings()
+    }
     val hubSettings by securityManager.globalSecuritySettings.collectAsState()
     val commandAutoExecutionPolicy = hubSettings?.autoExecutionPolicy.orEmpty()
     val mcpServers = if (nativeSettings) emptyList() else mcpManager.mcpServers.collectAsState().value
