@@ -156,17 +156,9 @@ object ImageDownloadHelper {
         }
         try {
             if (!stageMedia(context, source, tempFile, ownerKey)) return@withContext null
-            val clean = HubMediaResolver.displayNameOf(source)
-            val rawExt = clean.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
-            val (extension, mimeType) = when (rawExt) {
-                "webm" -> "webm" to "video/webm"
-                "mov" -> "mov" to "video/quicktime"
-                "mkv" -> "mkv" to "video/x-matroska"
-                "m4v" -> "m4v" to "video/x-m4v"
-                "3gp" -> "3gp" to "video/3gpp"
-                "mp4" -> "mp4" to "video/mp4"
-                else -> "mp4" to "video/mp4"
-            }
+            val (extension, mimeType) = downloadMediaFormat(
+                tempFile, HubMediaResolver.displayNameOf(source), declaredMediaMime(context, source), audio = false
+            ) ?: return@withContext null
 
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val safeTitle = title.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
@@ -199,32 +191,9 @@ object ImageDownloadHelper {
         }
         try {
             if (!stageMedia(context, source, tempFile, ownerKey)) return@withContext Triple(null, "audio/mp4", "")
-            val clean = HubMediaResolver.displayNameOf(source)
-            val rawExt = clean.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
-            val dataMime = parseAudioDataUri(source)?.mimeType
-            val (extension, mimeType) = when (rawExt) {
-                "mp3" -> "mp3" to "audio/mpeg"
-                "wav" -> "wav" to "audio/wav"
-                "m4a" -> "m4a" to "audio/mp4"
-                "ogg" -> "ogg" to "audio/ogg"
-                "oga" -> "oga" to "audio/ogg"
-                "opus" -> "opus" to "audio/opus"
-                "flac" -> "flac" to "audio/flac"
-                "aac" -> "aac" to "audio/aac"
-                "webm", "amr" -> rawExt to "audio/$rawExt"
-                else -> when (dataMime) {
-                    "audio/mpeg", "audio/mp3" -> "mp3" to "audio/mpeg"
-                    "audio/wav", "audio/x-wav" -> "wav" to "audio/wav"
-                    "audio/ogg" -> "ogg" to "audio/ogg"
-                    "audio/opus" -> "opus" to "audio/opus"
-                    "audio/flac" -> "flac" to "audio/flac"
-                    "audio/aac" -> "aac" to "audio/aac"
-                    else -> dataMime?.let { type ->
-                        extensionForMediaMimeType(type).takeUnless { it == ".bin" }
-                            ?.let { it.removePrefix(".") to type }
-                    } ?: ("m4a" to "audio/mp4")
-                }
-            }
+            val (extension, mimeType) = downloadMediaFormat(
+                tempFile, HubMediaResolver.displayNameOf(source), declaredMediaMime(context, source), audio = true
+            ) ?: return@withContext Triple(null, "application/octet-stream", "")
 
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val safeTitle = title.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
@@ -352,4 +321,63 @@ object ImageDownloadHelper {
             output.flush()
         }
     }
+}
+
+private fun declaredMediaMime(context: Context, source: String): String? {
+    val value = source.trim()
+    return when {
+        value.startsWith("content://", ignoreCase = true) ->
+            runCatching { context.contentResolver.getType(Uri.parse(value)) }.getOrNull()
+        value.startsWith("data:", ignoreCase = true) ->
+            value.substringAfter(':').substringBefore(',').substringBefore(';')
+        else -> null
+    }
+}
+
+/** Select metadata for the copied bytes; never transcode or publish an HLS playlist. */
+internal fun downloadMediaFormat(
+    staged: File, name: String, declaredMime: String?, audio: Boolean,
+): Pair<String, String>? {
+    val declared = declaredMime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+    val extension = name.substringBefore('?').substringBefore('#')
+        .substringAfterLast('.', "").lowercase(Locale.ROOT)
+    val header = staged.inputStream().use { it.readNBytes(189) }
+    if (extension == "m3u8" || extensionForMediaMimeType(declared) == ".m3u8" ||
+        String(header, 0, minOf(header.size, 10), Charsets.UTF_8).removePrefix("\uFEFF").startsWith("#EXTM3U")
+    ) return null
+
+    val named = if (audio) when (extension) {
+        "mp3" -> "audio/mpeg"
+        "wav" -> "audio/wav"
+        "m4a" -> "audio/mp4"
+        "ogg", "oga" -> "audio/ogg"
+        "opus" -> "audio/opus"
+        "flac", "aac", "webm", "amr" -> "audio/$extension"
+        else -> null
+    } else when (extension) {
+        "webm" -> "video/webm"
+        "mov" -> "video/quicktime"
+        "mkv" -> "video/x-matroska"
+        "m4v" -> "video/x-m4v"
+        "3gp" -> "video/3gpp"
+        "mp4" -> "video/mp4"
+        "ts" -> "video/mp2t"
+        "avi" -> "video/x-msvideo"
+        "flv" -> "video/x-flv"
+        else -> null
+    }
+    if (named != null) return extension to named
+
+    val detected = if (audio) detectAudioMimeTypeFromHeader(header) else detectVideoMimeTypeFromHeader(header)
+    val inferred = detected ?: declared?.takeIf { it.startsWith(if (audio) "audio/" else "video/") }
+    val mime = when (inferred) {
+        "audio/x-wav", "audio/wave" -> "audio/wav"
+        "audio/x-m4a", "audio/m4a" -> "audio/mp4"
+        "audio/x-flac" -> "audio/flac"
+        "audio/mp3" -> "audio/mpeg"
+        else -> inferred
+    }
+    val suffix = if (mime == "audio/opus") ".opus" else extensionForMediaMimeType(mime)
+    return if (mime == null || suffix == ".bin") "bin" to "application/octet-stream"
+        else suffix.removePrefix(".") to mime
 }
