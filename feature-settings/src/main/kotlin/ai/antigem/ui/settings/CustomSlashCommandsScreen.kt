@@ -153,7 +153,7 @@ private fun CustomSlashCommandCreateCard(
             label = stringResource(R.string.browser_screen_name),
             leadingIcon = { Text("/", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             singleLine = true,
-            placeholder = "例如 review"
+            placeholder = stringResource(R.string.custom_slash_commands_screen_name_example)
         )
         DsTextField(
             value = description,
@@ -161,7 +161,7 @@ private fun CustomSlashCommandCreateCard(
             modifier = Modifier.fillMaxWidth(),
             label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
             singleLine = true,
-            placeholder = "简短说明该命令的用途（可选）"
+            placeholder = stringResource(R.string.custom_slash_commands_screen_description_hint)
         )
         DsTextField(
             value = expansion,
@@ -183,7 +183,7 @@ private fun CustomSlashCommandCreateCard(
                 error = null
             },
             modifier = Modifier.fillMaxWidth(),
-            label = "插件 ID（可选）",
+            label = stringResource(R.string.custom_slash_commands_screen_optional_plugin_id),
             placeholder = "plugin-name@marketplace",
             singleLine = true
         )
@@ -194,7 +194,7 @@ private fun CustomSlashCommandCreateCard(
                 error = null
             },
             modifier = Modifier.fillMaxWidth(),
-            label = "Skill 名称或原生路径（可选）",
+            label = stringResource(R.string.custom_slash_commands_screen_optional_skill_reference),
             placeholder = "/path/to/SKILL.md",
             singleLine = true
         )
@@ -242,7 +242,7 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             label = stringResource(R.string.browser_screen_name),
             leadingIcon = { Text("/", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             singleLine = true,
-            placeholder = "例如 review",
+            placeholder = stringResource(R.string.custom_slash_commands_screen_name_example),
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         DsTextField(
@@ -251,7 +251,7 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             modifier = Modifier.fillMaxWidth(),
             label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
             singleLine = true,
-            placeholder = "简短说明该命令的用途（可选）",
+            placeholder = stringResource(R.string.custom_slash_commands_screen_description_hint),
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         val fieldColors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
@@ -268,17 +268,17 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
         )
         DsTextField(
             value = pluginId, onValueChange = { pluginId = it },
-            modifier = Modifier.fillMaxWidth(), label = "插件 ID（可选）",
+            modifier = Modifier.fillMaxWidth(), label = stringResource(R.string.custom_slash_commands_screen_optional_plugin_id),
             placeholder = "plugin-name@marketplace", singleLine = true,
             colors = fieldColors
         )
         DsTextField(
             value = skill, onValueChange = { skill = it },
-            modifier = Modifier.fillMaxWidth(), label = "Skill 名称或原生路径（可选）",
+            modifier = Modifier.fillMaxWidth(), label = stringResource(R.string.custom_slash_commands_screen_optional_skill_reference),
             placeholder = "/path/to/SKILL.md", singleLine = true,
             colors = fieldColors
         )
-        SettingsSectionFooter("Codex 使用原生插件 ID 和 Skill 名称或路径；AGY 使用已安装插件名称及当前会话返回的 Skill 名称。绑定 Skill 的提示词从消息开头使用。旧绑定不会自动跨 Agent 转换。")
+        SettingsSectionFooter(stringResource(R.string.custom_slash_commands_screen_binding_help))
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (initial != null) {
             DsDangerRow(

@@ -100,6 +100,11 @@
     <string name="custom_slash_commands_screen_description_shown_in_the_list">"描述（显示在 / 列表中）"</string>
     <string name="custom_slash_commands_screen_expands_to">"扩展到"</string>
     <string name="custom_slash_commands_screen_e_g_review_arguments_for_bugs_and">"例如检查 $ARGUMENTS 中的错误并解释每个错误"</string>
+    <string name="custom_slash_commands_screen_name_example">"例如 review"</string>
+    <string name="custom_slash_commands_screen_description_hint">"简短说明该命令的用途（可选）"</string>
+    <string name="custom_slash_commands_screen_optional_plugin_id">"插件 ID（可选）"</string>
+    <string name="custom_slash_commands_screen_optional_skill_reference">"Skill 名称或原生路径（可选）"</string>
+    <string name="custom_slash_commands_screen_binding_help">"Codex 使用原生插件 ID 和 Skill 名称或路径；AGY 使用已安装插件名称及当前会话返回的 Skill 名称。绑定 Skill 的提示词从消息开头使用。旧绑定不会自动跨 Agent 转换。"</string>
     <string name="full_screen_local_tools_installer_set_up_your_linux_environment">"设置你的 Linux 环境"</string>
     <string name="full_screen_local_tools_installer_installing">"安装中"</string>
     <string name="full_screen_local_tools_installer_agclio_runs_its_terminal_ide_and_agents">"Agclio 的终端、IDE 和智能体在本地 Linux 系统上运行。请选择安装方式。"</string>

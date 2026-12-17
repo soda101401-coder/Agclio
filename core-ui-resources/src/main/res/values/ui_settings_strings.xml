@@ -100,6 +100,11 @@
     <string name="custom_slash_commands_screen_description_shown_in_the_list">"Description (shown in the / list)"</string>
     <string name="custom_slash_commands_screen_expands_to">"Expands to"</string>
     <string name="custom_slash_commands_screen_e_g_review_arguments_for_bugs_and">"e.g. Review $ARGUMENTS for bugs and explain each one"</string>
+    <string name="custom_slash_commands_screen_name_example">"e.g. review"</string>
+    <string name="custom_slash_commands_screen_description_hint">"Briefly describe this command (optional)"</string>
+    <string name="custom_slash_commands_screen_optional_plugin_id">"Plugin ID (optional)"</string>
+    <string name="custom_slash_commands_screen_optional_skill_reference">"Skill name or native path (optional)"</string>
+    <string name="custom_slash_commands_screen_binding_help">"For Codex, use the native plugin ID and a skill name or path. For AGY, use the installed plugin name and the skill name reported by the current conversation. Put a skill-bound command at the start of the message. Existing bindings are not converted automatically across agents."</string>
     <string name="full_screen_local_tools_installer_set_up_your_linux_environment">"Set up your Linux environment"</string>
     <string name="full_screen_local_tools_installer_installing">"Installing"</string>
     <string name="full_screen_local_tools_installer_agclio_runs_its_terminal_ide_and_agents">"Agclio runs its terminal, IDE and agents on a local Linux system. Choose how to install it."</string>
