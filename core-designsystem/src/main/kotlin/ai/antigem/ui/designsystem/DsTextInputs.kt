@@ -7,6 +7,7 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -54,12 +58,13 @@ private fun dsKeyboardFocusBorder(): Color =
     if (LocalInputModeManager.current.inputMode == InputMode.Touch) Color.Transparent
     else dsHighContrastFill()
 
-/** Clean surface fill for bordered form inputs: pure white in light mode, crisp recessed dark in dark mode. */
+/** Harmonized borderless recessed surface fill for standalone inputs, gently tinted with theme primary. */
 @Composable
 fun dsFieldContainerColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
-    return if (isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
+    val base = if (isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
+    return lerp(base, colors.primary, if (isDark) 0.04f else 0.022f)
 }
 
 /** 统一无框凹槽输入框色板（iOS / Prism 风格）：平静圆角底槽，无聚焦白框、无底部发光横线，仅在错误态显示语义描边与底色。 */
@@ -69,8 +74,8 @@ fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFiel
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val card = dsGroupedCardColor()
     val resolvedBase = if (containerColor == card) dsFieldContainerColor() else containerColor
-    val focusedFill = resolvedBase
-    val errorFill = lerp(resolvedBase, colors.errorContainer, 0.25f)
+    val focusedFill = lerp(resolvedBase, colors.primary, if (isDark) 0.07f else 0.038f)
+    val errorFill = lerp(resolvedBase, colors.errorContainer, if (isDark) 0.22f else 0.18f)
     val text = dsReadableForeground(resolvedBase, colors.onSurface)
     val hint = dsReadableForeground(resolvedBase, colors.onSurfaceVariant)
     val disabledFill = if (isDark) {
@@ -96,15 +101,15 @@ fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFiel
         errorPlaceholderColor = dsReadableForeground(errorFill, colors.onSurfaceVariant),
         errorLeadingIconColor = dsReadableForeground(errorFill, colors.onSurfaceVariant, 3f),
         errorTrailingIconColor = dsReadableForeground(errorFill, colors.error, 3f),
-        focusedLeadingIconColor = dsReadableForeground(focusedFill, colors.onSurface, 3f),
+        focusedLeadingIconColor = dsReadableForeground(focusedFill, colors.primary, 3f),
         unfocusedLeadingIconColor = dsReadableForeground(resolvedBase, colors.onSurfaceVariant, 3f),
-        focusedTrailingIconColor = dsReadableForeground(focusedFill, colors.onSurfaceVariant, 3f),
+        focusedTrailingIconColor = dsReadableForeground(focusedFill, colors.primary, 3f),
         unfocusedTrailingIconColor = dsReadableForeground(resolvedBase, colors.onSurfaceVariant, 3f),
         focusedBorderColor = Color.Transparent,
         unfocusedBorderColor = Color.Transparent,
         disabledBorderColor = Color.Transparent,
         errorBorderColor = colors.error,
-        cursorColor = dsReadableForeground(focusedFill, dsHighContrastFill(), 3f),
+        cursorColor = dsReadableForeground(focusedFill, colors.primary, 3f),
         errorCursorColor = dsReadableForeground(errorFill, colors.error, 3f)
     )
 }
@@ -150,31 +155,49 @@ private fun DsFieldFrame(
     }
     val isPill = shape == CircleShape
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
+    val floatSpec = AppMotion.standardTween<Float>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
     val animatedFillState = animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "dsFieldFill")
     val errorOutlineColor = if (colors.errorIndicatorColor.alpha > 0.001f) {
         colors.errorIndicatorColor
     } else {
         MaterialTheme.colorScheme.error
     }
-    val errorBorderModifier = if (isError) {
-        Modifier.border(1.dp, errorOutlineColor, shape)
-    } else {
-        Modifier
-    }
+    val activeLineProgress by animateFloatAsState(
+        targetValue = if (enabled && (focused || isError)) 1f else 0f,
+        animationSpec = floatSpec,
+        label = "dsFieldUnderline"
+    )
+    val activeLineColor by animateColorAsState(
+        targetValue = if (isError) errorOutlineColor else MaterialTheme.colorScheme.primary,
+        animationSpec = colorSpec,
+        label = "dsFieldUnderlineColor"
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = if (singleLine) 44.dp else 48.dp)
+            .clip(shape)
             .drawBehind {
                 val fillColor = animatedFillState.value
                 if (fillColor.alpha > 0.001f) {
                     val outline = shape.createOutline(size, layoutDirection, this)
                     drawOutline(outline = outline, color = fillColor)
                 }
+                if (!isPill && activeLineProgress > 0.001f) {
+                    val insetPx = 14.dp.toPx().coerceAtMost(size.width * 0.25f)
+                    val maxWidth = (size.width - insetPx * 2f).coerceAtLeast(0f)
+                    val currentWidth = maxWidth * activeLineProgress
+                    val startX = (size.width - currentWidth) / 2f
+                    val lineHeightPx = 2.dp.toPx()
+                    drawRoundRect(
+                        color = activeLineColor,
+                        topLeft = Offset(startX, size.height - lineHeightPx),
+                        size = Size(currentWidth, lineHeightPx),
+                        cornerRadius = CornerRadius(lineHeightPx / 2f, lineHeightPx / 2f)
+                    )
+                }
             }
-            .clip(shape)
-            .then(errorBorderModifier)
             .padding(
                 start = if (isPill) 14.dp else 12.dp,
                 end = when {
@@ -257,11 +280,22 @@ fun DsTextField(
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label != null) {
+            val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+            val labelColor by animateColorAsState(
+                targetValue = when {
+                    !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
+                    isError -> MaterialTheme.colorScheme.error
+                    focused -> lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.primary, if (isDark) 0.65f else 0.78f)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
+                label = "dsTextFieldLabel"
+            )
             Text(
                 text = label,
                 modifier = Modifier.padding(start = 2.dp).clearAndSetSemantics { },
                 style = AgclioDesign.typography.rowSubtitle.copy(fontWeight = FontWeight.Medium),
-                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                color = labelColor
             )
         }
         BasicTextField(

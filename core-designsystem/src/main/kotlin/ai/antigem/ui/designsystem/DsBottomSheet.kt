@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -68,6 +69,14 @@ fun Modifier.dsSheetHeightCap(fraction: Float): Modifier {
     }
 }
 
+/** Theme-harmonized bottom sheet surface color with a subtle primary tonal tint. */
+@Composable
+fun dsSheetContainerColor(): Color {
+    val colors = MaterialTheme.colorScheme
+    val isDark = isAppInDarkTheme()
+    return lerp(dsGroupedCanvasColor(), colors.primary, if (isDark) 0.032f else 0.018f)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DsBottomSheet(
@@ -76,7 +85,7 @@ fun DsBottomSheet(
     skipPartiallyExpanded: Boolean = true,
     sheetState: SheetState? = null,
     sheetMaxWidth: Dp = 640.dp,
-    containerColor: Color = dsGroupedCanvasColor(),
+    containerColor: Color = dsSheetContainerColor(),
     contentColor: Color = contentColorFor(containerColor),
     shape: Shape = RoundedCornerShape(topStart = AgclioDesign.radii.sheet, topEnd = AgclioDesign.radii.sheet),
     contentWindowInsets: (@Composable () -> WindowInsets)? = null,
@@ -118,9 +127,14 @@ fun DsBottomSheet(
             isAppearanceLightNavigationBars = lightNavBars
         )
     }
-    val dragHandleSlot: (@Composable () -> Unit)? = remember(dismissible) {
+    val dragHandleColor = lerp(
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.44f),
+        MaterialTheme.colorScheme.primary,
+        if (isDark) 0.42f else 0.30f
+    )
+    val dragHandleSlot: (@Composable () -> Unit)? = remember(dismissible, dragHandleColor) {
         if (dismissible) {
-            { BottomSheetDefaults.DragHandle() }
+            { BottomSheetDefaults.DragHandle(color = dragHandleColor) }
         } else null
     }
     ModalBottomSheet(

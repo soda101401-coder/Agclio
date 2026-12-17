@@ -100,7 +100,7 @@ object ThemeManager {
         private set
     var customAccentPresets by mutableStateOf<List<Long>>(DefaultAccentSeedPresets)
         private set
-    var filledPrefixIcons by mutableStateOf(true)
+    var filledPrefixIcons by mutableStateOf(false)
         private set
     var themeCrossFadeEnabled by mutableStateOf(true)
         private set
@@ -306,7 +306,7 @@ object ThemeManager {
         customAccentPresets = runCatching {
             parseAccentPresets(p.getString("custom_accent_presets", null))
         }.getOrNull() ?: DefaultAccentSeedPresets
-        filledPrefixIcons = p.getBoolean("filled_prefix_icons", true)
+        filledPrefixIcons = p.getBoolean("filled_prefix_icons", false)
         themeCrossFadeEnabled = p.getBoolean("theme_cross_fade_enabled", true)
         cardTransparency = p.getInt("card_transparency", if (frostedGlassEnabled) 12 else 0).coerceIn(0, 60)
         if (!p.contains("card_transparency")) p.edit().putInt("card_transparency", cardTransparency).apply()

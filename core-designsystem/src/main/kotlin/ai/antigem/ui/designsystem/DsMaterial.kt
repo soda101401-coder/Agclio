@@ -379,7 +379,7 @@ fun Modifier.dsEdgeMaterial(
 /** A single progressive frosted-glass backdrop for a top header. Delegates to [dsEdgeMaterial]. */
 @Composable
 fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean = true): Modifier =
-    dsEdgeMaterial(base = base, edge = DsEdge.Top, backdrop = backdrop, solidFraction = 0f)
+    dsEdgeMaterial(base = base, edge = DsEdge.Top, backdrop = backdrop, solidFraction = 0.56f)
 
 /**
  * Whisper-light translucent edge veil for screens whose top/bottom chrome consists entirely of

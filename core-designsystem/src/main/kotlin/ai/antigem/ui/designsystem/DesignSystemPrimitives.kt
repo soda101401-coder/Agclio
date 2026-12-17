@@ -260,7 +260,7 @@ fun DsSectionHeader(
     trailingAction: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null
 ) {
-    val titleStyle = AgclioDesign.typography.sectionTitle.copy(fontSize = 12.5.sp)
+    val titleStyle = AgclioDesign.typography.sectionTitle
     val labelColumn: @Composable (Modifier) -> Unit = { colMod ->
         Column(
             modifier = colMod,

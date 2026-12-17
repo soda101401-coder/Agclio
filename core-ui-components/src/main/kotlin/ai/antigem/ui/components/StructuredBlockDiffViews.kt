@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 /**
  * Collapsible file diff summary card with `+added / -removed` badges and monospace diff preview.
  */
+private const val DEFAULT_VISIBLE_FILES = 3
+
 @Composable
 fun FileDiffCard(
     block: StructuredBlock.FileDiff,
@@ -62,6 +64,9 @@ fun FileDiffCard(
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     val defaultOpenAll = showDiffPreview && (detailed || initiallyExpanded)
+    var showAllFiles by remember(block.id, defaultOpenAll, block.entries.size) {
+        mutableStateOf(defaultOpenAll || block.entries.size <= DEFAULT_VISIBLE_FILES)
+    }
     var expandedPaths by remember(block.id, defaultOpenAll) {
         mutableStateOf(
             if (defaultOpenAll) block.entries.mapIndexed { idx, e -> "${idx}_${e.path}" }.toSet()
@@ -73,17 +78,17 @@ fun FileDiffCard(
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }
     val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
-    val dark = isAppInDarkTheme()
     val allKeys = remember(block.entries) { block.entries.mapIndexed { idx, e -> "${idx}_${e.path}" }.toSet() }
     val allExpanded = allKeys.isNotEmpty() && expandedPaths.containsAll(allKeys)
-    val zebraTint = scheme.onSurface.copy(alpha = if (dark) 0.03f else 0.022f)
+    val visibleEntries = if (showAllFiles) block.entries else block.entries.take(DEFAULT_VISIBLE_FILES)
+    val hiddenCount = (block.entries.size - visibleEntries.size).coerceAtLeast(0)
 
-    // Unified A2UI-style full-bleed card without nested frames or capsule pills.
+    // Compact inset-grouped diff card: caps visible rows by default so multi-file edits never fill the screen.
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
@@ -125,29 +130,36 @@ fun FileDiffCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                         .clickable {
-                            expandedPaths = if (allExpanded) emptySet() else allKeys
+                            if (allExpanded) {
+                                expandedPaths = emptySet()
+                                if (!defaultOpenAll && block.entries.size > DEFAULT_VISIBLE_FILES) {
+                                    showAllFiles = false
+                                }
+                            } else {
+                                showAllFiles = true
+                                expandedPaths = allKeys
+                            }
                         }
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
         }
-        block.entries.forEachIndexed { idx, entry ->
-            DsHairlineDivider()
+        visibleEntries.forEachIndexed { idx, entry ->
+            DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md))
             val rowKey = "${idx}_${entry.path}"
             val rowExpanded = showDiffPreview && rowKey in expandedPaths
             val fileName = entry.path.substringAfterLast('/').ifBlank { entry.path }
-            val parentPath = entry.path.substringBeforeLast('/', "").takeIf { it.isNotBlank() }
+            val shortParent = entry.path
+                .substringBeforeLast('/', "")
+                .substringAfterLast('/')
+                .takeIf { it.isNotBlank() }
             val dotColor = when {
                 entry.changeType.equals("add", ignoreCase = true) -> contentColors.success
                 entry.changeType.equals("delete", ignoreCase = true) -> contentColors.error
                 else -> scheme.primary
             }
             val chevronRotation = AppMotion.disclosureRotation(rowExpanded)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(if (idx % 2 == 1) zebraTint else Color.Transparent)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -158,30 +170,35 @@ fun FileDiffCard(
                                 links.onOpenFile(entry.path)
                             }
                         }
-                        .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
                             .background(dotColor)
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
                             text = fileName,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = scheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (parentPath != null) {
+                        if (shortParent != null) {
                             Text(
-                                text = parentPath,
+                                text = shortParent,
                                 fontSize = 11.sp,
-                                color = scheme.onSurfaceVariant,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -233,6 +250,44 @@ fun FileDiffCard(
                         )
                     }
                 }
+            }
+        }
+        if (block.entries.size > DEFAULT_VISIBLE_FILES) {
+            DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (hiddenCount > 0) {
+                            showAllFiles = true
+                        } else {
+                            showAllFiles = false
+                            val keptKeys = block.entries
+                                .take(DEFAULT_VISIBLE_FILES)
+                                .mapIndexed { idx, e -> "${idx}_${e.path}" }
+                                .toSet()
+                            expandedPaths = expandedPaths.intersect(keptKeys)
+                        }
+                    }
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = if (hiddenCount > 0) "展开剩余 $hiddenCount 个文件" else "收起文件列表",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.primary
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = DsRoundedIcons.Right,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .graphicsLayer { rotationZ = if (hiddenCount > 0) 90f else -90f }
+                )
             }
         }
     }

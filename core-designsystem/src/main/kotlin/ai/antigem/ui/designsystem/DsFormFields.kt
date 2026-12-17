@@ -1,12 +1,15 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,13 +17,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,8 +40,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,9 +56,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * 无框分组表单容器（iOS Inset-Grouped 风格）：
+ * 无框分组表单容器（iOS / FlClash Inset-Grouped 风格）：
  * 配合 [DsFormFieldRow] / [DsPasswordFormFieldRow] 使用，多行短字段/数值/链接/密钥收进同一张无描边圆角卡内，
- * 行间只用平静细横线分隔，圆角与 [DsGroupedCard] / [DsSettingsGroup] 严格对齐。
+ * 表面融入低饱和主题色调，行间用缩进细横线分隔并承载聚焦/校验语义反馈。
  */
 @Composable
 fun DsFormGroup(
@@ -71,13 +82,14 @@ fun DsFormGroup(
 fun dsFormGroupColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
-    return if (isDark) colors.surfaceContainerHigh else colors.surfaceContainerLowest
+    val base = if (isDark) colors.surfaceContainerHigh else colors.surfaceContainerLowest
+    return lerp(base, colors.primary, if (isDark) 0.045f else 0.025f)
 }
 
 /**
- * 标准无框横线表单行（左标签 + 右输入 + 平静细横线分隔）：
+ * 标准无框横线表单行（左标签 + 右输入 + 融合主题色与语义的缩进细横线）：
  * 适用于名称、地址、端口、超时、数量、密钥等紧凑单行字段。
- * 聚焦时不画四边方框、不高亮整行底色、不点亮分隔线，仅靠清晰光标反馈；标签宽度受控，避免挤压右侧输入区。
+ * 聚焦时不画四边方框或外发光，仅由行内缩进分割线平滑点亮为主题强调色，配合主题色光标、标签提亮与轻柔语义底色反馈。
  */
 @Composable
 fun DsFormFieldRow(
@@ -96,34 +108,82 @@ fun DsFormFieldRow(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
-    trailingIcon: (@Composable () -> Unit)? = null
+    trailingIcon: (@Composable () -> Unit)? = null,
+    required: Boolean = false,
+    isValid: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
+    val floatSpec = AppMotion.standardTween<Float>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
+    val hairlineDp = AgclioDesign.borders.hairline
+    val successColor = AppColors.success
 
     val rowBg by animateColorAsState(
-        targetValue = if (isError) {
-            colors.errorContainer.copy(alpha = if (isDark) 0.18f else 0.14f)
-        } else {
-            Color.Transparent
+        targetValue = when {
+            isError -> colors.error.copy(alpha = if (isDark) 0.10f else 0.07f)
+            focused && enabled -> colors.primary.copy(alpha = if (isDark) 0.06f else 0.045f)
+            else -> Color.Transparent
         },
         animationSpec = colorSpec,
         label = "ds_form_row_bg"
     )
-    val labelColor = when {
-        !enabled -> colors.onSurface.copy(alpha = AgclioDesign.alpha.disabled)
-        isError -> colors.error
-        else -> colors.onSurface
-    }
+    val labelColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> colors.onSurface.copy(alpha = AgclioDesign.alpha.disabled)
+            isError -> colors.error
+            focused -> lerp(colors.onSurface, colors.primary, if (isDark) 0.52f else 0.65f)
+            else -> colors.onSurface
+        },
+        animationSpec = colorSpec,
+        label = "ds_form_row_label"
+    )
     val textColor = when {
         !enabled -> colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
         isError -> colors.error
         else -> colors.onSurface
     }
-    val placeholderColor = colors.onSurfaceVariant.copy(alpha = if (enabled) 0.68f else AgclioDesign.alpha.disabled)
-    val cursorColor = if (isError) colors.error else dsHighContrastFill()
+    val placeholderColor = when {
+        !enabled -> colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
+        required && !isError -> lerp(
+            colors.onSurfaceVariant,
+            colors.primary,
+            if (isDark) 0.24f else 0.30f
+        ).copy(alpha = 0.82f)
+        else -> colors.onSurfaceVariant.copy(alpha = 0.68f)
+    }
+    val cursorColor = if (isError) colors.error else colors.primary
+    val trailingTint by animateColorAsState(
+        targetValue = when {
+            !enabled -> colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
+            isError -> colors.error
+            focused -> colors.primary
+            else -> colors.onSurfaceVariant
+        },
+        animationSpec = colorSpec,
+        label = "ds_form_row_trailing"
+    )
+    val baseDividerColor = lerp(colors.outlineVariant, colors.primary, 0.14f)
+        .copy(alpha = if (isDark) 0.38f else 0.48f)
+    val hasActiveLine = enabled && (isError || focused || isValid)
+    val activeLineProgress by animateFloatAsState(
+        targetValue = if (hasActiveLine) 1f else 0f,
+        animationSpec = floatSpec,
+        label = "ds_form_row_line_progress"
+    )
+    val activeLineEndColor by animateColorAsState(
+        targetValue = when {
+            isError -> colors.error
+            focused -> colors.primary
+            isValid -> successColor.copy(alpha = if (isDark) 0.68f else 0.60f)
+            else -> colors.primary
+        },
+        animationSpec = colorSpec,
+        label = "ds_form_row_line_end"
+    )
+    val activeLineStartColor = colors.primary.copy(alpha = if (isDark) 0.32f else 0.28f)
     val inputStyle = AgclioDesign.typography.rowTitle.copy(
         fontWeight = FontWeight.Normal,
         color = textColor,
@@ -147,20 +207,39 @@ fun DsFormFieldRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 50.dp),
+                    .heightIn(min = 52.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = label,
+                Row(
                     modifier = Modifier
                         .widthIn(max = labelMaxWidth)
                         .padding(vertical = 10.dp),
-                    style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Medium),
-                    color = labelColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = label,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Medium),
+                        color = labelColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (required) {
+                        val dotColor = when {
+                            isError -> colors.error
+                            isValid -> successColor
+                            else -> colors.primary.copy(alpha = 0.9f)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                    }
+                }
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
@@ -205,8 +284,16 @@ fun DsFormFieldRow(
                         maxLines = 1
                     )
                 }
+                if (enabled && (isError || isValid)) {
+                    Icon(
+                        imageVector = if (isError) DsRoundedIcons.Error else DsRoundedIcons.Check,
+                        contentDescription = null,
+                        tint = if (isError) colors.error else successColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 if (trailingIcon != null) {
-                    CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) {
+                    CompositionLocalProvider(LocalContentColor provides trailingTint) {
                         trailingIcon()
                     }
                 }
@@ -217,22 +304,61 @@ fun DsFormFieldRow(
                 text = supportingText,
                 style = AgclioDesign.typography.rowSubtitle,
                 color = if (isError) colors.error else colors.onSurfaceVariant,
-                modifier = Modifier.padding(
-                    start = AgclioDesign.spacing.md,
-                    end = AgclioDesign.spacing.md,
-                    bottom = AgclioDesign.spacing.sm
-                )
+                textAlign = textAlign,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = AgclioDesign.spacing.md,
+                        end = AgclioDesign.spacing.md,
+                        bottom = AgclioDesign.spacing.sm
+                    )
             )
         }
-        if (showDivider) {
-            val dividerColor = if (isError) {
-                colors.error.copy(alpha = 0.55f)
-            } else {
-                colors.outlineVariant.copy(alpha = if (isDark) 0.42f else 0.55f)
-            }
-            DsHairlineDivider(
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
-                color = dividerColor
+        if (showDivider || activeLineProgress > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.md)
+                    .height(1.5.dp)
+                    .drawBehind {
+                        if (showDivider) {
+                            val hairlinePx = hairlineDp.toPx()
+                            val y = size.height - hairlinePx / 2f
+                            drawLine(
+                                color = baseDividerColor,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = hairlinePx
+                            )
+                        }
+                        if (activeLineProgress > 0.001f) {
+                            val activePx = 1.5.dp.toPx()
+                            val halfWidth = (size.width * activeLineProgress) / 2f
+                            val centerX = size.width / 2f
+                            val y = size.height - activePx / 2f
+                            val start = Offset(centerX - halfWidth, y)
+                            val end = Offset(centerX + halfWidth, y)
+                            if (isError || (!focused && isValid)) {
+                                drawLine(
+                                    color = activeLineEndColor,
+                                    start = start,
+                                    end = end,
+                                    strokeWidth = activePx
+                                )
+                            } else {
+                                drawLine(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(activeLineStartColor, activeLineEndColor),
+                                        startX = start.x,
+                                        endX = end.x
+                                    ),
+                                    start = start,
+                                    end = end,
+                                    strokeWidth = activePx
+                                )
+                            }
+                        }
+                    }
             )
         }
     }
@@ -253,7 +379,9 @@ fun DsPasswordFormFieldRow(
     enabled: Boolean = true,
     showDivider: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    required: Boolean = false,
+    isValid: Boolean = false
 ) {
     var revealed by remember { mutableStateOf(false) }
     DsFormFieldRow(
@@ -278,6 +406,8 @@ fun DsPasswordFormFieldRow(
                 tint = LocalContentColor.current,
                 iconSize = 18.dp
             )
-        }
+        },
+        required = required,
+        isValid = isValid
     )
 }

@@ -75,7 +75,20 @@ fun DsPageFrame(
                             footer()
                         }.map { it.measure(looseConstraints) }
                     } else {
-                        emptyList()
+                        subcompose(DsPageFrameSlot.BottomScrim) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .dsEdgeMaterial(
+                                        base = containerColor,
+                                        edge = DsEdge.Bottom,
+                                        backdrop = false,
+                                        solidFraction = 0.35f
+                                    )
+                                    .windowInsetsPadding(WindowInsets.navigationBars)
+                                    .height(16.dp)
+                            )
+                        }.map { it.measure(looseConstraints) }
                     }
 
                     val contentPlaceables = subcompose(DsPageFrameSlot.Content) {
@@ -177,4 +190,4 @@ fun DsMetricBar(
     }
 }
 
-private enum class DsPageFrameSlot { Header, Footer, Content }
+private enum class DsPageFrameSlot { Header, Footer, BottomScrim, Content }
