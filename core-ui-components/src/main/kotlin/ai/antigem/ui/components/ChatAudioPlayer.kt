@@ -6,8 +6,9 @@ import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.net.Uri
@@ -20,6 +21,8 @@ import kotlinx.coroutines.CancellationException
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -173,7 +177,8 @@ private fun ChatAudioPlayerCore(
     val playerKey = remember(identity, ownerKey, inlineBase64) { Any() }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val snackbarHostState = LocalSnackbarHostState.current
+    val scheme = MaterialTheme.colorScheme
+    val isDark = isAppInDarkTheme()
 
     var isPlaying by remember(playerKey) { mutableStateOf(false) }
     var isBuffering by remember(playerKey) { mutableStateOf(false) }
@@ -183,6 +188,8 @@ private fun ChatAudioPlayerCore(
     var hasError by remember(playerKey) { mutableStateOf(false) }
     var triedFallback by remember(playerKey) { mutableStateOf(false) }
     var playbackSpeed by remember(playerKey) { mutableFloatStateOf(1f) }
+    var downloadState by remember(playerKey) { mutableStateOf(MediaDownloadState.IDLE) }
+    var savedDownload by remember(playerKey) { mutableStateOf<SavedArtifactDownload?>(null) }
 
     val isDisposed = remember(playerKey) { AtomicBoolean(false) }
     val fallbackFileRef = remember(playerKey) { arrayOfNulls<File>(1) }
@@ -414,21 +421,23 @@ private fun ChatAudioPlayerCore(
     }
     val speedContentDescription = stringResource(R.string.video_player_ui_playback_speed, speedLabel)
 
+    val cardShape = RoundedCornerShape(20.dp)
+    val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
+        shape = cardShape,
+        color = dsGroupedCardColor(),
+        contentColor = scheme.onSurface,
+        border = BorderStroke(0.5.dp, borderColor),
+        shadowElevation = if (isDark) 0.dp else 1.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Play / Pause / Retry Circle Button
@@ -513,18 +522,48 @@ private fun ChatAudioPlayerCore(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 val progress = if (durationMs > 0) {
                     (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                 } else {
                     0f
                 }
-                DsProgress(
-                    progress = progress,
-                    modifier = Modifier.fillMaxWidth(),
-                    color = AppColors.primary
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(20.dp)
+                        .pointerInput(durationMs) {
+                            if (durationMs <= 0) return@pointerInput
+                            detectTapGestures { offset ->
+                                val fraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val targetMs = (fraction * durationMs).toLong()
+                                currentPositionMs = targetMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                                if (holder.isInitialized()) {
+                                    runCatching { exoPlayer.seekTo(targetMs) }
+                                }
+                            }
+                        }
+                        .pointerInput(durationMs) {
+                            if (durationMs <= 0) return@pointerInput
+                            detectHorizontalDragGestures { change, _ ->
+                                change.consume()
+                                val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val targetMs = (fraction * durationMs).toLong()
+                                currentPositionMs = targetMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                                if (holder.isInitialized()) {
+                                    runCatching { exoPlayer.seekTo(targetMs) }
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    DsProgress(
+                        progress = progress,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = AppColors.primary
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(6.dp))
@@ -537,22 +576,43 @@ private fun ChatAudioPlayerCore(
             )
 
             if (downloadSource.isNotBlank() && !AgclioMedia3.isHlsSource(downloadSource)) {
-                Spacer(modifier = Modifier.width(2.dp))
-                DsIconButton(
-                    icon = DsRoundedIcons.Download,
-                    label = stringResource(R.string.full_screen_image_dialog_download),
+                Spacer(modifier = Modifier.width(6.dp))
+                MediaDownloadCircleButton(
+                    state = downloadState,
+                    enabled = true,
                     onClick = {
-                        if (currentOwner()) ImageDownloadHelper.downloadAudio(
-                            context = context,
-                            audioSource = downloadSource,
-                            title = displayTitle,
-                            coroutineScope = coroutineScope,
-                            snackbarHostState = snackbarHostState
-                        )
-                    },
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    iconSize = 18.dp,
-                    modifier = Modifier.size(34.dp)
+                        if (!currentOwner()) return@MediaDownloadCircleButton
+                        when (downloadState) {
+                            MediaDownloadState.DONE -> {
+                                savedDownload?.let { ArtifactDownloadHelper.openSavedArtifact(context, it) }
+                            }
+                            MediaDownloadState.DOWNLOADING -> Unit
+                            MediaDownloadState.IDLE -> {
+                                downloadState = MediaDownloadState.DOWNLOADING
+                                coroutineScope.launch {
+                                    val saved = ImageDownloadHelper.saveAudioToDownloads(
+                                        context = context,
+                                        audioSource = downloadSource,
+                                        title = displayTitle
+                                    )
+                                    if (saved != null) {
+                                        savedDownload = saved
+                                        downloadState = MediaDownloadState.DONE
+                                        AppToastHelper.showToast(
+                                            context.getString(R.string.artifact_download_saved, saved.displayName),
+                                            ChatToastType.SUCCESS
+                                        )
+                                    } else {
+                                        downloadState = MediaDownloadState.IDLE
+                                        AppToastHelper.showToast(
+                                            context.getString(R.string.artifact_download_failed, displayTitle),
+                                            ChatToastType.ERROR
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 )
             }
         }

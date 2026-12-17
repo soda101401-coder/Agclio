@@ -473,7 +473,10 @@ internal fun ChatTimeline(
                                                     if (group == null) {
                                                         renderExecutionRecord(feedItem, null)
                                                     } else {
-                                                        ArtifactDeliveryGroupFrame(group.size) {
+                                                        ArtifactDeliveryGroupFrame(
+                                                            count = group.size,
+                                                            blocks = group.mapNotNull { it.block as? ai.antigem.domain.model.StructuredBlock.ArtifactDelivery },
+                                                        ) {
                                                             group.forEachIndexed { index, record ->
                                                                 key(record.key) {
                                                                     if (index > 0) DsHairlineDivider()

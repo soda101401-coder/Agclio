@@ -36,4 +36,12 @@
     <string name="agclio_status_waiting_count">待确认 · %1$d</string>
     <string name="agclio_workspace_button_desc">工作区、Git 与运行时</string>
     <string name="agclio_delivery_files_count">交付文件 · %1$d 项</string>
+    <string name="agclio_delivery_download_all">全部下载</string>
+    <string name="agclio_delivery_all_saved">已全部保存</string>
+    <string name="agclio_delivery_saved_open">已保存 · 点右侧打开</string>
+    <string name="agclio_media_image_tap_preview">图片 · 点击查看大图</string>
+    <string name="agclio_media_video_label">视频</string>
+    <string name="agclio_media_audio_label">音频</string>
+    <string name="agclio_media_video_cannot_open">视频无法打开</string>
+    <string name="agclio_media_download_action">下载</string>
 </resources>

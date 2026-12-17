@@ -9,11 +9,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import ai.antigem.data.remote.HubMediaResolver
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import java.io.File
 import java.io.IOException
@@ -26,6 +27,60 @@ val LocalSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null
 
 object ImageDownloadHelper {
     private const val STREAM_BUFFER_SIZE = 64 * 1024
+
+    suspend fun saveImageToDownloads(
+        context: Context,
+        imageSource: String,
+        title: String = "",
+    ): SavedArtifactDownload? {
+        if (imageSource.isBlank()) return null
+        val diskKey = HubMediaResolver.stableDiskCacheKey(imageSource)
+        return saveImageWithKey(context, imageSource, title, diskKey)
+    }
+
+    suspend fun saveVideoToDownloads(
+        context: Context,
+        videoSource: String,
+        title: String,
+        ownerKey: String = AgclioMedia3.cacheKeyFor(videoSource),
+    ): SavedArtifactDownload? = withContext(Dispatchers.IO) {
+        if (videoSource.isBlank()) return@withContext null
+        val tempFile = try {
+            File.createTempFile("agclio-vid-dl-", ".tmp", context.cacheDir)
+        } catch (_: Exception) {
+            return@withContext null
+        }
+        try {
+            if (!stageMedia(context, videoSource, tempFile, ownerKey)) return@withContext null
+            val (extension, mimeType) = downloadMediaFormat(
+                tempFile, HubMediaResolver.displayNameOf(videoSource), declaredMediaMime(context, videoSource), audio = false
+            ) ?: return@withContext null
+
+            val fileName = buildMediaDownloadFileName("VID", title, extension)
+            val download = writePublicDownload(context, fileName, mimeType, beforePublish = {
+                check(ownerKey == AgclioMedia3.cacheKeyFor(videoSource)) { "Download source changed" }
+            }) { out ->
+                streamFileTo(tempFile, out)
+            } ?: return@withContext null
+            SavedArtifactDownload(download.uri, mimeType, download.displayName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    suspend fun saveAudioToDownloads(
+        context: Context,
+        audioSource: String,
+        title: String = "",
+    ): SavedArtifactDownload? {
+        if (audioSource.isBlank()) return null
+        val ownerKey = AgclioMedia3.cacheKeyFor(audioSource)
+        return saveAudioWithKey(context, audioSource, title, ownerKey)
+    }
 
     fun downloadImage(
         context: Context,
@@ -41,11 +96,9 @@ object ImageDownloadHelper {
 
         val sourceKey = HubMediaResolver.stableDiskCacheKey(imageSource)
         coroutineScope.launch {
-            val (savedUri, mimeType) = withContext(Dispatchers.IO) {
-                saveImageToDownloads(context, imageSource, title, sourceKey)
-            }
+            val saved = saveImageWithKey(context, imageSource, title, sourceKey)
 
-            if (savedUri != null) {
+            if (saved != null) {
                 if (snackbarHostState != null) {
                     val result = snackbarHostState.showSnackbar(
                         message = context.getString(ai.antigem.core.resources.R.string.image_download_saved),
@@ -53,7 +106,7 @@ object ImageDownloadHelper {
                         duration = SnackbarDuration.Short
                     )
                     if (result == SnackbarResult.ActionPerformed) {
-                        openImage(context, savedUri, mimeType)
+                        openImage(context, saved.uri, saved.mimeType)
                     }
                 } else {
                     AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_saved), ChatToastType.SUCCESS)
@@ -78,7 +131,7 @@ object ImageDownloadHelper {
         }
         coroutineScope.launch {
             AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_saving_video))
-            val saved = withContext(Dispatchers.IO) { saveVideoToDownloads(context, videoSource, title, ownerKey) }
+            val saved = saveVideoToDownloads(context, videoSource, title, ownerKey)
             if (saved != null) {
                 AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_video_saved), ChatToastType.SUCCESS)
             } else {
@@ -108,14 +161,12 @@ object ImageDownloadHelper {
 
         val ownerKey = AgclioMedia3.cacheKeyFor(audioSource)
         coroutineScope.launch {
-            val (savedUri, mimeType, savedName) = withContext(Dispatchers.IO) {
-                saveAudioToDownloads(context, audioSource, title, ownerKey)
-            }
+            val saved = saveAudioWithKey(context, audioSource, title, ownerKey)
 
-            if (savedUri != null) {
+            if (saved != null) {
                 val savedMessage = context.getString(
                     ai.antigem.core.resources.R.string.artifact_download_saved,
-                    savedName
+                    saved.displayName
                 )
                 if (snackbarHostState != null) {
                     val result = snackbarHostState.showSnackbar(
@@ -124,7 +175,7 @@ object ImageDownloadHelper {
                         duration = SnackbarDuration.Short
                     )
                     if (result == SnackbarResult.ActionPerformed) {
-                        openAudio(context, savedUri, mimeType)
+                        openAudio(context, saved.uri, saved.mimeType)
                     }
                 } else {
                     AppToastHelper.showToast(savedMessage, ChatToastType.SUCCESS)
@@ -148,67 +199,34 @@ object ImageDownloadHelper {
         return current() && file.isFile && file.length() > 0L
     }
 
-    private suspend fun saveVideoToDownloads(context: Context, source: String, title: String, ownerKey: String): Uri? = withContext(Dispatchers.IO) {
+    private suspend fun saveAudioWithKey(
+        context: Context,
+        source: String,
+        title: String,
+        ownerKey: String,
+    ): SavedArtifactDownload? = withContext(Dispatchers.IO) {
         val tempFile = try {
-            File.createTempFile("agclio-vid-dl-", ".tmp", context.cacheDir)
+            File.createTempFile("agclio-aud-dl-", ".tmp", context.cacheDir)
         } catch (_: Exception) {
             return@withContext null
         }
         try {
             if (!stageMedia(context, source, tempFile, ownerKey)) return@withContext null
             val (extension, mimeType) = downloadMediaFormat(
-                tempFile, HubMediaResolver.displayNameOf(source), declaredMediaMime(context, source), audio = false
+                tempFile, HubMediaResolver.displayNameOf(source), declaredMediaMime(context, source), audio = true
             ) ?: return@withContext null
 
-            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val safeTitle = title.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
-            val fileName = if (safeTitle.isNotBlank()) "VID_${safeTitle}_$timestamp.$extension" else "VID_$timestamp.$extension"
-
-            writePublicDownload(context, fileName, mimeType, beforePublish = {
-                check(ownerKey == AgclioMedia3.cacheKeyFor(source)) { "Download source changed" }
-            }) { out ->
-                streamFileTo(tempFile, out)
-            }?.uri
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        } finally {
-            tempFile.delete()
-        }
-    }
-
-    private suspend fun saveAudioToDownloads(
-        context: Context,
-        source: String,
-        title: String,
-        ownerKey: String,
-    ): Triple<Uri?, String, String> = withContext(Dispatchers.IO) {
-        val tempFile = try {
-            File.createTempFile("agclio-aud-dl-", ".tmp", context.cacheDir)
-        } catch (_: Exception) {
-            return@withContext Triple(null, "audio/mp4", "")
-        }
-        try {
-            if (!stageMedia(context, source, tempFile, ownerKey)) return@withContext Triple(null, "audio/mp4", "")
-            val (extension, mimeType) = downloadMediaFormat(
-                tempFile, HubMediaResolver.displayNameOf(source), declaredMediaMime(context, source), audio = true
-            ) ?: return@withContext Triple(null, "application/octet-stream", "")
-
-            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val safeTitle = title.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
-            val fileName = if (safeTitle.isNotBlank()) "AUD_${safeTitle}_$timestamp.$extension" else "AUD_$timestamp.$extension"
-
+            val fileName = buildMediaDownloadFileName("AUD", title, extension)
             val download = writePublicDownload(context, fileName, mimeType, beforePublish = {
                 check(ownerKey == AgclioMedia3.cacheKeyFor(source)) { "Download source changed" }
             }) { out ->
                 streamFileTo(tempFile, out)
-            }
-            Triple(download?.uri, mimeType, download?.displayName ?: fileName)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+            } ?: return@withContext null
+            SavedArtifactDownload(download.uri, mimeType, download.displayName)
+        } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            Triple(null, "audio/mp4", "")
+            null
         } finally {
             tempFile.delete()
         }
@@ -240,14 +258,14 @@ object ImageDownloadHelper {
     }
 
     @OptIn(ExperimentalCoilApi::class)
-    private suspend fun saveImageToDownloads(
+    private suspend fun saveImageWithKey(
         context: Context,
         imageSource: String,
         title: String,
         diskKey: String,
-    ): Pair<Uri?, String> = withContext(Dispatchers.IO) {
+    ): SavedArtifactDownload? = withContext(Dispatchers.IO) {
         try {
-            if (diskKey != HubMediaResolver.stableDiskCacheKey(imageSource)) return@withContext Pair(null, "image/png")
+            if (diskKey != HubMediaResolver.stableDiskCacheKey(imageSource)) return@withContext null
             if (diskKey.isNotBlank()) {
                 val snapshot = context.imageLoader.diskCache?.openSnapshot(diskKey)
                 if (snapshot != null) {
@@ -264,16 +282,16 @@ object ImageDownloadHelper {
             try {
                 val copied = HubMediaResolver.copySourceTo(context, imageSource, tempFile)
                 if (diskKey != HubMediaResolver.stableDiskCacheKey(imageSource) || !copied || !tempFile.isFile || tempFile.length() <= 0L) {
-                    return@withContext Pair(null, "image/png")
+                    return@withContext null
                 }
                 publishImageFile(context, tempFile, imageSource, title, diskKey)
             } finally {
                 tempFile.delete()
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            Pair(null, "image/png")
+            null
         }
     }
 
@@ -283,25 +301,50 @@ object ImageDownloadHelper {
         imageSource: String,
         title: String,
         diskKey: String
-    ): Pair<Uri?, String> {
+    ): SavedArtifactDownload? {
         val mimeType = detectImageMimeType(file, imageSource)
         val extension = extensionForImageMimeType(mimeType)
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val safeTitle = title.trim()
-            .replace("[^a-zA-Z0-9_-]".toRegex(), "_")
-            .take(30)
-            .trimEnd('_')
-        val fileName = if (safeTitle.isNotBlank()) {
-            "IMG_${safeTitle}_$timestamp$extension"
-        } else {
-            "IMG_$timestamp$extension"
-        }
+        val fileName = buildMediaDownloadFileName("IMG", title, extension)
         val download = writePublicDownload(context, fileName, mimeType, beforePublish = {
             check(diskKey == HubMediaResolver.stableDiskCacheKey(imageSource)) { "Download source changed" }
         }) { out ->
             streamFileTo(file, out)
-        } ?: return Pair(null, mimeType)
-        return Pair(download.uri, mimeType)
+        } ?: return null
+        return SavedArtifactDownload(download.uri, mimeType, download.displayName)
+    }
+
+    private fun buildMediaDownloadFileName(prefix: String, title: String, extension: String): String {
+        val cleanExt = extension.trim().removePrefix(".")
+        val suffix = if (cleanExt.isNotBlank()) ".$cleanExt" else ""
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val trimmedTitle = title.trim()
+        val baseTitle = if (trimmedTitle.isBlank()) {
+            ""
+        } else {
+            val sanitized = safePublicDownloadName(trimmedTitle)
+            val withoutExt = if (suffix.isNotEmpty() && sanitized.endsWith(suffix, ignoreCase = true)) {
+                sanitized.dropLast(suffix.length).trimEnd(' ', '.', '_')
+            } else {
+                sanitized.trimEnd(' ', '.', '_')
+            }
+            if (withoutExt.equals("download", ignoreCase = true) && !trimmedTitle.equals("download", ignoreCase = true)) {
+                ""
+            } else {
+                val capped = if (withoutExt.length > 40) {
+                    val end = if (Character.isHighSurrogate(withoutExt[39])) 39 else 40
+                    withoutExt.substring(0, end)
+                } else {
+                    withoutExt
+                }
+                capped.trimEnd(' ', '.', '_')
+            }
+        }
+        val rawName = if (baseTitle.isNotBlank()) {
+            "${prefix}_${baseTitle}_$timestamp$suffix"
+        } else {
+            "${prefix}_$timestamp$suffix"
+        }
+        return safePublicDownloadName(rawName)
     }
 
     private suspend fun streamFileTo(source: File, output: OutputStream) {

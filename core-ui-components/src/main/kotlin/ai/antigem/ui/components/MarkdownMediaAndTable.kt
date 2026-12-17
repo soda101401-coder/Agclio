@@ -1,6 +1,9 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import kotlinx.coroutines.launch
 import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.foundation.shape.CircleShape
@@ -82,58 +85,61 @@ fun MarkdownImageView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val snackbarHostState = LocalSnackbarHostState.current
     val coroutineScope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+    val isDark = isAppInDarkTheme()
     var showFullDialog by remember { mutableStateOf(false) }
     val sourceResult by rememberMarkdownMediaSource(image.url)
     val source = sourceResult?.getOrNull()?.takeIf { it.isNotBlank() }
 
-    Column(
+    var retryNonce by remember(source) { mutableIntStateOf(0) }
+    val imageRequest = remember(context, source, retryNonce) {
+        source?.let {
+            buildAgclioImageRequest(
+                context = context,
+                source = it,
+                crossfade = false,
+                retryNonce = retryNonce
+            )
+        }
+    }
+    var isImageLoading by remember(source, retryNonce, imageRequest) {
+        mutableStateOf(imageRequest != null)
+    }
+    var isImageError by remember(source, retryNonce, imageRequest) {
+        mutableStateOf(false)
+    }
+    var downloadState by remember(source) { mutableStateOf(MediaDownloadState.IDLE) }
+    var savedDownload by remember(source) { mutableStateOf<SavedArtifactDownload?>(null) }
+
+    val hasError = sourceResult != null && (imageRequest == null || isImageError)
+    val cardShape = RoundedCornerShape(20.dp)
+    val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)
+
+    Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        shape = cardShape,
+        color = dsGroupedCardColor(),
+        contentColor = scheme.onSurface,
+        border = BorderStroke(0.5.dp, borderColor),
+        shadowElevation = if (isDark) 0.dp else 1.dp,
     ) {
-        var retryNonce by remember(source) { mutableIntStateOf(0) }
-        val imageRequest = remember(context, source, retryNonce) {
-            source?.let {
-                buildAgclioImageRequest(
-                    context = context,
-                    source = it,
-                    crossfade = false,
-                    retryNonce = retryNonce
-                )
-            }
-        }
-        var isImageLoading by remember(source, retryNonce, imageRequest) {
-            mutableStateOf(imageRequest != null)
-        }
-        var isImageError by remember(source, retryNonce, imageRequest) {
-            mutableStateOf(false)
-        }
-
-        Surface(
-            modifier = Modifier
-                .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                .border(
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
-                    RoundedCornerShape(AgclioDesign.radii.md)
-                )
-                .clickable(enabled = source != null) {
-                    if (isImageError) {
-                        retryNonce++
-                    } else {
-                        showFullDialog = true
-                    }
-                },
-            shape = RoundedCornerShape(AgclioDesign.radii.md),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 120.dp, max = 340.dp)
+                    .background(scheme.surfaceVariant.copy(alpha = 0.28f))
+                    .clickable(enabled = source != null) {
+                        if (isImageError) {
+                            retryNonce++
+                        } else {
+                            showFullDialog = true
+                        }
+                    }
             ) {
                 if (imageRequest != null) {
                     AsyncImage(
@@ -165,11 +171,10 @@ fun MarkdownImageView(
                     )
                 }
 
-                if (sourceResult != null && (imageRequest == null || isImageError)) {
+                if (hasError) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .padding(16.dp)
+                        modifier = Modifier.padding(16.dp)
                     ) {
                         Icon(
                             imageVector = DsRoundedIcons.ImageOff,
@@ -181,7 +186,7 @@ fun MarkdownImageView(
                         Text(
                             text = image.alt.ifBlank { stringResource(R.string.markdown_content_failed_to_load_image) },
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = scheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                         if (source != null) {
@@ -194,42 +199,92 @@ fun MarkdownImageView(
                         }
                     }
                 }
+            }
 
-                if (source != null) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Download,
-                        label = stringResource(R.string.agent_tool_call_card_download_image),
+            if (source != null && !hasError) {
+                val displayTitle = image.alt.ifBlank {
+                    source.substringAfterLast('/').substringBefore('?').ifBlank { "Image" }
+                }
+                DsHairlineDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val saved = savedDownload
+                            if (downloadState == MediaDownloadState.DONE && saved != null) {
+                                ArtifactDownloadHelper.openSavedArtifact(context, saved)
+                            } else {
+                                showFullDialog = true
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = displayTitle,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(
+                                if (downloadState == MediaDownloadState.DONE) R.string.agclio_delivery_saved_open
+                                else R.string.agclio_media_image_tap_preview
+                            ),
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            color = if (downloadState == MediaDownloadState.DONE) AppColors.success else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    MediaDownloadCircleButton(
+                        state = downloadState,
+                        enabled = true,
                         onClick = {
-                            ImageDownloadHelper.downloadImage(
-                                context = context,
-                                imageSource = source,
-                                title = image.alt,
-                                coroutineScope = coroutineScope,
-                                snackbarHostState = snackbarHostState
-                            )
-                        },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f)),
-                        tint = MaterialTheme.colorScheme.inverseOnSurface,
-                        iconSize = 16.dp
+                            when (downloadState) {
+                                MediaDownloadState.DONE -> {
+                                    savedDownload?.let { ArtifactDownloadHelper.openSavedArtifact(context, it) }
+                                }
+                                MediaDownloadState.DOWNLOADING -> Unit
+                                MediaDownloadState.IDLE -> {
+                                    downloadState = MediaDownloadState.DOWNLOADING
+                                    coroutineScope.launch {
+                                        val saved = ImageDownloadHelper.saveImageToDownloads(
+                                            context = context,
+                                            imageSource = source,
+                                            title = displayTitle
+                                        )
+                                        if (saved != null) {
+                                            savedDownload = saved
+                                            downloadState = MediaDownloadState.DONE
+                                            AppToastHelper.showToast(
+                                                context.getString(R.string.artifact_download_saved, saved.displayName),
+                                                ChatToastType.SUCCESS
+                                            )
+                                        } else {
+                                            downloadState = MediaDownloadState.IDLE
+                                            AppToastHelper.showToast(
+                                                context.getString(R.string.artifact_download_failed, displayTitle),
+                                                ChatToastType.ERROR
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     )
                 }
             }
-        }
-
-        if (image.alt.isNotBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = image.alt,
-                fontSize = 11.5.sp,
-                fontStyle = FontStyle.Italic,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                textAlign = TextAlign.Center
-            )
         }
     }
 
@@ -256,7 +311,7 @@ fun MarkdownVideoView(
     when {
         source != null -> ChatVideoPlayer(source = source, caption = video.alt, modifier = modifier)
         sourceResult?.isFailure == true -> Text(
-            sourceResult?.exceptionOrNull()?.message ?: "视频无法打开",
+            sourceResult?.exceptionOrNull()?.message ?: stringResource(R.string.agclio_media_video_cannot_open),
             modifier = modifier, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         else -> DsActivityIndicator(modifier = modifier.size(24.dp), strokeWidth = 2.dp, color = chatContentColors().activity)

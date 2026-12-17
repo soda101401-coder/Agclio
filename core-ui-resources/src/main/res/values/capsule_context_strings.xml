@@ -36,4 +36,12 @@
     <string name="agclio_status_waiting_count">Needs approval · %1$d</string>
     <string name="agclio_workspace_button_desc">Workspace, Git &amp; runtime</string>
     <string name="agclio_delivery_files_count">Delivered files · %1$d</string>
+    <string name="agclio_delivery_download_all">Download all</string>
+    <string name="agclio_delivery_all_saved">All saved</string>
+    <string name="agclio_delivery_saved_open">Saved · tap to open</string>
+    <string name="agclio_media_image_tap_preview">Image · tap to preview</string>
+    <string name="agclio_media_video_label">Video</string>
+    <string name="agclio_media_audio_label">Audio</string>
+    <string name="agclio_media_video_cannot_open">Unable to open video</string>
+    <string name="agclio_media_download_action">Download</string>
 </resources>

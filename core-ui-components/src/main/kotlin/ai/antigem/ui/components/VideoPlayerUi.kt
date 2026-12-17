@@ -4,7 +4,10 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.theme.AgclioDesign
 
+import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.theme.dsCollapseRebound
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -34,7 +37,9 @@ import android.view.TextureView
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -83,6 +88,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsProgressRing
 
 private val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
@@ -220,6 +226,9 @@ private fun FullscreenVideoDialog(c: VideoPlayerController, title: String, onClo
 @Composable
 fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+    val isDark = isAppInDarkTheme()
     val c = remember(source) { VideoPlayerController(context, source) }
     DisposableEffect(c) {
         c.retain()
@@ -232,47 +241,144 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
     val ratio = (c.aspect ?: preview?.aspect ?: (16f / 9f)).coerceIn(0.4f, 3f)
     val title = caption.ifBlank { c.name }
     val inFullscreen = FullscreenVideo.current?.controller === c
+    val durationMs = if (c.durationMs > 0) c.durationMs else (preview?.durationMs ?: 0)
+    var downloadState by remember(source) { mutableStateOf(MediaDownloadState.IDLE) }
+    var savedDownload by remember(source) { mutableStateOf<SavedArtifactDownload?>(null) }
 
-    Column(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier
-                .heightIn(max = 420.dp)
-                .aspectRatio(ratio)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.Black)
-        ) {
-            // stays in place while full screen is open: the player switches views without a gap (no pause)
-            if (c.phase != VideoPlayerController.Phase.IDLE) VideoSurface(c, VideoSlot.INLINE, Modifier.fillMaxSize())
-            if (!c.hasFrame || inFullscreen || c.phase == VideoPlayerController.Phase.IDLE) PreviewImage(preview?.bitmap, Modifier.fillMaxSize())
-            if (inFullscreen) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(DsRoundedIcons.Fullscreen, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.video_player_ui_playing_full_screen), color = Color.White, fontSize = 13.sp)
+    val cardShape = RoundedCornerShape(20.dp)
+    val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        shape = cardShape,
+        color = dsGroupedCardColor(),
+        contentColor = scheme.onSurface,
+        border = BorderStroke(0.5.dp, borderColor),
+        shadowElevation = if (isDark) 0.dp else 1.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .aspectRatio(ratio)
+                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .background(Color.Black)
+            ) {
+                // stays in place while full screen is open: the player switches views without a gap (no pause)
+                if (c.phase != VideoPlayerController.Phase.IDLE) VideoSurface(c, VideoSlot.INLINE, Modifier.fillMaxSize())
+                if (!c.hasFrame || inFullscreen || c.phase == VideoPlayerController.Phase.IDLE) PreviewImage(preview?.bitmap, Modifier.fillMaxSize())
+                if (inFullscreen) {
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(DsRoundedIcons.Fullscreen, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.video_player_ui_playing_full_screen), color = Color.White, fontSize = 13.sp)
+                        }
                     }
+                } else {
+                    VideoOverlay(
+                        c = c,
+                        title = title,
+                        fullscreen = false,
+                        previewDurationMs = preview?.durationMs,
+                        onToggleFullscreen = { FullscreenVideo.open(c, title) },
+                        onRotate = null,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
-            } else {
-                VideoOverlay(
-                    c = c,
-                    title = title,
-                    fullscreen = false,
-                    previewDurationMs = preview?.durationMs,
-                    onToggleFullscreen = { FullscreenVideo.open(c, title) },
-                    onRotate = null,
-                    modifier = Modifier.fillMaxSize()
-                )
             }
-        }
-        if (caption.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = caption,
-                fontSize = 11.5.sp,
-                fontStyle = FontStyle.Italic,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                textAlign = TextAlign.Center
-            )
+
+            DsHairlineDivider()
+
+            val videoLabel = stringResource(R.string.agclio_media_video_label)
+            val subtitleText = if (downloadState == MediaDownloadState.DONE) {
+                stringResource(R.string.agclio_delivery_saved_open)
+            } else {
+                videoLabel + if (durationMs > 0) " · ${formatTime(durationMs)}" else ""
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (downloadState == MediaDownloadState.DONE && savedDownload != null) {
+                            Modifier.clickable {
+                                savedDownload?.let { ArtifactDownloadHelper.openSavedArtifact(context, it) }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitleText,
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        color = if (downloadState == MediaDownloadState.DONE) AppColors.success else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (!c.isStream) {
+                    MediaDownloadCircleButton(
+                        state = downloadState,
+                        enabled = true,
+                        onClick = {
+                            when (downloadState) {
+                                MediaDownloadState.DONE -> {
+                                    savedDownload?.let { ArtifactDownloadHelper.openSavedArtifact(context, it) }
+                                }
+                                MediaDownloadState.DOWNLOADING -> Unit
+                                MediaDownloadState.IDLE -> {
+                                    downloadState = MediaDownloadState.DOWNLOADING
+                                    scope.launch {
+                                        val saved = ImageDownloadHelper.saveVideoToDownloads(
+                                            context = context,
+                                            videoSource = c.source,
+                                            title = title,
+                                            ownerKey = c.ownerKey
+                                        )
+                                        if (saved != null) {
+                                            savedDownload = saved
+                                            downloadState = MediaDownloadState.DONE
+                                            AppToastHelper.showToast(
+                                                context.getString(R.string.artifact_download_saved, saved.displayName),
+                                                ChatToastType.SUCCESS
+                                            )
+                                        } else {
+                                            downloadState = MediaDownloadState.IDLE
+                                            AppToastHelper.showToast(
+                                                context.getString(R.string.artifact_download_failed, title),
+                                                ChatToastType.ERROR
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
+            }
         }
     }
 }

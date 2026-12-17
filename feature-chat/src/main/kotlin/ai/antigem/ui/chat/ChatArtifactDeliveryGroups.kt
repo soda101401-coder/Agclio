@@ -1,8 +1,9 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.ui.components.isMediaArtifactPath
 
-/** Group only contiguous deliveries from the same message, leaving feed keys and owners intact. */
+/** Group only contiguous non-media deliveries from the same message, leaving feed keys and owners intact. */
 internal fun artifactDeliveryGroups(
     items: List<ChatFeedItem>,
 ): Pair<Map<String, List<ChatFeedItem.Structured>>, Set<String>> {
@@ -19,11 +20,13 @@ internal fun artifactDeliveryGroups(
     }
 
     for (item in items) {
-        if (item !is ChatFeedItem.Structured || item.block !is StructuredBlock.ArtifactDelivery) {
+        val structured = item as? ChatFeedItem.Structured
+        val delivery = structured?.block as? StructuredBlock.ArtifactDelivery
+        if (structured == null || delivery == null || isMediaArtifactPath(delivery.name, delivery.uri)) {
             finishRun()
         } else {
-            if (run.isNotEmpty() && run.first().messageId != item.messageId) finishRun()
-            run += item
+            if (run.isNotEmpty() && run.first().messageId != structured.messageId) finishRun()
+            run += structured
         }
     }
     finishRun()

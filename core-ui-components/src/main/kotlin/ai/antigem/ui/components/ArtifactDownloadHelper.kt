@@ -18,7 +18,33 @@ import kotlin.coroutines.coroutineContext
 import java.io.IOException
 import java.io.File
 
+data class SavedArtifactDownload(
+    val uri: Uri,
+    val mimeType: String,
+    val displayName: String,
+)
+
 object ArtifactDownloadHelper {
+
+    suspend fun downloadToPublicDownloads(
+        context: Context,
+        rawSource: String,
+        artifactName: String,
+    ): SavedArtifactDownload? {
+        val sourceKey = HubMediaResolver.stableDiskCacheKey(rawSource)
+        val (savedUri, mimeType, fileName) = withContext(Dispatchers.IO) {
+            saveArtifactToDownloads(context, rawSource, artifactName, sourceKey)
+        }
+        return if (savedUri != null) {
+            SavedArtifactDownload(savedUri, mimeType, fileName.ifBlank { artifactName })
+        } else {
+            null
+        }
+    }
+
+    fun openSavedArtifact(context: Context, saved: SavedArtifactDownload) {
+        openFile(context, saved.uri, saved.mimeType)
+    }
 
     fun downloadArtifact(
         context: Context,
