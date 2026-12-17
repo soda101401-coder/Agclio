@@ -55,7 +55,6 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import kotlinx.coroutines.CancellationException
@@ -389,22 +388,11 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                 if (size.width >= 1f && size.height >= 1f) {
                     val l = (luminance() * 2f - 1f).let { sign(it) * it * it }
                     val press = if (plusMode) activeInteraction?.pressProgress ?: 0f else 0f
-                    if (plusMode) {
-                        vibrancy()
-                        colorControls(
-                            brightness = 0.05f,
-                            contrast = 1f,
-                            saturation = 1.5f,
-                        )
-                    } else {
-                        // Single merged ColorFilter pass (vibrancy() is colorControls(saturation = 1.5f);
-                        // stacking both would allocate two separate RenderEffect ColorFilter passes).
-                        colorControls(
-                            brightness = 0.05f,
-                            contrast = 1f,
-                            saturation = 1.65f,
-                        )
-                    }
+                    colorControls(
+                        brightness = 0f,
+                        contrast = 1f,
+                        saturation = if (plusMode) 1.42f else 1.30f,
+                    )
                     // Standard mode keeps blur and lens geometry invariant across press animations
                     // so the GPU doesn't rebuild the RenderEffect/AGSL chain every frame; Plus mode
                     // restores dynamic press blur and lens refraction for full liquid-glass depth.
@@ -440,19 +428,18 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             },
             onDrawSurface = {
                 if (size.width > 0f && size.height > 0f) {
-                    // Native SimpMusic veil: adapts to sampled backdrop luminance (0.12..0.50)
-                    // so glass stays rich over bright content without washing out.
+                    // Neutral tint keeps a pale backdrop from washing out the foreground.
                     val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
-                    val veilColor = if (isDark) Color.Black else Color(0xFFF5F6F8)
-                    val effectiveMin = if (isDark || plusMode) minScrim else maxOf(minScrim, 0.34f)
-                    val effectiveMax = if (isDark || plusMode) maxScrim else maxOf(maxScrim, 0.72f)
+                    val veilColor = if (isDark) Color.Black else LightGlassVeil
+                    val effectiveMin = if (isDark) minScrim else maxOf(minScrim, 0.53f)
+                    val effectiveMax = if (isDark) maxScrim else maxOf(maxScrim, 0.78f)
                     drawRect(veilColor.copy(alpha = lerp(effectiveMin, effectiveMax, lumNorm)))
                     val press = activeInteraction?.pressProgress ?: 0f
                     if (press > 0f) {
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = (if (isDark) 0.20f else 0.42f) * press),
+                                    Color.White.copy(alpha = (if (isDark) 0.14f else 0.20f) * press),
                                     Color.Transparent,
                                 ),
                                 center = activeInteraction?.touchPosition

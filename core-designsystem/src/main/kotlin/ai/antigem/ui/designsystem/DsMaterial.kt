@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -53,6 +55,12 @@ private const val MIN_FROSTED_TINT_ALPHA_LIGHT = 0.64f
 private const val MAX_FROSTED_TINT_ALPHA_DARK = 0.94f
 private const val MAX_FROSTED_TINT_ALPHA_LIGHT = 0.96f
 private const val MIN_SURFACE_ALPHA = 0.40f
+
+internal val LightGlassVeil = Color(0xFFE0E2E5)
+
+internal fun dsGlassSurfaceTint(base: Color, isDark: Boolean): Color =
+    if (isDark || base.alpha <= 0f || base.luminance() < 0.72f) base
+    else lerp(base, LightGlassVeil.copy(alpha = base.alpha), 0.72f)
 
 private fun frostedBackdropRadius(): Dp = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
 
@@ -179,20 +187,20 @@ fun Modifier.dsSubtleSpecularHighlight(
         } else {
             val outline = shape.createOutline(size, layoutDirection, this)
             val clipOutlinePath = Path().apply { addOutline(outline) }
-            // Stroke is centered on the outline and clipped inward, so 2x width yields a crisp 1.15dp inner bevel.
-            val innerRimStrokePx = (1.15.dp * 2f).toPx()
+            // The centered stroke is clipped to the inside of the surface.
+            val innerRimStrokePx = (0.7.dp * 2f).toPx()
             val diagStart = Offset(0f, 0f)
             val diagEnd = Offset(size.width, size.height)
             val sheenStops = if (isDark) {
                 arrayOf(
-                    0f to Color.White.copy(alpha = 0.08f),
-                    0.22f to Color.White.copy(alpha = 0.025f),
+                    0f to Color.White.copy(alpha = 0.045f),
+                    0.22f to Color.White.copy(alpha = 0.015f),
                     0.45f to Color.Transparent
                 )
             } else {
                 arrayOf(
-                    0f to Color.White.copy(alpha = 0.34f),
-                    0.22f to Color.White.copy(alpha = 0.09f),
+                    0f to Color.White.copy(alpha = 0.07f),
+                    0.22f to Color.White.copy(alpha = 0.025f),
                     0.46f to Color.Transparent
                 )
             }
@@ -203,9 +211,9 @@ fun Modifier.dsSubtleSpecularHighlight(
             )
             // 45° bipolar specular rim: bright top-left primary arc + bottom-right reflection arc,
             // tapering to near-transparent across the top-right / bottom-left waist.
-            val primaryAlpha = if (isDark) 0.72f else 0.92f
-            val secondaryAlpha = if (isDark) 0.44f else 0.62f
-            val midAlpha = if (isDark) 0.04f else 0.06f
+            val primaryAlpha = if (isDark) 0.48f else 0.52f
+            val secondaryAlpha = if (isDark) 0.26f else 0.30f
+            val midAlpha = if (isDark) 0.025f else 0.035f
             val rimBrush = Brush.linearGradient(
                 0.00f to Color.White.copy(alpha = primaryAlpha),
                 0.24f to Color.White.copy(alpha = primaryAlpha * 0.22f),
@@ -262,10 +270,11 @@ fun Modifier.dsMaterialBackdrop(
     val isDark = isAppInDarkTheme()
     val rawTintAlpha = dsMaterialCardColor(base).alpha
     val surfaceAlpha = rawTintAlpha.coerceIn(MIN_SURFACE_ALPHA, 1f)
+    val tint = dsGlassSurfaceTint(base, isDark)
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     if ((!isLiquidGlass && !ThemeManager.frostedGlassEnabled) || liquidBackdrop == null) {
         return clip(shape)
-            .background(base.copy(alpha = surfaceAlpha))
+            .background(tint.copy(alpha = surfaceAlpha))
             .dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
     if (isLiquidGlass) {
@@ -299,7 +308,7 @@ fun Modifier.dsMaterialBackdrop(
         backdrop = liquidBackdrop,
         shape = shape,
         blurRadius = radius,
-        tintColor = base.copy(alpha = tintAlpha),
+        tintColor = tint.copy(alpha = tintAlpha),
     )
     return frosted.dsSubtleSpecularHighlight(shape = shape, enabled = true, includeSheen = false)
 }

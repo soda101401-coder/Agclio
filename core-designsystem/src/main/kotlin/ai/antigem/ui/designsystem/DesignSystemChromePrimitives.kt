@@ -113,9 +113,9 @@ fun DsCircleIconButton(
 ) {
     val foreground = dsReadableForeground(containerColor, contentColor, 3f)
     val glass = separatedSurface && dsMaterialHasBackdrop() && containerColor.alpha > 0f
-    val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
-    val surfaceColor = if (glass) Color.Transparent else fill
     val isDark = isAppInDarkTheme()
+    val fill = if (separatedSurface) dsMaterialCardColor(dsGlassSurfaceTint(containerColor, isDark)) else containerColor
+    val surfaceColor = if (glass) Color.Transparent else fill
     val useLiquidCapsulePress = separatedSurface && containerColor.alpha > 0f
     val elevationMod = Modifier.dsFloatingControlElevation(
         shape = CircleShape,
@@ -260,7 +260,11 @@ fun DsTopBarCapsuleSurface(
     Surface(
         modifier = modifier.then(elevationMod).then(backdropMod),
         shape = CircleShape,
-        color = if (glass) Color.Transparent else color,
+        color = when {
+            glass -> Color.Transparent
+            hasFloatingSurface -> dsGlassSurfaceTint(color, isDark)
+            else -> color
+        },
         border = border,
         shadowElevation = AgclioDesign.elevation.flat,
         content = content,
