@@ -59,6 +59,14 @@ class InteractiveUiSpecTest {
         assertEquals("/a/index.html", previewPath("file:///a/index.html", "/b"))
     }
 
+    @Test fun chatPreviewNeverUsesTheActiveIdeProjectAsItsWorkspace() {
+        assertNull(previewPath("index.html", null, "/another-project", chatPreview = true))
+        assertNull(previewPath("index.html", "relative/path", "/another-project", chatPreview = true))
+        assertEquals("/original/index.html", previewPath("index.html", "file:///original", "/another-project", chatPreview = true))
+        assertEquals("/another-project/index.html", previewPath("index.html", null, "/another-project"))
+        assertEquals("/original/index.html", previewPath("file:///original/index.html", null, "/another-project", chatPreview = true))
+    }
+
     @Test fun malformedDirectiveFallsBackWithoutThrowing() {
         assertNull(parseInteractiveUiSpec("""{"file":[],"title":{}}""").filePath)
         assertEquals("index.html", parseInteractiveUiSpec("""{"file":"/a/index.html","title":{}}""").title)

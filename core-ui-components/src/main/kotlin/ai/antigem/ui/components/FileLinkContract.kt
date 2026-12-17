@@ -12,6 +12,7 @@ data class FileLinkHandler(
     val onOpenCommit: ((hash: String) -> Unit)? = null,
     val onOpenFileInDirectory: ((path: String, directory: String) -> Unit)? = null,
     val previewWorkspace: String? = null,
+    val previewWorkspaceRequired: Boolean = false,
     val resolveMediaPath: (suspend (path: String) -> String)? = null,
     val forMessage: ((messageId: String) -> FileLinkHandler)? = null
 )

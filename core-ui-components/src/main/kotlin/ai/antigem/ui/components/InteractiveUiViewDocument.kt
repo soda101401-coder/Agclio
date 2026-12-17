@@ -74,10 +74,12 @@ internal fun buildHtmlDownloadFileName(title: String, filePath: String?): String
 }
 
 /** Maps a guest/shared-project path (or a workspace-relative one) to the app-readable host file. */
-internal fun previewPath(raw: String, workspace: String?): String {
+internal fun previewPath(raw: String, workspace: String?, ideWorkspace: String? = null, chatPreview: Boolean = false): String? {
     val path = raw.trim().trim('"', '\'').removePrefix("file://")
-    val base = workspace?.removePrefix("file://")?.trimEnd('/')
-    val resolved = if (path.startsWith("/") || base.isNullOrBlank()) path else "$base/$path"
+    if (path.startsWith("/")) return File(path).normalize().path
+    val base = (workspace?.takeIf { it.isNotBlank() } ?: ideWorkspace.takeUnless { chatPreview })?.removePrefix("file://")
+    if (chatPreview && base?.startsWith("/") != true) return null
+    val resolved = if (base.isNullOrBlank()) path else "${base.trimEnd('/')}/$path"
     return File(resolved).normalize().path
 }
 

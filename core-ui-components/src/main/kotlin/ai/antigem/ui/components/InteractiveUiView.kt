@@ -94,12 +94,13 @@ fun InteractiveUiView(
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Preview, 1 = Code
     var reloadKey by remember { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
-    val chatWorkspace = LocalFileLinkHandler.current.previewWorkspace
+    val linkHandler = LocalFileLinkHandler.current
     val path = spec.filePath?.let { raw ->
-        val workspace = if (chatWorkspace.isNullOrBlank() && !raw.removePrefix("file://").startsWith("/")) {
+        val ideWorkspace = if (!linkHandler.previewWorkspaceRequired && linkHandler.previewWorkspace.isNullOrBlank() &&
+            !raw.removePrefix("file://").startsWith("/")) {
             ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState().value?.path
-        } else chatWorkspace
-        previewPath(raw, workspace)
+        } else null
+        previewPath(raw, linkHandler.previewWorkspace, ideWorkspace, chatPreview = linkHandler.previewWorkspaceRequired)
     }
     val watchedFile = remember(path, context) { path?.let { resolvePreviewFile(context, it) } }
     var runtimeError by remember(watchedFile, htmlCode) { mutableStateOf<String?>(null) }
@@ -213,6 +214,7 @@ fun InteractiveUiView(
         Box(modifier = Modifier.fillMaxWidth()) {
             val bodyState = when {
                 fileMissing && watchedFile != null -> InteractiveUiBodyState.MISSING
+                selectedTab == 0 && inlineHtml.isBlank() && spec.filePath != null && path == null -> InteractiveUiBodyState.MISSING
                 selectedTab == 0 && inlineHtml.isBlank() -> InteractiveUiBodyState.LOADING
                 selectedTab == 0 -> InteractiveUiBodyState.CANVAS
                 else -> InteractiveUiBodyState.CODE
@@ -231,20 +233,19 @@ fun InteractiveUiView(
             ) { state ->
                 when (state) {
                     InteractiveUiBodyState.MISSING -> {
-                        if (watchedFile != null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(placeholderShape)
-                                    .background(scheme.surfaceContainerLow)
-                                    .padding(16.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.interactive_ui_view_waiting_local_file, watchedFile.name),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant
-                                )
-                            }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(placeholderShape)
+                                .background(scheme.surfaceContainerLow)
+                                .padding(AgclioDesign.spacing.md)
+                        ) {
+                            Text(
+                                text = if (watchedFile == null) stringResource(R.string.interactive_ui_view_unbound_workspace)
+                                else stringResource(R.string.interactive_ui_view_waiting_local_file, watchedFile.name),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant
+                            )
                         }
                     }
                     InteractiveUiBodyState.LOADING -> {

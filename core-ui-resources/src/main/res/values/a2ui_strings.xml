@@ -8,4 +8,5 @@
     <string name="a2ui_action_handed_off">Handed off to chat; delivery unconfirmed</string>
     <string name="a2ui_action_copy">Copy interaction data</string>
     <string name="a2ui_native_copied">Copied, not sent to the agent</string>
+    <string name="interactive_ui_view_unbound_workspace">The original chat workspace is unavailable. This file cannot be previewed.</string>
 </resources>

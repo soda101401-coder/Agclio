@@ -586,6 +586,7 @@ internal fun rememberChatLinkHandlers(
         }
         val handler = FileLinkHandler(
             previewWorkspace = if (localFileLinks) linkWorkspace else null,
+            previewWorkspaceRequired = true,
             resolveMediaPath = if (localFileLinks) { raw -> resolveFileReference(parseChatSourceReference(raw)) } else null,
             onOpenCommit = when {
                 currentConv?.isCloud == true -> cloudCommitBaseUrl?.let { repoBase ->

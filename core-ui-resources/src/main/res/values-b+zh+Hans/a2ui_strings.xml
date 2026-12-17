@@ -8,4 +8,5 @@
     <string name="a2ui_action_handed_off">已交给聊天处理，未确认送达</string>
     <string name="a2ui_action_copy">复制交互数据</string>
     <string name="a2ui_native_copied">已复制，未发送给 Agent</string>
+    <string name="interactive_ui_view_unbound_workspace">无法确认原会话工作区，不能预览此文件。</string>
 </resources>
