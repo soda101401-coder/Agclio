@@ -75,6 +75,7 @@ data class TeamSessionNode(
     val attempt: TeamAttemptReceipt? = null,
     internal val receiptScope: String? = null,
     internal val bindingEpoch: String? = null,
+    val roleInstructions: String = "",
 )
 
 data class TeamGuardrails(
@@ -148,7 +149,15 @@ internal class TeamOrchestrator(
     private val preparing = HashMap<DelegationKey, Preparation>()
     private data class Preparation(val caller: TeamSessionNode, val attemptId: String)
 
-    private data class DelegationKey(val caller: String, val profile: String, val prompt: String, val path: String?, val readOnly: Boolean, val idempotencyKey: String?)
+    private data class DelegationKey(
+        val caller: String,
+        val profile: String,
+        val prompt: String,
+        val path: String?,
+        val readOnly: Boolean,
+        val idempotencyKey: String?,
+        val roleInstructions: String?,
+    )
     private val _sessions = MutableStateFlow<List<TeamSessionNode>>(emptyList())
     val sessions: StateFlow<List<TeamSessionNode>> = _sessions.asStateFlow()
 
@@ -392,7 +401,8 @@ internal class TeamOrchestrator(
         if (requestKey != null && (journal == null || scope == null || callerSnapshot.depth != 0)) {
             return TeamToolResult(false, "Durable keyed dispatch requires the original registered team parent.")
         }
-        val key = DelegationKey(callerSnapshot.sessionId, profileId, rawPrompt, worktreePath, readOnly, requestKey)
+        val requestedRole = arguments.stringArg("role_instructions")?.trim()
+        val key = DelegationKey(callerSnapshot.sessionId, profileId, rawPrompt, worktreePath, readOnly, requestKey, requestedRole)
 
         // A replay remains inspectable even if a provider is now offline.
         registryMutex.withLock { priorDispatchLocked(callerSnapshot, key, requestKey) }?.let { return it }
@@ -400,7 +410,8 @@ internal class TeamOrchestrator(
             ?: return TeamToolResult(false, "Profile not found: $profileId")
         if (!profile.available) return TeamToolResult(false, "Profile is unavailable: $profileId")
         val title = requestedTitle.ifBlank { profile.displayName }
-        val rolePrefix = profile.roleInstructions.trim().takeIf { it.isNotEmpty() }?.let { instructions ->
+        val roleInstructions = requestedRole ?: profile.roleInstructions.trim()
+        val rolePrefix = roleInstructions.takeIf { it.isNotEmpty() }?.let { instructions ->
             "[Role Instructions (${profile.displayName} / ${profile.id})]\n$instructions\n\n[Delegated Task]\n"
         }.orEmpty()
         val prompt = rolePrefix + rawPrompt + if (readOnly) READ_ONLY_PROMPT_SUFFIX else ""
@@ -506,6 +517,7 @@ internal class TeamOrchestrator(
                     attempt = intent.copy(sessionId = spawned.sessionId),
                     receiptScope = scope,
                     bindingEpoch = current.bindingEpoch,
+                    roleInstructions = roleInstructions,
                 ).observeReceipt(spawned.initialStatus, now)
                 nodes[node.sessionId] = node
                 requestedChildren[key] = node.sessionId
@@ -578,10 +590,11 @@ internal class TeamOrchestrator(
         val targetId = arguments.targetSessionId()
             ?: return TeamToolResult(ok = false, text = "Missing required argument: target_session_id")
         val message = arguments.stringArg("message")?.trim().orEmpty()
-        if (message.isBlank()) {
+        val roleInstructions = arguments.stringArg("role_instructions")?.trim()
+        if (message.isBlank() && roleInstructions == null) {
             return TeamToolResult(ok = false, text = "Missing required argument: message")
         }
-        val mode = parseDeliveryMode(arguments.stringArg("mode"))
+        val mode = parseDeliveryMode(arguments.stringArg("mode") ?: if (roleInstructions != null) "steer" else null)
             ?: return TeamToolResult(ok = false, text = "Invalid delivery mode: ${arguments.stringArg("mode")}")
 
         return laneFor(targetId).withLock {
@@ -605,7 +618,15 @@ internal class TeamOrchestrator(
                 return@withLock TeamToolResult(ok = false, text = checkError)
             }
 
-            val delivered = driver.deliverMessage(targetId, message, mode)
+            val outgoing = if (roleInstructions == null) message else buildString {
+                append("[Updated Role Instructions]\n")
+                append(roleInstructions.ifBlank { "The previous role instructions are withdrawn." })
+                if (message.isNotBlank()) {
+                    append("\n\n[Follow-up Task]\n")
+                    append(message)
+                }
+            }
+            val delivered = driver.deliverMessage(targetId, outgoing, mode)
             if (!delivered) {
                 return@withLock TeamToolResult(ok = false, text = "Failed to deliver message to $targetId")
             }
@@ -616,6 +637,7 @@ internal class TeamOrchestrator(
                     status = TeamSessionStatus.RUNNING,
                     turnCount = current.turnCount + 1,
                     updatedAtMs = clockMs(),
+                    roleInstructions = roleInstructions ?: current.roleInstructions,
                 )
                 nodes[targetId] = next
                 publishSnapshotLocked()
@@ -821,6 +843,7 @@ internal class TeamOrchestrator(
         put("agent_kind", agentKind.name)
         put("model_id", modelId)
         put("title", title)
+        if (parentSessionId != null) put("role_instructions", roleInstructions)
         if (worktreePath != null) put("worktree_path", worktreePath)
         put("read_only", readOnly)
         put("status", status.name)

@@ -247,9 +247,13 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
         if (rootFor(sessionId)?.binding !== binding || !binding.live()) return emptyList()
         // Only offer roles backed by the same verified session adapter. Never shadow a native profile.
-        return live + managed.filter { role ->
-            live.none { it.id == role.id } && live.any {
-                it.available && it.agentKind == role.agentKind && (role.modelId.isBlank() || it.modelId == role.modelId)
+        return live + managed.mapNotNull { role ->
+            if (live.any { it.id == role.id }) return@mapNotNull null
+            val matching = live.filter { it.available && it.agentKind == role.agentKind }
+            val launch = if (role.agentKind == AgentKind.OPENCODE && role.modelId.isBlank()) matching.singleOrNull()
+                else matching.firstOrNull { role.modelId.isBlank() || it.modelId == role.modelId }
+            launch?.let {
+                if (role.agentKind == AgentKind.OPENCODE) role.copy(modelId = it.modelId) else role
             }
         }
     }

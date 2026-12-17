@@ -69,6 +69,44 @@ class TeamOrchestratorTest {
         }
     }
 
+    @Test fun teamRoleIsScopedToTheChildAndUpdatesThroughItsExistingDeliveryLane() = runBlocking {
+        val driver = FakeDriver()
+        val profiles = defaultProfiles.map { it.copy(roleInstructions = "Saved role") }
+        val team = TeamOrchestrator(FakeDirectory(profiles), driver)
+        team.registerRootSession("parent", AgentKind.CODEX, "parent-model")
+        fun create(role: String) = buildJsonObject {
+            put("profile_id", "codex-worker")
+            put("task", "Review the changes")
+            put("role_instructions", role)
+        }
+        val first = team.handleMcpToolCall("parent", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, create("Check lifecycle"))
+        assertTrue(first.ok)
+        assertEquals("Check lifecycle", first.structured?.get("role_instructions")?.jsonPrimitive?.content)
+        assertTrue(driver.spawnRequests.single().prompt.contains("Check lifecycle"))
+        assertFalse(driver.spawnRequests.single().prompt.contains("Saved role"))
+
+        val updated = team.handleMcpToolCall("parent", TeamOrchestrator.TOOL_SEND_TO_AGENT, buildJsonObject {
+            put("agent_id", "child-1")
+            put("role_instructions", "Check persistence")
+        })
+        assertTrue(updated.ok)
+        assertEquals("Check persistence", updated.structured?.get("role_instructions")?.jsonPrimitive?.content)
+        assertEquals(TeamDeliveryMode.STEER, driver.delivered.single().mode)
+        assertTrue(driver.delivered.single().message.contains("Check persistence"))
+
+        val second = team.handleMcpToolCall("parent", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, create("Check errors"))
+        assertTrue(second.ok)
+        assertEquals(2, driver.spawnRequests.size)
+        assertEquals("Check errors", second.structured?.get("role_instructions")?.jsonPrimitive?.content)
+        assertEquals("Check persistence", team.subtreeForRoot("parent").single { it.sessionId == "child-1" }.roleInstructions)
+        val saved = team.handleMcpToolCall("parent", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, buildJsonObject {
+            put("profile_id", "codex-worker")
+            put("task", "Review with the saved role")
+        })
+        assertTrue(saved.ok)
+        assertEquals("Saved role", saved.structured?.get("role_instructions")?.jsonPrimitive?.content)
+    }
+
     @Test fun journalRecordsOnlyMatchingAttemptAndDoesNotRestoreRunningAuthority() = runBlocking {
         val root = "parent"
         val scope = teamReceiptScope("profile", "runtime", "/work", root)

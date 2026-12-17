@@ -34,9 +34,10 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
         buildList {
             if (!binding.isLive()) return@buildList
             if ((filter == null || filter == AgentKind.OPENCODE) && enabled(AgentKind.OPENCODE)) {
-                openCodeEvidence(binding)?.let { evidence ->
-                    add(TeamMemberProfile("opencode-acp", "OpenCode ACP", AgentKind.OPENCODE, evidence.modelId,
-                        roleDescription = "Same workspace and verified native model; no HTTP fallback."))
+                openCodeEvidence(binding).distinctBy { it.modelId }.forEach { evidence ->
+                    add(TeamMemberProfile("opencode-acp:${evidence.modelId}", "OpenCode ACP · ${evidence.modelId}",
+                        AgentKind.OPENCODE, evidence.modelId,
+                        roleDescription = "Verified native model in the same workspace."))
                 }
             }
             if ((filter == null || filter == AgentKind.AGY) && enabled(AgentKind.AGY)) {
@@ -61,19 +62,19 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
             OpenCodePreferences(app).permissionMode.value == OpenCodePreferences.MODE_ASK &&
             enabled(AgentKind.OPENCODE)
 
-    private suspend fun openCodeEvidence(binding: TeamRuntimeBinding): OpenCodeTeamEvidence? =
+    private suspend fun openCodeEvidence(binding: TeamRuntimeBinding): List<OpenCodeTeamEvidence> =
         withContext(Dispatchers.Main.immediate) {
-            if (!openCodeOptedIn() || !binding.isLive()) return@withContext null
+            if (!openCodeOptedIn() || !binding.isLive()) return@withContext emptyList()
             val builtin = AcpPreferences.builtIn(AgentKind.OPENCODE)
             val workspace = RuntimeEnvironments.appWorkspacePath(app, binding.workspace)
-            backend.sessions.value.values.firstNotNullOfOrNull { state ->
+            backend.sessions.value.values.mapNotNull { state ->
                 val record = state.transcript
                 val chat = record.conversation
-                val executor = backend.executors[chat.id] ?: return@firstNotNullOfOrNull null
+                val executor = backend.executors[chat.id] ?: return@mapNotNull null
                 if (record.provider != builtin || chat.agent != AgentKind.OPENCODE || chat.isCloud ||
                     chat.readOnly || chat.paseo || chat.parentConversationId != null ||
                     executor.runtime?.id != binding.runtime.id || executor.client?.isOpen != true ||
-                    state.error != null || backend.executionUnavailable(chat.id) != null) return@firstNotNullOfOrNull null
+                    state.error != null || backend.executionUnavailable(chat.id) != null) return@mapNotNull null
                 val selected = RuntimeEnvironments.appWorkspacePath(app, backend.selectedDirectory(chat))
                 val model = state.mapControls(state.connected).controls.modelId.orEmpty()
                 OpenCodeTeamEvidence(record.runtimeId, selected, chat.sessionId, model,
@@ -89,7 +90,7 @@ internal class AcpTeamAdapter(private val app: Application) : NativeTeamProvider
             throw TeamDispatchRefused("Use the parent workspace; a separate worktree is not enabled.")
         }
         val openCode = if (request.profile.agentKind == AgentKind.OPENCODE) {
-            openCodeEvidence(binding)?.takeIf { it.modelId == request.profile.modelId }
+            openCodeEvidence(binding).firstOrNull { it.modelId == request.profile.modelId }
                 ?: throw TeamDispatchRefused("OpenCode requires built-in ACP, Ask mode, and a successful local turn in this workspace.")
         } else null
         val provider = checkNotNull(AcpPreferences.builtIn(request.profile.agentKind))

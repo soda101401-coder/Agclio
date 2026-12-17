@@ -246,6 +246,10 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
                         "type": "string",
                         "description": "Optional display name for the child agent"
                     },
+                    "role_instructions": {
+                        "type": "string",
+                        "description": "Optional responsibilities for this child. Overrides the profile instructions for this session only."
+                    },
                     "workspace": {
                         "type": "string",
                         "description": "Optional working directory or worktree path"
@@ -283,15 +287,20 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
                 },
                 "message": {
                     "type": "string",
-                    "description": "Message content to deliver to the agent"
+                    "description": "Message content to deliver to the agent. Required unless role_instructions is supplied."
+                },
+                "role_instructions": {
+                    "type": "string",
+                    "description": "Replace this active descendant's responsibilities for the current team session. An empty string clears them."
                 },
                 "mode": {
                     "type": "string",
                     "enum": ["steer", "queue", "interrupt"],
-                    "description": "Delivery mode (default queue)"
+                    "description": "Delivery mode (default queue, or steer for a role update)"
                 }
             },
-            "required": ["agent_id", "message"]
+            "required": ["agent_id"],
+            "anyOf": [{"required": ["message"]}, {"required": ["role_instructions"]}]
         }
     }));
 
