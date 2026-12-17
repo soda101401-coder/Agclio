@@ -535,7 +535,7 @@ internal fun ChatTimeline(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
-                                                        .dsObjectItemMotion(appearanceOnly = true)
+                                                        .then(dsObjectItemMotion(appearanceOnly = true))
                                                 ) {
                                                     ai.antigem.ui.components.TurnFileDiffSummaryBar(block = feedItem.block)
                                                 }

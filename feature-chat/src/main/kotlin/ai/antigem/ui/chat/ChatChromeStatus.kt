@@ -71,7 +71,7 @@ internal fun mergeHubSubagentConversations(
             childConversationId = child.id,
             role = child.subagentRole.orEmpty().ifBlank { child.title },
             agentType = child.subagentTypeName.orEmpty(),
-            taskPrompt = child.summary.ifBlank { child.title },
+            taskPrompt = child.summary.orEmpty().ifBlank { child.title },
         )
     }
     return merged
