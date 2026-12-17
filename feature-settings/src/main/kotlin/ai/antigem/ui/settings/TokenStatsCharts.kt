@@ -195,7 +195,7 @@ internal fun TokenBarChart(
     }
     val hasSelection = selectedSlot != null
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         // Top row: Peak label + Selected slot inspector chip
         Row(
             modifier = Modifier
@@ -340,13 +340,13 @@ internal fun MetricMiniCard(
 ) {
     TokenStatsInset(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
         color = containerColor,
         border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -360,7 +360,7 @@ internal fun MetricMiniCard(
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    style = AgclioDesign.typography.rowSubtitle.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

@@ -86,7 +86,8 @@ fun FileDetailsDialog(
     filePath: String,
     onDismiss: () -> Unit,
     onOpenInIde: (path: String) -> Unit,
-    onOpenMarkdownViewer: (path: String) -> Unit,
+    @Suppress("UNUSED_PARAMETER")
+    onOpenMarkdownViewer: (path: String) -> Unit = onOpenInIde,
     onOpenWith: (path: String) -> Unit = onOpenInIde
 ) {
     val context = LocalContext.current
@@ -192,11 +193,7 @@ fun FileDetailsDialog(
                 },
                 onPrimary = {
                     onDismiss()
-                    when {
-                        details.isMarkdown -> onOpenMarkdownViewer(details.fullPath)
-                        opensInIde -> onOpenInIde(details.fullPath)
-                        else -> onOpenWith(details.fullPath)
-                    }
+                    if (opensInIde) onOpenInIde(details.fullPath) else onOpenWith(details.fullPath)
                 }
             )
         }

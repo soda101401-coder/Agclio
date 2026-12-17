@@ -69,6 +69,10 @@ fun DshModelSheet(
                     key = { _, model -> "model:${model.id}" },
                     contentType = { _, _ -> "model" }
                 ) { index, model ->
+                    val title = model.displayName.ifBlank { model.id.substringAfter(':') }
+                    val rawId = model.id.substringAfter(':').takeIf {
+                        it.isNotBlank() && !it.equals(title, ignoreCase = true)
+                    }
                     val meta = buildList {
                         model.nativeMaxTokens?.takeIf { it > 0 }?.let { tokens ->
                             add(if (tokens >= 1000) "${tokens / 1000}K 上下文" else "$tokens 上下文")
@@ -76,9 +80,10 @@ fun DshModelSheet(
                         if (model.supportsThinking) add("支持推理")
                         if (model.supportsImages == true) add("图像")
                         if (model.isDefault) add("默认")
+                        if (rawId != null) add(rawId)
                     }.joinToString(" · ")
                     ModelChoiceRow(
-                        title = model.displayName.ifBlank { model.id.substringAfter(':') },
+                        title = title,
                         description = meta,
                         index = index,
                         count = shown.size,

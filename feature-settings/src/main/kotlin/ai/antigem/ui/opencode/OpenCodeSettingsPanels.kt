@@ -96,11 +96,11 @@ internal fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRev
     SettingsSection(
         footer = stringResource(R.string.open_code_registered_skills_footer)
     ) {
+        DsSectionHeader(
+            stringResource(R.string.open_code_registered_skills_title),
+            subtitle = directory ?: stringResource(R.string.open_code_registered_skills_default_workspace)
+        )
         SettingsContentCard {
-            DsSectionHeader(
-                stringResource(R.string.open_code_registered_skills_title),
-                subtitle = directory ?: stringResource(R.string.open_code_registered_skills_default_workspace)
-            )
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             if (loading) Text(stringResource(R.string.open_code_registered_skills_loading), style = AgclioDesign.typography.rowSubtitle)
             skills?.let { entries ->
@@ -317,7 +317,7 @@ internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
                 (if (review.carriesPermissions) "\n归档含会话权限配置，仅导入可信来源。" else "") +
                 "\n脱敏文本无法还原，工作区文件及快照不随会话恢复。已有同 ID 会话不会覆盖。",
             confirmLabel = "导入",
-            dismissLabel = "取消",
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = !nativeImportBusy,
             onDismiss = { nativeImportReview = null },
             onConfirm = {

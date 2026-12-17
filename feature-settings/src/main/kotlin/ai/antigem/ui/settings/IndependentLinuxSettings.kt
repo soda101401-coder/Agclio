@@ -95,36 +95,40 @@ internal fun IndependentLinuxSettings(
     val downloadLabel = stringResource(R.string.linux_independent_install)
 
     if (installed.isNotEmpty()) {
-        DsSectionHeader(installedLabel)
-        DsSettingsGroup(installed.size, containerColor = cardBg) { index ->
-            val distro = installed[index]
-            val execLabel = linuxExecutorShortLabel(LinuxEnvironmentManager.executorPreference(context, distro))
-            val baseLabel = if (distro == currentDistro) "$currentLabel · $execLabel" else execLabel
-            DsSettingsRow(
-                title = distro.title,
-                subtitle = linuxInstallLabel(states[distro], baseLabel),
-                leading = { LinuxDistroBrandLogo(distro.name) },
-                onClick = { detail = distro to false }
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(installedLabel)
+            DsSettingsGroup(installed.size, containerColor = cardBg) { index ->
+                val distro = installed[index]
+                val execLabel = linuxExecutorShortLabel(LinuxEnvironmentManager.executorPreference(context, distro))
+                val baseLabel = if (distro == currentDistro) "$currentLabel · $execLabel" else execLabel
+                DsSettingsRow(
+                    title = distro.title,
+                    subtitle = linuxInstallLabel(states[distro], baseLabel),
+                    leading = { LinuxDistroBrandLogo(distro.name) },
+                    onClick = { detail = distro to false }
+                )
+            }
         }
     }
     if (available.isNotEmpty()) {
-        DsSectionHeader(stringResource(R.string.linux_catalog_available))
-        DsSettingsGroup(available.size, containerColor = cardBg) { index ->
-            val distro = available[index]
-            val state = states[distro]
-            val busy = state?.phase?.busy == true
-            val fallback = if (canInstall) downloadLabel else stringResource(R.string.linux_catalog_unsupported)
-            DsSettingsRow(
-                title = distro.title,
-                subtitle = linuxInstallLabel(state, fallback),
-                leading = { LinuxDistroBrandLogo(distro.name) },
-                trailing = if (canInstall && !busy) {
-                    { DsIconButton(icon = DsRoundedIcons.Download, label = downloadLabel,
-                        onClick = { detail = distro to true }) }
-                } else null,
-                onClick = { detail = distro to false }
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(stringResource(R.string.linux_catalog_available))
+            DsSettingsGroup(available.size, containerColor = cardBg) { index ->
+                val distro = available[index]
+                val state = states[distro]
+                val busy = state?.phase?.busy == true
+                val fallback = if (canInstall) downloadLabel else stringResource(R.string.linux_catalog_unsupported)
+                DsSettingsRow(
+                    title = distro.title,
+                    subtitle = linuxInstallLabel(state, fallback),
+                    leading = { LinuxDistroBrandLogo(distro.name) },
+                    trailing = if (canInstall && !busy) {
+                        { DsIconButton(icon = DsRoundedIcons.Download, label = downloadLabel,
+                            onClick = { detail = distro to true }) }
+                    } else null,
+                    onClick = { detail = distro to false }
+                )
+            }
         }
     }
     FixedTermuxTerminalSettings(cardBg, onOpenTerminal)
@@ -260,6 +264,7 @@ internal fun LinuxExecutorQuickSection(
         }
     }
 
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
     DsSectionHeader(
         if (compact) "${stringResource(R.string.linux_executor_title)} · ${selected.title}"
         else stringResource(R.string.linux_executor_title)
@@ -348,6 +353,7 @@ internal fun LinuxExecutorQuickSection(
                 onClick = { requestSwitch(choice) }
             )
         }
+    }
     }
     if (savingExecutor || checkingPolicy) {
         val label = when {
@@ -496,16 +502,7 @@ private fun IndependentLinuxDetail(
             style = DsSlidingSelectorStyle.HighContrast,
             modifier = Modifier.fillMaxWidth()
         )
-        if (!supported) DsHintBanner(text = stringResource(R.string.linux_independent_unavailable), tone = DsStatusTone.WARNING)
         val inspected = report?.takeIf { it.first == selected }?.second
-        diagnosticError?.let {
-            DsHintBanner(
-                text = it,
-                tone = DsStatusTone.WARNING,
-                actionLabel = stringResource(R.string.shared_tools_retry),
-                onAction = { refresh++ }
-            )
-        }
         val status = inspected?.let { info ->
             when (info.state) {
                 "NOT_INSTALLED" -> stringResource(R.string.linux_maintenance_absent)
@@ -524,39 +521,10 @@ private fun IndependentLinuxDetail(
             if (diagnosticError == null) R.string.linux_settings_reading else R.string.linux_inspect_environment_failed
         )
         val statusLabel = linuxInstallLabel(selectedStatus, status)
-        val installing = selectedStatus?.phase?.busy == true
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(title = selected.title, subtitle = statusLabel.takeUnless { installing },
-                leading = { LinuxDistroBrandLogo(selected.name) })
-        }
-        if (selectedStatus?.phase?.busy == true) {
-            if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
-                ai.antigem.ui.designsystem.DsProgress(
-                    progress = (selectedStatus.percent / 100f).coerceIn(0f, 1f),
-                    label = statusLabel
-                )
-            } else {
-                ai.antigem.ui.designsystem.DsIndeterminateProgress(statusLabel)
-            }
-        }
-        inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val busy = selectedStatus?.phase?.busy == true || backupBusy
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
         val interrupted = inspected?.state == "INTERRUPTED"
-        LinuxExecutorQuickSection(
-            selected = selected,
-            cardBg = cardBg,
-            compact = false,
-            busy = busy,
-            refreshKey = refresh,
-            onStateChanged = { pref, policy, saving ->
-                preference = pref
-                openPolicy = policy
-                savingExecutor = saving
-            },
-            onChanged = { refresh++ }
-        )
         val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()
         val maintenance = mutableListOf<Pair<String, LinuxMaintenanceOperation>>()
         run {
@@ -582,19 +550,6 @@ private fun IndependentLinuxDetail(
                 }
             }
         }
-        if (diagnosticError == null && !busy && !installed &&
-            (inspected == null || inspected.state == "NOT_INSTALLED") && actions.isEmpty()
-        ) {
-            DsSettingsGroup(1, containerColor = cardBg) {
-                DsSettingsRow(title = stringResource(R.string.linux_independent_install),
-                    subtitle = if (!canInstall) stringResource(R.string.linux_catalog_unsupported) else statusLabel,
-                    icon = DsRoundedIcons.Download, enabled = false)
-            }
-        }
-        if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
-            val action = actions[index]
-            DsSettingsRow(title = action.first, icon = action.second, onClick = action.third)
-        }
         DsSegmentedContent(
             selected = page,
             indexOf = { it.ordinal },
@@ -603,13 +558,61 @@ private fun IndependentLinuxDetail(
         ) { activePage ->
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xl)
             ) {
         if (activePage == LinuxDetailPage.OVERVIEW) {
-            DsSectionHeader(stringResource(R.string.linux_settings_system))
-            LinuxSystemManagementSettings(cardBg, selected, openPolicy,
-                enabled = installed && !busy && !interrupted && !savingExecutor, onOpenTerminal = onOpenTerminal,
-                onOpenNetwork = { page = LinuxDetailPage.NETWORK })
+            if (!supported) DsHintBanner(text = stringResource(R.string.linux_independent_unavailable), tone = DsStatusTone.WARNING)
+            diagnosticError?.let {
+                DsHintBanner(
+                    text = it,
+                    tone = DsStatusTone.WARNING,
+                    actionLabel = stringResource(R.string.shared_tools_retry),
+                    onAction = { refresh++ }
+                )
+            }
+            if (selectedStatus?.phase?.busy == true) {
+                if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
+                    ai.antigem.ui.designsystem.DsProgress(
+                        progress = (selectedStatus.percent / 100f).coerceIn(0f, 1f),
+                        label = statusLabel
+                    )
+                } else {
+                    ai.antigem.ui.designsystem.DsIndeterminateProgress(statusLabel)
+                }
+            }
+            inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+            if (diagnosticError == null && !busy && !installed &&
+                (inspected == null || inspected.state == "NOT_INSTALLED") && actions.isEmpty()
+            ) {
+                DsSettingsGroup(1, containerColor = cardBg) {
+                    DsSettingsRow(title = stringResource(R.string.linux_independent_install),
+                        subtitle = if (!canInstall) stringResource(R.string.linux_catalog_unsupported) else statusLabel,
+                        icon = DsRoundedIcons.Download, enabled = false)
+                }
+            }
+            if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
+                val action = actions[index]
+                DsSettingsRow(title = action.first, icon = action.second, onClick = action.third)
+            }
+            LinuxExecutorQuickSection(
+                selected = selected,
+                cardBg = cardBg,
+                compact = false,
+                busy = busy,
+                refreshKey = refresh,
+                onStateChanged = { pref, policy, saving ->
+                    preference = pref
+                    openPolicy = policy
+                    savingExecutor = saving
+                },
+                onChanged = { refresh++ }
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader(stringResource(R.string.linux_settings_system))
+                LinuxSystemManagementSettings(cardBg, selected, openPolicy,
+                    enabled = installed && !busy && !interrupted && !savingExecutor, onOpenTerminal = onOpenTerminal,
+                    onOpenNetwork = { page = LinuxDetailPage.NETWORK })
+            }
             FeatureGuideRow(title = stringResource(R.string.linux_guide_title),
                 subtitle = stringResource(R.string.linux_guide_subtitle), onClick = { showGuide = true })
             if (showGuide) LinuxEnvironmentGuide(onDismiss = { showGuide = false })
@@ -623,15 +626,18 @@ private fun IndependentLinuxDetail(
                 onBusyChanged = { active -> backupBusy = active; if (!active) refresh++ })
         }
         if (activePage == LinuxDetailPage.MAINTENANCE) {
-            DsSectionHeader(stringResource(R.string.linux_settings_repair_reset))
-            if (maintenance.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Settings, title = statusLabel, kind = DsEmptyStateKind.INLINE)
-            else DsSettingsGroup(maintenance.size, containerColor = cardBg) { index ->
-                val (label, operation) = maintenance[index]
-                DsSettingsRow(title = label,
-                    icon = if (operation == LinuxMaintenanceOperation.DELETE) DsRoundedIcons.Delete else DsRoundedIcons.Refresh,
-                    destructive = operation == LinuxMaintenanceOperation.RESET || operation == LinuxMaintenanceOperation.DELETE,
-                    onClick = { confirmation = Triple(selected, operation, inspected?.identity) })
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader(stringResource(R.string.linux_settings_repair_reset))
+                if (maintenance.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Settings, title = statusLabel, kind = DsEmptyStateKind.INLINE)
+                else DsSettingsGroup(maintenance.size, containerColor = cardBg) { index ->
+                    val (label, operation) = maintenance[index]
+                    DsSettingsRow(title = label,
+                        icon = if (operation == LinuxMaintenanceOperation.DELETE) DsRoundedIcons.Delete else DsRoundedIcons.Refresh,
+                        destructive = operation == LinuxMaintenanceOperation.RESET || operation == LinuxMaintenanceOperation.DELETE,
+                        onClick = { confirmation = Triple(selected, operation, inspected?.identity) })
+                }
             }
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(R.string.linux_settings_diagnostics))
             val scope = rememberCoroutineScope()
             var running by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxExecPolicy>?>(null) }
@@ -695,6 +701,7 @@ private fun IndependentLinuxDetail(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
             }
         }
             }

@@ -92,8 +92,107 @@ object ThemeManager {
     var popupMotionStyle by mutableStateOf(PopupMotionStyle.BOUNCY)
         private set
 
+    var pureBlackEnabled by mutableStateOf(false)
+        private set
+    var colorStyle by mutableStateOf(ThemeColorStyle.VIVID)
+        private set
+    var customAccentArgb by mutableStateOf<Long?>(null)
+        private set
+    var customAccentPresets by mutableStateOf<List<Long>>(DefaultAccentSeedPresets)
+        private set
+    var filledPrefixIcons by mutableStateOf(true)
+        private set
+    var themeCrossFadeEnabled by mutableStateOf(true)
+        private set
+
     fun updateOptimisticThemeMode(mode: String?) {
         optimisticThemeMode = mode
+    }
+
+    fun updatePureBlackEnabled(enabled: Boolean) {
+        if (pureBlackEnabled != enabled) {
+            pureBlackEnabled = enabled
+            cachedColors = null
+            prefs?.edit()?.putBoolean("pure_black_enabled", enabled)?.apply()
+        }
+    }
+
+    fun updateColorStyle(style: ThemeColorStyle) {
+        if (colorStyle != style) {
+            colorStyle = style
+            cachedColors = null
+            prefs?.edit()?.putString("color_style", style.name)?.apply()
+        }
+    }
+
+    fun updateCustomAccentArgb(argb: Long?) {
+        val normalized = argb?.let { it or 0xFF000000L }
+        if (customAccentArgb != normalized) {
+            customAccentArgb = normalized
+            cachedColors = null
+            prefs?.edit()?.apply {
+                if (normalized == null) remove("custom_accent_argb")
+                else putLong("custom_accent_argb", normalized)
+            }?.apply()
+        }
+    }
+
+    fun addCustomAccentPreset(argb: Long) {
+        val normalized = argb or 0xFF000000L
+        if (normalized in customAccentPresets) return
+        val updated = customAccentPresets + normalized
+        customAccentPresets = updated
+        persistAccentPresets(updated)
+    }
+
+    fun removeCustomAccentPreset(argb: Long) {
+        val normalized = argb or 0xFF000000L
+        if (normalized !in customAccentPresets) return
+        val updated = customAccentPresets.filterNot { it == normalized }
+        customAccentPresets = updated
+        persistAccentPresets(updated)
+    }
+
+    fun resetAccentColors() {
+        customAccentArgb = null
+        customAccentPresets = DefaultAccentSeedPresets
+        colorStyle = ThemeColorStyle.VIVID
+        cachedColors = null
+        prefs?.edit()
+            ?.remove("custom_accent_argb")
+            ?.remove("custom_accent_presets")
+            ?.putString("color_style", ThemeColorStyle.VIVID.name)
+            ?.apply()
+    }
+
+    fun updateFilledPrefixIcons(enabled: Boolean) {
+        if (filledPrefixIcons != enabled) {
+            filledPrefixIcons = enabled
+            prefs?.edit()?.putBoolean("filled_prefix_icons", enabled)?.apply()
+        }
+    }
+
+    fun updateThemeCrossFadeEnabled(enabled: Boolean) {
+        if (themeCrossFadeEnabled != enabled) {
+            themeCrossFadeEnabled = enabled
+            prefs?.edit()?.putBoolean("theme_cross_fade_enabled", enabled)?.apply()
+        }
+    }
+
+    private fun persistAccentPresets(presets: List<Long>) {
+        val arr = JSONArray().apply { presets.forEach { put(it) } }
+        prefs?.edit()?.putString("custom_accent_presets", arr.toString())?.apply()
+    }
+
+    private fun parseAccentPresets(raw: String?): List<Long>? {
+        if (raw.isNullOrBlank()) return null
+        val arr = JSONArray(raw)
+        val out = ArrayList<Long>(arr.length())
+        for (i in 0 until arr.length()) {
+            val v = arr.optLong(i, -1L)
+            if (v != -1L) out.add(v or 0xFF000000L)
+        }
+        return out.takeIf { it.isNotEmpty() }
     }
 
     fun updateCapsuleSelectorStyle(style: CapsuleSelectorStyle) {
@@ -165,9 +264,16 @@ object ThemeManager {
             ?.apply()
     }
 
+    private data class ResolveKey(
+        val theme: AppTheme,
+        val pureBlack: Boolean,
+        val style: ThemeColorStyle,
+        val seedArgb: Long?
+    )
+
     private class Resolved(val theme: AppTheme, val map: Map<String, Long>, val scheme: ColorScheme, val colors: ThemeColors)
-    // by identity: built-in themes never change, an edited custom theme is a new object
-    private val cache = java.util.IdentityHashMap<AppTheme, Resolved>()
+    // Keyed by theme value + active Prism modifiers so changing style/seed/pureBlack never serves stale entries.
+    private val cache = HashMap<ResolveKey, Resolved>()
 
     @Synchronized
     fun init(context: Context) {
@@ -188,6 +294,20 @@ object ThemeManager {
         popupMotionStyle = runCatching {
             p.getString("popup_motion_style", null)?.let { PopupMotionStyle.valueOf(it) }
         }.getOrNull() ?: PopupMotionStyle.BOUNCY
+        pureBlackEnabled = p.getBoolean("pure_black_enabled", false)
+        colorStyle = runCatching {
+            p.getString("color_style", null)?.let { ThemeColorStyle.valueOf(it) }
+        }.getOrNull() ?: ThemeColorStyle.VIVID
+        customAccentArgb = if (p.contains("custom_accent_argb")) {
+            p.getLong("custom_accent_argb", 0L) or 0xFF000000L
+        } else {
+            null
+        }
+        customAccentPresets = runCatching {
+            parseAccentPresets(p.getString("custom_accent_presets", null))
+        }.getOrNull() ?: DefaultAccentSeedPresets
+        filledPrefixIcons = p.getBoolean("filled_prefix_icons", true)
+        themeCrossFadeEnabled = p.getBoolean("theme_cross_fade_enabled", true)
         cardTransparency = p.getInt("card_transparency", if (frostedGlassEnabled) 12 else 0).coerceIn(0, 60)
         if (!p.contains("card_transparency")) p.edit().putInt("card_transparency", cardTransparency).apply()
         customThemes = runCatching { parseList(p.getString("custom", null)) }.getOrDefault(emptyList())
@@ -195,6 +315,7 @@ object ThemeManager {
         darkId = p.getString("dark_id", null) ?: BuiltInThemes.DARK_DEFAULT
         // the mode decides which side shows before the first frame (the UI corrects it if the system says otherwise)
         isDark = p.getString("last_dark", null) == "1"
+        cachedColors = null
     }
 
     // ---------------------------------------------------------------- reading
@@ -222,29 +343,51 @@ object ThemeManager {
     @Volatile private var cachedId: String? = null
     @Volatile private var cachedDark = false
     @Volatile private var cachedList: List<AppTheme>? = null
+    @Volatile private var cachedPureBlack = false
+    @Volatile private var cachedStyle = ThemeColorStyle.VIVID
+    @Volatile private var cachedAccent: Long? = null
 
     /**
      * Colors of the theme on screen now. Works before [init] too (then the default themes). Read very often (every
-     * palette color of every screen), so it only resolves again when the theme, the side or the custom themes change.
+     * palette color of every screen), so it only resolves again when the theme, the side, custom themes, or Prism
+     * style modifiers change.
      */
     val colors: ThemeColors get() {
         val dark = isDark
         val id = if (dark) darkId else lightId
         val list = customThemes
+        val pureBlack = pureBlackEnabled
+        val style = colorStyle
+        val accent = customAccentArgb
         val c = cachedColors
-        if (c != null && cachedId == id && cachedDark == dark && cachedList === list) return c
-        val fresh = resolve(themeFor(dark)).colors
-        cachedColors = fresh; cachedId = id; cachedDark = dark; cachedList = list
+        if (c != null &&
+            cachedId == id &&
+            cachedDark == dark &&
+            cachedList === list &&
+            cachedPureBlack == pureBlack &&
+            cachedStyle == style &&
+            cachedAccent == accent
+        ) return c
+        val fresh = resolve(themeFor(dark), pureBlack, style, accent).colors
+        cachedColors = fresh
+        cachedId = id
+        cachedDark = dark
+        cachedList = list
+        cachedPureBlack = pureBlack
+        cachedStyle = style
+        cachedAccent = accent
         return fresh
     }
 
-    fun schemeOf(theme: AppTheme): ColorScheme = resolve(theme).scheme
+    fun schemeOf(theme: AppTheme): ColorScheme =
+        resolve(theme, pureBlackEnabled, colorStyle, customAccentArgb).scheme
 
-    fun colorsOf(theme: AppTheme): ThemeColors = resolve(theme).colors
+    fun colorsOf(theme: AppTheme): ThemeColors =
+        resolve(theme, pureBlackEnabled, colorStyle, customAccentArgb).colors
 
     /** Every token of [theme] as ARGB (Material slots it leaves to Material's defaults included). */
     fun resolvedColors(theme: AppTheme): Map<String, Long> {
-        val r = resolve(theme)
+        val r = resolve(theme, pureBlackEnabled, colorStyle, customAccentArgb)
         val out = LinkedHashMap<String, Long>()
         val s = r.scheme
         fun put(k: String, c: Color) { out[k] = argb(c) }
@@ -265,13 +408,42 @@ object ThemeManager {
     private fun argb(c: Color): Long = c.toArgb().toLong() and 0xFFFFFFFFL
 
     @Synchronized
-    private fun resolve(theme: AppTheme): Resolved {
-        cache[theme]?.let { return it }
-        val map = resolveMap(theme, 0)
-        val scheme = ThemeTokens.scheme(map, theme.dark)
-        val r = Resolved(theme, map, scheme, ThemeColors(scheme, map))
+    private fun resolve(
+        theme: AppTheme,
+        pureBlack: Boolean,
+        style: ThemeColorStyle,
+        seedArgb: Long?
+    ): Resolved {
+        val key = ResolveKey(theme, pureBlack, style, seedArgb)
+        cache[key]?.let { return it }
+        val baseMap = resolveMap(theme, 0)
+        val baseScheme = ThemeTokens.scheme(baseMap, theme.dark)
+        val derivedScheme = derivePrismColorScheme(
+            baseScheme = baseScheme,
+            seedArgb = seedArgb,
+            isDark = theme.dark,
+            style = style,
+            pureBlack = pureBlack
+        )
+        val effectiveMap = if (derivedScheme === baseScheme) {
+            baseMap
+        } else {
+            LinkedHashMap(baseMap).apply {
+                put("card", argb(derivedScheme.surfaceContainer))
+                put("selected_surface", argb(derivedScheme.surfaceContainerHighest))
+                put("user_bubble", argb(derivedScheme.surfaceVariant))
+                put("thinking_bg", argb(derivedScheme.surfaceContainerLow))
+                put("text_secondary", argb(derivedScheme.onSurfaceVariant))
+                put("border", argb(derivedScheme.outlineVariant))
+                put("fill", argb(derivedScheme.surfaceContainerHigh))
+                if (pureBlack && theme.dark) {
+                    put("terminal_bg", 0xFF000000L)
+                }
+            }
+        }
+        val r = Resolved(theme, effectiveMap, derivedScheme, ThemeColors(derivedScheme, effectiveMap))
         if (cache.size > 40) cache.clear()
-        cache[theme] = r
+        cache[key] = r
         return r
     }
 

@@ -186,7 +186,7 @@ internal fun ComposerQuickModelPopover(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     DsGestureMenuActionItem(
-                                        title = entry.name,
+                                        title = entry.name.ifBlank { entry.id },
                                         highlighted = entry.id == resolvedHover?.id,
                                         current = isCurrent,
                                         leadingIcon = {

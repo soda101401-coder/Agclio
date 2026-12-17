@@ -32,9 +32,6 @@ import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import ai.antigem.ui.designsystem.DsObjectCard
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @Composable
 internal fun AgyNativePluginsScreen() {
@@ -45,7 +42,8 @@ internal fun AgyNativePluginsScreen() {
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: 插件市场, 1: 已安装
+    // Flat single-level sections: 0 = Google, 1 = Partners, 2 = Installed (eliminates nested sliding selectors)
+    var selectedSection by remember { mutableIntStateOf(0) }
     var snapshot by remember(runtime.id) { mutableStateOf<AgyNativePluginSnapshot?>(null) }
     val pageOperation = rememberSettingsOperation(runtime.id)
     val busy by pageOperation.busy
@@ -57,8 +55,7 @@ internal fun AgyNativePluginsScreen() {
     var marketplace by remember(runtime.id) { mutableStateOf(AgyPluginMarketplace.GOOGLE) }
     var pending by remember(runtime.id) { mutableStateOf<Pair<String, String>?>(null) }
 
-    // Official cloud marketplace catalog state
-    var browseMarketplace by remember { mutableStateOf(AgyPluginMarketplace.GOOGLE) }
+    val browseMarketplace = if (selectedSection == 1) AgyPluginMarketplace.PARTNER else AgyPluginMarketplace.GOOGLE
     var searchQuery by remember { mutableStateOf("") }
     var catalogs by remember {
         mutableStateOf(
@@ -117,14 +114,9 @@ internal fun AgyNativePluginsScreen() {
         snapshot?.plugins.orEmpty().associateBy { it.name }
     }
     val installedCount = snapshot?.plugins?.size
-    val tabOptions = listOf(
-        DsSegmentOption(0, stringResource(R.string.agclio_agy_plugins_marketplace)),
-        DsSegmentOption(1, installedCount?.let { stringResource(R.string.agclio_agy_plugins_installed_count, it) } ?: stringResource(R.string.agclio_agy_plugins_installed)),
-    )
-    val marketplaceOptions = listOf(
-        DsSegmentOption(AgyPluginMarketplace.GOOGLE, stringResource(R.string.agclio_agy_plugins_google)),
-        DsSegmentOption(AgyPluginMarketplace.PARTNER, stringResource(R.string.agclio_agy_plugins_partners)),
-    )
+    val installedLabel = installedCount?.let {
+        stringResource(R.string.agclio_agy_plugins_installed_count, it)
+    } ?: stringResource(R.string.agclio_agy_plugins_installed)
 
     Column(
         Modifier
@@ -132,16 +124,30 @@ internal fun AgyNativePluginsScreen() {
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.GroupSpacing),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        DsAdaptiveSlidingSelector(
-            options = tabOptions,
-            selected = selectedTab,
-            onSelect = { selectedTab = it },
-            style = DsSlidingSelectorStyle.HighContrast,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            DsPresetChip(
+                label = stringResource(R.string.agclio_agy_plugins_google),
+                selected = selectedSection == 0,
+                onClick = { selectedSection = 0 }
+            )
+            DsPresetChip(
+                label = stringResource(R.string.agclio_agy_plugins_partners),
+                selected = selectedSection == 1,
+                onClick = { selectedSection = 1 }
+            )
+            DsPresetChip(
+                label = installedLabel,
+                selected = selectedSection == 2,
+                onClick = { selectedSection = 2 }
+            )
+        }
 
         if (busy) DsLoadingRow(
-            label = installingPluginName?.let { stringResource(R.string.component_transfer_installing_named, it) } ?: stringResource(R.string.agclio_agy_plugins_syncing)
+            label = installingPluginName?.let { stringResource(R.string.component_transfer_installing_named, it) }
+                ?: stringResource(R.string.agclio_agy_plugins_syncing)
         )
         error?.let {
             DsHintBanner(
@@ -152,103 +158,107 @@ internal fun AgyNativePluginsScreen() {
             )
         }
 
-        DsSegmentedContent(
-            selected = selectedTab,
-            indexOf = { it },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            label = "agy_native_plugins_tab"
-        ) { activeTab ->
-        if (activeTab == 0) {
+        if (selectedSection != 2) {
             Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-            ) {
-            DsAdaptiveSlidingSelector(
-                options = marketplaceOptions,
-                selected = browseMarketplace,
-                onSelect = { browseMarketplace = it },
-                size = DsSlidingSelectorSize.Compact,
-                modifier = Modifier.fillMaxWidth()
-            )
-            DsSearchField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = stringResource(R.string.agclio_agy_plugins_search),
-                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                modifier = Modifier.fillMaxWidth()
-            )
-            val currentList = catalogs[browseMarketplace].orEmpty()
-            val query = searchQuery.trim().lowercase()
-            val filtered = remember(currentList, query, catalogText) {
-                if (query.isEmpty()) currentList
-                else currentList.filter { item ->
-                    val zhName = catalogText.name(item.displayName).lowercase()
-                    val zhDesc = catalogText.description(item.description).lowercase()
-                    val zhCat = item.category?.let { catalogText.category(it).lowercase() }.orEmpty()
-                    item.displayName.lowercase().contains(query) ||
-                        zhName.contains(query) ||
-                        item.name.lowercase().contains(query) ||
-                        item.description.lowercase().contains(query) ||
-                        zhDesc.contains(query) ||
-                        zhCat.contains(query) ||
-                        (item.author?.lowercase()?.contains(query) == true) ||
-                        item.keywords.any { it.lowercase().contains(query) }
-                }
-            }
-
-            if (catalogLoading && currentList.isEmpty()) {
-                DsLoadingRow(label = stringResource(R.string.agclio_agy_plugins_loading_catalog))
-            }
-            catalogError?.let { msg ->
-                DsHintBanner(
-                    text = msg,
-                    tone = DsStatusTone.WARNING,
-                    actionLabel = stringResource(R.string.chat_screen_retry),
-                    onAction = { if (!catalogLoading) catalogRefresh++ }
-                )
-            }
-
-            LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp),
                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
             ) {
-                if (!catalogLoading && catalogError == null && filtered.isEmpty()) {
-                    item(key = "empty") {
-                        DsEmptyState(
-                            icon = DsRoundedIcons.Skills,
-                            title = if (query.isNotEmpty()) stringResource(R.string.agclio_agy_plugins_no_results) else stringResource(R.string.agclio_agy_plugins_none),
-                            kind = DsEmptyStateKind.INLINE
-                        )
+                DsSearchField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = stringResource(R.string.agclio_agy_plugins_search),
+                    clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                val currentList = catalogs[browseMarketplace].orEmpty()
+                val query = searchQuery.trim().lowercase()
+                val filtered = remember(currentList, query, catalogText) {
+                    if (query.isEmpty()) currentList
+                    else currentList.filter { item ->
+                        val zhName = catalogText.name(item.displayName).lowercase()
+                        val zhDesc = catalogText.description(item.description).lowercase()
+                        val zhCat = item.category?.let { catalogText.category(it).lowercase() }.orEmpty()
+                        item.displayName.lowercase().contains(query) ||
+                            zhName.contains(query) ||
+                            item.name.lowercase().contains(query) ||
+                            item.description.lowercase().contains(query) ||
+                            zhDesc.contains(query) ||
+                            zhCat.contains(query) ||
+                            (item.author?.lowercase()?.contains(query) == true) ||
+                            item.keywords.any { it.lowercase().contains(query) }
                     }
                 }
 
-                itemsIndexed(
-                    items = filtered,
-                    key = { index, item -> "${browseMarketplace.name}_${item.name}_$index" }
-                ) { _, item ->
-                    val installedPlugin = installedByName[item.name]
-                    val isInstallingThis = busy && installingPluginName == item.name
-                    DsGroupedCard {
-                        Column(
-                            Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                if (catalogLoading && currentList.isEmpty()) {
+                    DsLoadingRow(label = stringResource(R.string.agclio_agy_plugins_loading_catalog))
+                }
+                catalogError?.let { msg ->
+                    DsHintBanner(
+                        text = msg,
+                        tone = DsStatusTone.WARNING,
+                        actionLabel = stringResource(R.string.chat_screen_retry),
+                        onAction = { if (!catalogLoading) catalogRefresh++ }
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                ) {
+                    if (!catalogLoading && catalogError == null && filtered.isEmpty()) {
+                        item(key = "empty") {
+                            DsEmptyState(
+                                icon = DsRoundedIcons.Skills,
+                                title = if (query.isNotEmpty()) stringResource(R.string.agclio_agy_plugins_no_results) else stringResource(R.string.agclio_agy_plugins_none),
+                                kind = DsEmptyStateKind.INLINE
+                            )
+                        }
+                    }
+
+                    itemsIndexed(
+                        items = filtered,
+                        key = { index, item -> "${browseMarketplace.name}_${item.name}_$index" }
+                    ) { _, item ->
+                        val installedPlugin = installedByName[item.name]
+                        val isInstallingThis = busy && installingPluginName == item.name
+                        val localizedTitle = catalogText.name(item.displayName)
+                        val details = listOfNotNull(
+                            item.category?.let { catalogText.category(it) },
+                            item.author,
+                            item.version?.let { "v$it" },
+                            item.name.takeIf { it != localizedTitle && it != item.displayName },
+                        ).joinToString(" · ")
+                        DsGroupedCard(
+                            contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                         ) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                             ) {
                                 AgyPluginLogo(
                                     displayName = item.displayName,
                                     logoUrl = item.logoUrl
                                 )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    val localizedTitle = catalogText.name(item.displayName)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
                                     Text(
                                         text = localizedTitle,
-                                        style = AgclioDesign.typography.rowTitle
+                                        style = AgclioDesign.typography.rowTitle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                    if (details.isNotBlank()) {
+                                        Text(
+                                            text = details,
+                                            style = AgclioDesign.typography.rowSubtitle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                                 if (installedPlugin != null) {
                                     DsStatusPill(
@@ -259,146 +269,129 @@ internal fun AgyNativePluginsScreen() {
                                     DsButton(
                                         text = if (isInstallingThis) stringResource(R.string.agclio_agy_plugins_installing) else stringResource(R.string.shared_tools_install),
                                         kind = DsButtonKind.SECONDARY,
-                                        size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
+                                        size = DsButtonSize.COMPACT,
                                         enabled = !busy && (snapshot != null || canRunLocalCli),
                                         onClick = { confirmMarketplacePlugin = item }
                                     )
                                 }
                             }
-                            val details = listOfNotNull(
-                                item.category?.let { catalogText.category(it) },
-                                item.author,
-                                item.version?.let { "v$it" },
-                                item.name.takeIf { it != catalogText.name(item.displayName) && it != item.displayName },
-                            ).joinToString(" · ")
-                            if (details.isNotBlank()) Text(
-                                text = details,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                             if (item.description.isNotBlank()) {
                                 Text(
                                     text = catalogText.description(item.description),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
-                }
 
-                item(key = "actions") {
-                    DsSettingsGroup(3) { index ->
-                        when (index) {
-                            0 -> DsSettingsRow(
-                                title = stringResource(R.string.agclio_agy_plugins_install_github),
-                                icon = DsRoundedIcons.Add,
-                                enabled = !busy && (snapshot != null || canRunLocalCli),
-                                showChevron = true,
-                                onClick = { installFromGitHub = true }
-                            )
-                            1 -> DsSettingsRow(
-                                title = stringResource(R.string.agclio_agy_plugins_install_by_name),
-                                icon = DsRoundedIcons.Add,
-                                enabled = !busy && (snapshot != null || canRunLocalCli),
-                                showChevron = true,
-                                onClick = { name = ""; marketplace = browseMarketplace; install = true }
-                            )
-                            else -> DsSettingsRow(
-                                title = stringResource(R.string.agclio_agy_plugins_official_site),
-                                icon = DsRoundedIcons.External,
-                                onClick = { uri.openUri("https://antigravity.google/docs/marketplace/") }
-                            )
+                    item(key = "actions") {
+                        DsSettingsGroup(3) { index ->
+                            when (index) {
+                                0 -> DsSettingsRow(
+                                    title = stringResource(R.string.agclio_agy_plugins_install_github),
+                                    icon = DsRoundedIcons.Add,
+                                    enabled = !busy && (snapshot != null || canRunLocalCli),
+                                    showChevron = true,
+                                    onClick = { installFromGitHub = true }
+                                )
+                                1 -> DsSettingsRow(
+                                    title = stringResource(R.string.agclio_agy_plugins_install_by_name),
+                                    icon = DsRoundedIcons.Add,
+                                    enabled = !busy && (snapshot != null || canRunLocalCli),
+                                    showChevron = true,
+                                    onClick = { name = ""; marketplace = browseMarketplace; install = true }
+                                )
+                                else -> DsSettingsRow(
+                                    title = stringResource(R.string.agclio_agy_plugins_official_site),
+                                    icon = DsRoundedIcons.External,
+                                    onClick = { uri.openUri("https://antigravity.google/docs/marketplace/") }
+                                )
+                            }
                         }
                     }
                 }
             }
-            }
         } else {
             Column(
                 Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-            SettingsSection {
-                DsSettingsGroup(1) {
-                    DsSettingsRow(
-                        title = stringResource(R.string.agclio_agy_plugins_install_feedback),
-                        subtitle = stringResource(R.string.agclio_agy_plugins_feedback_scope),
-                        icon = DsRoundedIcons.Add,
-                        enabled = !busy && snapshot != null &&
-                            runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX &&
-                            snapshot?.plugins?.none { it.name == ai.antigem.data.local.AgyNativeFeedbackLease.PLUGIN_NAME } == true,
-                        onClick = { installFeedback = true }
+                SettingsSection {
+                    DsSettingsGroup(1) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_agy_plugins_install_feedback),
+                            subtitle = stringResource(R.string.agclio_agy_plugins_feedback_scope),
+                            icon = DsRoundedIcons.Add,
+                            enabled = !busy && snapshot != null &&
+                                runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX &&
+                                snapshot?.plugins?.none { it.name == ai.antigem.data.local.AgyNativeFeedbackLease.PLUGIN_NAME } == true,
+                            onClick = { installFeedback = true }
+                        )
+                    }
+                }
+                snapshot?.plugins?.let { plugins ->
+                    if (!busy && plugins.isEmpty()) DsEmptyState(
+                        icon = DsRoundedIcons.Skills,
+                        title = stringResource(R.string.agclio_agy_plugins_not_installed),
+                        kind = DsEmptyStateKind.INLINE
                     )
+                    val catalogByName = remember(catalogs) {
+                        catalogs.values.flatten().associateBy { it.name }
+                    }
+                    plugins.forEach { plugin ->
+                        val meta = catalogByName[plugin.name]
+                        val title = meta?.let { catalogText.name(it.displayName) } ?: plugin.name
+                        // Omit "已启用/已禁用" text when DsSwitch is already shown on DsObjectCard.
+                        val details = listOfNotNull(
+                            plugin.name.takeIf { it != title },
+                            plugin.version,
+                            plugin.source,
+                            if (plugin.enabled == null) stringResource(R.string.agclio_agy_plugins_unknown) else null
+                        ).joinToString(" · ")
+                        val nonEmptyComponents = plugin.components.filterValues { it.isNotEmpty() }
+                        DsObjectCard(
+                            title = title,
+                            meta = details.ifBlank { null },
+                            leading = {
+                                AgyPluginLogo(
+                                    displayName = title,
+                                    logoUrl = meta?.logoUrl ?: CatalogLogoResolver.resolve(plugin.name, emptyMap()),
+                                    fallbackSeed = plugin.name
+                                )
+                            },
+                            checked = plugin.enabled,
+                            onCheckedChange = if (!busy && plugin.enabled != null) {
+                                { enabled -> pending = plugin.name to if (enabled) "enable" else "disable" }
+                            } else null,
+                            menu = {
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.agclio_agy_plugins_uninstall)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
+                                    destructive = true,
+                                    enabled = !busy,
+                                    onClick = { pending = plugin.name to "uninstall" },
+                                )
+                            },
+                            footer = if (nonEmptyComponents.isNotEmpty()) {
+                                {
+                                    nonEmptyComponents.forEach { (kind, names) ->
+                                        Text("${catalogText.category(kind)} · ${names.size}", style = MaterialTheme.typography.labelLarge)
+                                        Text(names.joinToString(", "), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            } else null,
+                        )
+                    }
                 }
+                SettingsSectionFooter(stringResource(R.string.agclio_agy_plugins_guide))
             }
-            snapshot?.plugins?.let { plugins ->
-                if (!busy && plugins.isEmpty()) DsEmptyState(
-                    icon = DsRoundedIcons.Skills,
-                    title = stringResource(R.string.agclio_agy_plugins_not_installed),
-                    kind = DsEmptyStateKind.INLINE
-                )
-                val catalogByName = remember(catalogs) {
-                    catalogs.values.flatten().associateBy { it.name }
-                }
-                plugins.forEach { plugin ->
-                    val meta = catalogByName[plugin.name]
-                    val title = meta?.let { catalogText.name(it.displayName) } ?: plugin.name
-                    val details = listOfNotNull(
-                        plugin.name.takeIf { it != title },
-                        plugin.version,
-                        plugin.source,
-                        when (plugin.enabled) {
-                            true -> stringResource(R.string.agclio_agy_plugins_enabled)
-                            false -> stringResource(R.string.agclio_agy_plugins_disabled)
-                            null -> stringResource(R.string.agclio_agy_plugins_unknown)
-                        }
-                    ).joinToString(" · ")
-                    val nonEmptyComponents = plugin.components.filterValues { it.isNotEmpty() }
-                    DsObjectCard(
-                        title = title,
-                        leading = {
-                            AgyPluginLogo(
-                                displayName = title,
-                                logoUrl = meta?.logoUrl ?: CatalogLogoResolver.resolve(plugin.name, emptyMap()),
-                                fallbackSeed = plugin.name
-                            )
-                        },
-                        checked = plugin.enabled,
-                        onCheckedChange = if (!busy && plugin.enabled != null) {
-                            { enabled -> pending = plugin.name to if (enabled) "enable" else "disable" }
-                        } else null,
-                        menu = {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.agclio_agy_plugins_uninstall)) },
-                                leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
-                                destructive = true,
-                                enabled = !busy,
-                                onClick = { pending = plugin.name to "uninstall" },
-                            )
-                        },
-                        footer = {
-                            Text(
-                                text = details,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            nonEmptyComponents.forEach { (kind, names) ->
-                                Text("${catalogText.category(kind)} · ${names.size}", style = MaterialTheme.typography.labelLarge)
-                                Text(names.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        },
-                    )
-                }
-            }
-            SettingsSectionFooter(stringResource(R.string.agclio_agy_plugins_guide))
-            }
-        }
         }
     }
 
@@ -462,7 +455,7 @@ internal fun AgyNativePluginsScreen() {
                 onValueChange = { name = it },
                 label = stringResource(R.string.agclio_agy_plugins_plugin_name),
                 placeholder = "google-cloud-developer",
-                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                colors = dsTextFieldColors(dsGroupedCardColor())
             )
         }
     )
@@ -501,7 +494,7 @@ internal fun AgyPluginLogo(displayName: String, logoUrl: String?, fallbackSeed: 
     if (cleanUrl != null && !loadFailed) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(36.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
             contentAlignment = Alignment.Center
@@ -518,14 +511,14 @@ internal fun AgyPluginLogo(displayName: String, logoUrl: String?, fallbackSeed: 
                 contentDescription = displayName,
                 contentScale = ContentScale.Fit,
                 onError = { loadFailed = true },
-                modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp))
+                modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))
             )
         }
     } else {
         PluginMonogramBadge(
             name = displayName,
             seed = fallbackSeed,
-            size = 38.dp
+            size = 36.dp
         )
     }
 }

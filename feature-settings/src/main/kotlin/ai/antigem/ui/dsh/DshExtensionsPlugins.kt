@@ -26,6 +26,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -390,7 +391,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 var showBuiltinBundles by remember { mutableStateOf(false) }
 
                 if (installedThirdParty.isNotEmpty()) {
-                    Text(resources.getString(R.string.agclio_dsh_plugins_installed_title), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DsSectionHeader(resources.getString(R.string.agclio_dsh_plugins_installed_title))
                     installedThirdParty.forEach { bundle ->
                         val connector = connectorAccounts[bundle.name]
                         DshBundleCard(
@@ -440,7 +441,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 }
 
                 if (optionalOfficial.isNotEmpty()) {
-                    Text(resources.getString(R.string.agclio_dsh_plugins_optional), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DsSectionHeader(resources.getString(R.string.agclio_dsh_plugins_optional))
                     optionalOfficial.forEach { bundle ->
                         val connector = connectorAccounts[bundle.name]
                         DshBundleCard(
@@ -514,7 +515,7 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 }
 
                 if (pluginEntries.isNotEmpty()) {
-                    Text(resources.getString(R.string.agclio_dsh_plugins_runtime_entries), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DsSectionHeader(resources.getString(R.string.agclio_dsh_plugins_runtime_entries))
                     SettingsContentCard {
                         pluginEntries.forEachIndexed { index, entry ->
                             if (index > 0) DsHairlineDivider()

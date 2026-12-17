@@ -1,23 +1,6 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.ui.designsystem.DsGroupedListRow
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsHintBanner
-import androidx.compose.foundation.lazy.itemsIndexed
-
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.remote.dto.AvailableCascadePluginDto
 import ai.antigem.domain.model.McpServerState
@@ -26,11 +9,25 @@ import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsGroupedListRow
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsGroupedCardColor
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -205,37 +202,48 @@ private fun CascadePluginCard(
     onViewReadme: () -> Unit
 ) {
     val catalogText = AgentCatalogText.current()
-    SettingsGroupCard {
-        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                AgyPluginLogo(
-                    displayName = displayTitle,
-                    logoUrl = logoUrl,
-                    fallbackSeed = plugin.id.ifBlank { plugin.title }
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(displayTitle, style = AgclioDesign.typography.rowTitle)
-                    if (plugin.id.isNotBlank() && plugin.id != displayTitle) {
-                        Text(plugin.id, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+    val secondaryMeta = listOfNotNull(
+        plugin.id.takeIf { it.isNotBlank() && it != displayTitle },
+        plugin.trustLevel.takeIf { it.isNotBlank() }?.let {
+            stringResource(R.string.agclio_mcp_catalog_trust, catalogText.trustLevel(it))
+        }
+    ).joinToString(" · ")
+
+    DsGroupedCard(
+        contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            AgyPluginLogo(
+                displayName = displayTitle,
+                logoUrl = logoUrl,
+                fallbackSeed = plugin.id.ifBlank { plugin.title }
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+                if (secondaryMeta.isNotBlank()) {
+                    Text(
+                        text = secondaryMeta,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (plugin.description.isNotBlank()) {
+                    Text(
+                        text = catalogText.description(plugin.description),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
-            if (plugin.trustLevel.isNotBlank()) {
-                Text(
-                    stringResource(R.string.agclio_mcp_catalog_trust, catalogText.trustLevel(plugin.trustLevel)),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            if (plugin.description.isNotBlank()) {
-                Text(catalogText.description(plugin.description), style = MaterialTheme.typography.bodyMedium)
-            }
-            if (isInstalled) DsStatusPill(label = stringResource(R.string.agclio_ui_runtime_installed), tone = DsStatusTone.SUCCESS)
-            else DsButton(text = stringResource(R.string.agclio_mcp_catalog_install), onClick = onInstall, kind = DsButtonKind.PRIMARY,
-                enabled = !isInstalling, loading = isInstalling, modifier = Modifier.fillMaxWidth())
         }
+        if (isInstalled) DsStatusPill(label = stringResource(R.string.agclio_ui_runtime_installed), tone = DsStatusTone.SUCCESS)
+        else DsButton(text = stringResource(R.string.agclio_mcp_catalog_install), onClick = onInstall, kind = DsButtonKind.PRIMARY,
+            enabled = !isInstalling, loading = isInstalling, modifier = Modifier.fillMaxWidth())
     }
     val localPlugin = plugin.local
     val remoteTemplate = plugin.remote?.template
@@ -243,16 +251,28 @@ private fun CascadePluginCard(
     if (hasCommandOrRemote || plugin.readme.isNotBlank()) {
         SettingsGroupCard {
             if (hasCommandOrRemote) {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                Column(Modifier.padding(AgclioDesign.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     if (localPlugin != null && localPlugin.commands.isNotEmpty()) {
                         val cmd = localPlugin.commands.values.firstOrNull()?.template
-                        Text("Stdio", style = AgclioDesign.typography.rowTitle)
+                        Text(
+                            text = "Stdio",
+                            style = AgclioDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(listOfNotNull(cmd?.command, cmd?.args?.joinToString(" ")).joinToString(" "),
-                            style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                            style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (remoteTemplate != null) {
-                        Text(stringResource(R.string.agclio_mcp_catalog_remote), style = AgclioDesign.typography.rowTitle)
-                        Text(remoteTemplate.serverUrl.toString(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                        Text(
+                            text = stringResource(R.string.agclio_mcp_catalog_remote),
+                            style = AgclioDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(remoteTemplate.serverUrl.toString(), style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

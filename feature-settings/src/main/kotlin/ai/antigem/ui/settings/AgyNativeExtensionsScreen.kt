@@ -1,21 +1,20 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
 import ai.antigem.data.agent.agy.AgyNativeConfigKind as Kind
-import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
+import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
@@ -24,8 +23,16 @@ internal fun AgyNativeExtensionsScreen() {
     var tab by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         DsAdaptiveSlidingSelector(
-            options = listOf(DsSegmentOption(0, stringResource(R.string.agclio_agy_extension_extensions)), DsSegmentOption(1, stringResource(R.string.agclio_agy_extension_plugins)), DsSegmentOption(2, stringResource(R.string.agclio_agy_extension_agents))),
-            selected = tab, onSelect = { tab = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp)
+            options = listOf(
+                DsSegmentOption(0, stringResource(R.string.agclio_agy_extension_extensions)),
+                DsSegmentOption(1, stringResource(R.string.agclio_agy_extension_plugins)),
+                DsSegmentOption(2, stringResource(R.string.agclio_agy_extension_agents))
+            ),
+            selected = tab,
+            onSelect = { tab = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp)
         )
         DsSegmentedContent(
             selected = tab,
@@ -55,6 +62,7 @@ private fun AgyNativeCustomizationsScreen() {
         val workspace = if (workspaceScope) projectPath else null
         var selected by remember(workspace) { mutableStateOf<AgyNativeConfigTarget?>(null) }
         var adding by remember(workspace) { mutableStateOf<Kind?>(null) }
+        var createMenuOpen by remember(workspace) { mutableStateOf(false) }
         var name by remember(workspace) { mutableStateOf("") }
         var inventory by remember(workspace) { mutableStateOf<Map<Kind, List<String>>>(emptyMap()) }
         var errors by remember(workspace) { mutableStateOf<Map<Kind, String>>(emptyMap()) }
@@ -84,42 +92,100 @@ private fun AgyNativeCustomizationsScreen() {
         if (target != null) {
             Column(Modifier.fillMaxSize()) {
                 DsSettingsGroup(1) {
-                    DsSettingsRow(title = target.name ?: target.kind.extensionTitle(), subtitle = stringResource(R.string.agclio_agy_extension_back_extensions),
-                        onClick = { selected = null })
+                    DsSettingsRow(
+                        title = target.name ?: target.kind.extensionTitle(),
+                        subtitle = stringResource(R.string.agclio_agy_extension_back_extensions),
+                        onClick = { selected = null }
+                    )
                 }
                 Box(Modifier.weight(1f)) { AgyNativeConfigScreen(target.kind, target) }
             }
         } else {
             SettingsPageBody {
-                DsAdaptiveSlidingSelector(
-                    options = listOf(DsSegmentOption(false, stringResource(R.string.agclio_agy_extension_global)), DsSegmentOption(true, stringResource(R.string.agclio_agy_extension_workspace), enabled = projectPath != null)),
-                    selected = workspaceScope, onSelect = { if (!it || projectPath != null) workspaceScope = it },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (projectPath != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                    ) {
+                        DsPresetChip(
+                            label = stringResource(R.string.agclio_agy_extension_global),
+                            selected = !workspaceScope,
+                            onClick = { workspaceScope = false }
+                        )
+                        DsPresetChip(
+                            label = stringResource(R.string.agclio_agy_extension_workspace),
+                            selected = workspaceScope,
+                            onClick = { workspaceScope = true }
+                        )
+                    }
+                }
                 if (workspace != null) SettingsSectionFooter(workspace)
                 if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_extension_loading_directory))
-                for (kind in namedKinds) {
+
+                val populatedKinds = namedKinds.filter { kind ->
+                    !inventory[kind].isNullOrEmpty() || errors[kind] != null
+                }
+                if (!busy && populatedKinds.isEmpty()) {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Folder,
+                        title = stringResource(R.string.agclio_agy_extension_empty_directory),
+                        kind = DsEmptyStateKind.INLINE
+                    )
+                }
+                for (kind in populatedKinds) {
                     DsSectionHeader(kind.extensionTitle())
-                    val names = inventory[kind]
+                    val names = inventory[kind].orEmpty()
                     errors[kind]?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-                    if (names != null) {
-                        if (!busy && names.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Folder, title = stringResource(R.string.agclio_agy_extension_empty_directory), kind = DsEmptyStateKind.INLINE)
-                        DsSettingsGroup(names.size + 1) { index ->
-                            if (index == names.size) DsSettingsRow(title = when { kind.skill -> stringResource(R.string.agclio_agy_extension_new_skill); kind.agentDefinition -> stringResource(R.string.agclio_agy_extension_new_agent); else -> stringResource(R.string.agclio_agy_extension_new_rule) },
-                                icon = DsRoundedIcons.Add, enabled = !busy, onClick = { adding = kind; name = "" })
-                            else DsSettingsRow(title = names[index], showChevron = true,
-                                onClick = { selected = AgyNativeConfigTarget(kind, names[index], workspace) })
+                    if (names.isNotEmpty()) {
+                        DsSettingsGroup(names.size) { index ->
+                            DsSettingsRow(
+                                title = names[index],
+                                showChevron = true,
+                                onClick = { selected = AgyNativeConfigTarget(kind, names[index], workspace) }
+                            )
                         }
                     }
                 }
+
+                Box {
+                    DsSettingsGroup(1) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_agy_extension_new_skill),
+                            icon = DsRoundedIcons.Add,
+                            enabled = !busy,
+                            showChevron = true,
+                            onClick = { createMenuOpen = true }
+                        )
+                    }
+                    DsAnchoredPopup(
+                        expanded = createMenuOpen,
+                        onDismissRequest = { createMenuOpen = false },
+                        fitContent = true
+                    ) {
+                        namedKinds.forEach { kind ->
+                            DsActionItem(
+                                text = { Text(kind.extensionTitle()) },
+                                onClick = {
+                                    createMenuOpen = false
+                                    adding = kind
+                                    name = ""
+                                }
+                            )
+                        }
+                    }
+                }
+
                 SettingsSection(
                     title = stringResource(R.string.agclio_agy_extension_native_files),
                     footer = stringResource(R.string.agclio_agy_extension_directory_guide)
                 ) {
                     DsSettingsGroup(fixedKinds.size) { index ->
                         val kind = fixedKinds[index]
-                        DsSettingsRow(title = kind.extensionTitle(), showChevron = true,
-                            onClick = { selected = AgyNativeConfigTarget(kind, workspace = workspace) })
+                        DsSettingsRow(
+                            title = kind.extensionTitle(),
+                            showChevron = true,
+                            onClick = { selected = AgyNativeConfigTarget(kind, workspace = workspace) }
+                        )
                     }
                 }
             }
@@ -129,17 +195,34 @@ private fun AgyNativeCustomizationsScreen() {
             val valid = AgyNativeConfigTarget.validName(value) &&
                 (!kind.skill || value.matches(Regex("[a-z0-9][a-z0-9-]{0,127}"))) &&
                 inventory[kind]?.contains(value) == false
-            DsConfirmDialog(title = when { kind.skill -> stringResource(R.string.agclio_agy_extension_new_skill); kind.agentDefinition -> stringResource(R.string.agclio_agy_extension_new_agent); else -> stringResource(R.string.agclio_agy_extension_new_rule) },
+            DsConfirmDialog(
+                title = when {
+                    kind.skill -> stringResource(R.string.agclio_agy_extension_new_skill)
+                    kind.agentDefinition -> stringResource(R.string.agclio_agy_extension_new_agent)
+                    else -> stringResource(R.string.agclio_agy_extension_new_rule)
+                },
                 message = stringResource(R.string.agclio_agy_extension_create_file),
-                confirmLabel = stringResource(R.string.agclio_agy_extension_edit), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = valid,
-                onDismiss = { adding = null }, onConfirm = {
+                confirmLabel = stringResource(R.string.agclio_agy_extension_edit),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                confirmEnabled = valid,
+                onDismiss = { adding = null },
+                onConfirm = {
                     adding = null
                     selected = AgyNativeConfigTarget(kind, value, workspace)
-                }, content = { DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agclio_agy_extension_file_name), placeholder = "code-review", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())) })
+                },
+                content = {
+                    DsTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = stringResource(R.string.agclio_agy_extension_file_name),
+                        placeholder = "code-review",
+                        colors = dsTextFieldColors(dsGroupedCardColor())
+                    )
+                }
+            )
         }
     }
 }
-
 
 /** Read-only native inventory; never selects a custom primary agent. */
 @Composable
@@ -171,19 +254,38 @@ private fun AgyNativeAgentDefinitionsScreen() {
             }
         }
         SettingsPageBody {
-            DsAdaptiveSlidingSelector(
-                options = listOf(DsSegmentOption(false, stringResource(R.string.agclio_agy_extension_home)), DsSegmentOption(true, stringResource(R.string.agclio_agy_extension_workspace), enabled = projectPath != null)),
-                selected = workspaceScope, onSelect = { if (!it || projectPath != null) workspaceScope = it },
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (projectPath != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
+                    DsPresetChip(
+                        label = stringResource(R.string.agclio_agy_extension_home),
+                        selected = !workspaceScope,
+                        onClick = { workspaceScope = false }
+                    )
+                    DsPresetChip(
+                        label = stringResource(R.string.agclio_agy_extension_workspace),
+                        selected = workspaceScope,
+                        onClick = { workspaceScope = true }
+                    )
+                }
+            }
             if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_extension_cli_reading))
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             output?.let { value ->
                 if (value.isBlank()) {
-                    if (!busy) DsEmptyState(icon = DsRoundedIcons.Account, title = stringResource(R.string.agclio_agy_extension_no_agents), kind = DsEmptyStateKind.INLINE)
+                    if (!busy) DsEmptyState(
+                        icon = DsRoundedIcons.Account,
+                        title = stringResource(R.string.agclio_agy_extension_no_agents),
+                        kind = DsEmptyStateKind.INLINE
+                    )
                 } else DsGroupedCard {
-                    Text(value, modifier = Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        value,
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
             SettingsSectionFooter(stringResource(R.string.agclio_agy_extension_agents_guide))

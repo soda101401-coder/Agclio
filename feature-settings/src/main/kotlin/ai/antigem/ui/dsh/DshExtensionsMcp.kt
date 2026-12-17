@@ -187,7 +187,8 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                     live?.isConnected == true -> live.toolCount?.let { resources.getString(R.string.agclio_dsh_mcp_connected_tools, it) } ?: resources.getString(R.string.agclio_dsh_mcp_connected)
                     live?.isConnecting == true -> resources.getString(R.string.agclio_dsh_mcp_connecting)
                     live?.isFailed == true -> resources.getString(R.string.agclio_dsh_mcp_error)
-                    !enabled || live?.isDisabled == true -> resources.getString(R.string.agclio_dsh_mcp_disabled)
+                    !isConfigured && (!enabled || live?.isDisabled == true) -> resources.getString(R.string.agclio_dsh_mcp_disabled)
+                    isConfigured && !enabled -> transport
                     else -> transport
                 }
                 ai.antigem.ui.designsystem.DsObjectCard(

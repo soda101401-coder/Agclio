@@ -29,10 +29,12 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import android.content.Intent
@@ -89,9 +91,9 @@ fun AdbConnectScreen(cardBg: Color) {
     val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
     var showManualConnect by remember(remoteMode) { mutableStateOf(false) }
 
-    SettingsPageBody {
-        if (!remoteMode) LinuxShizukuSettings(cardBg)
+    DsSettingsSubPage {
         StatusCard(state, cardBg)
+        if (!remoteMode) LinuxShizukuSettings(cardBg)
 
         state.message?.let { msg ->
             DsHintBanner(
@@ -159,18 +161,20 @@ fun AdbConnectScreen(cardBg: Color) {
                 }
             )
         }
-        SettingsSectionTitle("设备（${state.devices.size}）")
-        if (state.devices.isEmpty()) {
-            SettingsContentCard { ai.antigem.ui.designsystem.DsEmptyState(icon = DsRoundedIcons.Device, title = "暂无连接设备") }
-        } else ai.antigem.ui.designsystem.DsSettingsGroup(state.devices.size, containerColor = cardBg) { index ->
-            val device = state.devices[index]
-            DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
-                    DsIconButton(icon = DsRoundedIcons.Disconnected, label = stringResource(R.string.agy_cloud_ui_disconnect),
-                        onClick = { AdbConnectManager.disconnect(device.serial) })
-                }
-            })
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader("设备（${state.devices.size}）")
+            if (state.devices.isEmpty()) {
+                SettingsContentCard { ai.antigem.ui.designsystem.DsEmptyState(icon = DsRoundedIcons.Device, title = "暂无连接设备") }
+            } else DsSettingsGroup(state.devices.size, containerColor = cardBg) { index ->
+                val device = state.devices[index]
+                DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
+                        DsIconButton(icon = DsRoundedIcons.Disconnected, label = stringResource(R.string.agy_cloud_ui_disconnect),
+                            onClick = { AdbConnectManager.disconnect(device.serial) })
+                    }
+                })
+            }
         }
 
     }
@@ -401,18 +405,20 @@ private fun AdbManualConnectExpandableRow(
         expanded = expanded,
         onToggle = onToggle
     ) {
+        if (!serverMode) {
+            DsTextField(
+                value = host,
+                onValueChange = { host = it.trim() },
+                label = stringResource(R.string.settings_form_adb_host),
+                placeholder = "192.168.1.20",
+                supportingText = stringResource(R.string.settings_form_adb_host_error).takeIf { attempted && !hostValid },
+                isError = attempted && !hostValid,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         DsFormGroup {
-            if (!serverMode) {
-                DsFormFieldRow(
-                    label = stringResource(R.string.settings_form_adb_host),
-                    value = host,
-                    onValueChange = { host = it.trim() },
-                    placeholder = "192.168.1.20",
-                    supportingText = stringResource(R.string.settings_form_adb_host_error).takeIf { attempted && !hostValid },
-                    isError = attempted && !hostValid,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
-                )
-            }
             DsFormFieldRow(
                 label = stringResource(R.string.settings_form_adb_connect_port),
                 value = port,
@@ -543,11 +549,15 @@ internal fun FeatureGuideRow(
 /** A guide section uses the same surface and typography as other settings pages. */
 @Composable
 internal fun FeatureGuideSection(title: String, vararg paragraphs: String) {
-    DsGroupedCard {
-        Column(Modifier.padding(SettingsDesign.PageGutter),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title)
-            paragraphs.forEach { Hint(it) }
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSectionHeader(title)
+        DsGroupedCard {
+            Column(
+                Modifier.padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                paragraphs.forEach { Hint(it) }
+            }
         }
     }
 }
@@ -579,13 +589,8 @@ internal fun FeatureGuideDialog(
                 )
             }
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .bouncyVerticalScroll(scrollState)
-                    .padding(top = LocalPageHeaderHeight.current)
-                    .padding(SettingsDesign.PageGutter),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+            DsSettingsSubPage(
+                scrollState = scrollState,
                 content = content
             )
         }

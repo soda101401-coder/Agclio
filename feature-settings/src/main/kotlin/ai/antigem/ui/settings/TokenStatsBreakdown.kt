@@ -85,20 +85,20 @@ internal fun TokenBreakdownItemRow(
         modifier = Modifier
             .fillMaxWidth()
             .pressScaleFeedback(interaction)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onToggle,
             )
-            .padding(horizontal = 12.dp, vertical = 11.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(AgclioDesign.spacing.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.listItemGap),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             Box(
                 modifier = Modifier.size(32.dp),
@@ -109,7 +109,7 @@ internal fun TokenBreakdownItemRow(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -118,17 +118,16 @@ internal fun TokenBreakdownItemRow(
                 ) {
                     Text(
                         text = row.displayName,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(AgclioDesign.spacing.sm))
                     Text(
                         text = TokenUsageStatsStore.formatCompactTokensString(row.totalTokens),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
+                        style = AgclioDesign.typography.rowTitle.copy(
                             fontFeatureSettings = "tnum",
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -160,18 +159,18 @@ internal fun TokenBreakdownItemRow(
             exit = shrinkVertically() + fadeOut(),
         ) {
             TokenStatsInset(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(AgclioDesign.radii.md),
                 color = insetBg,
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(AgclioDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                     ) {
                         DetailCell(
                             modifier = Modifier.weight(1f),
@@ -191,7 +190,7 @@ internal fun TokenBreakdownItemRow(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                     ) {
                         DetailCell(
                             modifier = Modifier.weight(1f),
@@ -223,7 +222,7 @@ private fun DetailCell(
     value: String,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -233,7 +232,7 @@ private fun DetailCell(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.labelMedium.copy(
+            style = AgclioDesign.typography.rowSubtitle.copy(
                 fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum",
             ),

@@ -134,34 +134,39 @@ internal fun RunsView(
                 )
             }
             DsMorphingContent(
-                targetState = selected.status == RunStatus.RUNNING,
+                targetState = selected.status,
                 contentAlignment = Alignment.Center,
                 label = "run_primary_action"
-            ) { isRunning ->
-                if (isRunning) {
-                    val stopShape = RoundedCornerShape(AgclioDesign.radii.pill)
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .clip(stopShape)
-                            .background(AppColors.danger.copy(alpha = 0.14f))
-                            .border(AgclioDesign.borders.hairline, AppColors.danger.copy(alpha = 0.35f), stopShape)
-                            .clickable { RunManager.stop(selected.id) }
-                    ) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(DsRoundedIcons.Stop, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.chat_input_bar_stop), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.danger)
+            ) { status ->
+                when (status) {
+                    RunStatus.RUNNING -> {
+                        val stopShape = RoundedCornerShape(AgclioDesign.radii.pill)
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .clip(stopShape)
+                                .background(AppColors.danger.copy(alpha = 0.14f))
+                                .border(AgclioDesign.borders.hairline, AppColors.danger.copy(alpha = 0.35f), stopShape)
+                                .clickable { RunManager.stop(selected.id) }
+                        ) {
+                            Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(DsRoundedIcons.Stop, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.chat_input_bar_stop), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.danger)
+                            }
                         }
                     }
-                } else {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Send,
-                        label = stringResource(R.string.run_screen_send_output_to_chat),
-                        onClick = { onSendToChat(selected) },
-                        tint = if (selected.status == RunStatus.FAILED) AppColors.danger else MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 24.dp
-                    )
+                    // Failed runs promote a dedicated full-width red banner below; avoid duplicating the Send icon here.
+                    RunStatus.FAILED -> Spacer(Modifier.width(0.dp))
+                    RunStatus.SUCCEEDED, RunStatus.STOPPED -> {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Send,
+                            label = stringResource(R.string.run_screen_send_output_to_chat),
+                            onClick = { onSendToChat(selected) },
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            iconSize = 24.dp
+                        )
+                    }
                 }
             }
             DsIconButton(

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +93,7 @@ internal fun AcpProviderDetailPage(
     var probing by remember(provider.id) { mutableStateOf(false) }
     var probeMessage by remember(provider.id) { mutableStateOf<String?>(null) }
     var probeError by remember(provider.id) { mutableStateOf<String?>(null) }
+    var showDiagnostics by remember(provider.id) { mutableStateOf(false) }
 
     val authSummary = when {
         cachedProbe?.authState.equals("authenticated", ignoreCase = true) ->
@@ -145,77 +147,36 @@ internal fun AcpProviderDetailPage(
         title = provider.name,
         onBack = onBack,
     ) {
-        SettingsContentCard {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_acp_detail_enable),
+                leading = {
                     AcpAgentIcon(
                         registryId = provider.registryId,
                         name = provider.name,
                         iconUrl = provider.iconUrl ?: catalogEntry?.iconUrl,
                     )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (provider.enabled) {
-                                Box(
-                                    Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(QuotaGreen)
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.agclio_acp_detail_enable),
-                                style = AgclioDesign.typography.rowTitle,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
+                },
+                trailing = {
                     DsSwitch(
                         checked = provider.enabled,
                         onCheckedChange = { preferences.save(provider.copy(enabled = it)) },
                     )
-                }
-                DsHairlineDivider()
-                Text(
-                    text = versionSummary,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.agclio_acp_detail_runtime_auth, currentRuntime.id.substringAfterLast(':'), authSummary),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (capabilitySummary != null) {
-                    Text(
-                        text = stringResource(R.string.agclio_acp_detail_capabilities, capabilitySummary),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (busy && installState != null) {
-                    AcpInstallProgressBar(installState)
-                }
-                installState?.error?.let { err ->
-                    DsHintBanner(text = err, tone = DsStatusTone.DANGER)
-                }
-                probeMessage?.let { msg ->
-                    DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
-                }
-                probeError?.let { err ->
-                    DsHintBanner(text = err, tone = DsStatusTone.DANGER)
-                }
-            }
+                },
+                onClick = { preferences.save(provider.copy(enabled = !provider.enabled)) },
+            )
+        }
+        if (busy && installState != null) {
+            AcpInstallProgressBar(installState)
+        }
+        installState?.error?.let { err ->
+            DsHintBanner(text = err, tone = DsStatusTone.DANGER)
+        }
+        probeMessage?.let { msg ->
+            DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
+        }
+        probeError?.let { err ->
+            DsHintBanner(text = err, tone = DsStatusTone.DANGER)
         }
 
         DsSectionHeader(stringResource(R.string.agclio_acp_detail_connection))
@@ -223,6 +184,7 @@ internal fun AcpProviderDetailPage(
             add(
                 AcpDetailRowItem(
                     title = stringResource(R.string.agclio_acp_providers_account),
+                    subtitle = authSummary,
                     icon = DsRoundedIcons.External,
                     enabled = !busy,
                     onClick = { onOpenAccount(provider) },
@@ -370,6 +332,43 @@ internal fun AcpProviderDetailPage(
                 enabled = row.enabled,
                 onClick = row.onClick,
             )
+        }
+
+        DsSettingsGroup(1) {
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_paseo_diagnostics),
+                    icon = DsRoundedIcons.About,
+                    expanded = showDiagnostics,
+                    onClick = { showDiagnostics = !showDiagnostics },
+                )
+                ai.antigem.ui.designsystem.DsExpandableContent(expanded = showDiagnostics) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    ) {
+                        Text(
+                            text = versionSummary,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = stringResource(R.string.agclio_acp_detail_runtime_auth, currentRuntime.id.substringAfterLast(':'), authSummary),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (capabilitySummary != null) {
+                            Text(
+                                text = stringResource(R.string.agclio_acp_detail_capabilities, capabilitySummary),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         DsSectionHeader(stringResource(R.string.agclio_acp_detail_manage))

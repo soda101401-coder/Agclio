@@ -11,6 +11,7 @@ import ai.antigem.data.git.WorkspaceGitRepository
 import ai.antigem.data.local.SharedProjectGitScope
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.checkpoint.DiffBlock
@@ -65,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -441,9 +443,9 @@ internal fun GitChangesTabContent(
             if (idx > 0) DsHairlineDivider()
             val isOpen = expandedPath == change.path
             val badgeColor = when (change.status) {
-                "A" -> QuotaGreen
-                "D" -> QuotaRed
-                "?" -> MaterialTheme.colorScheme.primary
+                "A", "U", "?" -> AppColors.success
+                "D" -> AppColors.danger
+                "R" -> AppColors.info
                 else -> AppColors.warning
             }
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -497,11 +499,14 @@ internal fun GitChangesTabContent(
                             }
                         }
                     }
+                    val chevronRotation by AppMotion.disclosureRotation(isOpen)
                     Icon(
-                        imageVector = if (isOpen) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                        imageVector = DsRoundedIcons.Right,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { rotationZ = chevronRotation },
                     )
                 }
                 DsExpandableContent(expanded = isOpen) {

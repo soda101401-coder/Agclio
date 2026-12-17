@@ -125,26 +125,13 @@ internal fun AgentTeamManagementScreen() {
     }
 
     androidx.compose.runtime.key(repository) {
-        val headerHeight = LocalPageHeaderHeight.current
         val activeCount = remember(roles) { roles.count { it.config.enabled } }
         val formattedSyncTime = remember(lastSyncedAtMs) {
             if (lastSyncedAtMs <= 0L) null
             else SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastSyncedAtMs))
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .bouncyVerticalScroll(scrollState)
-                .navigationBarsPadding()
-                .padding(
-                    start = AgclioDesign.spacing.lg,
-                    top = AgclioDesign.spacing.md + headerHeight,
-                    end = AgclioDesign.spacing.lg,
-                    bottom = AgclioDesign.spacing.xxl,
-                ),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg),
-        ) {
+        ai.antigem.ui.settings.SettingsPageBody(scrollState = scrollState) {
             // 1. Overview & live sync header card
             DsGroupedCard(
                 contentPadding = PaddingValues(AgclioDesign.spacing.lg),
@@ -261,17 +248,13 @@ internal fun AgentTeamManagementScreen() {
                             )
                         },
                         trailing = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DsSwitch(
-                                    checked = record.config.enabled,
-                                    onCheckedChange = { enabled ->
-                                        changeRole { checkNotNull(repository.setRoleEnabled(record.id, enabled)) }
-                                    },
-                                )
-                                Spacer(Modifier.width(4.dp))
-                            }
+                            DsSwitch(
+                                checked = record.config.enabled,
+                                onCheckedChange = { enabled ->
+                                    changeRole { checkNotNull(repository.setRoleEnabled(record.id, enabled)) }
+                                },
+                            )
                         },
-                        showChevron = true,
                         onClick = { editorTarget = RoleEditorTarget.Edit(record) },
                     )
                 }

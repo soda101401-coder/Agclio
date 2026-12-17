@@ -1,7 +1,7 @@
 package ai.antigem.ui.dsh
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsDangerRow
-import ai.antigem.ui.settings.SettingsPageBody
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
@@ -131,7 +131,7 @@ fun DshSettingsGroup(
         else -> null
     }
     val engineValue: String = when (runtimeStatus.phase) {
-        DshLocalRuntime.Phase.RUNNING -> if (models.isNotEmpty()) pluralStringResource(R.plurals.agclio_settings_dsh_running_models, models.size, models.size) else stringResource(R.string.agclio_settings_dsh_running)
+        DshLocalRuntime.Phase.RUNNING -> stringResource(R.string.agclio_settings_dsh_running)
         DshLocalRuntime.Phase.INSTALLING -> stringResource(R.string.agclio_settings_dsh_installing)
         DshLocalRuntime.Phase.STARTING -> stringResource(R.string.agclio_settings_dsh_starting)
         DshLocalRuntime.Phase.ERROR -> stringResource(R.string.agclio_settings_dsh_start_failed)
@@ -173,19 +173,15 @@ fun DshSettingsGroup(
 
     SettingsRowList(
         cardBg = cardBg,
+        horizontalPadding = AgclioDesign.spacing.screenHorizontal,
+        groupSpacing = AgclioDesign.spacing.xl,
         header = {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 header?.invoke()
                 DshSettingsStatusCard(
                     balanceSummary = formatDshBalance(accountState.balance),
-                    modelsCount = models.size,
-                    connectedMcpCount = mcpServers.count { it.isConnected },
-                    mcpServersCount = mcpServers.size,
-                    activeSchedulesCount = schedules.count { it.isActive },
-                    schedulesCount = schedules.size,
                     phase = runtimeStatus.phase,
-                    accountValue = accountValue,
-                    engineValue = engineValue,
+                    statusLabel = engineValue,
                     cardBg = cardBg,
                 )
             }
@@ -195,7 +191,11 @@ fun DshSettingsGroup(
             listOf(
                 row(DshSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountValue, accountColor),
                 row(DshSettingsPage.SERVER, DsRoundedIcons.Server, engineValue, engineColor),
-                row(DshSettingsPage.MODELS, DsRoundedIcons.Model),
+                row(
+                    DshSettingsPage.MODELS,
+                    DsRoundedIcons.Model,
+                    value = models.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agclio_dsh_native_available_models, it, it) }
+                ),
                 row(
                     DshSettingsPage.ENGINE,
                     DsRoundedIcons.Runtime,
@@ -297,7 +297,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
     val engineBusy = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING ||
         runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
 
-    SettingsPageBody {
+    DsSettingsSubPage {
         // 1. Official DeepSeek Account OAuth Card
         SettingsContentCard {
             AgentSettingsStatusHeader(
@@ -677,7 +677,7 @@ private fun DshServerPage(backend: DshChatBackend) {
     val starting = runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
     val busy = installing || starting || pendingOpenWebConsole
 
-    SettingsPageBody {
+    DsSettingsSubPage {
         // 1. Local Engine Status Card
         SettingsContentCard {
             AgentSettingsStatusHeader(
@@ -782,39 +782,41 @@ private fun DshServerPage(backend: DshChatBackend) {
             )
         }
 
-        DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
         var confirmStopEngine by remember { mutableStateOf(false) }
-        DsSettingsGroup(count = 3) { index ->
-            when (index) {
-                0 -> AgentSettingAction(
-                    title = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_update_engine) else stringResource(R.string.agclio_dsh_native_install_engine),
-                    icon = DsRoundedIcons.Download,
-                    enabled = !busy,
-                    busy = installing,
-                    onClick = { backend.installLocalEngine() }
-                )
-                1 -> AgentSettingAction(
-                    title = if (runtimeStatus.isRunning && connected) stringResource(R.string.agclio_dsh_native_restart_engine) else stringResource(R.string.agclio_dsh_native_start_engine),
-                    icon = if (runtimeStatus.isRunning && connected)
-                        DsRoundedIcons.Refresh
-                    else
-                        DsRoundedIcons.Play,
-                    enabled = !busy && runtimeStatus.installed && remoteBaseUrl.isBlank(),
-                    busy = starting,
-                    onClick = {
-                        if (runtimeStatus.isRunning && connected) backend.restartLocalEngine()
-                        else backend.start(autoInstallIfMissing = false)
-                    }
-                )
-                else -> AgentSettingAction(
-                    title = stringResource(R.string.agclio_dsh_native_refresh_engine),
-                    icon = DsRoundedIcons.Refresh,
-                    enabled = !busy,
-                    onClick = {
-                        backend.probeLocalEngine()
-                        backend.refreshModels()
-                    }
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
+            DsSettingsGroup(count = 3) { index ->
+                when (index) {
+                    0 -> AgentSettingAction(
+                        title = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_update_engine) else stringResource(R.string.agclio_dsh_native_install_engine),
+                        icon = DsRoundedIcons.Download,
+                        enabled = !busy,
+                        busy = installing,
+                        onClick = { backend.installLocalEngine() }
+                    )
+                    1 -> AgentSettingAction(
+                        title = if (runtimeStatus.isRunning && connected) stringResource(R.string.agclio_dsh_native_restart_engine) else stringResource(R.string.agclio_dsh_native_start_engine),
+                        icon = if (runtimeStatus.isRunning && connected)
+                            DsRoundedIcons.Refresh
+                        else
+                            DsRoundedIcons.Play,
+                        enabled = !busy && runtimeStatus.installed && remoteBaseUrl.isBlank(),
+                        busy = starting,
+                        onClick = {
+                            if (runtimeStatus.isRunning && connected) backend.restartLocalEngine()
+                            else backend.start(autoInstallIfMissing = false)
+                        }
+                    )
+                    else -> AgentSettingAction(
+                        title = stringResource(R.string.agclio_dsh_native_refresh_engine),
+                        icon = DsRoundedIcons.Refresh,
+                        enabled = !busy,
+                        onClick = {
+                            backend.probeLocalEngine()
+                            backend.refreshModels()
+                        }
+                    )
+                }
             }
         }
         DsDangerRow(
@@ -852,22 +854,24 @@ private fun DshServerPage(backend: DshChatBackend) {
             }
         }
 
-        DsSectionHeader(stringResource(R.string.agent_secondary_advanced))
-        DsSettingsGroup(1) {
-            DsSettingsRow(
-                title = stringResource(R.string.agent_secondary_dsh_fast_boot),
-                subtitle = stringResource(R.string.agent_secondary_dsh_fast_boot_detail),
-                trailing = {
-                    DsSwitch(
-                        checked = headlessFastBoot,
-                        onCheckedChange = { enabled ->
-                            headlessFastBoot = enabled
-                            DshLocalRuntime.setHeadlessFastBootEnabled(context, enabled)
-                            if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
-                        }
-                    )
-                }
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(stringResource(R.string.agent_secondary_advanced))
+            DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.agent_secondary_dsh_fast_boot),
+                    subtitle = stringResource(R.string.agent_secondary_dsh_fast_boot_detail),
+                    trailing = {
+                        DsSwitch(
+                            checked = headlessFastBoot,
+                            onCheckedChange = { enabled ->
+                                headlessFastBoot = enabled
+                                DshLocalRuntime.setHeadlessFastBootEnabled(context, enabled)
+                                if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
+                            }
+                        )
+                    }
+                )
+            }
         }
         AgentSettingsDetails(
             title = stringResource(R.string.agent_secondary_dsh_modules),

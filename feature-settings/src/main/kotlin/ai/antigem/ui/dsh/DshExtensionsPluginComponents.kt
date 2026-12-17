@@ -191,7 +191,6 @@ internal fun DshBundleCard(
             append(bundle.name)
             bundle.version?.takeIf { it.isNotBlank() }?.let { append(" · v").append(it) }
             if (bundle.official) append(resources.getString(R.string.agclio_dsh_plugin_component_official_suffix))
-            if (bundle.enabled) append(resources.getString(R.string.agclio_dsh_plugin_component_enabled_suffix)) else append(resources.getString(R.string.agclio_dsh_plugin_component_disabled_suffix))
         },
         menuLabel = resources.getString(R.string.agclio_dsh_plugin_component_actions),
         checked = bundle.enabled,

@@ -18,12 +18,15 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.settings.SettingsInsetBlock
@@ -39,7 +42,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -63,10 +65,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -194,6 +194,13 @@ internal fun FetchedModelsDialog(
             LazyColumn(Modifier.heightIn(max = 380.dp)) {
                 items(shown, key = { it.id }) { m ->
                     val added = m.id in existing
+                    val displayName = m.name?.takeIf { it.isNotBlank() }
+                    val subtitleParts = listOfNotNull(
+                        m.id.takeIf { displayName != null && displayName != m.id },
+                        m.localizedClaudeContextLabel(),
+                        stringResource(R.string.agclio_claude_provider_supports_reasoning).takeIf { m.can_think },
+                        stringResource(R.string.agclio_claude_provider_added).takeIf { added }
+                    )
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm))
                             .clickable(enabled = !added) { picked = if (m.id in picked) picked - m.id else picked + m.id },
@@ -202,11 +209,21 @@ internal fun FetchedModelsDialog(
                         DsCheckbox(checked = added || m.id in picked, onCheckedChange = null, enabled = !added)
                         Spacer(Modifier.width(6.dp))
                         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
                             Text(
-                                listOfNotNull(m.id, m.localizedClaudeContextLabel(), stringResource(R.string.agclio_claude_provider_supports_reasoning).takeIf { m.can_think }, stringResource(R.string.agclio_claude_provider_added).takeIf { added }).joinToString(" · "),
-                                style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = displayName ?: m.id,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            if (subtitleParts.isNotEmpty()) {
+                                Text(
+                                    text = subtitleParts.joinToString(" · "),
+                                    style = AgclioDesign.typography.codeInline,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

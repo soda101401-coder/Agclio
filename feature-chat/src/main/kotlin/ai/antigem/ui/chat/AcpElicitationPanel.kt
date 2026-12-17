@@ -41,10 +41,7 @@ internal fun AcpElicitationPanel(
     onAnswer: (String, JsonObject?) -> Boolean,
 ) {
     val url = request.urlRequest
-    val attribution = listOfNotNull(
-        request.agentName.takeIf { it.isNotBlank() },
-        attributedSessionId?.let { "原生会话 $it" }
-    ).joinToString(" · ")
+    val attribution = request.agentName.takeIf { it.isNotBlank() }.orEmpty()
     if (url == null) {
         request.form?.let {
             NativeElicitationFormPanel(request.id, it, attribution = attribution, onAnswer = onAnswer)

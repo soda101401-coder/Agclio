@@ -279,14 +279,32 @@ internal fun ComposerModelCardPopover(
                             modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
                             size = ai.antigem.ui.components.BrandLogoSizes.Menu, tone = BrandLogoTone.BrandColor
                         )
-                        Text(
-                            currentModel.displayName,
+                        val modelTitle = currentModel.displayName.ifBlank { currentModel.id }
+                        val modelSubtitle = currentModel.id
+                            .substringAfter('/')
+                            .substringAfter(':')
+                            .takeIf { it.isNotBlank() && !it.equals(modelTitle, ignoreCase = true) }
+                        Column(
                             modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                modelTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (modelSubtitle != null) {
+                                Text(
+                                    modelSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = composerPanelSecondaryTextColor(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically

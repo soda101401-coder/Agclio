@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -34,18 +35,30 @@ val LocalIsDarkTheme = compositionLocalOf { false }
 /** Fixed dark workspace chrome, without changing global theme state or system bars. */
 val LocalDarkWorkspaceUi = compositionLocalOf { false }
 
+val LocalSettingsGlyphPalette = staticCompositionLocalOf<SettingsGlyphPalette> {
+    deriveSettingsGlyphPalette(
+        androidx.compose.material3.lightColorScheme(),
+        isDark = false,
+        style = ThemeColorStyle.VIVID
+    )
+}
+
 @Composable
 fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
     val darkAppTheme = ThemeManager.themeFor(true)
     val scheme = ThemeManager.schemeOf(darkAppTheme)
     val darkColors = ThemeManager.colorsOf(darkAppTheme)
+    val glyphPalette = remember(scheme, ThemeManager.colorStyle) {
+        deriveSettingsGlyphPalette(scheme, isDark = true, style = ThemeManager.colorStyle)
+    }
     val pressIndication = remember(scheme.onSurface) {
         DsPressIndication(color = scheme.onSurface)
     }
     CompositionLocalProvider(
         LocalIsDarkTheme provides true,
         LocalDarkWorkspaceUi provides true,
-        LocalThemeColors provides darkColors
+        LocalThemeColors provides darkColors,
+        LocalSettingsGlyphPalette provides glyphPalette
     ) {
         MaterialTheme(colorScheme = scheme) {
             CompositionLocalProvider(LocalIndication provides pressIndication, content = content)
@@ -119,6 +132,9 @@ fun GeminiTheme(
     val activeTheme = ThemeManager.themeFor(darkTheme)
     val colorScheme = ThemeManager.schemeOf(activeTheme)
     val themeColors = ThemeManager.colorsOf(activeTheme)
+    val glyphPalette = remember(colorScheme, darkTheme, ThemeManager.colorStyle) {
+        deriveSettingsGlyphPalette(colorScheme, isDark = darkTheme, style = ThemeManager.colorStyle)
+    }
 
     // Persist last_dark and sync global fallback state outside composition body.
     LaunchedEffect(darkTheme) {
@@ -159,10 +175,26 @@ fun GeminiTheme(
 
     val reducedMotion = rememberReducedMotion()
     val radii = AppRadii()
+    val themeCrossFadeKey = remember(
+        darkTheme,
+        activeTheme.id,
+        ThemeManager.pureBlackEnabled,
+        ThemeManager.colorStyle,
+        ThemeManager.customAccentArgb
+    ) {
+        listOf(
+            darkTheme,
+            activeTheme.id,
+            ThemeManager.pureBlackEnabled,
+            ThemeManager.colorStyle,
+            ThemeManager.customAccentArgb
+        )
+    }
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
         LocalActivityNavigationBarSurfaces provides navigationBarSurfaces,
         LocalThemeColors provides themeColors,
+        LocalSettingsGlyphPalette provides glyphPalette,
         LocalReducedMotion provides reducedMotion,
         LocalAppSpacing provides AppSpacing(),
         LocalAppRadii provides radii,
@@ -185,7 +217,12 @@ fun GeminiTheme(
             shapes = radii.materialShapes,
             content = {
                 CompositionLocalProvider(LocalIndication provides pressIndication) {
-                    ProvideDevicePageShape(content)
+                    DsThemeCrossFade(
+                        themeKey = themeCrossFadeKey,
+                        enabled = ThemeManager.themeCrossFadeEnabled
+                    ) {
+                        ProvideDevicePageShape(content)
+                    }
                 }
             }
         )

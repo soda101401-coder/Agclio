@@ -180,7 +180,6 @@ fun CheckpointRestoreSheet(
                     if (onDelete != null) {
                         DsDangerRow(
                             label = stringResource(R.string.browser_screen_delete),
-                            detail = "需确认",
                             icon = DsRoundedIcons.Delete,
                             onClick = onDelete,
                         )
@@ -312,7 +311,13 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
         }
         Spacer(Modifier.height(10.dp))
         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(vertical = 4.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp)
+            ) {
                 pv.files.forEachIndexed { i, f ->
                     if (i > 0) DsHairlineDivider()
                     key(projectPath, cp.id, storage, f.path) { FileRow(projectPath, cp.id, f, storage) }

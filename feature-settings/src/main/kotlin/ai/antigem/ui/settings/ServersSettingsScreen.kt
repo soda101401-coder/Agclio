@@ -22,6 +22,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -29,6 +30,7 @@ import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -389,14 +391,15 @@ internal fun ServersSubScreen(
         else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null
     val liveHub = remote && hubAddressApplied && isServerOnline
     val activeLocalDistro = phoneLinux ?: RuntimeEnvironments.independentDistro(savedEnvironment)
-    SettingsPageBody {
+    DsSettingsSubPage {
         ServersRuntimeStatusCard(
             activeLocalDistro, installedDistros, remote, tunnel, rustHostStatus,
             liveBridge, liveHub, runtimePage, executorRefreshTick, authPrefs, cardBg,
         )
-        DsSectionHeader(stringResource(R.string.linux_guide_mode_title))
-        Column(Modifier.selectableGroup()) {
-            DsSettingsGroup(runtimeModes.size, containerColor = cardBg) { index ->
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(stringResource(R.string.linux_guide_mode_title))
+            Column(Modifier.selectableGroup()) {
+                DsSettingsGroup(runtimeModes.size, containerColor = cardBg) { index ->
                 val (target, title, subtitle) = runtimeModes[index]
                 val checked = target == runtime
                 DsSettingsRow(
@@ -428,6 +431,7 @@ internal fun ServersSubScreen(
                 )
             }
         }
+        }
         if (!remote) {
             if (activeLocalDistro != null && activeLocalDistro in installedDistros) {
                 LinuxExecutorQuickSection(
@@ -456,8 +460,9 @@ internal fun ServersSubScreen(
                 add(RuntimePage.PATHS)
             }
         }
-        DsSectionHeader(stringResource(if (remote) R.string.runtime_remote_services else R.string.runtime_local_services))
-        DsSettingsGroup(servicePages.size + if (hasAllFilesRow) 1 else 0, containerColor = cardBg) { index ->
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(stringResource(if (remote) R.string.runtime_remote_services else R.string.runtime_local_services))
+            DsSettingsGroup(servicePages.size + if (hasAllFilesRow) 1 else 0, containerColor = cardBg) { index ->
             if (index == servicePages.size && hasAllFilesRow) {
                 DsSettingsRow(
                     title = stringResource(R.string.runtime_all_files_access),
@@ -493,10 +498,12 @@ internal fun ServersSubScreen(
                 )
             }
         }
+        }
         val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
         if (remote || profileCount > 0) {
-            DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
-            DsSettingsGroup(2, containerColor = cardBg) { index ->
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
+                DsSettingsGroup(2, containerColor = cardBg) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
                         stringResource(R.string.agclio_ui_saved_profiles),
@@ -516,6 +523,7 @@ internal fun ServersSubScreen(
                         }
                     )
                 }
+            }
             }
         }
         if (devDebug) {

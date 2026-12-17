@@ -157,20 +157,9 @@ internal fun AgentTeamRoleEditorScreen(
                 }
             },
         ) {
-            val headerHeight = LocalPageHeaderHeight.current
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .bouncyVerticalScroll(scrollState)
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(
-                        start = AgclioDesign.spacing.lg,
-                        top = AgclioDesign.spacing.md + headerHeight,
-                        end = AgclioDesign.spacing.lg,
-                        bottom = AgclioDesign.spacing.xxl,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg),
+            ai.antigem.ui.settings.SettingsPageBody(
+                modifier = Modifier.imePadding(),
+                scrollState = scrollState,
             ) {
                 // Section 1: Role Metadata
                 DsSectionHeader(title = stringResource(R.string.agent_team_editor_metadata_section))
@@ -214,11 +203,6 @@ internal fun AgentTeamRoleEditorScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    DsSettingsRow(
-                        title = stringResource(R.string.agent_team_editor_provider_label),
-                        trailingText = agentKind.label(),
-                    )
-
                     DsTextField(
                         value = modelId,
                         onValueChange = { modelId = it },
@@ -239,18 +223,24 @@ internal fun AgentTeamRoleEditorScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    DsSettingsGroup(count = 1) {
-                        DsSettingsRow(
-                            title = stringResource(R.string.agent_team_editor_enabled_title),
-                            subtitle = stringResource(R.string.agent_team_editor_enabled_subtitle),
-                            trailing = {
-                                DsSwitch(
-                                    checked = enabled,
-                                    onCheckedChange = { enabled = it },
-                                )
-                            },
-                            onClick = { enabled = !enabled },
-                        )
+                    DsSettingsGroup(count = 2) { index ->
+                        when (index) {
+                            0 -> DsSettingsRow(
+                                title = stringResource(R.string.agent_team_editor_provider_label),
+                                trailingText = agentKind.label(),
+                            )
+                            else -> DsSettingsRow(
+                                title = stringResource(R.string.agent_team_editor_enabled_title),
+                                subtitle = stringResource(R.string.agent_team_editor_enabled_subtitle),
+                                trailing = {
+                                    DsSwitch(
+                                        checked = enabled,
+                                        onCheckedChange = { enabled = it },
+                                    )
+                                },
+                                onClick = { enabled = !enabled },
+                            )
+                        }
                     }
                 }
 
@@ -319,22 +309,26 @@ internal fun AgentTeamRoleEditorScreen(
 
                 // Section 3: Delete custom role or reset built-in role
                 if (onResetBuiltIn != null) {
-                    DsSettingsRow(
-                        destructive = true,
-                        title = stringResource(R.string.agent_team_reset_role),
-                        subtitle = stringResource(R.string.agent_team_reset_role_detail),
-                        icon = DsRoundedIcons.Refresh,
-                        onClick = { confirmReset = true },
-                    )
+                    DsSettingsGroup(count = 1) {
+                        DsSettingsRow(
+                            destructive = true,
+                            title = stringResource(R.string.agent_team_reset_role),
+                            subtitle = stringResource(R.string.agent_team_reset_role_detail),
+                            icon = DsRoundedIcons.Refresh,
+                            onClick = { confirmReset = true },
+                        )
+                    }
                 }
                 if (onDelete != null) {
-                    DsSettingsRow(
-                        destructive = true,
-                        title = stringResource(R.string.agent_team_delete_role),
-                        subtitle = stringResource(R.string.agent_team_delete_role_detail),
-                        icon = DsRoundedIcons.Delete,
-                        onClick = { confirmDelete = true },
-                    )
+                    DsSettingsGroup(count = 1) {
+                        DsSettingsRow(
+                            destructive = true,
+                            title = stringResource(R.string.agent_team_delete_role),
+                            subtitle = stringResource(R.string.agent_team_delete_role_detail),
+                            icon = DsRoundedIcons.Delete,
+                            onClick = { confirmDelete = true },
+                        )
+                    }
                 }
             }
         }

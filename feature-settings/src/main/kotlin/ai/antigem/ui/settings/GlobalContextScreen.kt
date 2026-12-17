@@ -4,6 +4,7 @@ import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -88,9 +89,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
         NativeGlobalContextPage(onBack = { nativePage = false })
         return
     }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-
-    SettingsPageBody {
+    DsSettingsSubPage {
         DsSettingsGroup(3) { index ->
             when (index) {
                 0 -> DsSettingsRow(
@@ -113,48 +112,48 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            DsSectionHeader(stringResource(R.string.agclio_chat_custom_context), modifier = Modifier.weight(1f))
-            DsIconButton(
-                icon = DsRoundedIcons.Add,
-                label = stringResource(R.string.browser_screen_add),
-                onClick = { editing = GlobalContext.Entry(title = "", text = "") },
-            )
-        }
-        Text(
-            stringResource(R.string.agclio_context_ui_global_scope),
-            style = AgclioDesign.typography.rowSubtitle,
-            color = muted
-        )
-        val globalEntries = remember(entries) { entries.filter { !it.isProjectScoped && !it.isTargetScoped } }
-        if (globalEntries.isEmpty()) {
-            DsEmptyState(icon = DsRoundedIcons.Context, title = stringResource(R.string.agclio_chat_no_context))
-        } else {
-            DsSettingsGroup(globalEntries.size) { index ->
-                val e = globalEntries[index]
-                val scopeLabel = when {
-                    e.targetModels.isNotEmpty() -> stringResource(R.string.agclio_context_ui_model_target, e.targetModels.joinToString(", "))
-                    e.targetAgents.isNotEmpty() -> e.targetAgents.joinToString(" / ") { code ->
-                        when (code.uppercase()) {
-                            "AGY" -> "Antigravity"
-                            "CLAUDE" -> "Claude Code"
-                            "CODEX" -> "Codex"
-                            "OPENCODE" -> "OpenCode"
-                            "DSH" -> "DeepSeek Harness"
-                            else -> code
-                        }
-                    }
-                    else -> stringResource(R.string.agclio_context_ui_all_agents)
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(
+                title = stringResource(R.string.agclio_chat_custom_context),
+                subtitle = stringResource(R.string.agclio_context_ui_global_scope),
+                trailingAction = {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Add,
+                        label = stringResource(R.string.browser_screen_add),
+                        onClick = { editing = GlobalContext.Entry(title = "", text = "") },
+                    )
                 }
-                val freqLabel = if (e.everyMessage) stringResource(R.string.agclio_chat_every_message)
-                    else stringResource(R.string.agclio_chat_first_message)
-                DsSettingsRow(
-                    title = e.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
-                    subtitle = "$scopeLabel · $freqLabel",
-                    trailing = { DsSwitch(e.enabled, { GlobalContext.upsert(e.copy(enabled = it)) }) },
-                    showChevron = true,
-                    onClick = { editing = e }
-                )
+            )
+            val globalEntries = remember(entries) { entries.filter { !it.isProjectScoped && !it.isTargetScoped } }
+            if (globalEntries.isEmpty()) {
+                DsEmptyState(icon = DsRoundedIcons.Context, title = stringResource(R.string.agclio_chat_no_context))
+            } else {
+                DsSettingsGroup(globalEntries.size) { index ->
+                    val e = globalEntries[index]
+                    val scopeLabel = when {
+                        e.targetModels.isNotEmpty() -> stringResource(R.string.agclio_context_ui_model_target, e.targetModels.joinToString(", "))
+                        e.targetAgents.isNotEmpty() -> e.targetAgents.joinToString(" / ") { code ->
+                            when (code.uppercase()) {
+                                "AGY" -> "Antigravity"
+                                "CLAUDE" -> "Claude Code"
+                                "CODEX" -> "Codex"
+                                "OPENCODE" -> "OpenCode"
+                                "DSH" -> "DeepSeek Harness"
+                                else -> code
+                            }
+                        }
+                        else -> stringResource(R.string.agclio_context_ui_all_agents)
+                    }
+                    val freqLabel = if (e.everyMessage) stringResource(R.string.agclio_chat_every_message)
+                        else stringResource(R.string.agclio_chat_first_message)
+                    DsSettingsRow(
+                        title = e.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
+                        subtitle = "$scopeLabel · $freqLabel",
+                        trailing = { DsSwitch(e.enabled, { GlobalContext.upsert(e.copy(enabled = it)) }) },
+                        showChevron = true,
+                        onClick = { editing = e }
+                    )
+                }
             }
         }
     }
@@ -313,8 +312,22 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
         snapshot?.let { state ->
             DsSectionHeader(if (state.exists) stringResource(R.string.agclio_context_ui_native_file) else stringResource(R.string.agclio_context_ui_file_missing),
                 subtitle = state.path)
-            SettingsSegments(listOf(true to stringResource(R.string.agclio_context_ui_preview), false to stringResource(R.string.agclio_context_ui_edit)), previewMode) { previewMode = it }
-            if (!state.kind.markdown) {
+            if (state.kind.markdown) {
+                SettingsSegments(listOf(true to stringResource(R.string.agclio_context_ui_preview), false to stringResource(R.string.agclio_context_ui_edit)), previewMode) { previewMode = it }
+                DsSegmentedContent(
+                    selected = previewMode,
+                    indexOf = { if (it) 0 else 1 },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "global_context_native_preview"
+                ) { isPreview ->
+                    if (isPreview) {
+                        ContextMarkdownPreview(draft)
+                    } else DsTextField(value = draft, onValueChange = { draft = it },
+                        placeholder = stringResource(R.string.agclio_context_ui_native_markdown_placeholder),
+                        enabled = !busy && sameRuntime, singleLine = false, minLines = 10, maxLines = 24,
+                        modifier = Modifier.fillMaxWidth())
+                }
+            } else {
                 var showOpenCodeGuide by remember { mutableStateOf(false) }
                 DsDisclosureHeader(title = stringResource(R.string.agclio_context_ui_opencode_field_help), expanded = showOpenCodeGuide, onToggle = { showOpenCodeGuide = !showOpenCodeGuide }, compact = true)
                 DsExpandableContent(expanded = showOpenCodeGuide) {
@@ -332,17 +345,8 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
                             onClick = { instructionField = field; instructionText = field.editText() })
                     }
                 }
-            }
-            DsSegmentedContent(
-                selected = previewMode,
-                indexOf = { if (it) 0 else 1 },
-                modifier = Modifier.fillMaxWidth(),
-                label = "global_context_native_preview"
-            ) { isPreview ->
-                if (isPreview) {
-                    if (state.kind.markdown) ContextMarkdownPreview(draft)
-                } else DsTextField(value = draft, onValueChange = { draft = it },
-                    placeholder = if (state.kind.markdown) stringResource(R.string.agclio_context_ui_native_markdown_placeholder) else stringResource(R.string.agclio_context_ui_native_json_placeholder),
+                DsTextField(value = draft, onValueChange = { draft = it },
+                    placeholder = stringResource(R.string.agclio_context_ui_native_json_placeholder),
                     enabled = !busy && sameRuntime, singleLine = false, minLines = 10, maxLines = 24,
                     modifier = Modifier.fillMaxWidth())
             }
@@ -452,7 +456,6 @@ internal fun EntryEditor(
         if (!isNew) {
             DsDangerRow(
                 label = stringResource(R.string.browser_screen_delete),
-                detail = stringResource(R.string.agclio_context_ui_confirmation_required),
                 icon = DsRoundedIcons.Delete,
                 onClick = { confirmDelete = true }
             )
@@ -522,53 +525,64 @@ private fun NativeGlobalContextRuntimePage(
             catch (failure: Exception) { messageTone = DsStatusTone.DANGER; message = failure.message ?: resources.getString(R.string.agclio_context_ui_read_failed) }
         }
     }
-    SettingsPageBody {
+    DsSettingsSubPage {
         DsSettingsGroup(1) {
             DsSettingsRow(title = stringResource(R.string.agclio_context_ui_back_global), enabled = !busy, onClick = onBack)
         }
-        DsSectionHeader(stringResource(R.string.agclio_context_ui_sync_native_status), subtitle = stringResource(R.string.agclio_context_ui_enabled_native_count, entries.count { it.nativeOnly && it.enabled && it.text.isNotBlank() }))
-        if (checking && !busy) ai.antigem.ui.designsystem.DsLoadingRow(stringResource(R.string.agclio_context_ui_checking_targets))
-        DsSettingsGroup(NativeGlobalContextTarget.entries.size) { index ->
-            val destination = NativeGlobalContextTarget.entries[index]
-            val observation = observations[destination]
-            val state = observation?.state
-            val stateLabel = state?.let { nativeGlobalContextStateLabel(it) }
-            val label = if (observation?.diagnostic != null && state != NativeGlobalContextState.UNAVAILABLE)
-                stringResource(R.string.agclio_context_ui_unconfirmed_path, stateLabel.orEmpty()) else stateLabel ?: stringResource(R.string.agclio_context_ui_checking)
-            Column(Modifier.fillMaxWidth()) {
-                DsSettingsRow(title = destination.label,
-                    subtitle = label, enabled = !busy)
-                observation?.let { item ->
-                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        item.path?.let { SelectionContainer { Text(it, style = AgclioDesign.typography.rowSubtitle) } }
-                        item.diagnostic?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it,
-                            tone = if (state == NativeGlobalContextState.UNAVAILABLE) DsStatusTone.DANGER else DsStatusTone.WARNING) }
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(
+                title = stringResource(R.string.agclio_context_ui_sync_native_status),
+                subtitle = stringResource(R.string.agclio_context_ui_enabled_native_count, entries.count { it.nativeOnly && it.enabled && it.text.isNotBlank() })
+            )
+            if (checking && !busy) ai.antigem.ui.designsystem.DsLoadingRow(stringResource(R.string.agclio_context_ui_checking_targets))
+            DsSettingsGroup(NativeGlobalContextTarget.entries.size) { index ->
+                val destination = NativeGlobalContextTarget.entries[index]
+                val observation = observations[destination]
+                val state = observation?.state
+                val stateLabel = state?.let { nativeGlobalContextStateLabel(it) }
+                val label = if (observation?.diagnostic != null && state != NativeGlobalContextState.UNAVAILABLE)
+                    stringResource(R.string.agclio_context_ui_unconfirmed_path, stateLabel.orEmpty()) else stateLabel ?: stringResource(R.string.agclio_context_ui_checking)
+                Column(Modifier.fillMaxWidth()) {
+                    DsSettingsRow(
+                        title = destination.label,
+                        subtitle = label,
+                        enabled = !busy,
+                        trailing = { DsRadioButton(selected = destination == target, onClick = null) },
+                        onClick = { if (!busy) target = destination }
+                    )
+                    observation?.let { item ->
+                        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            item.path?.let { SelectionContainer { Text(it, style = AgclioDesign.typography.rowSubtitle) } }
+                            item.diagnostic?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it,
+                                tone = if (state == NativeGlobalContextState.UNAVAILABLE) DsStatusTone.DANGER else DsStatusTone.WARNING) }
+                        }
                     }
                 }
             }
+            ai.antigem.ui.designsystem.DsActionPair(
+                secondaryLabel = stringResource(R.string.agclio_context_ui_preview_remove), primaryLabel = stringResource(R.string.agclio_context_ui_preview_sync),
+                onSecondary = { inspect(true) }, onPrimary = { inspect(false) },
+                primaryEnabled = !busy, secondaryEnabled = !busy)
         }
-        DsSectionHeader(stringResource(R.string.agclio_context_ui_sync_targets))
-        ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
-            options = NativeGlobalContextTarget.entries.map { ai.antigem.ui.designsystem.DsSegmentOption(it, it.label) },
-            selected = target, onSelect = { if (!busy) target = it },
-            enabled = !busy, modifier = Modifier.fillMaxWidth())
-        ai.antigem.ui.designsystem.DsActionPair(
-            secondaryLabel = stringResource(R.string.agclio_context_ui_preview_remove), primaryLabel = stringResource(R.string.agclio_context_ui_preview_sync),
-            onSecondary = { inspect(true) }, onPrimary = { inspect(false) },
-            primaryEnabled = !busy, secondaryEnabled = !busy)
         preview?.let { p ->
-            DsSectionHeader(stringResource(R.string.agclio_context_ui_current_block), subtitle = p.snapshot.path)
-            ContextMarkdownPreview(p.before.orEmpty())
-            DsSectionHeader(stringResource(R.string.agclio_context_ui_updated_block))
-            ContextMarkdownPreview(p.after.orEmpty())
-            DsButton(
-                text = stringResource(R.string.agclio_context_ui_confirm_write),
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !busy && p.changed,
-                onClick = { confirm = true }
-            )
-            if (!p.changed) SettingsSectionFooter(stringResource(R.string.agclio_context_ui_in_sync_no_write))
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader(stringResource(R.string.agclio_context_ui_current_block), subtitle = p.snapshot.path)
+                ContextMarkdownPreview(p.before.orEmpty())
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader(stringResource(R.string.agclio_context_ui_updated_block))
+                ContextMarkdownPreview(p.after.orEmpty())
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsButton(
+                    text = stringResource(R.string.agclio_context_ui_confirm_write),
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy && p.changed,
+                    onClick = { confirm = true }
+                )
+                if (!p.changed) SettingsSectionFooter(stringResource(R.string.agclio_context_ui_in_sync_no_write))
+            }
         }
         if (busy) ai.antigem.ui.designsystem.DsLoadingRow(stringResource(R.string.agclio_context_ui_checking_instructions))
         message?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it, tone = messageTone) }

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prism_preview_hint">点击底部标签可试看切页与材质效果</string>
+    <string name="prism_preview_tab_chat">对话</string>
+    <string name="prism_preview_tab_workspace">工作区</string>
+    <string name="prism_preview_tab_settings">设置</string>
+    <string name="prism_section_dark_surface">深色基底</string>
+    <string name="prism_dark_surface_standard">标准炭灰</string>
+    <string name="prism_dark_surface_standard_desc">柔和的中性暗色层次</string>
+    <string name="prism_dark_surface_oled">纯黑 OLED</string>
+    <string name="prism_dark_surface_oled_desc">纯黑底色，极致省电与沉浸</string>
+    <string name="prism_section_accent_color">主题强调色与色度风格</string>
+    <string name="prism_accent_custom_btn">自定义</string>
+    <string name="prism_accent_reset">重置</string>
+    <string name="prism_accent_system">默认</string>
+    <string name="prism_accent_custom_title">自定义主题色</string>
+    <string name="prism_accent_custom_hex_label">十六进制色值</string>
+    <string name="prism_accent_custom_apply">应用</string>
+    <string name="prism_accent_custom_cancel">取消</string>
+    <string name="prism_accent_delete_tip">长按自定义色点可移除</string>
+    <string name="prism_color_style_title">色度风格</string>
+    <string name="prism_color_style_vivid">鲜明</string>
+    <string name="prism_color_style_tinted">微染</string>
+    <string name="prism_color_style_soft">柔和</string>
+    <string name="prism_color_style_monochrome">单色</string>
+    <string name="prism_section_icons_and_motion">列表图标与过渡</string>
+    <string name="prism_filled_icons_title">语义彩色图标底板</string>
+    <string name="prism_filled_icons_subtitle">按连接、数据、设置、系统四类语义配色</string>
+    <string name="prism_theme_crossfade_title">快照平滑切换主题</string>
+    <string name="prism_theme_crossfade_subtitle">切换深浅色与强调色时平滑淡出，无闪烁</string>
+</resources>

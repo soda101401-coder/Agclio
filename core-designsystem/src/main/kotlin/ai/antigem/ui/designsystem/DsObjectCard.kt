@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -58,10 +58,7 @@ fun DsObjectCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(
-                    horizontal = AgclioDesign.spacing.lg,
-                    vertical = AgclioDesign.spacing.md,
-                ),
+                .padding(PaddingValues(AgclioDesign.spacing.cardPadding)),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
             Row(
@@ -70,7 +67,7 @@ fun DsObjectCard(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
                 if (leading != null) {
-                    Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { leading() }
+                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { leading() }
                 }
                 Column(
                     modifier = Modifier.weight(1f),
@@ -78,8 +75,7 @@ fun DsObjectCard(
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = AgclioDesign.typography.rowTitle,
                         color = scheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -87,7 +83,7 @@ fun DsObjectCard(
                     meta?.takeIf { it.isNotBlank() }?.let {
                         Text(
                             text = it,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = scheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,

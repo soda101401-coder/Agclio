@@ -8,33 +8,39 @@ import ai.antigem.protocol.dsh.DshDiscoveredModel
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsSheetHeightCap
+import ai.antigem.ui.settings.AgentSettingsDetails
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsKeyValueCard
 import ai.antigem.ui.settings.SettingsKeyValueItem
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSubPage
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +49,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -118,7 +123,8 @@ internal fun EditProviderSubPage(
     onBusyChange: (Boolean) -> Unit,
     onSuccess: (String) -> Unit,
     onError: (String) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onRemove: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -208,20 +214,7 @@ internal fun EditProviderSubPage(
             )
         }
 
-        SettingsSection(title = stringResource(R.string.agclio_dsh_models_info)) {
-            val infoRows = buildList {
-                add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_route), row.entry.provider, monospace = true))
-                if (row.entry.settingsNs.isNotBlank()) {
-                    add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_namespace), row.entry.settingsNs, monospace = true))
-                }
-                add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_credential_state), credentialSummary))
-                row.entry.defaultBaseURL?.takeIf { it.isNotBlank() }?.let { url ->
-                    add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_default_endpoint), url, monospace = true))
-                }
-            }
-            SettingsKeyValueCard(rows = infoRows)
-        }
-
+        // Primary user task: Connection & credentials
         SettingsSection(title = stringResource(R.string.agclio_dsh_models_connection)) {
             SettingsContentCard {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -278,6 +271,7 @@ internal fun EditProviderSubPage(
             }
         }
 
+        // Models list (compact rows + modal sheet editor)
         ModelListSection(
             models = modelsDraft,
             onModelsChange = { modelsDraft = it },
@@ -303,13 +297,48 @@ internal fun EditProviderSubPage(
             }
         )
 
-        if (row.credential?.configured == true && row.credential.writable) {
+        // Provider metadata & raw engine namespace collapsed at bottom
+        AgentSettingsDetails(
+            title = stringResource(R.string.agclio_dsh_models_info),
+            subtitle = credentialSummary,
+            icon = DsRoundedIcons.Terminal
+        ) {
+            val infoRows = buildList {
+                add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_route), row.entry.provider, monospace = true))
+                add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_credential_state), credentialSummary))
+                row.entry.defaultBaseURL?.takeIf { it.isNotBlank() }?.let { url ->
+                    add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_default_endpoint), url, monospace = true))
+                }
+                if (row.entry.settingsNs.isNotBlank()) {
+                    add(SettingsKeyValueItem(stringResource(R.string.agclio_dsh_models_namespace), row.entry.settingsNs, monospace = true))
+                }
+            }
+            SettingsKeyValueCard(rows = infoRows)
+        }
+
+        val canClearKey = row.credential?.configured == true && row.credential.writable
+        val canRemoveProvider = row.removable && onRemove != null
+        if (canClearKey || canRemoveProvider) {
             SettingsSection(title = stringResource(R.string.agclio_dsh_models_danger)) {
-                DsDangerRow(
-                    label = stringResource(R.string.agclio_dsh_models_clear_key),
-                    enabled = !busy,
-                    onClick = { confirmClearKey = true },
-                )
+                val dangerCount = (if (canClearKey) 1 else 0) + (if (canRemoveProvider) 1 else 0)
+                DsSettingsGroup(dangerCount) { idx ->
+                    if (canClearKey && idx == 0) {
+                        DsDangerRow(
+                            label = stringResource(R.string.agclio_dsh_models_clear_key),
+                            enabled = !busy,
+                            standalone = false,
+                            onClick = { confirmClearKey = true },
+                        )
+                    } else if (canRemoveProvider) {
+                        DsDangerRow(
+                            label = stringResource(R.string.agclio_dsh_models_remove),
+                            icon = DsRoundedIcons.Delete,
+                            enabled = !busy,
+                            standalone = false,
+                            onClick = { onRemove?.invoke() },
+                        )
+                    }
+                }
             }
         }
     }
@@ -337,6 +366,7 @@ internal fun EditProviderSubPage(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ModelListSection(
     models: List<ModelRowDraft>,
@@ -344,6 +374,10 @@ internal fun ModelListSection(
     busy: Boolean,
     onDiscover: () -> Unit
 ) {
+    // Pair of (index in models, or -1 for new model) and initial draft
+    var editingTarget by remember { mutableStateOf<Pair<Int, ModelRowDraft>?>(null) }
+    val imageSupportLabel = stringResource(R.string.agclio_dsh_models_images)
+
     SettingsSection(
         title = stringResource(R.string.agclio_dsh_models_models_count, models.size),
         footer = if (models.isEmpty()) stringResource(R.string.agclio_dsh_models_default_catalog) else null
@@ -362,114 +396,179 @@ internal fun ModelListSection(
                     icon = DsRoundedIcons.Add,
                     showChevron = true,
                     enabled = !busy,
-                    onClick = { onModelsChange(models + ModelRowDraft()) }
+                    onClick = { editingTarget = -1 to ModelRowDraft() }
                 )
             }
         }
 
         if (models.isNotEmpty()) {
-            models.forEachIndexed { idx, row ->
-                SettingsContentCard {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = row.name.ifBlank { row.id }.ifBlank { stringResource(R.string.agclio_dsh_models_model_index, idx + 1) },
-                                style = AgclioDesign.typography.rowTitle,
-                                modifier = Modifier.weight(1f)
-                            )
-                            DsIconButton(
-                                icon = DsRoundedIcons.Delete,
-                                label = stringResource(R.string.agclio_dsh_models_delete_model),
-                                tint = MaterialTheme.colorScheme.error,
-                                enabled = !busy,
-                                onClick = { onModelsChange(models.filterIndexed { i, _ -> i != idx }) },
-                            )
-                        }
-                        DsTextField(
-                            value = row.id,
-                            onValueChange = { next ->
-                                onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(id = next) else m })
-                            },
-                            label = stringResource(R.string.agclio_dsh_models_model_id),
-                            placeholder = "gpt-4.1",
-                            singleLine = true,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        DsTextField(
-                            value = row.name,
-                            onValueChange = { next ->
-                                onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(name = next) else m })
-                            },
-                            label = stringResource(R.string.agclio_dsh_models_display_name),
-                            singleLine = true,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            DsTextField(
-                                value = row.contextWindow,
-                                onValueChange = { next ->
-                                    onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(contextWindow = next) else m })
-                                },
-                                label = stringResource(R.string.agclio_dsh_models_context_tokens),
-                                placeholder = "128000",
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            DsTextField(
-                                value = row.maxTokens,
-                                onValueChange = { next ->
-                                    onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(maxTokens = next) else m })
-                                },
-                                label = stringResource(R.string.agclio_dsh_models_output_tokens),
-                                placeholder = "8192",
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        DsHairlineDivider()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !busy) {
-                                    onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(supportsImages = !row.supportsImages) else m })
-                                }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                stringResource(R.string.agclio_dsh_models_images),
-                                modifier = Modifier.weight(1f),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+            DsSettingsGroup(models.size) { idx ->
+                val row = models[idx]
+                val title = row.name.ifBlank { row.id }.ifBlank {
+                    stringResource(R.string.agclio_dsh_models_model_index, idx + 1)
+                }
+                val summary = buildList {
+                    if (row.name.isNotBlank() && row.id.isNotBlank() && row.name != row.id) {
+                        add(row.id)
+                    }
+                    row.contextWindow.trim().takeIf { it.isNotEmpty() }?.let { add("${it} ctx") }
+                    row.maxTokens.trim().takeIf { it.isNotEmpty() }?.let { add("max $it") }
+                    if (row.supportsImages) add(imageSupportLabel)
+                }.joinToString(" · ").takeIf { it.isNotBlank() }
+
+                DsSettingsRow(
+                    title = title,
+                    subtitle = summary,
+                    showChevron = true,
+                    enabled = !busy,
+                    onClick = { editingTarget = idx to row }
+                )
+            }
+        }
+    }
+
+    editingTarget?.let { (editIdx, initialDraft) ->
+        ModelEditorBottomSheet(
+            initial = initialDraft,
+            isNew = editIdx < 0,
+            busy = busy,
+            onDismiss = { editingTarget = null },
+            onSave = { updated ->
+                val nextList = if (editIdx < 0) {
+                    models + updated
+                } else {
+                    models.mapIndexed { i, m -> if (i == editIdx) updated else m }
+                }
+                onModelsChange(nextList)
+                editingTarget = null
+            },
+            onDelete = if (editIdx >= 0) {
+                {
+                    onModelsChange(models.filterIndexed { i, _ -> i != editIdx })
+                    editingTarget = null
+                }
+            } else null
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelEditorBottomSheet(
+    initial: ModelRowDraft,
+    isNew: Boolean,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (ModelRowDraft) -> Unit,
+    onDelete: (() -> Unit)?
+) {
+    var id by remember(initial) { mutableStateOf(initial.id) }
+    var name by remember(initial) { mutableStateOf(initial.name) }
+    var contextWindow by remember(initial) { mutableStateOf(initial.contextWindow) }
+    var maxTokens by remember(initial) { mutableStateOf(initial.maxTokens) }
+    var supportsImages by remember(initial) { mutableStateOf(initial.supportsImages) }
+
+    val sheetTitle = if (isNew) {
+        stringResource(R.string.agclio_dsh_models_add_model)
+    } else {
+        name.ifBlank { id }.ifBlank { stringResource(R.string.agclio_dsh_models_edit) }
+    }
+
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsSheetHeightCap(0.85f)
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            DsSheetHeader(title = sheetTitle)
+
+            DsSheetScrollColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                contentPadding = PaddingValues(vertical = AgclioDesign.spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            ) {
+                DsFormGroup {
+                    DsFormFieldRow(
+                        label = stringResource(R.string.agclio_dsh_models_model_id),
+                        value = id,
+                        onValueChange = { id = it },
+                        placeholder = "gpt-4.1",
+                        enabled = !busy
+                    )
+                    DsFormFieldRow(
+                        label = stringResource(R.string.agclio_dsh_models_display_name),
+                        value = name,
+                        onValueChange = { name = it },
+                        enabled = !busy
+                    )
+                    DsFormFieldRow(
+                        label = stringResource(R.string.agclio_dsh_models_context_tokens),
+                        value = contextWindow,
+                        onValueChange = { contextWindow = it },
+                        placeholder = "128000",
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    DsFormFieldRow(
+                        label = stringResource(R.string.agclio_dsh_models_output_tokens),
+                        value = maxTokens,
+                        onValueChange = { maxTokens = it },
+                        placeholder = "8192",
+                        enabled = !busy,
+                        showDivider = false,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+
+                DsSettingsGroup(1) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agclio_dsh_models_images),
+                        enabled = !busy,
+                        onClick = { supportsImages = !supportsImages },
+                        trailing = {
                             DsSwitch(
-                                checked = row.supportsImages,
-                                onCheckedChange = { checked ->
-                                    onModelsChange(models.mapIndexed { i, m -> if (i == idx) m.copy(supportsImages = checked) else m })
-                                },
+                                checked = supportsImages,
+                                onCheckedChange = { supportsImages = it },
                                 enabled = !busy
                             )
                         }
-                    }
+                    )
+                }
+
+                if (onDelete != null) {
+                    DsDangerRow(
+                        label = stringResource(R.string.agclio_dsh_models_delete_model),
+                        icon = DsRoundedIcons.Delete,
+                        enabled = !busy,
+                        onClick = onDelete
+                    )
                 }
             }
+
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.agclio_dsh_engine_save),
+                primaryEnabled = !busy && id.trim().isNotEmpty(),
+                onSecondary = onDismiss,
+                onPrimary = {
+                    onSave(
+                        ModelRowDraft(
+                            id = id.trim(),
+                            name = name.trim(),
+                            contextWindow = contextWindow.trim(),
+                            maxTokens = maxTokens.trim(),
+                            supportsImages = supportsImages
+                        )
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

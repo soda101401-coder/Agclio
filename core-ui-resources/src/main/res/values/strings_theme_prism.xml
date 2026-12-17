@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prism_preview_hint">Tap tabs to preview pages &amp; materials</string>
+    <string name="prism_preview_tab_chat">Chat</string>
+    <string name="prism_preview_tab_workspace">Workspace</string>
+    <string name="prism_preview_tab_settings">Settings</string>
+    <string name="prism_section_dark_surface">Dark surface</string>
+    <string name="prism_dark_surface_standard">Standard charcoal</string>
+    <string name="prism_dark_surface_standard_desc">Soft neutral dark elevation</string>
+    <string name="prism_dark_surface_oled">Pure black OLED</string>
+    <string name="prism_dark_surface_oled_desc">True black background for OLED screens</string>
+    <string name="prism_section_accent_color">Theme color &amp; style</string>
+    <string name="prism_accent_custom_btn">Custom</string>
+    <string name="prism_accent_reset">Reset</string>
+    <string name="prism_accent_system">Default</string>
+    <string name="prism_accent_custom_title">Custom accent color</string>
+    <string name="prism_accent_custom_hex_label">HEX color</string>
+    <string name="prism_accent_custom_apply">Apply</string>
+    <string name="prism_accent_custom_cancel">Cancel</string>
+    <string name="prism_accent_delete_tip">Long-press a custom swatch to remove it</string>
+    <string name="prism_color_style_title">Color style</string>
+    <string name="prism_color_style_vivid">Vivid</string>
+    <string name="prism_color_style_tinted">Tinted</string>
+    <string name="prism_color_style_soft">Soft</string>
+    <string name="prism_color_style_monochrome">Mono</string>
+    <string name="prism_section_icons_and_motion">Icons &amp; transitions</string>
+    <string name="prism_filled_icons_title">Colored icon tiles</string>
+    <string name="prism_filled_icons_subtitle">Group settings icons by semantic color roles</string>
+    <string name="prism_theme_crossfade_title">Smooth theme crossfade</string>
+    <string name="prism_theme_crossfade_subtitle">Fade out the previous frame when switching themes</string>
+</resources>

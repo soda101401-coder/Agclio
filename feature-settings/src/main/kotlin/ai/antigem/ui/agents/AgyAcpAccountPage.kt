@@ -1,30 +1,29 @@
 package ai.antigem.ui.agents
 
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import android.app.Application
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpChatBackend
-import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalCliJobs
-import ai.antigem.data.local.SharedToolInventory
-import ai.antigem.data.local.RuntimeLibc
+import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.ui.components.openAgentSignInBrowser
-import ai.antigem.ui.components.LocalTerminalContent
-import ai.antigem.ui.designsystem.*
-import ai.antigem.core.resources.R
-import ai.antigem.ui.settings.ComponentTransferProgress
-import ai.antigem.ui.settings.SettingsContentCard
-import ai.antigem.ui.settings.SettingsSectionFooter
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.settings.SettingsSubPage
 import ai.antigem.ui.cloud.OnAppResume
+import ai.antigem.ui.components.LocalTerminalContent
+import ai.antigem.ui.components.openAgentSignInBrowser
+import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
+import ai.antigem.ui.settings.ComponentTransferProgress
+import ai.antigem.ui.settings.SettingsSectionFooter
+import ai.antigem.ui.settings.SettingsSubPage
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -34,8 +33,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+
+private data class AgyAccountRowItem(
+    val title: String,
+    val subtitle: String? = null,
+    val icon: ImageVector? = null,
+    val enabled: Boolean = true,
+    val destructive: Boolean = false,
+    val showChevron: Boolean = false,
+    val expanded: Boolean? = null,
+    val onClick: (() -> Unit)? = null,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,108 +140,143 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     }
 
     val accountContent: @Composable ColumnScope.() -> Unit = {
-        DsSettingsGroup(2) { index ->
-            if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agy_account_status), subtitle = when {
-                account?.verifiedSession == true -> stringResource(R.string.agclio_agy_account_verified)
-                account?.state == "authenticated" -> stringResource(R.string.agclio_acp_providers_signed_in)
-                account?.state == "unauthenticated" -> stringResource(R.string.agclio_acp_providers_signed_out)
-                else -> stringResource(R.string.agclio_agy_account_unverified)
-            })
-            else DsSettingsRow(title = "CLI", subtitle = when {
-                installing -> stringResource(R.string.agclio_agy_account_downloading)
-                cliAvailable == false -> stringResource(R.string.agclio_agy_account_not_installed)
-                cliAvailable == true -> account?.version ?: stringResource(R.string.agclio_agy_account_installed)
-                else -> stringResource(R.string.agclio_agy_account_unchecked)
-            })
+        val statusText = when {
+            account?.verifiedSession == true -> stringResource(R.string.agclio_agy_account_verified)
+            account?.state == "authenticated" -> stringResource(R.string.agclio_acp_providers_signed_in)
+            account?.state == "unauthenticated" -> stringResource(R.string.agclio_acp_providers_signed_out)
+            else -> stringResource(R.string.agclio_agy_account_unverified)
         }
-        account?.email?.let { email ->
-            SettingsContentCard {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.agclio_agy_account_current), style = AgclioDesign.typography.rowTitle)
-                    Text(email, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        if (managedInstall) {
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = stringResource(when {
-                    installing -> R.string.agclio_agy_account_cancel_download
-                    cliAvailable == true -> R.string.agclio_agy_account_update_cli
-                    else -> R.string.agclio_agy_account_install_cli
-                }),
-                    icon = if (installing) DsRoundedIcons.Stop else DsRoundedIcons.Download,
-                    enabled = !busy && terminal == null && (installing || cliAvailable != null),
-                    destructive = installing,
-                    onClick = {
-                        if (installing) LocalCliJobs.cancel(runtime.id, "agy")
-                        else if (LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install", runtime.identity) == null)
-                            failure = context.getString(R.string.agclio_agy_account_job_busy)
-                    })
-            }
-        }
-        if (managedInstall && !installing) {
-            val selected = releases?.active ?: ai.antigem.ui.settings.managedCliVersion("agy", runtime.id, installJob?.inventoryRevision ?: 0L)
-            val hubPhaseText = when (hub.phase.name.uppercase()) {
-                "RUNNING", "READY", "CONNECTED", "LIVE" -> stringResource(R.string.agclio_agy_account_running)
-                "STARTING", "CONNECTING", "BOOTING" -> stringResource(R.string.agclio_agy_account_starting)
-                "STOPPING" -> stringResource(R.string.agclio_agy_account_stopping)
-                "STOPPED", "IDLE", "OFFLINE" -> stringResource(R.string.agclio_agy_account_stopped)
-                "FAILED", "ERROR" -> stringResource(R.string.agclio_agy_account_failed)
-                else -> stringResource(R.string.agclio_agy_account_unknown)
-            }
-            DsSettingsGroup(2) { index ->
-                if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agy_account_selected_version), subtitle = selected ?: stringResource(R.string.agclio_agy_account_not_installed_short))
-                else DsSettingsRow(title = stringResource(R.string.agclio_agy_account_running_version),
-                    subtitle = listOf(hub.componentVersion ?: stringResource(R.string.agclio_agy_account_unknown), hub.lsVersion?.let { stringResource(R.string.agclio_agy_account_service_version, it) } ?: hubPhaseText).joinToString(" · "))
-            }
-            if (installJob?.activationPending == true || (hub.selected && selected != null && hub.componentVersion != selected)) {
-                DsHintBanner(text = stringResource(R.string.agclio_agy_account_pending_restart), tone = DsStatusTone.WARNING)
-                DsSettingsGroup(1) {
-                    DsSettingsRow(title = stringResource(R.string.agclio_agy_account_apply_version),
-                        enabled = !busy && terminal == null,
-                        onClick = { run {
-                            backend.applySelectedAgyRelease(runtime.identity,
-                                startIfStopped = installJob?.let { it.kind == "install" && it.activationPending } == true)
-                            LocalCliJobs.markAgyActivationApplied(runtime.id)
-                            backend.probeAgyAccount(targetRuntimeId = runtime.id)
-                        } })
-                }
-            }
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = stringResource(R.string.agclio_agy_account_versions),
-                    icon = DsRoundedIcons.Settings, enabled = !busy && terminal == null,
-                    expanded = releases != null, onClick = {
-                        if (releases != null) releases = null else run {
-                            releases = LocalCliJobs.installedReleases(context, "agy")
+        val canBrowser = account?.offersGoogleLogin == true && runtime.supportsStdio
+        val canEnterprise = account?.offersEnterpriseLogin == true && runtime.supportsStdio
+        val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
+            runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
+        val preferTerminal = canTerminal && !canBrowser
+        val useTerminal = if (canTerminal && canBrowser && alternateLogin) !preferTerminal else preferTerminal
+        val signedIn = account?.state == "authenticated"
+        val canLogin = !busy && !installing && cliAvailable == true && terminal == null &&
+            !AuthPreferences.currentRemoteMode && (canBrowser || canTerminal)
+        val needsLogin = account?.state == "unauthenticated"
+        val showLoginActions = !signedIn && !busy && terminal == null && cliAvailable == true &&
+            (needsLogin || canBrowser || canEnterprise)
+
+        // 1. Account & Login at the very top
+        DsSectionHeader(stringResource(R.string.accounts_ui_accounts))
+        val accountRows = buildList {
+            add(
+                AgyAccountRowItem(
+                    title = account?.email ?: stringResource(R.string.agclio_agy_account_status),
+                    subtitle = statusText,
+                    icon = DsRoundedIcons.Account,
+                )
+            )
+            if (showLoginActions) {
+                add(
+                    AgyAccountRowItem(
+                        title = stringResource(if (needsLogin) R.string.agclio_agy_account_sign_in else R.string.agclio_agy_account_manual_sign_in),
+                        subtitle = stringResource(if (useTerminal) R.string.agclio_agy_account_terminal_code else R.string.agclio_agy_account_google_auth),
+                        icon = DsRoundedIcons.Login,
+                        enabled = canLogin,
+                        showChevron = true,
+                        onClick = {
+                            if (useTerminal) {
+                                run {
+                                    check(!AuthPreferences.currentRemoteMode)
+                                    check(runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX))
+                                    val selected = runtime
+                                    val bin = withContext(Dispatchers.IO) {
+                                        RuntimeEnvironments.resolveManagedCli(selected, "agy") ?: selected.resolveExecutable("agy", selected.homePath)
+                                    }
+                                    check(RuntimeEnvironments.current(context).id == selected.id)
+                                    val token = backend.prepareAgyTerminalLogin()
+                                    try {
+                                        val id = "agy-login-" + UUID.randomUUID()
+                                        terminal = ai.antigem.data.local.LocalTerminalManager.openDedicatedSession(
+                                            context = context.applicationContext,
+                                            id = id,
+                                            title = context.getString(R.string.agclio_agy_account_terminal_title),
+                                            tmuxSessionName = id,
+                                            workingDirectory = selected.homePath,
+                                            command = RuntimeEnvironments.nativeCliPtyCommand(selected, bin, listOf("acp", "--login")),
+                                            localRuntime = selected,
+                                        )
+                                        terminalOperation = token
+                                    } catch (failure: Exception) {
+                                        backend.finishAgyTerminalLogin(token)
+                                        throw failure
+                                    }
+                                }
+                            } else {
+                                run(login = true) {
+                                    val result = backend.signInAgy()
+                                    if (result.state != "authenticated")
+                                        failure = result.verificationError ?: context.getString(R.string.agclio_agy_account_unconfirmed)
+                                }
+                            }
                         }
-                    })
-            }
-            releases?.let { inventory ->
-                if (inventory.releases.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Download,
-                    title = stringResource(R.string.agclio_agy_account_versions_empty), kind = DsEmptyStateKind.INLINE)
-                else DsSettingsGroup(inventory.releases.size) { index ->
-                    val release = inventory.releases[index]
-                    val selected = release.version == inventory.active
-                    DsSettingsRow(title = release.version, subtitle = "${release.bytes / (1024 * 1024)} MB",
-                        icon = DsRoundedIcons.Download, enabled = !selected && !busy && terminal == null,
-                        showChevron = false,
-                        trailing = { if (selected) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) },
-                        onClick = { confirmVersion = release.version })
+                    )
+                )
+                if (canEnterprise) {
+                    add(
+                        AgyAccountRowItem(
+                            title = stringResource(R.string.agclio_agy_account_enterprise),
+                            icon = DsRoundedIcons.Login,
+                            enabled = !busy && !installing && !AuthPreferences.currentRemoteMode,
+                            showChevron = true,
+                            onClick = {
+                                run(login = true) {
+                                    val result = backend.signInAgy("oauth-business")
+                                    if (result.state != "authenticated")
+                                        failure = result.verificationError ?: context.getString(R.string.agclio_agy_account_unconfirmed)
+                                }
+                            }
+                        )
+                    )
                 }
             }
+            if (cliAvailable == true && signedIn) {
+                add(
+                    AgyAccountRowItem(
+                        title = stringResource(R.string.agclio_agy_account_sync),
+                        icon = DsRoundedIcons.Refresh,
+                        enabled = !busy && !installing && terminal == null,
+                        showChevron = true,
+                        onClick = {
+                            run {
+                                historyResult = null
+                                try {
+                                    val result = backend.syncAgyNativeHistory()
+                                    historyResult = context.getString(R.string.agclio_agy_account_sync_result, result.imported, result.existing, result.skipped)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    historyResult = failure.message ?: context.getString(R.string.agclio_agy_account_sync_failed)
+                                }
+                            }
+                        }
+                    )
+                )
+            }
         }
-        if (installing) {
-            ComponentTransferProgress(
-                label = stringResource(R.string.component_transfer_installing_named, "AGY CLI"),
-                downloaded = installJob?.downloadedBytes,
-                total = installJob?.totalBytes,
-                processingLabel = if (installJob?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
+        DsSettingsGroup(accountRows.size) { index ->
+            val row = accountRows[index]
+            DsSettingsRow(
+                title = row.title,
+                subtitle = row.subtitle,
+                icon = row.icon,
+                enabled = row.enabled,
+                destructive = row.destructive,
+                showChevron = row.showChevron,
+                expanded = row.expanded,
+                onClick = row.onClick,
             )
         }
-        installJob?.let { job ->
-            if (!job.running && job.exitCode != 0 && job.exitCode != 130) {
-                ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.agclio_agy_account_install_error), job.log)
-            }
+        if (showLoginActions && canBrowser && canTerminal) {
+            DsButton(
+                text = stringResource(if (useTerminal) R.string.agclio_agy_account_switch_browser else R.string.agclio_agy_account_switch_terminal),
+                kind = DsButtonKind.TEXT,
+                enabled = canLogin,
+                onClick = { alternateLogin = !alternateLogin }
+            )
         }
         if (busy) {
             DsLoadingRow(label = when {
@@ -262,99 +305,144 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             if (it == account?.verificationError) ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.agclio_agy_account_unconfirmed), it)
             else DsHintBanner(text = it, tone = DsStatusTone.DANGER)
         }
-        val canBrowser = account?.offersGoogleLogin == true && runtime.supportsStdio
-        val canEnterprise = account?.offersEnterpriseLogin == true && runtime.supportsStdio
-        val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
-            runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
-        val preferTerminal = canTerminal && !canBrowser
-        val useTerminal = if (canTerminal && canBrowser && alternateLogin) !preferTerminal else preferTerminal
-        val signedIn = account?.state == "authenticated"
-        val canLogin = !busy && !installing && cliAvailable == true && terminal == null &&
-            !AuthPreferences.currentRemoteMode && (canBrowser || canTerminal)
-        val needsLogin = account?.state == "unauthenticated"
-        if (!signedIn && !busy && terminal == null && cliAvailable == true &&
-            (needsLogin || canBrowser || canEnterprise)) {
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = stringResource(if (needsLogin) R.string.agclio_agy_account_sign_in else R.string.agclio_agy_account_manual_sign_in), icon = DsRoundedIcons.Login,
-                    subtitle = stringResource(if (useTerminal) R.string.agclio_agy_account_terminal_code else R.string.agclio_agy_account_google_auth),
-                    enabled = canLogin, showChevron = true,
-                    onClick = {
-                        if (useTerminal) {
-                                run {
-                                    check(!AuthPreferences.currentRemoteMode)
-                                    check(runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX))
-                                    val selected = runtime
-                                    val bin = withContext(Dispatchers.IO) {
-                                        RuntimeEnvironments.resolveManagedCli(selected, "agy") ?: selected.resolveExecutable("agy", selected.homePath)
-                                    }
-                                    check(RuntimeEnvironments.current(context).id == selected.id)
-                                    val token = backend.prepareAgyTerminalLogin()
-                                    try {
-                                        val id = "agy-login-" + UUID.randomUUID()
-                                        terminal = ai.antigem.data.local.LocalTerminalManager.openDedicatedSession(
-                                            context = context.applicationContext,
-                                            id = id,
-                                            title = context.getString(R.string.agclio_agy_account_terminal_title),
-                                            tmuxSessionName = id,
-                                            workingDirectory = selected.homePath,
-                                            command = RuntimeEnvironments.nativeCliPtyCommand(selected, bin, listOf("acp", "--login")),
-                                            localRuntime = selected,
-                                        )
-                                        terminalOperation = token
-                                    } catch (failure: Exception) {
-                                        backend.finishAgyTerminalLogin(token)
-                                        throw failure
-                                    }
-                                }
-                        } else {
-                            run(login = true) {
-                                val result = backend.signInAgy()
-                                if (result.state != "authenticated")
-                                    failure = result.verificationError ?: context.getString(R.string.agclio_agy_account_unconfirmed)
+        historyResult?.let { DsHintBanner(text = it) }
+
+        // 2. Consolidated CLI & Version metadata section below Account
+        val selectedVersion = if (managedInstall && !installing) {
+            releases?.active ?: ai.antigem.ui.settings.managedCliVersion("agy", runtime.id, installJob?.inventoryRevision ?: 0L)
+        } else null
+        val hubPhaseText = when (hub.phase.name.uppercase()) {
+            "RUNNING", "READY", "CONNECTED", "LIVE" -> stringResource(R.string.agclio_agy_account_running)
+            "STARTING", "CONNECTING", "BOOTING" -> stringResource(R.string.agclio_agy_account_starting)
+            "STOPPING" -> stringResource(R.string.agclio_agy_account_stopping)
+            "STOPPED", "IDLE", "OFFLINE" -> stringResource(R.string.agclio_agy_account_stopped)
+            "FAILED", "ERROR" -> stringResource(R.string.agclio_agy_account_failed)
+            else -> stringResource(R.string.agclio_agy_account_unknown)
+        }
+        val pendingActivation = managedInstall && !installing &&
+            (installJob?.activationPending == true || (hub.selected && selectedVersion != null && hub.componentVersion != selectedVersion))
+        val cliStatusSummary = when {
+            installing -> stringResource(R.string.agclio_agy_account_downloading)
+            cliAvailable == false -> stringResource(R.string.agclio_agy_account_not_installed)
+            cliAvailable == true -> listOfNotNull(
+                selectedVersion ?: account?.version ?: stringResource(R.string.agclio_agy_account_installed),
+                if (managedInstall) (hub.lsVersion?.let { stringResource(R.string.agclio_agy_account_service_version, it) } ?: hubPhaseText) else null,
+            ).joinToString(" · ")
+            else -> stringResource(R.string.agclio_agy_account_unchecked)
+        }
+
+        DsSectionHeader("CLI")
+        val cliRows = buildList {
+            add(
+                AgyAccountRowItem(
+                    title = "CLI",
+                    subtitle = cliStatusSummary,
+                    icon = DsRoundedIcons.Terminal,
+                )
+            )
+            if (managedInstall) {
+                add(
+                    AgyAccountRowItem(
+                        title = stringResource(when {
+                            installing -> R.string.agclio_agy_account_cancel_download
+                            cliAvailable == true -> R.string.agclio_agy_account_update_cli
+                            else -> R.string.agclio_agy_account_install_cli
+                        }),
+                        icon = if (installing) DsRoundedIcons.Stop else DsRoundedIcons.Download,
+                        enabled = !busy && terminal == null && (installing || cliAvailable != null),
+                        destructive = installing,
+                        onClick = {
+                            if (installing) LocalCliJobs.cancel(runtime.id, "agy")
+                            else if (LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install", runtime.identity) == null)
+                                failure = context.getString(R.string.agclio_agy_account_job_busy)
+                        }
+                    )
+                )
+            }
+            if (pendingActivation) {
+                add(
+                    AgyAccountRowItem(
+                        title = stringResource(R.string.agclio_agy_account_apply_version),
+                        icon = DsRoundedIcons.Refresh,
+                        enabled = !busy && terminal == null,
+                        onClick = {
+                            run {
+                                backend.applySelectedAgyRelease(
+                                    runtime.identity,
+                                    startIfStopped = installJob?.let { it.kind == "install" && it.activationPending } == true
+                                )
+                                LocalCliJobs.markAgyActivationApplied(runtime.id)
+                                backend.probeAgyAccount(targetRuntimeId = runtime.id)
                             }
                         }
-                    })
+                    )
+                )
             }
-            if (canEnterprise) {
-                DsSettingsGroup(1) {
-                    DsSettingsRow(title = stringResource(R.string.agclio_agy_account_enterprise), icon = DsRoundedIcons.Login,
-                        enabled = !busy && !installing && !AuthPreferences.currentRemoteMode,
-                        showChevron = true,
+            if (managedInstall && !installing) {
+                add(
+                    AgyAccountRowItem(
+                        title = stringResource(R.string.agclio_agy_account_versions),
+                        subtitle = hub.componentVersion?.takeIf { it != selectedVersion }?.let {
+                            "${stringResource(R.string.agclio_agy_account_running_version)}: $it"
+                        },
+                        icon = DsRoundedIcons.Settings,
+                        enabled = !busy && terminal == null,
+                        expanded = releases != null,
                         onClick = {
-                            run(login = true) {
-                                val result = backend.signInAgy("oauth-business")
-                                if (result.state != "authenticated")
-                                    failure = result.verificationError ?: context.getString(R.string.agclio_agy_account_unconfirmed)
+                            if (releases != null) releases = null else run {
+                                releases = LocalCliJobs.installedReleases(context, "agy")
                             }
-                        })
+                        }
+                    )
+                )
+            }
+        }
+        DsSettingsGroup(cliRows.size) { index ->
+            val row = cliRows[index]
+            DsSettingsRow(
+                title = row.title,
+                subtitle = row.subtitle,
+                icon = row.icon,
+                enabled = row.enabled,
+                destructive = row.destructive,
+                showChevron = row.showChevron,
+                expanded = row.expanded,
+                onClick = row.onClick,
+            )
+        }
+        if (pendingActivation) {
+            DsHintBanner(text = stringResource(R.string.agclio_agy_account_pending_restart), tone = DsStatusTone.WARNING)
+        }
+        if (managedInstall && !installing) {
+            releases?.let { inventory ->
+                if (inventory.releases.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Download,
+                    title = stringResource(R.string.agclio_agy_account_versions_empty), kind = DsEmptyStateKind.INLINE)
+                else DsSettingsGroup(inventory.releases.size) { index ->
+                    val release = inventory.releases[index]
+                    val selected = release.version == inventory.active
+                    DsSettingsRow(title = release.version, subtitle = "${release.bytes / (1024 * 1024)} MB",
+                        icon = DsRoundedIcons.Download, enabled = !selected && !busy && terminal == null,
+                        showChevron = false,
+                        trailing = { if (selected) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) },
+                        onClick = { confirmVersion = release.version })
                 }
             }
-            if (canBrowser && canTerminal) {
-                DsButton(text = stringResource(if (useTerminal) R.string.agclio_agy_account_switch_browser else R.string.agclio_agy_account_switch_terminal),
-                    kind = DsButtonKind.TEXT, enabled = canLogin,
-                    onClick = { alternateLogin = !alternateLogin })
+        }
+        if (installing) {
+            ComponentTransferProgress(
+                label = stringResource(R.string.component_transfer_installing_named, "AGY CLI"),
+                downloaded = installJob?.downloadedBytes,
+                total = installJob?.totalBytes,
+                processingLabel = if (installJob?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
+            )
+        }
+        installJob?.let { job ->
+            if (!job.running && job.exitCode != 0 && job.exitCode != 130) {
+                ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.agclio_agy_account_install_error), job.log)
             }
         }
-        if (cliAvailable == true && signedIn) {
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = stringResource(R.string.agclio_agy_account_sync),
-                    enabled = !busy && !installing && terminal == null,
-                    showChevron = true, onClick = {
-                        run {
-                            historyResult = null
-                            try {
-                                val result = backend.syncAgyNativeHistory()
-                                historyResult = context.getString(R.string.agclio_agy_account_sync_result, result.imported, result.existing, result.skipped)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                historyResult = failure.message ?: context.getString(R.string.agclio_agy_account_sync_failed)
-                            }
-                        }
-                    })
-            }
-            historyResult?.let { DsHintBanner(text = it) }
-        }
+
+        // 3. Danger Zone at bottom
         if (account?.canLogout == true && account?.state != "unauthenticated") {
             DsDangerRow(
                 label = stringResource(R.string.agclio_acp_dialog_sign_out),

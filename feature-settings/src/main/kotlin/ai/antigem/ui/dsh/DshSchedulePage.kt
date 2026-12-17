@@ -165,16 +165,11 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
         } else {
             schedules.forEach { entry ->
                 val isBusy = busyId == entry.id
-                val statusLabel = when {
-                    entry.executionActive -> stringResource(R.string.agclio_dsh_schedule_running)
-                    entry.isActive -> stringResource(R.string.agclio_dsh_schedule_active)
-                    entry.isPaused -> stringResource(R.string.agclio_dsh_schedule_paused)
-                    else -> stringResource(R.string.agclio_dsh_schedule_ended)
-                }
-                val statusTone = when {
-                    entry.executionActive || entry.isActive -> DsStatusTone.SUCCESS
-                    entry.isPaused -> DsStatusTone.WARNING
-                    else -> DsStatusTone.NEUTRAL
+                // Only show a status pill for states not already expressed by the DsSwitch (running / ended).
+                val statusBadge: Pair<String, DsStatusTone>? = when {
+                    entry.executionActive -> stringResource(R.string.agclio_dsh_schedule_running) to DsStatusTone.SUCCESS
+                    entry.isEnded -> stringResource(R.string.agclio_dsh_schedule_ended) to DsStatusTone.NEUTRAL
+                    else -> null
                 }
                 val isHistoryExpanded = expandedHistoryId == entry.id
 
@@ -194,7 +189,9 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                     style = AgclioDesign.typography.rowTitle,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                DsStatusPill(label = statusLabel, tone = statusTone)
+                                statusBadge?.let { (label, tone) ->
+                                    DsStatusPill(label = label, tone = tone)
+                                }
                             }
                         }
                         if (!entry.isEnded) {

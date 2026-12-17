@@ -1,13 +1,6 @@
 package ai.antigem.ui.dsh
 
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsMetricTileData
-import ai.antigem.ui.designsystem.DsMetricTileRow
-import ai.antigem.ui.designsystem.DsStatusHeroCard
-import ai.antigem.ui.designsystem.DsStatusTone
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshAccountBalance
@@ -15,18 +8,17 @@ import ai.antigem.protocol.dsh.DshAccountWallet
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoSizes
 import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.ui.designsystem.DsStatusHeroCard
+import ai.antigem.ui.designsystem.DsStatusTone
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 
 @Composable
 internal fun DshSettingsStatusCard(
     balanceSummary: String?,
-    modelsCount: Int,
-    connectedMcpCount: Int,
-    mcpServersCount: Int,
-    activeSchedulesCount: Int,
-    schedulesCount: Int,
     phase: DshLocalRuntime.Phase,
-    accountValue: String,
-    engineValue: String,
+    statusLabel: String,
     cardBg: Color,
 ) {
     val dshTone = when (phase) {
@@ -35,31 +27,10 @@ internal fun DshSettingsStatusCard(
         DshLocalRuntime.Phase.INSTALLING, DshLocalRuntime.Phase.STARTING -> DsStatusTone.WARNING
         DshLocalRuntime.Phase.STOPPED -> DsStatusTone.NEUTRAL
     }
-    val dshMetrics = listOf(
-        DsMetricTileData(
-            label = stringResource(R.string.status_card_dsh_balance),
-            value = balanceSummary ?: "—"
-        ),
-        DsMetricTileData(
-            label = stringResource(R.string.status_card_dsh_models),
-            value = modelsCount.toString()
-        ),
-        DsMetricTileData(
-            label = stringResource(R.string.status_card_dsh_mcp),
-            value = "$connectedMcpCount/${mcpServersCount}",
-            tone = if (connectedMcpCount > 0) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-        ),
-        DsMetricTileData(
-            label = stringResource(R.string.status_card_dsh_schedules),
-            value = activeSchedulesCount.toString(),
-            caption = if (schedulesCount > 0) stringResource(R.string.status_card_dsh_schedules_total, schedulesCount) else null,
-            tone = if (activeSchedulesCount > 0) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-        )
-    )
     DsStatusHeroCard(
         title = "DeepSeek DSH",
-        subtitle = accountValue,
-        statusLabel = engineValue,
+        subtitle = balanceSummary?.let { stringResource(R.string.agclio_dsh_native_balance, it) },
+        statusLabel = statusLabel,
         tone = dshTone,
         lifecycleDot = phase == DshLocalRuntime.Phase.RUNNING,
         leading = {
@@ -70,9 +41,7 @@ internal fun DshSettingsStatusCard(
             )
         },
         containerColor = cardBg
-    ) {
-        DsMetricTileRow(items = dshMetrics)
-    }
+    )
 }
 
 @Composable

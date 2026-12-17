@@ -12,9 +12,11 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -141,19 +143,7 @@ internal fun TokenStatsScreen() {
         DsSegmentOption(TokenStatsPeriod.MONTH, stringResource(R.string.token_stats_period_month)),
     )
 
-    SettingsPageBody(verticalSpacing = AgclioDesign.spacing.lg) {
-        DsSettingsGroup(count = 1) {
-            DsSettingsRow(
-                title = stringResource(R.string.token_stats_record_title),
-                subtitle = stringResource(R.string.token_stats_record_summary),
-                trailing = {
-                    DsSwitch(
-                        checked = collectionStart != null,
-                        onCheckedChange = TokenUsageStatsStore::setCollectionEnabled,
-                    )
-                },
-            )
-        }
+    DsSettingsSubPage {
         // 1. Day / Week / Month monochrome sliding capsule
         DsSlidingSelector(
             options = periodOptions,
@@ -366,82 +356,86 @@ internal fun TokenStatsScreen() {
             }
         }
 
-        // 3. Ranked Breakdown Header + Model/Engine Toggle
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(
+        // 3. Ranked Breakdown Section (Header + Model/Engine Toggle + Card)
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(
+                title = stringResource(
                     if (groupBy == TokenGroupBy.MODEL) R.string.token_stats_group_model
                     else R.string.token_stats_group_engine
                 ),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            DsSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(TokenGroupBy.MODEL, stringResource(R.string.token_stats_group_by_model)),
-                    DsSegmentOption(TokenGroupBy.ENGINE, stringResource(R.string.token_stats_group_by_engine)),
-                ),
-                selected = groupBy,
-                onSelect = { next ->
-                    if (next != groupBy) {
-                        groupBy = next
-                        expandedRowId = null
-                    }
-                },
-                style = DsSlidingSelectorStyle.Soft,
-                size = DsSlidingSelectorSize.Compact,
-                containerColor = cardBg,
-                border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
-            )
-        }
-
-        // 4. Ranked Breakdown Card or Empty State
-        val rows = if (groupBy == TokenGroupBy.MODEL) slice.modelRows else slice.engineRows
-        if (rows.isEmpty()) {
-            DsCard(
-                containerColor = cardBg,
-                cornerRadius = AgclioDesign.radii.cardGroup,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
-            ) {
-                DsEmptyState(
-                    icon = DsRoundedIcons.Usage,
-                    title = stringResource(R.string.token_stats_empty_title),
-                    subtitle = stringResource(R.string.token_stats_empty_subtitle),
-                    kind = DsEmptyStateKind.INLINE,
-                )
-            }
-        } else {
-            val maxRowTokens = remember(rows) { rows.maxOf { it.totalTokens }.coerceAtLeast(1L) }
-            DsCard(
-                containerColor = cardBg,
-                cornerRadius = AgclioDesign.radii.cardGroup,
-                contentPadding = PaddingValues(6.dp),
-            ) {
-                rows.forEach { row ->
-                    TokenBreakdownItemRow(
-                        row = row,
-                        groupBy = groupBy,
-                        fraction = (row.totalTokens.toFloat() / maxRowTokens.toFloat()).coerceIn(0.06f, 1f),
-                        expanded = expandedRowId == row.id,
-                        fallbackBarColor = dataPrimary,
-                        successColor = dataSuccess,
-                        insetBg = insetBg,
-                        onToggle = {
-                            expandedRowId = if (expandedRowId == row.id) null else row.id
+                trailingAction = {
+                    DsSlidingSelector(
+                        options = listOf(
+                            DsSegmentOption(TokenGroupBy.MODEL, stringResource(R.string.token_stats_group_by_model)),
+                            DsSegmentOption(TokenGroupBy.ENGINE, stringResource(R.string.token_stats_group_by_engine)),
+                        ),
+                        selected = groupBy,
+                        onSelect = { next ->
+                            if (next != groupBy) {
+                                groupBy = next
+                                expandedRowId = null
+                            }
                         },
+                        style = DsSlidingSelectorStyle.Soft,
+                        size = DsSlidingSelectorSize.Compact,
+                        containerColor = cardBg,
+                        border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
+                    )
+                },
+            )
+
+            // 4. Ranked Breakdown Card or Empty State
+            val rows = if (groupBy == TokenGroupBy.MODEL) slice.modelRows else slice.engineRows
+            if (rows.isEmpty()) {
+                DsCard(
+                    containerColor = cardBg,
+                    cornerRadius = AgclioDesign.radii.cardGroup,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
+                ) {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Usage,
+                        title = stringResource(R.string.token_stats_empty_title),
+                        subtitle = stringResource(R.string.token_stats_empty_subtitle),
+                        kind = DsEmptyStateKind.INLINE,
                     )
                 }
+            } else {
+                val maxRowTokens = remember(rows) { rows.maxOf { it.totalTokens }.coerceAtLeast(1L) }
+                DsCard(
+                    containerColor = cardBg,
+                    cornerRadius = AgclioDesign.radii.cardGroup,
+                    contentPadding = PaddingValues(6.dp),
+                ) {
+                    rows.forEach { row ->
+                        TokenBreakdownItemRow(
+                            row = row,
+                            groupBy = groupBy,
+                            fraction = (row.totalTokens.toFloat() / maxRowTokens.toFloat()).coerceIn(0.06f, 1f),
+                            expanded = expandedRowId == row.id,
+                            fallbackBarColor = dataPrimary,
+                            successColor = dataSuccess,
+                            insetBg = insetBg,
+                            onToggle = {
+                                expandedRowId = if (expandedRowId == row.id) null else row.id
+                            },
+                        )
+                    }
+                }
             }
+        }
+
+        // 5. Local-only recording preference & privacy note
+        DsSettingsGroup(count = 1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = stringResource(R.string.token_stats_record_title),
+                subtitle = stringResource(R.string.token_stats_record_summary),
+                trailing = {
+                    DsSwitch(
+                        checked = collectionStart != null,
+                        onCheckedChange = TokenUsageStatsStore::setCollectionEnabled,
+                    )
+                },
+            )
         }
     }
 }

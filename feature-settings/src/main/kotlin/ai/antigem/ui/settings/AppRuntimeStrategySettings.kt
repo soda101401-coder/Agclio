@@ -5,6 +5,7 @@ import ai.antigem.data.preferences.AppRuntimeStrategyPreferences
 import ai.antigem.domain.AppRuntimeStrategy
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -28,7 +29,7 @@ internal fun AppRuntimeStrategySettings() {
         }
     )
     val protected = stringResource(R.string.settings_app_runtime_strategy_protected)
-    SettingsPageBody {
+    DsSettingsSubPage {
         SettingsSection(footer = "$detail\n\n$protected") {
             DsSettingsGroup(count = 1) {
                 Box(Modifier.padding(AgclioDesign.spacing.md)) {

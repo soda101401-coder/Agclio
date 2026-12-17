@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -727,21 +728,19 @@ internal fun UnifiedExtensionsPlaza(
         }
 
         if (activeFilterParts.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.md),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                modifier = Modifier.fillMaxWidth()
+            DsGroupedCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = stringResource(R.string.ext_plaza_active_filter, activeFilterParts.joinToString(" · ")),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

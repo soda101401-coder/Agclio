@@ -5,7 +5,7 @@
 
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.AppStoragePermissionManager
 import ai.antigem.data.local.LocalServerManager
@@ -13,7 +13,6 @@ import ai.antigem.theme.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
@@ -30,7 +29,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -120,13 +118,7 @@ internal fun BackupsSettingsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(top = LocalPageHeaderHeight.current)
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
-    ) {
+    DsSettingsSubPage {
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_ui_backup_server),

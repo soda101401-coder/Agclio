@@ -4,13 +4,11 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
@@ -170,16 +168,6 @@ fun FileDetailsDialog(
                             clipboardManager.setText(AnnotatedString(path))
                             AppToastHelper.showToast(context.getString(R.string.file_details_dialog_path_copied), ChatToastType.SUCCESS)
                         }
-                    )
-
-                    DsHairlineDivider()
-
-                    val parentPath = remember(path) { File(path).parent ?: "/" }
-                    DetailRow(
-                        icon = DsRoundedIcons.Folder,
-                        label = stringResource(R.string.file_details_dialog_parent_directory),
-                        value = parentPath,
-                        isMonospace = true
                     )
 
                     DsHairlineDivider()

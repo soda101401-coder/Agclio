@@ -7,9 +7,6 @@ import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.OpenTab
 import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.data.ide.RunConfigManager
-import ai.antigem.data.ide.RunConfiguration
-import ai.antigem.data.run.RunTemplate
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
@@ -21,7 +18,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
@@ -47,7 +43,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -65,13 +60,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -186,7 +179,7 @@ internal fun IdeNavigationDrawerSheet(
 internal fun IdeScreenTopBar(
     activeTab: OpenTab?,
     activeProject: ProjectItem?,
-    activeTabPath: String?,
+    hasMultipleTabs: Boolean = false,
     isImageFile: Boolean,
     isSvgFile: Boolean,
     showSvgSource: Boolean,
@@ -194,22 +187,10 @@ internal fun IdeScreenTopBar(
     isWordWrap: Boolean,
     onToggleWordWrap: () -> Unit,
     onOpenFindBar: () -> Unit,
-    canUndo: Boolean,
-    canRedo: Boolean,
     currentEditorView: CodeEditorView?,
-    selectedProfileName: String?,
-    onSelectProfileName: (String?) -> Unit,
-    runConfigurations: List<RunConfiguration>,
-    suggestedRuns: List<Pair<String, RunTemplate>>,
-    showRunMenu: Boolean,
-    onShowRunMenuChange: (Boolean) -> Unit,
-    onRefreshRunConfigurations: () -> Unit,
-    onExecuteRun: (RunConfiguration) -> Unit,
-    onShowAddProfileDialog: () -> Unit,
     onRequestSaveAs: (OpenTab) -> Unit,
     onConflictDetected: (OpenTab) -> Unit,
     onToggleDrawer: () -> Unit,
-    onNavigateToChat: () -> Unit,
     coroutineScope: CoroutineScope
 ) {
     val context = LocalContext.current
@@ -300,7 +281,11 @@ internal fun IdeScreenTopBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = activeTab?.name ?: activeProject?.name ?: stringResource(R.string.workspace_ide_open_project_or_file),
+                    text = if (hasMultipleTabs) {
+                        activeProject?.name ?: activeTab?.name ?: stringResource(R.string.workspace_ide_open_project_or_file)
+                    } else {
+                        activeTab?.name ?: activeProject?.name ?: stringResource(R.string.workspace_ide_open_project_or_file)
+                    },
                     style = AgclioDesign.typography.pageTitle,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -308,7 +293,7 @@ internal fun IdeScreenTopBar(
                     softWrap = false,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (activeTab?.isModified == true) {
+                if (!hasMultipleTabs && activeTab?.isModified == true) {
                     Box(
                         modifier = Modifier
                             .size(7.dp)

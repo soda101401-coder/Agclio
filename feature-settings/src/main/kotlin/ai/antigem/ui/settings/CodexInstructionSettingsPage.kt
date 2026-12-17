@@ -1,18 +1,15 @@
 package ai.antigem.ui.settings
 
-import androidx.compose.ui.Alignment
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import ai.antigem.ui.designsystem.DsExpandableContent
 
 private val instructionTitles = mapOf(
     "developer_instructions" to "开发者指令",
@@ -50,7 +47,11 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
         builtInError = null
         scope.launch {
             backend.promptInputSections(target)
-                .onSuccess { builtIn = it; expandedSection = -1 }
+                .onSuccess {
+                    builtIn = it
+                    instructionDraft = null
+                    expandedSection = -1
+                }
                 .onFailure { builtInError = it.message ?: "无法读取 Codex 内置指令" }
             builtInLoading = false
         }
@@ -64,6 +65,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                 .onSuccess {
                     instructionNotice = if (text == null) "已恢复 Codex 官方内置指令。" else "已保存覆盖，下一次会话生效。"
                     builtIn = null
+                    instructionDraft = null
                     loadBuiltIn()
                 }
                 .onFailure { instructionNotice = it.message ?: "保存失败" }
@@ -185,13 +187,9 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                 SettingsSectionFooter("填写当前 CLI 环境中的原生文件路径。基础提示词覆盖可能改变模型行为；默认建议保留原生指令。")
             }
         }
-        ai.antigem.ui.settings.SettingsSection(
-            title = "内置指令（只读）",
-            footer = if (builtIn != null) {
-                "Codex 的基础指令编译在 CLI 二进制里，配置层读不到；上方直接渲染模型实际收到的提示词。保存编辑后会写入 ~/.codex/agclio-model-instructions.md，并以 model_instructions_file 替换官方基础提示词；技能、多 Agent 等其余段落不受影响。"
-            } else {
-                "Codex 的基础指令编译在 CLI 二进制里，配置层读不到；点击读取直接渲染模型实际收到的提示词。修改内置内容不在支持范围内，如需覆盖请用上方 developer_instructions。"
-            }
+        SettingsSection(
+            title = "内置基础指令（可覆盖）",
+            footer = "Codex 的基础指令编译在 CLI 二进制里，配置层读不到；读取后可直接查看模型实际收到的提示词，保存编辑将写入 ~/.codex/agclio-model-instructions.md 并以 model_instructions_file 覆盖官方基础提示词（不影响技能、多 Agent 等其余段落）。"
         ) {
             DsGroupedCard {
                 Column(
@@ -223,7 +221,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                         )
                         DsActionPair(
                             secondaryLabel = "恢复官方内置",
-                            primaryLabel = if (instructionSaving) "保存中…" else "保存为内置指令",
+                            primaryLabel = if (instructionSaving) "保存中…" else "保存覆盖",
                             onSecondary = { saveOverride(null) },
                             onPrimary = { saveOverride(current) },
                             secondaryEnabled = !instructionSaving,

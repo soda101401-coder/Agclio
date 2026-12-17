@@ -80,143 +80,117 @@ internal fun AgyNativePermissionsPanel(
         DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_bypassed))
     }
 
-    // 1. Execution & Review (matches AGY Native CommandsSubScreen & Claude Defaults)
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        DsSectionHeader(title = stringResource(R.string.agclio_agy_permissions_execution_group))
-        DsGroupedCard {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(AgclioDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                // Agent execution mode
-                val rawMode = agentModeField.stringOrNull().orEmpty()
-                val modeEditable = agentModeField?.structuredEditable != false
-                val selectedMode = if (modeEditable && rawMode in setOf("", "auto", "accept-edits", "plan")) rawMode else ""
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    Text(
-                        text = stringResource(R.string.agclio_agy_permissions_execution_mode),
-                        style = AgclioDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (!modeEditable) {
-                        DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
-                    } else {
-                        SettingsSegments(
-                            options = listOf(
-                                "" to stringResource(R.string.agclio_agy_permissions_default),
-                                "auto" to stringResource(R.string.agclio_agy_permissions_auto),
-                                "accept-edits" to stringResource(R.string.agclio_agy_permissions_edit_files),
-                                "plan" to stringResource(R.string.agclio_agy_permissions_plan)
-                            ),
-                            selected = selectedMode,
-                            onSelect = { next ->
-                                if (enabled && next != rawMode) {
-                                    onPatch(listOf("agentMode"), if (next.isEmpty()) null else JsonPrimitive(next))
-                                }
-                            }
-                        )
-                        Text(
-                            text = when (selectedMode) {
-                                "auto" -> stringResource(R.string.agclio_agy_permissions_auto_detail)
-                                "accept-edits" -> stringResource(R.string.agclio_agy_permissions_edit_detail)
-                                "plan" -> stringResource(R.string.agclio_agy_permissions_plan_detail)
-                                else -> stringResource(R.string.agclio_agy_permissions_default_detail)
-                            },
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+    // 1a. Agent Execution Mode (separated card so no single card bloats vertically)
+    val rawMode = agentModeField.stringOrNull().orEmpty()
+    val modeEditable = agentModeField?.structuredEditable != false
+    val selectedMode = if (modeEditable && rawMode in setOf("", "auto", "accept-edits", "plan")) rawMode else ""
+    SettingsSection(
+        title = stringResource(R.string.agclio_agy_permissions_execution_mode),
+        footer = if (modeEditable) {
+            when (selectedMode) {
+                "auto" -> stringResource(R.string.agclio_agy_permissions_auto_detail)
+                "accept-edits" -> stringResource(R.string.agclio_agy_permissions_edit_detail)
+                "plan" -> stringResource(R.string.agclio_agy_permissions_plan_detail)
+                else -> stringResource(R.string.agclio_agy_permissions_default_detail)
+            }
+        } else null
+    ) {
+        if (!modeEditable) {
+            DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
+        } else {
+            SettingsContentCard {
+                SettingsSegments(
+                    options = listOf(
+                        "" to stringResource(R.string.agclio_agy_permissions_default),
+                        "auto" to stringResource(R.string.agclio_agy_permissions_auto),
+                        "accept-edits" to stringResource(R.string.agclio_agy_permissions_edit_files),
+                        "plan" to stringResource(R.string.agclio_agy_permissions_plan)
+                    ),
+                    selected = selectedMode,
+                    onSelect = { next ->
+                        if (enabled && next != rawMode) {
+                            onPatch(listOf("agentMode"), if (next.isEmpty()) null else JsonPrimitive(next))
+                        }
                     }
-                }
+                )
+            }
+        }
+    }
 
-                DsHairlineDivider()
-
-                // Tool permission policy
-                val rawToolPerm = toolPermissionField.stringOrNull()
-                val toolPermEditable = toolPermissionField?.structuredEditable != false
-                val selectedToolPerm = rawToolPerm?.takeIf {
-                    it in setOf("request-review", "proceed-in-sandbox", "strict", "always-proceed")
-                } ?: "request-review"
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    Text(
-                        text = stringResource(R.string.agclio_agy_permissions_tool_policy),
-                        style = AgclioDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (!toolPermEditable) {
-                        DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
-                    } else {
-                        SettingsSegments(
-                            options = listOf(
-                                "request-review" to stringResource(R.string.agclio_agy_permissions_ask),
-                                "proceed-in-sandbox" to stringResource(R.string.agclio_agy_permissions_sandbox),
-                                "strict" to stringResource(R.string.agclio_agy_permissions_strict),
-                                "always-proceed" to stringResource(R.string.agclio_agy_permissions_allow_always)
-                            ),
-                            selected = selectedToolPerm,
-                            onSelect = { next ->
-                                if (enabled && next != rawToolPerm) {
-                                    onPatch(listOf("toolPermission"), JsonPrimitive(next))
-                                }
-                            }
-                        )
-                        Text(
-                            text = when (selectedToolPerm) {
-                                "proceed-in-sandbox" -> stringResource(R.string.agclio_agy_permissions_sandbox_detail)
-                                "strict" -> stringResource(R.string.agclio_agy_permissions_strict_detail)
-                                "always-proceed" -> stringResource(R.string.agclio_agy_permissions_allow_always_detail)
-                                else -> if (rawToolPerm == null) stringResource(R.string.agclio_agy_permissions_ask_default_detail)
-                                    else stringResource(R.string.agclio_agy_permissions_ask_detail)
-                            },
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+    // 1b. Tool Permission Policy
+    val rawToolPerm = toolPermissionField.stringOrNull()
+    val toolPermEditable = toolPermissionField?.structuredEditable != false
+    val selectedToolPerm = rawToolPerm?.takeIf {
+        it in setOf("request-review", "proceed-in-sandbox", "strict", "always-proceed")
+    } ?: "request-review"
+    SettingsSection(
+        title = stringResource(R.string.agclio_agy_permissions_tool_policy),
+        footer = if (toolPermEditable) {
+            when (selectedToolPerm) {
+                "proceed-in-sandbox" -> stringResource(R.string.agclio_agy_permissions_sandbox_detail)
+                "strict" -> stringResource(R.string.agclio_agy_permissions_strict_detail)
+                "always-proceed" -> stringResource(R.string.agclio_agy_permissions_allow_always_detail)
+                else -> if (rawToolPerm == null) stringResource(R.string.agclio_agy_permissions_ask_default_detail)
+                    else stringResource(R.string.agclio_agy_permissions_ask_detail)
+            }
+        } else null
+    ) {
+        if (!toolPermEditable) {
+            DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
+        } else {
+            SettingsContentCard {
+                SettingsSegments(
+                    options = listOf(
+                        "request-review" to stringResource(R.string.agclio_agy_permissions_ask),
+                        "proceed-in-sandbox" to stringResource(R.string.agclio_agy_permissions_sandbox),
+                        "strict" to stringResource(R.string.agclio_agy_permissions_strict),
+                        "always-proceed" to stringResource(R.string.agclio_agy_permissions_allow_always)
+                    ),
+                    selected = selectedToolPerm,
+                    onSelect = { next ->
+                        if (enabled && next != rawToolPerm) {
+                            onPatch(listOf("toolPermission"), JsonPrimitive(next))
+                        }
                     }
-                }
+                )
+            }
+        }
+    }
 
-                DsHairlineDivider()
-
-                // Artifact review policy
-                val rawArtifact = artifactReviewField.stringOrNull()
-                val artifactEditable = artifactReviewField?.structuredEditable != false
-                val selectedArtifact = rawArtifact?.takeIf {
-                    it in setOf("asks-for-review", "agent-decides", "always-proceed")
-                } ?: "asks-for-review"
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    Text(
-                        text = stringResource(R.string.agclio_agy_permissions_artifact_review),
-                        style = AgclioDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (!artifactEditable) {
-                        DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
-                    } else {
-                        SettingsSegments(
-                            options = listOf(
-                                "asks-for-review" to stringResource(R.string.agclio_agy_permissions_ask_always),
-                                "agent-decides" to stringResource(R.string.agclio_agy_permissions_review_agent_decides),
-                                "always-proceed" to stringResource(R.string.agclio_agy_permissions_auto)
-                            ),
-                            selected = selectedArtifact,
-                            onSelect = { next ->
-                                if (enabled && next != rawArtifact) {
-                                    onPatch(listOf("artifactReviewPolicy"), JsonPrimitive(next))
-                                }
-                            }
-                        )
-                        Text(
-                            text = when (selectedArtifact) {
-                                "agent-decides" -> stringResource(R.string.agclio_agy_permissions_review_agent_detail)
-                                "always-proceed" -> stringResource(R.string.agclio_agy_permissions_review_auto_detail)
-                                else -> if (rawArtifact == null) stringResource(R.string.agclio_agy_permissions_review_default_detail)
-                                    else stringResource(R.string.agclio_agy_permissions_review_ask_detail)
-                            },
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+    // 1c. Artifact Review Policy
+    val rawArtifact = artifactReviewField.stringOrNull()
+    val artifactEditable = artifactReviewField?.structuredEditable != false
+    val selectedArtifact = rawArtifact?.takeIf {
+        it in setOf("asks-for-review", "agent-decides", "always-proceed")
+    } ?: "asks-for-review"
+    SettingsSection(
+        title = stringResource(R.string.agclio_agy_permissions_artifact_review),
+        footer = if (artifactEditable) {
+            when (selectedArtifact) {
+                "agent-decides" -> stringResource(R.string.agclio_agy_permissions_review_agent_detail)
+                "always-proceed" -> stringResource(R.string.agclio_agy_permissions_review_auto_detail)
+                else -> if (rawArtifact == null) stringResource(R.string.agclio_agy_permissions_review_default_detail)
+                    else stringResource(R.string.agclio_agy_permissions_review_ask_detail)
+            }
+        } else null
+    ) {
+        if (!artifactEditable) {
+            DsHintBanner(text = stringResource(R.string.agclio_agy_permissions_nonstandard), tone = DsStatusTone.WARNING)
+        } else {
+            SettingsContentCard {
+                SettingsSegments(
+                    options = listOf(
+                        "asks-for-review" to stringResource(R.string.agclio_agy_permissions_ask_always),
+                        "agent-decides" to stringResource(R.string.agclio_agy_permissions_review_agent_decides),
+                        "always-proceed" to stringResource(R.string.agclio_agy_permissions_auto)
+                    ),
+                    selected = selectedArtifact,
+                    onSelect = { next ->
+                        if (enabled && next != rawArtifact) {
+                            onPatch(listOf("artifactReviewPolicy"), JsonPrimitive(next))
+                        }
                     }
-                }
+                )
             }
         }
     }

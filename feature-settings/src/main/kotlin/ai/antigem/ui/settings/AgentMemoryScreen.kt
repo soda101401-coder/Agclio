@@ -20,17 +20,22 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -112,7 +117,7 @@ private fun AgentMemoryScopedScreen(
     val publishing = publishProject
     if (publishing != null) {
         if (loading || loadError != null) {
-            Column(Modifier.fillMaxSize().padding(AgclioDesign.spacing.screenHorizontal)) {
+            DsSettingsSubPage {
                 DsSettingsGroup(1) { DsSettingsRow(title = stringResource(R.string.agclio_memory_ui_back_shared), onClick = { publishProject = null }) }
                 if (loading) DsLoadingRow(stringResource(R.string.agclio_memory_ui_reading_all))
                 else {
@@ -141,7 +146,8 @@ private fun AgentMemoryScopedScreen(
     var previewError by remember { mutableStateOf<String?>(null) }
     val uiScope = rememberCoroutineScope()
 
-    SettingsPageBody(verticalSpacing = 0.dp) {
+    DsSettingsSubPage {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         val permissionToggle = { showPermissions = !showPermissions }
         DsSettingsGroup(if (memEnabled) 3 else 1) { index ->
             when (index) {
@@ -204,8 +210,9 @@ private fun AgentMemoryScopedScreen(
                 )
             }
         }
-        Spacer(Modifier.height(AgclioDesign.spacing.lg))
+        }
 
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         val createMemory = { editing = MemoryBridgeClient.Memory() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsSectionHeader(stringResource(R.string.agent_memory_screen_memories), modifier = Modifier.weight(1f))
@@ -298,7 +305,8 @@ private fun AgentMemoryScopedScreen(
             }
         }
 
-        Spacer(Modifier.height(AgclioDesign.spacing.lg))
+        }
+
         AgentMemoryAdvancedSection(
             memEnabled = memEnabled,
             memLimit = memLimit,
@@ -309,7 +317,6 @@ private fun AgentMemoryScopedScreen(
             onOpenCodexMemory = onOpenCodexMemory,
             onPublishProject = { publishProject = it }
         )
-        Spacer(Modifier.height(24.dp))
     }
 
     if (showPreview) {
@@ -357,10 +364,12 @@ private fun AgentMemoryScopedScreen(
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = muted
                             )
-                            DsGroupedCard(containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor()) {
+                            DsGroupedCard(
+                                containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
+                                contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
+                            ) {
                                 Text(
                                     c.text,
-                                    modifier = Modifier.padding(AgclioDesign.spacing.md),
                                     style = AgclioDesign.typography.codeBlock
                                 )
                             }
@@ -388,9 +397,18 @@ private fun AgentMemoryScopedScreen(
 
 @Composable
 private fun GroupHeader(title: String, subtitle: String?) {
-    Spacer(Modifier.height(AgclioDesign.spacing.md))
-    DsSectionHeader(title, subtitle = subtitle)
-    Spacer(Modifier.height(AgclioDesign.spacing.sm))
+    Spacer(Modifier.height(AgclioDesign.spacing.xs))
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+        DsSectionHeader(title)
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+    }
 }
 
 @Composable
@@ -426,12 +444,33 @@ internal fun MemoryBridgeClient.Memory.rowSubtitle(): String? {
 
 @Composable
 private fun MemoryCard(m: MemoryBridgeClient.Memory, onClick: () -> Unit) {
+    val iconTint = if (m.isAlways) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val iconBg = if (m.isAlways) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     DsSettingsRow(
         title = m.rowTitle().ifBlank { stringResource(R.string.agclio_chat_untitled) },
         subtitle = listOfNotNull(m.rowSubtitle(),
             m.nativeOrigin?.let { origin -> stringResource(R.string.agclio_memory_ui_native_origin, origin.label) + if (origin.isEdited(m.text)) stringResource(R.string.agclio_memory_ui_edited) else "" })
             .joinToString(" · ").takeIf { it.isNotBlank() },
-        trailingText = if (m.isAlways) stringResource(R.string.agclio_chat_memory_always) else null,
+        leading = {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Memory,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        },
+        trailing = if (m.isAlways) {
+            { DsStatusPill(label = stringResource(R.string.agclio_chat_memory_always), tone = DsStatusTone.SUCCESS) }
+        } else null,
         showChevron = true,
         onClick = onClick
     )

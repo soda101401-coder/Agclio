@@ -3,6 +3,7 @@ package ai.antigem.ui.codex
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSectionFooter
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.foundation.layout.WindowInsets
@@ -453,7 +454,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
         val tabListState = if (activeTab == 2) listState else androidx.compose.foundation.lazy.rememberLazyListState()
         LazyColumn(
             Modifier.fillMaxSize(), state = tabListState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             if (error != null) item(key = "error") {
                 DsHintBanner(text = error, tone = DsStatusTone.DANGER)
@@ -470,8 +471,9 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     items(installed.size, key = { "i_${installed[it].id}_$it" }) { i ->
                         val p = installed[i]
                         var pluginMenuOpen by remember(p.id) { mutableStateOf(false) }
-                        PluginCard(p, ops[p.id]) {
-                            if (p.enabled != null && p.canInstall && p.disabledReason == null) {
+                        val hasSwitch = p.enabled != null && p.canInstall && p.disabledReason == null
+                        PluginCard(p, ops[p.id], showSwitch = hasSwitch, showInstalledBadge = false) {
+                            if (hasSwitch) {
                                 DsSwitch(
                                     checked = p.enabled,
                                     enabled = ops[p.id] == null,
@@ -540,13 +542,23 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                         SettingsSection(
                             footer = stringResource(R.string.codex_plugins_page_a_marketplace_is_a_git_repository_with)
                         ) {
-                        SettingsContentCard {
-                            Text(stringResource(R.string.claude_settings_screen_add_a_marketplace), style = AgclioDesign.typography.rowTitle)
-                            Hint(stringResource(R.string.codex_plugins_page_github_owner_repo_owner_repo_branch_or))
+                        DsGroupedCard(
+                            contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+                                Text(
+                                    text = stringResource(R.string.claude_settings_screen_add_a_marketplace),
+                                    style = AgclioDesign.typography.rowTitle,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Hint(stringResource(R.string.codex_plugins_page_github_owner_repo_owner_repo_branch_or))
+                            }
                             lastFailed?.let { failed ->
                                 ai.antigem.ui.settings.SetupWithAiLink(AppColors.primary) { aiSetup = failed }
                             }
-                            Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 DsTextField(
                                     value = marketSource,
@@ -609,13 +621,25 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                         Modifier.weight(1f).clickable { expandedMarket = if (open) null else m.name; marketQuery = "" },
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(catalogText.name(m.title), style = AgclioDesign.typography.rowTitle)
-                                            Hint(listOfNotNull(
-                                                 pluralStringResource(R.plurals.agclio_codex_plugins_count, m.plugins.size, m.plugins.size),
-                                                 stringResource(R.string.agclio_codex_plugins_built_in).takeIf { builtIn },
-                                                 m.name.takeIf { m.title != m.name },
-                                             ).joinToString(" · "))
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+                                            Text(
+                                                text = catalogText.name(m.title),
+                                                style = AgclioDesign.typography.rowTitle,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = listOfNotNull(
+                                                    pluralStringResource(R.plurals.agclio_codex_plugins_count, m.plugins.size, m.plugins.size),
+                                                    stringResource(R.string.agclio_codex_plugins_built_in).takeIf { builtIn },
+                                                    m.name.takeIf { m.title != m.name },
+                                                ).joinToString(" · "),
+                                                style = AgclioDesign.typography.rowSubtitle,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                         val chevronRotation by AppMotion.disclosureRotation(open)
                                         Icon(
@@ -833,39 +857,74 @@ private fun PluginIcon(p: CxPlugin) {
 }
 
 @Composable
-private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit) {
+private fun PluginCard(
+    p: CxPlugin,
+    op: String?,
+    showSwitch: Boolean = false,
+    showInstalledBadge: Boolean = true,
+    action: @Composable () -> Unit
+) {
     val catalogText = AgentCatalogText.current()
-    SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val metaText = listOfNotNull(
+        p.version?.let { "v$it" },
+        p.category?.let { localizedPluginCategory(it, catalogText) },
+        catalogText.name(p.marketplace),
+        if (p.installed && !showSwitch) when (p.enabled) {
+            true -> stringResource(R.string.agclio_codex_plugins_enabled)
+            false -> stringResource(R.string.agclio_codex_plugins_disabled)
+            null -> null
+        } else null,
+        if (p.installPolicy == "NOT_AVAILABLE") stringResource(R.string.agclio_codex_plugins_unavailable) else null,
+        when (p.disabledReason) {
+            "disabled_by_admin" -> stringResource(R.string.agclio_codex_plugins_admin_disabled)
+            "plan_not_eligible" -> p.eligiblePlanTypes.takeIf { it.isNotEmpty() }?.let {
+                stringResource(R.string.agclio_codex_plugins_plan_needed, it.joinToString())
+            } ?: stringResource(R.string.agclio_codex_plugins_plan_unavailable)
+            "required_app_unavailable" -> stringResource(R.string.agclio_codex_plugins_app_unavailable)
+            null -> if (p.availability == "DISABLED_BY_ADMIN") stringResource(R.string.agclio_codex_plugins_service_disabled) else null
+            else -> p.disabledReason
+        }
+    ).joinToString(" · ")
+    DsGroupedCard(
+        contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
             PluginIcon(p)
-            Column(Modifier.weight(1f)) {
-                Text(catalogText.name(p.title), style = AgclioDesign.typography.rowTitle)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+                Text(
+                    text = catalogText.name(p.title),
+                    style = AgclioDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (metaText.isNotBlank()) {
+                    Text(
+                        text = metaText,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (op != null) Progress(op)
-            else if (p.installed) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
+            else if (p.installed && showInstalledBadge) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
         }
-        Hint(listOfNotNull(
-            p.version?.let { "v$it" },
-            p.category?.let { localizedPluginCategory(it, catalogText) },
-            catalogText.name(p.marketplace),
-            if (p.installed) when (p.enabled) {
-                true -> stringResource(R.string.agclio_codex_plugins_enabled)
-                false -> stringResource(R.string.agclio_codex_plugins_disabled)
-                null -> null
-            } else null,
-            if (p.installPolicy == "NOT_AVAILABLE") stringResource(R.string.agclio_codex_plugins_unavailable) else null,
-            when (p.disabledReason) {
-                "disabled_by_admin" -> stringResource(R.string.agclio_codex_plugins_admin_disabled)
-                "plan_not_eligible" -> p.eligiblePlanTypes.takeIf { it.isNotEmpty() }?.let {
-                    stringResource(R.string.agclio_codex_plugins_plan_needed, it.joinToString())
-                } ?: stringResource(R.string.agclio_codex_plugins_plan_unavailable)
-                "required_app_unavailable" -> stringResource(R.string.agclio_codex_plugins_app_unavailable)
-                null -> if (p.availability == "DISABLED_BY_ADMIN") stringResource(R.string.agclio_codex_plugins_service_disabled) else null
-                else -> p.disabledReason
+        if (p.description.isNotBlank()) {
+            Text(
+                text = catalogText.description(p.description),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (op == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                action()
             }
-        ).joinToString(" · "))
-        if (p.description.isNotBlank()) Text(catalogText.description(p.description), style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (op == null) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { action() }
+        }
     }
 }

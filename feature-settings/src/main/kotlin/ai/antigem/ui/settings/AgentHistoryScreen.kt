@@ -154,52 +154,6 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
     }
 
     SettingsPageBody(verticalSpacing = 0.dp) {
-        DsJoinedActionPair(
-            first = DsAction(
-                label = stringResource(R.string.agclio_history_archive_import),
-                enabled = !archiveLocked && historyReady,
-                onClick = {
-                    archiveError = null
-                    archiveNotice = null
-                    archivePicking = true
-                    try { importArchive.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
-                    catch (e: Exception) {
-                        archivePicking = false
-                        archiveError = e.message ?: archiveFailure
-                    }
-                }
-            ),
-            second = DsAction(
-                label = stringResource(R.string.agclio_history_archive_export),
-                enabled = !archiveLocked && historyReady && chats.isNotEmpty(),
-                onClick = {
-                    archiveError = null
-                    archiveNotice = null
-                    archiveBusy = true
-                    scope.launch {
-                        try {
-                            archiveExportText = MemoryBridgeClient.historyExport(scope = storageScope).getOrThrow()
-                            archivePicking = true
-                            exportArchive.launch("agclio-history.json")
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) {
-                            archiveExportText = null
-                            archivePicking = false
-                            archiveError = e.message ?: archiveFailure
-                        } finally { archiveBusy = false }
-                    }
-                }
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-        SettingsSectionFooter(
-            text = "旧版对话历史自动同步已停用，以下仅展示已保留的历史记录，可供查看、编辑或后续迁移。",
-            modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
-        )
-        if (archiveBusy) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
-        archiveError?.let { HistoryErrorText(it) }
-        archiveNotice?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = muted) }
-        Spacer(Modifier.height(14.dp))
         DsSearchField(
             value = filter,
             onValueChange = { filter = it },
@@ -241,11 +195,57 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
             }
         }
 
+        Spacer(Modifier.height(20.dp))
+        DsJoinedActionPair(
+            first = DsAction(
+                label = stringResource(R.string.agclio_history_archive_import),
+                enabled = !archiveLocked && historyReady,
+                onClick = {
+                    archiveError = null
+                    archiveNotice = null
+                    archivePicking = true
+                    try { importArchive.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                    catch (e: Exception) {
+                        archivePicking = false
+                        archiveError = e.message ?: archiveFailure
+                    }
+                }
+            ),
+            second = DsAction(
+                label = stringResource(R.string.agclio_history_archive_export),
+                enabled = !archiveLocked && historyReady && chats.isNotEmpty(),
+                onClick = {
+                    archiveError = null
+                    archiveNotice = null
+                    archiveBusy = true
+                    scope.launch {
+                        try {
+                            archiveExportText = MemoryBridgeClient.historyExport(scope = storageScope).getOrThrow()
+                            archivePicking = true
+                            exportArchive.launch("agclio-history.json")
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            archiveExportText = null
+                            archivePicking = false
+                            archiveError = e.message ?: archiveFailure
+                        } finally { archiveBusy = false }
+                    }
+                }
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        SettingsSectionFooter(
+            text = "旧版对话历史自动同步已停用，以上仅展示已保留的历史记录，可供查看、编辑或后续迁移。",
+            modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
+        )
+        if (archiveBusy) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+        archiveError?.let { HistoryErrorText(it) }
+        archiveNotice?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = muted) }
+
         if (chats.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             DsDangerRow(
                 label = if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats),
-                detail = "需确认",
                 icon = DsRoundedIcons.Delete,
                 enabled = !archiveLocked && historyReady && !clearing,
                 onClick = { if (!archiveLocked && historyReady) { clearError = null; clearTarget = chats.toList() } }
@@ -496,7 +496,6 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             Spacer(Modifier.height(12.dp))
             DsDangerRow(
                 label = if (removing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.browser_screen_remove),
-                detail = "需确认",
                 icon = DsRoundedIcons.Delete,
                 enabled = !busy && !loading && failed == null && info.file.isNotBlank(),
                 onClick = { if (!busy && !loading && failed == null && info.file.isNotBlank()) confirmRemove = true }

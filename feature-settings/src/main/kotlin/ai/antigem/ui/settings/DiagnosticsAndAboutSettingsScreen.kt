@@ -84,9 +84,9 @@ internal fun AboutSubScreen(
         catch (e: Exception) { AppToastHelper.showToast(context.getString(R.string.settings_system_settings_failed, e.message), ChatToastType.ERROR) }
     }
     updateInfo?.let { AppUpdateDialog(updateInfo = it, onDismiss = { updateInfo = null }) }
-    SettingsPageBody {
+    DsSettingsSubPage {
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.xxl),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
@@ -105,63 +105,69 @@ internal fun AboutSubScreen(
                 )
             )
         }
-        DsSectionHeader(stringResource(R.string.settings_dialog_software_updates))
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(
-                    title = stringResource(R.string.settings_dialog_check_for_updates),
-                    icon = DsRoundedIcons.Refresh, enabled = !checking,
-                    trailing = {
-                        if (checking) DsLoadingRow(stringResource(R.string.settings_dialog_checking_github))
-                        else updateStatus?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    },
-                    onClick = {
-                        checking = true
-                        updateStatus = null
-                        updateError = null
-                        scope.launch {
-                            try {
-                                AppUpdateManager(context).checkForUpdates(forceCheck = true).onSuccess { info ->
-                                    if (info != null) updateInfo = info
-                                    else updateStatus = context.getString(R.string.settings_up_to_date)
-                                }.onFailure { error -> updateError = error.localizedMessage ?: error.toString() }
-                            } finally { checking = false }
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.settings_dialog_software_updates))
+            DsSettingsGroup(2, containerColor = cardBg) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(
+                        title = stringResource(R.string.settings_dialog_check_for_updates),
+                        icon = DsRoundedIcons.Refresh, enabled = !checking,
+                        trailing = {
+                            if (checking) DsLoadingRow(stringResource(R.string.settings_dialog_checking_github))
+                            else updateStatus?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        },
+                        onClick = {
+                            checking = true
+                            updateStatus = null
+                            updateError = null
+                            scope.launch {
+                                try {
+                                    AppUpdateManager(context).checkForUpdates(forceCheck = true).onSuccess { info ->
+                                        if (info != null) updateInfo = info
+                                        else updateStatus = context.getString(R.string.settings_up_to_date)
+                                    }.onFailure { error -> updateError = error.localizedMessage ?: error.toString() }
+                                } finally { checking = false }
+                            }
                         }
-                    }
-                )
-                else -> SettingsNumberMenu(
-                    title = stringResource(R.string.agclio_about_auto_check),
-                    selected = interval, values = listOf(0, 6, 12, 24, 72),
-                    label = { if (it == 0) context.getString(R.string.agclio_about_off) else context.getString(R.string.agclio_about_hours, it) },
-                    onSelect = { interval = it; UpdateCheckWorker.setIntervalHours(context, it) }
-                )
+                    )
+                    else -> SettingsNumberMenu(
+                        title = stringResource(R.string.agclio_about_auto_check),
+                        selected = interval, values = listOf(0, 6, 12, 24, 72),
+                        label = { if (it == 0) context.getString(R.string.agclio_about_off) else context.getString(R.string.agclio_about_hours, it) },
+                        onSelect = { interval = it; UpdateCheckWorker.setIntervalHours(context, it) }
+                    )
+                }
             }
+            updateError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, icon = DsRoundedIcons.Error) }
         }
-        updateError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, icon = DsRoundedIcons.Error) }
-        DsSectionHeader(stringResource(R.string.agclio_about_project))
-        DsSettingsGroup(4, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, onClick = { showBuild = true })
-                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository),
-                    leading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) },
-                    onClick = { openUrl(AGCLIO_PROJECT_URL) })
-                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, onClick = { openUrl("$AGCLIO_PROJECT_URL/releases") })
-                else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, onClick = { showLicense = true })
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.agclio_about_project))
+            DsSettingsGroup(4, containerColor = cardBg) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, onClick = { showBuild = true })
+                    1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository),
+                        leading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) },
+                        onClick = { openUrl(AGCLIO_PROJECT_URL) })
+                    2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, onClick = { openUrl("$AGCLIO_PROJECT_URL/releases") })
+                    else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, onClick = { showLicense = true })
+                }
             }
         }
         if (AppBuildConfig.isDebug || developerUnlocked || devDebug) {
-            DsSectionHeader(stringResource(R.string.settings_group_advanced))
-            DsSettingsGroup(1, containerColor = cardBg) {
-                DsSettingsRow(
-                    title = stringResource(R.string.agclio_about_developer_debug),
-                    subtitle = stringResource(R.string.agclio_about_developer_debug_hint),
-                    icon = DsRoundedIcons.Code,
-                    trailing = {
-                        SettingsSwitch(devDebug, onCheckedChange = {
-                            ai.antigem.data.preferences.DeveloperDebugPrefs.setEnabled(context, it)
-                        })
-                    }
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader(title = stringResource(R.string.settings_group_advanced))
+                DsSettingsGroup(1, containerColor = cardBg) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agclio_about_developer_debug),
+                        subtitle = stringResource(R.string.agclio_about_developer_debug_hint),
+                        icon = DsRoundedIcons.Code,
+                        trailing = {
+                            SettingsSwitch(devDebug, onCheckedChange = {
+                                ai.antigem.data.preferences.DeveloperDebugPrefs.setEnabled(context, it)
+                            })
+                        }
+                    )
+                }
             }
         }
     }

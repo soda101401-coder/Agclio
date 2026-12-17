@@ -6,10 +6,13 @@ import ai.antigem.data.render.RenderBundle
 import ai.antigem.data.render.RenderComponent
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSwitch
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -48,7 +51,7 @@ fun StemRenderingScreen() {
         )
     }
 
-    SettingsPageBody {
+    DsSettingsSubPage {
         // Master toggle + live injected prompt preview
         DsSettingsGroup(2) { index ->
             if (index == 0) {
@@ -82,23 +85,25 @@ fun StemRenderingScreen() {
             }
         }
 
-        DsSectionHeader(stringResource(R.string.render_section_general))
-        DsSettingsGroup(components.size) { index ->
-            val c = components[index]
-            val enabled = tellAgents || c == RenderComponent.CHEM
-            DsSettingsRow(
-                title = stringResource(c.zhTitleRes),
-                enabled = enabled,
-                trailing = {
-                    DsSwitch(
-                        checked = c in active,
-                        onCheckedChange = { RenderBundle.setEnabled(c, it) },
-                        enabled = enabled
-                    )
-                }
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.render_section_general))
+            DsSettingsGroup(components.size) { index ->
+                val c = components[index]
+                val enabled = tellAgents || c == RenderComponent.CHEM
+                DsSettingsRow(
+                    title = stringResource(c.zhTitleRes),
+                    enabled = enabled,
+                    trailing = {
+                        DsSwitch(
+                            checked = c in active,
+                            onCheckedChange = { RenderBundle.setEnabled(c, it) },
+                            enabled = enabled
+                        )
+                    }
+                )
+            }
+            DsSectionFooter(text = stringResource(R.string.agclio_chat_render_scope))
         }
-        SettingsSectionFooter(stringResource(R.string.agclio_chat_render_scope))
     }
 }
 

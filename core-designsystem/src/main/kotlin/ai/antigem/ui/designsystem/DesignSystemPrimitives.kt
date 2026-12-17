@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
@@ -223,6 +224,7 @@ fun DsSettingsGroup(
     count: Int,
     modifier: Modifier = Modifier,
     containerColor: Color = dsGroupedCardColor(),
+    dividerStartIndent: Dp = 16.dp,
     item: @Composable (Int) -> Unit
 ) {
     if (count <= 0) return
@@ -242,7 +244,7 @@ fun DsSettingsGroup(
             repeat(count) { index ->
                 Box(Modifier.fillMaxWidth()) { item(index) }
                 if (index < count - 1) {
-                    DsInsetDivider()
+                    DsInsetDivider(startIndent = dividerStartIndent)
                 }
             }
         }
@@ -254,18 +256,34 @@ fun DsSectionHeader(
     title: String,
     subtitle: String? = null,
     modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    trailingAction: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null
 ) {
+    val titleStyle = AgclioDesign.typography.sectionTitle.copy(fontSize = 12.5.sp)
     val labelColumn: @Composable (Modifier) -> Unit = { colMod ->
         Column(
             modifier = colMod,
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
         ) {
-            Text(
-                text = title,
-                style = AgclioDesign.typography.sectionTitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = title,
+                    style = titleStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
@@ -275,16 +293,17 @@ fun DsSectionHeader(
             }
         }
     }
-    if (trailing == null) {
-        labelColumn(modifier.padding(horizontal = 4.dp))
+    if (trailing == null && trailingAction == null) {
+        labelColumn(modifier.padding(horizontal = 6.dp))
     } else {
         Row(
-            modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = modifier.fillMaxWidth().padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             labelColumn(Modifier.weight(1f))
-            trailing()
+            trailingAction?.invoke()
+            trailing?.invoke(this)
         }
     }
 }
@@ -310,7 +329,7 @@ fun DsSectionFooter(
 }
 
 /**
- * 标准设置项行（58dp 最小行高，支持图标/自定义前导、主副标题、右侧值或箭头、以及危险操作红字模式）。
+ * 标准设置项行（54dp 最小行高，支持图标/自定义前导、主副标题、右侧值或箭头、以及危险操作红字模式）。
  */
 @Composable
 fun DsSettingsRow(
@@ -361,7 +380,7 @@ fun DsSettingsRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leading != null || icon != null) {
-            Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.defaultMinSize(minWidth = 24.dp, minHeight = 24.dp), contentAlignment = Alignment.Center) {
                 if (leading != null) leading()
                 else if (icon != null) Icon(
                     imageVector = icon,

@@ -342,7 +342,6 @@ internal fun AgyHubOwnerControls() {
                 DsDangerRow(
                     label = stringResource(R.string.agclio_hub_controls_stop),
                     icon = DsRoundedIcons.Stop,
-                    detail = stringResource(R.string.agclio_hub_controls_confirmation_required),
                     enabled = !busy,
                     standalone = false,
                     onClick = { action = "stop" },
@@ -469,7 +468,6 @@ internal fun RustHostControls() {
             DsInsetDivider()
             DsDangerRow(
                 label = stringResource(R.string.chat_input_bar_stop),
-                detail = stringResource(R.string.choice_questionnaire_card_request_title),
                 icon = DsRoundedIcons.Stop,
                 enabled = !busy,
                 standalone = false,
@@ -561,7 +559,6 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
             DsInsetDivider()
             DsDangerRow(
                 label = stringResource(R.string.chat_input_bar_stop),
-                detail = stringResource(R.string.agclio_hub_controls_confirmation_required),
                 icon = DsRoundedIcons.Stop,
                 enabled = status !is LocalServerStatus.Stopping,
                 standalone = false,

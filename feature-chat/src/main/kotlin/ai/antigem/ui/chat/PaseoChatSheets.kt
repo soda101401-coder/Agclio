@@ -80,13 +80,26 @@ fun PaseoModelSelectorSheet(
                 }
                 items(models.size, key = { index -> "model:${provider.id}/${models[index].id}" }) { index ->
                     val model = models[index]
+                    val title = model.label.ifBlank { model.id }
+                    val description = listOfNotNull(
+                        model.description?.takeIf { it.isNotBlank() },
+                        model.id.takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
+                    ).joinToString(" · ")
                     ai.antigem.ui.models.ModelChoiceRow(
-                        title = model.label,
-                        description = listOfNotNull(model.id.takeIf { it != model.label }, model.description).joinToString(" · "),
+                        title = title,
+                        description = description,
                         index = index,
                         count = models.size,
                         selected = provider.id == activeProviderId && model.id == activeModelId,
-                        onSelect = { choose { onSelectProviderModel(provider.id, model.id) } }
+                        onSelect = { choose { onSelectProviderModel(provider.id, model.id) } },
+                        leading = {
+                            ai.antigem.ui.components.ModelBrandLogo(
+                                modelId = model.id,
+                                displayName = title,
+                                size = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+                            )
+                        }
                     )
                 }
             } else if (query.isEmpty() && (!provider.available || models.isEmpty())) {
@@ -124,9 +137,10 @@ fun PaseoModelSelectorSheet(
                     !model.isSelectable -> "模型不可选择"
                     else -> null
                 }
+                val modelLabel = model?.label?.takeIf { it.isNotBlank() } ?: explicitModel
                 ai.antigem.ui.models.ModelChoiceRow(
                     title = profile.name,
-                    description = listOfNotNull(profile.provider, explicitModel ?: "沿用当前模型", unavailable).joinToString(" · "),
+                    description = listOfNotNull(profile.provider.takeIf { it.isNotBlank() }, modelLabel ?: "沿用当前模型", unavailable).joinToString(" · "),
                     index = index,
                     count = profiles.size,
                     selected = selection.profileId == profile.id,
@@ -162,10 +176,18 @@ internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
     agent: ai.antigem.domain.model.AgentKind,
     onAction: (ai.antigem.data.agent.paseo.PaseoPermissionAction) -> Unit,
 ): ai.antigem.ui.agents.ApprovalItem {
-    val nativeActions = actions.map { action ->
-        ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) } to
-            if (action.behavior == "deny") ai.antigem.ui.designsystem.DsButtonKind.DANGER
-            else ai.antigem.ui.designsystem.DsButtonKind.PRIMARY
+    val primaryActionIndex = actions.indexOfFirst {
+        it.behavior.equals("allow", ignoreCase = true) ||
+            it.behavior.equals("approve", ignoreCase = true) ||
+            it.behavior.equals("allow_once", ignoreCase = true)
+    }.takeIf { it >= 0 } ?: actions.indexOfFirst { !it.behavior.equals("deny", ignoreCase = true) }
+    val nativeActions = actions.mapIndexed { index, action ->
+        val kind = when {
+            action.behavior.equals("deny", ignoreCase = true) -> ai.antigem.ui.designsystem.DsButtonKind.DANGER
+            index == primaryActionIndex -> ai.antigem.ui.designsystem.DsButtonKind.PRIMARY
+            else -> ai.antigem.ui.designsystem.DsButtonKind.SECONDARY
+        }
+        ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) } to kind
     }
     return ai.antigem.ui.agents.ApprovalItem(
         key = "$serverId:$key",
@@ -174,7 +196,9 @@ internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
         title = request.optString("title").ifBlank { request.optString("name", "Paseo 权限请求") },
         reason = request.optString("description").takeIf { it.isNotBlank() },
         // nativeActions owns the entire visible action set; no synthetic approval/deny buttons.
-        primary = nativeActions.firstOrNull()?.first ?: ai.antigem.ui.agents.ApprovalChoice("") {},
+        primary = nativeActions.getOrNull(primaryActionIndex)?.first
+            ?: nativeActions.firstOrNull()?.first
+            ?: ai.antigem.ui.agents.ApprovalChoice("") {},
         nativeActions = nativeActions,
         onDeny = {},
     )

@@ -72,16 +72,20 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
         )
     }
 
-    SettingsSection(footer = stringResource(R.string.open_code_pty_boundary)) {
-    SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.open_code_pty_title),
-                style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-            DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
+    SettingsSection(
+        title = stringResource(R.string.open_code_pty_title),
+        footer = stringResource(R.string.open_code_pty_boundary),
+        action = {
+            DsIconButton(
+                icon = DsRoundedIcons.Refresh,
+                label = stringResource(R.string.agent_sheet_ui_refresh),
                 enabled = !loading && (directory.isBlank() || directory.trim().startsWith("/")),
-                loading = loading, onClick = { operation { load() } })
+                loading = loading,
+                onClick = { operation { load() } }
+            )
         }
-        Spacer(Modifier.height(8.dp))
+    ) {
+    SettingsContentCard {
         DsTextField(value = directory, onValueChange = {
             if (!loading) {
                 directory = it
@@ -121,7 +125,7 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                     Box {
                         DsIconButton(
                             icon = DsRoundedIcons.More,
-                            label = "更多操作",
+                            label = stringResource(R.string.open_code_saved_rules_more),
                             enabled = !loading && manager != null,
                             onClick = { ptyMenuOpen = true }
                         )

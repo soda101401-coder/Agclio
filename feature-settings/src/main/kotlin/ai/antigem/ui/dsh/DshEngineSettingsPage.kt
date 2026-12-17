@@ -4,22 +4,22 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsExpandableSettingsRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.settings.AgentSettingsDetails
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSubPage
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,11 +28,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -49,11 +47,12 @@ private const val NS_SESSION_LOG_DEEPSEEK = "session-log-deepseek"
  * Settings → DeepSeek DSH → 引擎与运行参数.
  *
  * Covers the official DSH engine settings groups:
- * 1. Web search & fetch (`web`, `web-deepseek-api`) — inline expandable row
+ * 1. Web search & fetch (`web`, `web-deepseek-api`) — compact row opening a modal bottom sheet
  * 2. Subagent limits & model selection (`subagent`, `subagent-model-selection-settings`) — sub-page
  * 3. Shell executor timeout & output cap (`bash-sandbox` / `pwsh-sandbox`) — inline expandable row
  * 4. Agent loop parallel tool call limit (`agent-loop`) — inline expandable row
  * 5. Data & privacy (`session-log-deepseek`)
+ * 6. Collapsed Diagnostics / Advanced block for raw engine namespace internals
  */
 @Composable
 fun DshEngineSettingsPage(
@@ -148,27 +147,6 @@ fun DshEngineSettingsPage(
             return@SettingsPageBody
         }
 
-        // Top refresh & status strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            DsStatusPill(
-                label = when {
-                    loading -> stringResource(R.string.agclio_dsh_engine_syncing)
-                    namespaces.isEmpty() -> stringResource(R.string.agclio_dsh_engine_not_loaded)
-                    else -> stringResource(R.string.agclio_dsh_engine_namespaces_count, namespaces.size)
-                },
-                tone = when {
-                    loading -> DsStatusTone.WARNING
-                    namespaces.isNotEmpty() -> DsStatusTone.SUCCESS
-                    else -> DsStatusTone.NEUTRAL
-                }
-            )
-            Spacer(Modifier.weight(1f))
-        }
-
         feedback?.let { (msg, ok) ->
             DsHintBanner(
                 text = msg,
@@ -185,10 +163,11 @@ fun DshEngineSettingsPage(
         }
 
         var expandedSection by remember { mutableStateOf<String?>(null) }
+        var showWebSearchSheet by remember { mutableStateOf(false) }
         var showSubagentSubPage by remember { mutableStateOf(false) }
 
         val webNs = namespaces[NS_WEB]
-        val webSearchSummary = webNs?.value.stringField("searchProvider")?.takeIf { it.isNotBlank() } ?: stringResource(R.string.agclio_dsh_engine_automatic)
+        val webSearchSummary = formatWebSearchSummary(webNs)
         val limitsNs = namespaces[NS_SUBAGENT]
         val subagentSummary = listOfNotNull(
             limitsNs?.value.intField("maxDepth")?.let { stringResource(R.string.agclio_dsh_engine_depth_value, it) },
@@ -205,45 +184,13 @@ fun DshEngineSettingsPage(
         SettingsSection(title = stringResource(R.string.agclio_dsh_engine_runtime)) {
             DsSettingsGroup(4) { idx ->
                 when (idx) {
-                    0 -> DsExpandableSettingsRow(
+                    0 -> DsSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_web),
                         subtitle = webSearchSummary,
                         icon = DsRoundedIcons.Search,
-                        expanded = expandedSection == "web",
-                        onToggle = { expandedSection = if (expandedSection == "web") null else "web" }
-                    ) {
-                        WebSearchSettingsEditor(
-                            webNs = webNs,
-                            apiNs = namespaces[NS_WEB_DEEPSEEK_API],
-                            saving = savingSection == "web",
-                            anySaving = savingSection != null,
-                            onSave = { apiOps, webOps ->
-                                scope.launch {
-                                    savingSection = "web"
-                                    feedback = null
-                                    var failedMsg: String? = null
-                                    // Official save order: provider-specific namespaces first, then selection (`web`).
-                                    if (apiOps.isNotEmpty()) {
-                                        val ns = namespaces[NS_WEB_DEEPSEEK_API]
-                                        applyMutation(NS_WEB_DEEPSEEK_API, apiOps, ns?.revision)
-                                            .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_search_api_failed) }
-                                    }
-                                    if (failedMsg == null && webOps.isNotEmpty()) {
-                                        val ns = namespaces[NS_WEB]
-                                        applyMutation(NS_WEB, webOps, ns?.revision)
-                                            .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_web_providers_failed) }
-                                    }
-                                    if (failedMsg == null) {
-                                        feedback = context.getString(R.string.agclio_dsh_engine_web_saved) to true
-                                        expandedSection = null
-                                    } else {
-                                        feedback = failedMsg!! to false
-                                    }
-                                    savingSection = null
-                                }
-                            }
-                        )
-                    }
+                        showChevron = true,
+                        onClick = { showWebSearchSheet = true }
+                    )
                     1 -> DsSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_subagents),
                         subtitle = subagentSummary,
@@ -347,6 +294,68 @@ fun DshEngineSettingsPage(
                     )
                 }
             }
+        }
+
+        // Raw engine internals demoted to a collapsible Advanced/Diagnostics block at bottom
+        val diagnosticLines = buildList {
+            add(
+                when {
+                    loading -> stringResource(R.string.agclio_dsh_engine_syncing)
+                    namespaces.isEmpty() -> stringResource(R.string.agclio_dsh_engine_not_loaded)
+                    else -> stringResource(R.string.agclio_dsh_engine_namespaces_count, namespaces.size)
+                }
+            )
+            shellNs?.ns?.let { add("shell: $it") }
+            if (namespaces.isNotEmpty()) {
+                add(namespaces.keys.sorted().joinToString(", "))
+            }
+        }
+        AgentSettingsDetails(
+            title = stringResource(R.string.agent_secondary_advanced),
+            icon = DsRoundedIcons.Terminal
+        ) {
+            SelectionContainer {
+                Text(
+                    text = diagnosticLines.joinToString("\n"),
+                    style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (showWebSearchSheet) {
+            WebSearchSettingsSheet(
+                webNs = webNs,
+                apiNs = namespaces[NS_WEB_DEEPSEEK_API],
+                saving = savingSection == "web",
+                anySaving = savingSection != null,
+                onDismiss = { showWebSearchSheet = false },
+                onSave = { apiOps, webOps ->
+                    scope.launch {
+                        savingSection = "web"
+                        feedback = null
+                        var failedMsg: String? = null
+                        // Official save order: provider-specific namespaces first, then selection (`web`).
+                        if (apiOps.isNotEmpty()) {
+                            val ns = namespaces[NS_WEB_DEEPSEEK_API]
+                            applyMutation(NS_WEB_DEEPSEEK_API, apiOps, ns?.revision)
+                                .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_search_api_failed) }
+                        }
+                        if (failedMsg == null && webOps.isNotEmpty()) {
+                            val ns = namespaces[NS_WEB]
+                            applyMutation(NS_WEB, webOps, ns?.revision)
+                                .onFailure { failedMsg = it.message ?: context.getString(R.string.agclio_dsh_engine_web_providers_failed) }
+                        }
+                        if (failedMsg == null) {
+                            feedback = context.getString(R.string.agclio_dsh_engine_web_saved) to true
+                            showWebSearchSheet = false
+                        } else {
+                            feedback = failedMsg!! to false
+                        }
+                        savingSection = null
+                    }
+                }
+            )
         }
 
         if (showSubagentSubPage) {

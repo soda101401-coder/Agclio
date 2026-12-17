@@ -14,6 +14,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -26,7 +27,9 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -350,8 +353,12 @@ internal fun ProjectsBackupRestorePage(
         ) {
             Column(
                 modifier = Modifier.fillMaxSize()
-                    .padding(top = LocalPageHeaderHeight.current)
-                    .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md)
+                    .padding(
+                        start = AgclioDesign.spacing.screenHorizontal,
+                        end = AgclioDesign.spacing.screenHorizontal,
+                        top = LocalPageHeaderHeight.current + AgclioDesign.spacing.sm,
+                        bottom = AgclioDesign.spacing.xxl
+                    )
             ) {
                 val backupTabs = listOf(
                     DsSegmentOption(0, stringResource(R.string.settings_backup_section)),
@@ -380,14 +387,10 @@ internal fun ProjectsBackupRestorePage(
                     // ==========================================
                     Column(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = stringResource(R.string.agclio_ui_backup_packaging),
-                                style = AgclioDesign.typography.rowTitle,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                            DsSectionHeader(title = stringResource(R.string.agclio_ui_backup_packaging))
                             DsAdaptiveSlidingSelector(
                                 options = listOf(
                                     DsSegmentOption("git", stringResource(R.string.agclio_ui_backup_clean)),
@@ -481,6 +484,7 @@ internal fun ProjectsBackupRestorePage(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
+                                contentPadding = PaddingValues(bottom = AgclioDesign.spacing.sm),
                                 verticalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
                                 itemsIndexed(flattenedTree, key = { _, item -> projectKeys.getValue(item.first.path) }) { index, (proj, level, _) ->
@@ -550,8 +554,8 @@ internal fun ProjectsBackupRestorePage(
                     DsSpacedColumn(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        verticalSpacing = 12.dp
+                            .bouncyVerticalScroll(rememberScrollState()),
+                        verticalSpacing = AgclioDesign.spacing.xl
                     ) {
                         // File Picker Input
                         DsTextField(
@@ -583,41 +587,47 @@ internal fun ProjectsBackupRestorePage(
                         }
 
                         if (manifestProjects.isNotEmpty()) {
-                            SettingsGroupCard {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.settings_dialog_projects_in_archive, manifestProjects.size.toString()),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        manifestBackupMode?.let { mode ->
-                                            Text(stringResource(R.string.settings_dialog_mode, mode.toString()), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
+                            DsGroupedCard(
+                                contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_dialog_projects_in_archive, manifestProjects.size.toString()),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    val modeLabel = when (manifestBackupMode) {
+                                        "git" -> stringResource(R.string.agclio_ui_backup_clean)
+                                        "full" -> stringResource(R.string.agclio_ui_backup_full)
+                                        else -> null
                                     }
+                                    modeLabel?.let { label ->
+                                        Text(stringResource(R.string.settings_dialog_mode, label), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
 
-                                    manifestProjects.forEach { item ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.padding(vertical = 2.dp)
-                                        ) {
-                                            Icon(DsRoundedIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
-                                            Column {
-                                                Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                                if (item.originalPath.isNotBlank()) {
-                                                    Text(
-                                                        stringResource(R.string.settings_dialog_target, item.originalPath.toString()),
-                                                        fontSize = 10.sp,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
+                                manifestProjects.forEach { item ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    ) {
+                                        Icon(DsRoundedIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                                        Column {
+                                            Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            if (item.originalPath.isNotBlank()) {
+                                                Text(
+                                                    stringResource(R.string.settings_dialog_target, item.originalPath.toString()),
+                                                    fontSize = 10.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
                                         }
                                     }
@@ -625,12 +635,8 @@ internal fun ProjectsBackupRestorePage(
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = stringResource(R.string.agclio_ui_backup_conflict),
-                                style = AgclioDesign.typography.rowTitle,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                            DsSectionHeader(title = stringResource(R.string.agclio_ui_backup_conflict))
                             DsAdaptiveSlidingSelector(
                                 options = listOf(
                                     DsSegmentOption("bak", stringResource(R.string.agclio_ui_backup_keep)),
@@ -663,8 +669,6 @@ internal fun ProjectsBackupRestorePage(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
-
                         var confirmOverwrite by remember { mutableStateOf(false) }
                         fun runRestore(zipPath: String) {
                             onDismiss()
@@ -679,7 +683,7 @@ internal fun ProjectsBackupRestorePage(
                         }
                         // Restore Action Button
                         DsButton(
-                            text = stringResource(R.string.settings_dialog_start_restore_restore_projects),
+                            text = stringResource(R.string.settings_dialog_start_restore),
                             onClick = {
                                 val zipPath = restoreZipPath.trim()
                                 if (zipPath.isBlank()) {
@@ -701,7 +705,7 @@ internal fun ProjectsBackupRestorePage(
                             DsConfirmDialog(
                                 title = "覆盖现有项目文件？",
                                 message = "当前冲突策略为「覆盖」，恢复过程将直接替换目标目录中的同名文件且无法撤销。",
-                                confirmLabel = stringResource(R.string.settings_dialog_start_restore_restore_projects),
+                                confirmLabel = stringResource(R.string.settings_dialog_start_restore),
                                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
                                 destructive = true,
                                 onDismiss = { confirmOverwrite = false },

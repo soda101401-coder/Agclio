@@ -8,6 +8,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.ShizukuAutomation
@@ -105,7 +106,7 @@ fun AndroidAutomationScreen(
         }
     }
 
-    SettingsPageBody {
+    DsSettingsSubPage {
         val (tint, title) = when {
             running -> QuotaGreen to stringResource(R.string.agclio_ui_accessibility_enabled)
             enabledInSettings -> Amber to stringResource(R.string.agclio_ui_accessibility_not_running)
@@ -264,29 +265,35 @@ fun AndroidAutomationScreen(
 
     if (showGuide) {
         FeatureGuideDialog(title = "Android 自动化使用指南", onDismiss = { showGuide = false }) {
-            DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsSectionHeader("接入智能体（MCP）")
-                    Hint(stringResource(R.string.phone_guide))
-                }
-            }
-            DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsSectionHeader("可用工具")
-                    val toolNames = remember {
-                        AndroidAutomation.tools().let { t ->
-                            (0 until t.length()).joinToString(" · ") { t.getJSONObject(it).getString("name").removePrefix("android_") }
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader("接入智能体（MCP）")
+                DsGroupedCard {
+                    Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        Hint(stringResource(R.string.phone_guide))
                     }
-                    Mono(toolNames)
                 }
             }
-            DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsSectionHeader("权限与排查")
-                    Hint("• Android 13+ 侧载安装的应用默认受限：前往系统「应用信息 → 右上角 ⋮ → 允许受限设置」后再开启无障碍服务。")
-                    Hint("• 截图功能依赖 Android 11+ 无障碍截图能力，受 FLAG_SECURE 保护的页面无法截取。")
-                    Hint(stringResource(R.string.phone_guide_shell))
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader("可用工具")
+                DsGroupedCard {
+                    Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        val toolNames = remember {
+                            AndroidAutomation.tools().let { t ->
+                                (0 until t.length()).joinToString(" · ") { t.getJSONObject(it).getString("name").removePrefix("android_") }
+                            }
+                        }
+                        Mono(toolNames)
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader("权限与排查")
+                DsGroupedCard {
+                    Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        Hint("• Android 13+ 侧载安装的应用默认受限：前往系统「应用信息 → 右上角 ⋮ → 允许受限设置」后再开启无障碍服务。")
+                        Hint("• 截图功能依赖 Android 11+ 无障碍截图能力，受 FLAG_SECURE 保护的页面无法截取。")
+                        Hint(stringResource(R.string.phone_guide_shell))
+                    }
                 }
             }
         }

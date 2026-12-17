@@ -53,13 +53,13 @@ internal fun ExternalMcpSettings(cardBg: Color) {
         when (index) {
             0 -> DsSettingsRow(
                 title = stringResource(R.string.external_mcp_pair),
-                subtitle = stringResource(when {
-                    state.failed -> R.string.external_mcp_failed
-                    state.starting -> R.string.external_mcp_starting
-                    state.connected -> R.string.external_mcp_handshake
-                    url != null -> R.string.external_mcp_listening
-                    else -> R.string.external_mcp_off
-                }),
+                subtitle = when {
+                    state.failed -> stringResource(R.string.external_mcp_failed)
+                    state.starting -> stringResource(R.string.external_mcp_starting)
+                    state.connected -> stringResource(R.string.external_mcp_handshake)
+                    url != null -> stringResource(R.string.external_mcp_listening)
+                    else -> null
+                },
                 trailing = { DsSwitch(checked = url != null || state.starting, onCheckedChange = ::enable) },
                 onClick = { enable(url == null && !state.starting) }
             )

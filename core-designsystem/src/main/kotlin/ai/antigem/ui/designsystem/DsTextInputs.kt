@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -55,10 +54,6 @@ private fun dsKeyboardFocusBorder(): Color =
     if (LocalInputModeManager.current.inputMode == InputMode.Touch) Color.Transparent
     else dsHighContrastFill()
 
-private val DsFieldCornerRadius = 12.dp
-private val DsFieldRestLineWidth = 0.75.dp
-private val DsFieldFocusLineWidth = 1.5.dp
-
 /** Clean surface fill for bordered form inputs: pure white in light mode, crisp recessed dark in dark mode. */
 @Composable
 fun dsFieldContainerColor(): Color {
@@ -67,14 +62,14 @@ fun dsFieldContainerColor(): Color {
     return if (isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
 }
 
-/** 统一无框横线输入框色板：去掉四边方框与外发光光晕，默认轻盈表面/透明底 + 底部细横线，聚焦时横线与光标提亮。 */
+/** 统一无框凹槽输入框色板（iOS / Prism 风格）：平静圆角底槽，无聚焦白框、无底部发光横线，仅在错误态显示语义描边与底色。 */
 @Composable
 fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFieldColors {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val card = dsGroupedCardColor()
     val resolvedBase = if (containerColor == card) dsFieldContainerColor() else containerColor
-    val focusedFill = if (isDark) colors.surfaceContainer else resolvedBase
+    val focusedFill = resolvedBase
     val errorFill = lerp(resolvedBase, colors.errorContainer, 0.25f)
     val text = dsReadableForeground(resolvedBase, colors.onSurface)
     val hint = dsReadableForeground(resolvedBase, colors.onSurfaceVariant)
@@ -105,9 +100,9 @@ fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFiel
         unfocusedLeadingIconColor = dsReadableForeground(resolvedBase, colors.onSurfaceVariant, 3f),
         focusedTrailingIconColor = dsReadableForeground(focusedFill, colors.onSurfaceVariant, 3f),
         unfocusedTrailingIconColor = dsReadableForeground(resolvedBase, colors.onSurfaceVariant, 3f),
-        focusedBorderColor = dsHighContrastFill().copy(alpha = 0.85f),
-        unfocusedBorderColor = colors.onSurface.copy(alpha = if (isDark) 0.14f else 0.11f),
-        disabledBorderColor = colors.onSurface.copy(alpha = if (isDark) 0.08f else 0.07f),
+        focusedBorderColor = Color.Transparent,
+        unfocusedBorderColor = Color.Transparent,
+        disabledBorderColor = Color.Transparent,
         errorBorderColor = colors.error,
         cursorColor = dsReadableForeground(focusedFill, dsHighContrastFill(), 3f),
         errorCursorColor = dsReadableForeground(errorFill, colors.error, 3f)
@@ -135,12 +130,6 @@ private fun DsFieldFrame(
         focused -> colors.focusedContainerColor
         else -> colors.unfocusedContainerColor
     }
-    val targetBorder = when {
-        !enabled -> colors.disabledIndicatorColor
-        isError -> colors.errorIndicatorColor
-        focused -> colors.focusedIndicatorColor
-        else -> colors.unfocusedIndicatorColor
-    }
     val placeholderColor = when {
         !enabled -> colors.disabledPlaceholderColor
         isError -> colors.errorPlaceholderColor
@@ -161,16 +150,17 @@ private fun DsFieldFrame(
     }
     val isPill = shape == CircleShape
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
-    val resolvedFill = when {
-        isPill -> targetFill
-        !singleLine -> targetFill
-        isError -> colors.errorContainerColor
-        focused && enabled -> colors.focusedContainerColor.copy(alpha = 0.55f)
-        else -> Color.Transparent
+    val animatedFillState = animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "dsFieldFill")
+    val errorOutlineColor = if (colors.errorIndicatorColor.alpha > 0.001f) {
+        colors.errorIndicatorColor
+    } else {
+        MaterialTheme.colorScheme.error
     }
-    val animatedFillState = animateColorAsState(targetValue = resolvedFill, animationSpec = colorSpec, label = "dsFieldFill")
-    val animatedLineState = animateColorAsState(targetValue = targetBorder, animationSpec = colorSpec, label = "dsFieldLine")
-    val lineWidth = if (focused || isError) DsFieldFocusLineWidth else DsFieldRestLineWidth
+    val errorBorderModifier = if (isError) {
+        Modifier.border(1.dp, errorOutlineColor, shape)
+    } else {
+        Modifier
+    }
 
     Row(
         modifier = Modifier
@@ -182,34 +172,15 @@ private fun DsFieldFrame(
                     val outline = shape.createOutline(size, layoutDirection, this)
                     drawOutline(outline = outline, color = fillColor)
                 }
-                val lineColor = animatedLineState.value
-                if (!isPill && lineColor.alpha > 0.001f) {
-                    val strokePx = lineWidth.toPx()
-                    val y = size.height - strokePx / 2f
-                    drawLine(
-                        color = lineColor,
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = strokePx
-                    )
-                }
             }
             .clip(shape)
+            .then(errorBorderModifier)
             .padding(
-                start = when {
-                    isPill && leadingIcon != null -> 12.dp
-                    isPill -> 14.dp
-                    !singleLine -> 12.dp
-                    leadingIcon != null -> 4.dp
-                    else -> 2.dp
-                },
+                start = if (isPill) 14.dp else 12.dp,
                 end = when {
-                    isPill && trailingIcon != null -> 2.dp
+                    trailingIcon != null -> 4.dp
                     isPill -> 14.dp
-                    !singleLine && trailingIcon != null -> 2.dp
-                    !singleLine -> 12.dp
-                    trailingIcon != null -> 0.dp
-                    else -> 2.dp
+                    else -> 12.dp
                 }
             ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -247,7 +218,7 @@ private fun DsFieldFrame(
     }
 }
 
-/** 标准无框横线输入框：去掉四边方框与外发光，单行默认透明底 + 底部细横线，多行采用柔和无框底槽 + 底部横线。 */
+/** 标准无框凹槽输入框（iOS / Prism 风格）：平静圆角底槽，无聚焦白框与底部横线，仅在错误态显示语义描边。 */
 @Composable
 fun DsTextField(
     value: String,
@@ -267,7 +238,7 @@ fun DsTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(DsFieldCornerRadius),
+    shape: Shape = RoundedCornerShape(AgclioDesign.radii.md),
     colors: TextFieldColors = dsTextFieldColors()
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -367,7 +338,7 @@ fun DsTextField(
                 DsFieldFrame(
                     focused = focused, enabled = true, isError = isError,
                     isEmpty = value.text.isEmpty(), singleLine = true,
-                    shape = RoundedCornerShape(DsFieldCornerRadius), colors = colors,
+                    shape = RoundedCornerShape(AgclioDesign.radii.md), colors = colors,
                     placeholder = null, textStyle = inputStyle,
                     leadingIcon = null, trailingIcon = null, innerTextField = innerTextField
                 )
@@ -416,7 +387,7 @@ fun DsStateTextField(
             DsFieldFrame(
                 focused = focused, enabled = enabled, isError = false,
                 isEmpty = state.text.isEmpty(), singleLine = maxLines == 1,
-                shape = RoundedCornerShape(DsFieldCornerRadius), colors = colors,
+                shape = RoundedCornerShape(AgclioDesign.radii.md), colors = colors,
                 placeholder = placeholder, textStyle = resolvedStyle,
                 leadingIcon = null, trailingIcon = null, innerTextField = innerTextField
             )

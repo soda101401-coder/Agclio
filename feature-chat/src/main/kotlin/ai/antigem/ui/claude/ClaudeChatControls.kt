@@ -174,8 +174,13 @@ fun ClaudeModelSheet(
                     ModelChoiceGroupLabel(title, shown.size, firstGroup, group?.headerWindows.orEmpty())
                 }
                 itemsIndexed(shown, key = { _, model -> "native:${model.first}" }, contentType = { _, _ -> "model" }) { index, (value, name, desc) ->
+                    val displayTitle = name.ifBlank { value }
+                    val subtitle = buildList {
+                        desc.trim().takeIf { it.isNotBlank() && !it.equals(displayTitle, ignoreCase = true) }?.let { add(it) }
+                        value.takeIf { it.isNotBlank() && !it.equals(displayTitle, ignoreCase = true) && !desc.contains(it, ignoreCase = true) }?.let { add(it) }
+                    }.joinToString(" · ")
                     ModelChoiceRow(
-                        name, desc, index, shown.size, value == selected,
+                        displayTitle, subtitle, index, shown.size, value == selected,
                         onSelect = { choose {
                             if (backend.availableModels.value.any { it.id == value }) backend.selectModel(value)
                         } },
@@ -211,13 +216,14 @@ fun ClaudeModelSheet(
                 itemsIndexed(shown, key = { _, model -> "custom:${provider.id}/${model.id}" }, contentType = { _, _ -> "model" }) { index, model ->
                     val value = "@${provider.id}/${model.id}"
                     val ctxLabel = model.contextLabel(provider)
+                    val displayTitle = model.name?.takeIf { it.isNotBlank() } ?: model.id
                     val description = listOfNotNull(
-                        model.id.takeIf { !model.name.isNullOrBlank() },
                         ctxLabel ?: "上下文未知",
-                        model.thinkingLabel(provider)
+                        model.thinkingLabel(provider),
+                        model.id.takeIf { it.isNotBlank() && !it.equals(displayTitle, ignoreCase = true) }
                     ).joinToString(" · ")
                     ModelChoiceRow(
-                        model.name?.takeIf { it.isNotBlank() } ?: model.id,
+                        displayTitle,
                         description, index, shown.size, value == selected,
                         onSelect = { choose { backend.selectModel(value) } },
                         warning = ctxLabel == null

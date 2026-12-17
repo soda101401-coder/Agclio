@@ -326,7 +326,7 @@ fun IdeScreen(
                 IdeScreenTopBar(
                     activeTab = activeTab,
                     activeProject = activeProject,
-                    activeTabPath = activeTabPath,
+                    hasMultipleTabs = openTabs.size > 1,
                     isImageFile = isImageFile,
                     isSvgFile = isSvgFile,
                     showSvgSource = showSvgSource,
@@ -334,18 +334,7 @@ fun IdeScreen(
                     isWordWrap = isWordWrap,
                     onToggleWordWrap = { isWordWrap = !isWordWrap },
                     onOpenFindBar = { showFindBar = true },
-                    canUndo = canUndo,
-                    canRedo = canRedo,
                     currentEditorView = currentEditorView,
-                    selectedProfileName = selectedProfileName,
-                    onSelectProfileName = { selectedProfileName = it },
-                    runConfigurations = runConfigurations,
-                    suggestedRuns = suggestedRuns,
-                    showRunMenu = showRunMenu,
-                    onShowRunMenuChange = { showRunMenu = it },
-                    onRefreshRunConfigurations = { refreshRunConfigurations() },
-                    onExecuteRun = { executeRun(it) },
-                    onShowAddProfileDialog = { showAddProfileDialog = true },
                     onRequestSaveAs = { tab ->
                         closeAfterSaveAs = false
                         saveAsDialogTab = tab
@@ -356,7 +345,6 @@ fun IdeScreen(
                             if (drawerState.isClosed) drawerState.open() else drawerState.close()
                         }
                     },
-                    onNavigateToChat = onNavigateToChat,
                     coroutineScope = coroutineScope
                 )
             },
@@ -378,7 +366,7 @@ fun IdeScreen(
                         .background(ai.antigem.theme.AppColors.editorBg)
                 ) {
                     // Open File Tabs Bar
-                    DsExpandableContent(expanded = openTabs.isNotEmpty()) {
+                    DsExpandableContent(expanded = openTabs.size > 1) {
                         IdeOpenTabsBar(
                             openTabs = openTabs,
                             activeTabPath = activeTabPath,

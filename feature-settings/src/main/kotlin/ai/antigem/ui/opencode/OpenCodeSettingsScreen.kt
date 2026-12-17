@@ -33,6 +33,9 @@ import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
@@ -100,6 +103,8 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, header: (
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        horizontalPadding = AgclioDesign.spacing.screenHorizontal,
+        groupSpacing = AgclioDesign.spacing.xl,
         header = header,
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
@@ -209,36 +214,6 @@ fun OpenCodeSettingsScreen(
                     statusColor = agentStatusColor(state)
                 )
             }
-            val canOpenWebConsole = !settingsRemote && !restarting && !jobRunning &&
-                (state == OpenCodeState.READY || status?.running == true)
-            LaunchedEffect(bindingRevision, settingsRuntime.id, settingsRemote, canOpenWebConsole, webConsoleSession) {
-                if (!canOpenWebConsole || webConsoleSession?.isCurrent?.invoke() != true) webConsoleSession = null
-            }
-            DsSettingsGroup(count = 1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.agclio_opencode_ui_open_web),
-                    subtitle = stringResource(if (canOpenWebConsole) R.string.agclio_opencode_ui_web_console_private
-                        else R.string.agclio_settings_not_connected),
-                    icon = DsRoundedIcons.External,
-                    enabled = canOpenWebConsole,
-                    showChevron = true,
-                    onClick = {
-                        val id = settingsRuntime.id
-                        scope.launch {
-                            val candidate = localOpenCodeConsole(settingsContext.applicationContext, id)
-                            if (candidate == null) {
-                                openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_ui_web_console_unavailable), ok = false)
-                            } else webConsoleSession = candidate
-                        }
-                    },
-                )
-            }
-            webConsoleSession?.let { activeSession ->
-                OpenCodeWebConsoleDialog(
-                    session = activeSession,
-                    onDismiss = { webConsoleSession = null }
-                )
-            }
             SettingsSection(title = stringResource(R.string.agent_secondary_service_actions)) {
                 val showInstallOrUpdate = nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY
                 val showRestart = state == OpenCodeState.READY ||
@@ -304,12 +279,61 @@ fun OpenCodeSettingsScreen(
                 }
             }
             AgentCliPath(status?.binary, popup = true)
-        }
 
-        if (page == OpenCodeSettingsPage.SERVER) {
-            OpenCodeDefaultShellPanel(backend.client, serviceReady = state == OpenCodeState.READY || status?.running == true)
-            OpenCodeNativePtyPanel(backend.client)
-            OpenCodeNativeImportPanel(backend)
+            val canOpenWebConsole = !settingsRemote && !restarting && !jobRunning &&
+                (state == OpenCodeState.READY || status?.running == true)
+            LaunchedEffect(bindingRevision, settingsRuntime.id, settingsRemote, canOpenWebConsole, webConsoleSession) {
+                if (!canOpenWebConsole || webConsoleSession?.isCurrent?.invoke() != true) webConsoleSession = null
+            }
+            var showAdvancedOps by remember(settingsRuntime.id, settingsRemote) { mutableStateOf(false) }
+            DsSettingsGroup(count = 1) {
+                DsSettingsRow(
+                    title = "高级与诊断",
+                    subtitle = listOf(
+                        stringResource(R.string.agclio_opencode_ui_open_web),
+                        "Shell",
+                        "PTY",
+                        "会话导入"
+                    ).joinToString(" · "),
+                    icon = DsRoundedIcons.Terminal,
+                    expanded = showAdvancedOps,
+                    onClick = { showAdvancedOps = !showAdvancedOps }
+                )
+            }
+            DsExpandableContent(expanded = showAdvancedOps) {
+                Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+                    DsSettingsGroup(count = 1) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_opencode_ui_open_web),
+                            subtitle = stringResource(
+                                if (canOpenWebConsole) R.string.agclio_opencode_ui_web_console_private
+                                else R.string.agclio_settings_not_connected
+                            ),
+                            icon = DsRoundedIcons.External,
+                            enabled = canOpenWebConsole,
+                            showChevron = true,
+                            onClick = {
+                                val id = settingsRuntime.id
+                                scope.launch {
+                                    val candidate = localOpenCodeConsole(settingsContext.applicationContext, id)
+                                    if (candidate == null) {
+                                        openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_ui_web_console_unavailable), ok = false)
+                                    } else webConsoleSession = candidate
+                                }
+                            },
+                        )
+                    }
+                    OpenCodeDefaultShellPanel(backend.client, serviceReady = state == OpenCodeState.READY || status?.running == true)
+                    OpenCodeNativePtyPanel(backend.client)
+                    OpenCodeNativeImportPanel(backend)
+                }
+            }
+            webConsoleSession?.let { activeSession ->
+                OpenCodeWebConsoleDialog(
+                    session = activeSession,
+                    onDismiss = { webConsoleSession = null }
+                )
+            }
         }
 
         // ---- defaults
@@ -329,65 +353,74 @@ fun OpenCodeSettingsScreen(
 
         // ---- custom endpoints
         // ---- manual: any OpenAI- / Anthropic-compatible API by its address (on the same page as the providers)
-        if (page == OpenCodeSettingsPage.PROVIDERS) SettingsContentCard {
+        if (page == OpenCodeSettingsPage.PROVIDERS) {
             var menuCustomId by remember { mutableStateOf<String?>(null) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.open_code_settings_screen_manual), style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsButton(
-                    text = stringResource(R.string.open_code_settings_screen_add_manually),
-                    onClick = { editing = OpenCodeCustomProvider() },
-                    kind = DsButtonKind.SECONDARY,
-                    leadingIcon = DsRoundedIcons.Add,
-                    minHeight = 34.dp
-                )
-            }
-            customs.forEach { p ->
-                val customMark = remember(p.name, p.base_url) { BrandMarks.forProvider(p.name, p.base_url) }
-                DsHairlineDivider(Modifier.padding(vertical = 8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (customMark != null) {
-                        BrandLogo(spec = customMark, size = 22.dp, tone = BrandLogoTone.BrandColor)
-                    } else {
-                        Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                    }
-                    Text(p.name, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                    Box {
-                        DsIconButton(
-                            icon = DsRoundedIcons.More,
-                            label = stringResource(R.string.agclio_opencode_setup_actions, p.name),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            onClick = { menuCustomId = p.id }
-                        )
-                        DsAnchoredPopup(
-                            expanded = menuCustomId == p.id,
-                            onDismissRequest = { if (menuCustomId == p.id) menuCustomId = null },
-                            fitContent = true
-                        ) {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.chat_screen_edit)) },
-                                leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
-                                onClick = { menuCustomId = null; editing = p }
-                            )
-                            DsHairlineDivider()
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.browser_screen_remove)) },
-                                leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
-                                destructive = true,
-                                onClick = {
-                                    menuCustomId = null
-                                    pendingDeleteCustom = p.id to p.name
+            SettingsSection(
+                title = stringResource(R.string.open_code_settings_screen_manual),
+                action = {
+                    DsButton(
+                        text = stringResource(R.string.open_code_settings_screen_add_manually),
+                        onClick = { editing = OpenCodeCustomProvider() },
+                        kind = DsButtonKind.SECONDARY,
+                        leadingIcon = DsRoundedIcons.Add,
+                        minHeight = 32.dp
+                    )
+                }
+            ) {
+                if (customs.isNotEmpty()) {
+                    DsSettingsGroup(count = customs.size) { idx ->
+                        val p = customs[idx]
+                        val customMark = remember(p.name, p.base_url) { BrandMarks.forProvider(p.name, p.base_url) }
+                        val details = listOfNotNull(
+                            stringResource(R.string.agclio_opencode_setup_compatible, if (p.kind == "anthropic") "Anthropic" else "OpenAI"),
+                            pluralStringResource(R.plurals.agclio_opencode_setup_model_count, p.models.size, p.models.size),
+                            p.api_key_hint?.let { stringResource(R.string.agclio_opencode_setup_key_hint, it) } ?: stringResource(R.string.agclio_opencode_setup_key_set).takeIf { p.has_api_key },
+                        ).joinToString(" · ")
+                        DsSettingsRow(
+                            title = p.name,
+                            subtitle = listOf(details, p.base_url).filter { it.isNotBlank() }.joinToString("\n"),
+                            leading = {
+                                if (customMark != null) {
+                                    BrandLogo(spec = customMark, size = 22.dp, tone = BrandLogoTone.BrandColor)
+                                } else {
+                                    Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                 }
-                            )
-                        }
+                            },
+                            onClick = { editing = p },
+                            trailing = {
+                                Box {
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.More,
+                                        label = stringResource(R.string.agclio_opencode_setup_actions, p.name),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        onClick = { menuCustomId = p.id }
+                                    )
+                                    DsAnchoredPopup(
+                                        expanded = menuCustomId == p.id,
+                                        onDismissRequest = { if (menuCustomId == p.id) menuCustomId = null },
+                                        fitContent = true
+                                    ) {
+                                        DsActionItem(
+                                            text = { Text(stringResource(R.string.chat_screen_edit)) },
+                                            leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
+                                            onClick = { menuCustomId = null; editing = p }
+                                        )
+                                        DsHairlineDivider()
+                                        DsActionItem(
+                                            text = { Text(stringResource(R.string.browser_screen_remove)) },
+                                            leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                                            destructive = true,
+                                            onClick = {
+                                                menuCustomId = null
+                                                pendingDeleteCustom = p.id to p.name
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
-                val details = listOfNotNull(
-                    stringResource(R.string.agclio_opencode_setup_compatible, if (p.kind == "anthropic") "Anthropic" else "OpenAI"),
-                    pluralStringResource(R.plurals.agclio_opencode_setup_model_count, p.models.size, p.models.size),
-                    p.api_key_hint?.let { stringResource(R.string.agclio_opencode_setup_key_hint, it) } ?: stringResource(R.string.agclio_opencode_setup_key_set).takeIf { p.has_api_key },
-                ).joinToString(" · ")
-                Text(details, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(p.base_url, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         pendingDeleteCustom?.let { (id, name) ->
@@ -416,7 +449,6 @@ fun OpenCodeSettingsScreen(
             )
         }
         if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend, mcpConversation, permissionDirectory)
-        Spacer(Modifier.height(24.dp))
     }
 
     editing?.let { p ->

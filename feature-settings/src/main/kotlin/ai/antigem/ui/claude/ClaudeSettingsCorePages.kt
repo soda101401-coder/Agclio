@@ -1,24 +1,37 @@
 package ai.antigem.ui.claude
 
-import ai.antigem.ui.settings.AgentSettingsStatusHeader
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.claude.ClaudeStatus
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.navigation.AppRoute
 import ai.antigem.navigation.LocalAppNavigator
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.QuotaRed
+import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.ui.cloud.OnAppResume
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentModeSetting
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.agents.agentStatusColor
-import ai.antigem.core.resources.R
+import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,22 +44,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsDangerRow
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,11 +58,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ai.antigem.data.agent.claude.ClaudeStatus
-import ai.antigem.theme.QuotaRed
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -104,114 +103,156 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     val installed = status?.installed == true || managedVersion != null
     val showCliAction = managed || status?.installed == true || (!installed && state == ClaudeStatus.NOT_INSTALLED)
     val hasJobFeedback = nativeJob != null || job != null
+    val cliVersion = managedVersion?.takeUnless { it == "已安装" } ?: status?.version
+    val statusColor = agentStatusColor(state)
 
-    DsGroupedCard {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-        ) {
-            AgentSettingsStatusHeader(
-                agent = ai.antigem.domain.model.AgentKind.CLAUDE,
-                title = "Claude Code CLI",
-                status = listOfNotNull(state.label, status?.version).joinToString(" · "),
-                statusColor = agentStatusColor(state)
-            )
-            statusError?.takeIf { state in setOf(ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR) }?.let { Hint(it) }
-        }
-        if (showCliAction) {
-            DsHairlineDivider()
-            if (installed) {
-                ai.antigem.ui.settings.AgentCliUpdateAction(
-                    "claude", runtime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
-                    enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exit_code
-                ) {
-                    deps.config.startCliJob("update")
-                }
-            } else {
-                AgentSettingAction(
-                    stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
-                    enabled = !running, busy = running
-                ) {
-                    deps.config.startCliJob("install")
-                }
+    // 1. Primary user task: Account at top
+    SettingsSection(title = stringResource(R.string.claude_settings_screen_account)) {
+        val auth = status?.auth
+        if (auth?.loggedIn == true) {
+            DsSettingsGroup(1) {
+                val accountSubtitle = listOfNotNull(
+                    auth.subscriptionType?.let { stringResource(R.string.cli_panel_plan, it.replaceFirstChar { c -> c.uppercase() }) },
+                    auth.authMethod?.let { stringResource(R.string.cli_panel_method, it) }
+                ).joinToString(" · ").ifBlank { null }
+                DsSettingsRow(
+                    title = auth.email ?: stringResource(R.string.claude_settings_screen_signed_in),
+                    subtitle = accountSubtitle,
+                    leading = {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = (auth.email?.firstOrNull()?.uppercaseChar() ?: 'C').toString(),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                )
             }
-        }
-        if (hasJobFeedback) {
-            Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg)) {
-                ai.antigem.ui.settings.AgentCliJobFeedback(
-                    job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude", local = nativeJob
+        } else {
+            SettingsContentCard {
+                Hint(stringResource(R.string.claude_settings_screen_sign_in_with_your_claude_subscription_or))
+                Spacer(Modifier.height(8.dp))
+                DsButton(
+                    text = if (state == ClaudeStatus.SIGNING_IN) stringResource(R.string.claude_settings_screen_signing_in) else stringResource(R.string.claude_settings_screen_sign_in),
+                    onClick = { showLogin = true },
+                    kind = DsButtonKind.PRIMARY,
+                    enabled = !state.isBlocking && state != ClaudeStatus.CHECKING && (!busy || state == ClaudeStatus.SIGNING_IN)
                 )
             }
         }
     }
 
-    AgentCliPath(status?.bin_path, popup = true)
-
-    SettingsContentCard {
-        Text(stringResource(R.string.claude_settings_screen_account), fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        val auth = status?.auth
-        if (auth?.loggedIn == true) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                    Text((auth.email?.firstOrNull()?.uppercaseChar() ?: 'C').toString(), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(auth.email ?: stringResource(R.string.claude_settings_screen_signed_in), style = AgclioDesign.typography.rowTitle)
-                    Hint(listOfNotNull(auth.subscriptionType?.let { stringResource(R.string.cli_panel_plan, it.replaceFirstChar { c -> c.uppercase() }) },
-                        auth.authMethod?.let { stringResource(R.string.cli_panel_method, it) }).joinToString(" · "))
-                }
-            }
-        } else {
-            Hint(stringResource(R.string.claude_settings_screen_sign_in_with_your_claude_subscription_or))
-            Spacer(Modifier.height(8.dp))
-            DsButton(
-                text = if (state == ClaudeStatus.SIGNING_IN) stringResource(R.string.claude_settings_screen_signing_in) else stringResource(R.string.claude_settings_screen_sign_in),
-                onClick = { showLogin = true },
-                kind = DsButtonKind.PRIMARY,
-                enabled = !state.isBlocking && state != ClaudeStatus.CHECKING && (!busy || state == ClaudeStatus.SIGNING_IN)
-            )
-        }
-    }
-
+    // 2. Primary user task: Plan Usage
     val usageRefreshing by deps.account.isRefreshingUsage.collectAsState()
     val usageError by deps.account.usageError.collectAsState()
     val usageUpdatedAt by deps.account.usageUpdatedAt.collectAsState()
     if (usage != null || usageRefreshing || usageError != null) {
-        SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.claude_settings_screen_plan_usage), fontWeight = FontWeight.Bold)
-                    Hint(
-                        when {
-                            usageRefreshing -> stringResource(R.string.claude_settings_screen_updating)
-                            usageUpdatedAt > 0 -> stringResource(R.string.cli_panel_updated, java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(usageUpdatedAt)))
-                            else -> ""
-                        }
-                    )
-                }
-            }
-            usageError?.let { ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_usage), it.toString()) }
-            val u = usage ?: return@SettingsContentCard
-            val rl = u.rate_limits
-            if (rl == null || !u.rate_limits_available) {
-                Hint(stringResource(R.string.claude_settings_screen_plan_limits_are_not_available_for_this))
-            } else {
-                rl.five_hour?.let { UsageBar(stringResource(R.string.claude_settings_screen_five_hour_limit), (it.utilization ?: 0.0) / 100.0, formatReset(it.resets_at)) }
-                Spacer(Modifier.height(8.dp))
-                rl.seven_day?.let { UsageBar(stringResource(R.string.claude_settings_screen_weekly_limit_all), (it.utilization ?: 0.0) / 100.0, formatReset(it.resets_at)) }
-                // a model's own weekly share (Fable on Max), on top of the all-models limit
-                ai.antigem.data.agent.claude.ClaudeQuotaGroups.scopedLimits(rl).forEach {
+        val usageSubtitle = when {
+            usageRefreshing -> stringResource(R.string.claude_settings_screen_updating)
+            usageUpdatedAt > 0 -> stringResource(
+                R.string.cli_panel_updated,
+                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(usageUpdatedAt))
+            )
+            else -> null
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
+            DsSectionHeader(
+                title = stringResource(R.string.claude_settings_screen_plan_usage),
+                subtitle = usageSubtitle,
+            )
+            SettingsContentCard {
+                usageError?.let { ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_usage), it.toString()) }
+                val u = usage ?: return@SettingsContentCard
+                val rl = u.rate_limits
+                if (rl == null || !u.rate_limits_available) {
+                    Hint(stringResource(R.string.claude_settings_screen_plan_limits_are_not_available_for_this))
+                } else {
+                    rl.five_hour?.let { UsageBar(stringResource(R.string.claude_settings_screen_five_hour_limit), (it.utilization ?: 0.0) / 100.0, formatReset(it.resets_at)) }
                     Spacer(Modifier.height(8.dp))
-                    UsageBar(stringResource(R.string.claude_settings_screen_weekly_limit_scoped, it.name), it.used, formatReset(it.resetsAt))
+                    rl.seven_day?.let { UsageBar(stringResource(R.string.claude_settings_screen_weekly_limit_all), (it.utilization ?: 0.0) / 100.0, formatReset(it.resets_at)) }
+                    // a model's own weekly share (Fable on Max), on top of the all-models limit
+                    ai.antigem.data.agent.claude.ClaudeQuotaGroups.scopedLimits(rl).forEach {
+                        Spacer(Modifier.height(8.dp))
+                        UsageBar(stringResource(R.string.claude_settings_screen_weekly_limit_scoped, it.name), it.used, formatReset(it.resetsAt))
+                    }
                 }
             }
         }
     }
 
+    // 3. Secondary: CLI & Runtime Environment (status, version, update, path)
+    SettingsSection(title = "CLI & 运行环境") {
+        DsGroupedCard {
+            DsSettingsRow(
+                title = "运行状态",
+                subtitle = cliVersion?.let { "v$it" },
+                icon = DsRoundedIcons.Terminal,
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(statusColor)
+                        )
+                        Text(
+                            text = state.label,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            )
+            statusError?.takeIf { state in setOf(ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR) }?.let { err ->
+                Box(Modifier.padding(start = AgclioDesign.spacing.lg, end = AgclioDesign.spacing.lg, bottom = AgclioDesign.spacing.sm)) {
+                    DsHintBanner(text = err, tone = DsStatusTone.WARNING)
+                }
+            }
+            if (showCliAction) {
+                DsHairlineDivider()
+                if (installed) {
+                    ai.antigem.ui.settings.AgentCliUpdateAction(
+                        "claude", runtime, cliVersion,
+                        enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exit_code
+                    ) {
+                        deps.config.startCliJob("update")
+                    }
+                } else {
+                    AgentSettingAction(
+                        stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
+                        enabled = !running, busy = running
+                    ) {
+                        deps.config.startCliJob("install")
+                    }
+                }
+            }
+            if (hasJobFeedback) {
+                Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg)) {
+                    ai.antigem.ui.settings.AgentCliJobFeedback(
+                        job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude", local = nativeJob
+                    )
+                }
+            }
+        }
+        AgentCliPath(status?.bin_path, popup = true)
+    }
+
+    // 4. Diagnostics & quick tools
     SettingsSection(
         title = stringResource(R.string.claude_cli_quick_tools_title),
         footer = stringResource(R.string.claude_cli_quick_tools_footer),
@@ -239,13 +280,12 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    // Slot 5: Danger Zone anchored at bottom of AccountPage
+    // 5. Danger Zone anchored at bottom of AccountPage
     var confirmLogout by remember { mutableStateOf(false) }
     if (status?.auth?.loggedIn == true) {
         DsDangerRow(
             label = stringResource(R.string.accounts_ui_sign_out),
             icon = DsRoundedIcons.Logout,
-            detail = stringResource(R.string.cli_panel_confirm),
             enabled = !busy,
             onClick = { confirmLogout = true },
         )
@@ -303,8 +343,6 @@ internal fun DefaultsPage(deps: ClaudeSettingsDeps) {
         AgentModeSetting(permissionModes, mode,
             { permissionModeLabel(it) }, { permissionModeDescription(it) }, { deps.config.setDefaultMode(it) })
     }
-
-
 }
 
 // ======================================================================== Permission rules
@@ -328,29 +366,29 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
         SettingsSection(
             footer = stringResource(R.string.cli_panel_claude_sandbox_hint)
         ) {
-            ai.antigem.ui.designsystem.DsSettingsGroup(1) {
+            DsSettingsGroup(1) {
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_codex_settings_terminal_sandbox),
                     onClick = {
-                    ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
-                        context,
-                        ai.antigem.data.local.LocalCliSandboxAgent.CLAUDE,
-                        !localSandboxEnabled
-                    )
-                },
-                trailing = {
-                    DsSwitch(
-                        checked = localSandboxEnabled,
-                        onCheckedChange = { enabled ->
-                            ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
-                                context,
-                                ai.antigem.data.local.LocalCliSandboxAgent.CLAUDE,
-                                enabled
-                            )
-                        }
-                    )
-                }
-            )
+                        ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                            context,
+                            ai.antigem.data.local.LocalCliSandboxAgent.CLAUDE,
+                            !localSandboxEnabled
+                        )
+                    },
+                    trailing = {
+                        DsSwitch(
+                            checked = localSandboxEnabled,
+                            onCheckedChange = { enabled ->
+                                ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                                    context,
+                                    ai.antigem.data.local.LocalCliSandboxAgent.CLAUDE,
+                                    enabled
+                                )
+                            }
+                        )
+                    }
+                )
             }
         }
     }
@@ -383,60 +421,77 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
 
     var addRuleExpanded by remember { mutableStateOf(false) }
     var expandedRuleGroups by remember { mutableStateOf(setOf<String>()) }
-    ai.antigem.ui.designsystem.DsSettingsGroup(1) {
-        DsSettingsRow(title = stringResource(R.string.claude_settings_screen_add_a_rule), icon = DsRoundedIcons.Add,
-            showChevron = true, onClick = { addRuleExpanded = !addRuleExpanded })
+    DsSettingsGroup(1) {
+        DsSettingsRow(
+            title = stringResource(R.string.claude_settings_screen_add_a_rule),
+            icon = DsRoundedIcons.Add,
+            expanded = addRuleExpanded,
+            onClick = { addRuleExpanded = !addRuleExpanded }
+        )
     }
     DsExpandableContent(expanded = addRuleExpanded) {
-    SettingsSection(footer = stringResource(R.string.claude_settings_screen_rules_use_the_cli_syntax_bash_npm)) {
-        SettingsContentCard {
-            DsTextField(
-                value = newRule,
-                onValueChange = { newRule = it },
-                placeholder = stringResource(R.string.claude_settings_screen_bash_npm_run_test),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(6.dp))
-            ai.antigem.ui.settings.SettingsSegments(listOf("allow" to stringResource(R.string.settings_dialog_allow), "ask" to stringResource(R.string.settings_dialog_ask), "deny" to stringResource(R.string.settings_dialog_deny)), behavior, { behavior = it })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                DsButton(
-                    text = stringResource(R.string.browser_screen_add),
-                    onClick = {
-                        deps.config.addRule(behavior, newRule)
-                        newRule = ""
-                    },
-                    kind = DsButtonKind.PRIMARY,
-                    enabled = newRule.isNotBlank()
+        SettingsSection(footer = stringResource(R.string.claude_settings_screen_rules_use_the_cli_syntax_bash_npm)) {
+            SettingsContentCard {
+                DsTextField(
+                    value = newRule,
+                    onValueChange = { newRule = it },
+                    placeholder = stringResource(R.string.claude_settings_screen_bash_npm_run_test),
+                    modifier = Modifier.fillMaxWidth()
                 )
-            }
-        }
-    }
-    }
-    val ruleGroups = listOf("allow" to "允许规则", "ask" to "询问规则", "deny" to "拒绝规则")
-    ai.antigem.ui.designsystem.DsSettingsGroup(ruleGroups.size) { i ->
-        val (b, title) = ruleGroups[i]
-        val rules = deps.config.rules(b)
-        Column {
-            DsSettingsRow(title = title, icon = DsRoundedIcons.Security,
-                trailingText = "${rules.size} 条", showChevron = true,
-                onClick = { expandedRuleGroups = if (b in expandedRuleGroups) expandedRuleGroups - b else expandedRuleGroups + b })
-            DsExpandableContent(expanded = b in expandedRuleGroups) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            if (rules.isEmpty()) Hint(stringResource(R.string.claude_settings_screen_no_rules))
-            rules.forEach { rule ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(rule, style = AgclioDesign.typography.codeInline, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    DsIconButton(
-                        icon = DsRoundedIcons.Delete,
-                        label = stringResource(R.string.browser_screen_remove),
-                        tint = QuotaRed.copy(alpha = 0.8f),
-                        onClick = { deps.config.removeRule(b, rule) }
+                Spacer(Modifier.height(6.dp))
+                ai.antigem.ui.settings.SettingsSegments(
+                    listOf(
+                        "allow" to stringResource(R.string.settings_dialog_allow),
+                        "ask" to stringResource(R.string.settings_dialog_ask),
+                        "deny" to stringResource(R.string.settings_dialog_deny)
+                    ),
+                    behavior,
+                    { behavior = it }
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    DsButton(
+                        text = stringResource(R.string.browser_screen_add),
+                        onClick = {
+                            deps.config.addRule(behavior, newRule)
+                            newRule = ""
+                        },
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = newRule.isNotBlank()
                     )
                 }
             }
         }
     }
-    }
+    val ruleGroups = listOf("allow" to "允许规则", "ask" to "询问规则", "deny" to "拒绝规则")
+    DsSettingsGroup(ruleGroups.size) { i ->
+        val (b, title) = ruleGroups[i]
+        val rules = deps.config.rules(b)
+        val isOpen = b in expandedRuleGroups
+        Column {
+            DsSettingsRow(
+                title = title,
+                icon = DsRoundedIcons.Security,
+                trailingText = "${rules.size} 条",
+                expanded = isOpen,
+                onClick = { expandedRuleGroups = if (isOpen) expandedRuleGroups - b else expandedRuleGroups + b }
+            )
+            DsExpandableContent(expanded = isOpen) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    if (rules.isEmpty()) Hint(stringResource(R.string.claude_settings_screen_no_rules))
+                    rules.forEach { rule ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(rule, style = AgclioDesign.typography.codeInline, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            DsIconButton(
+                                icon = DsRoundedIcons.Delete,
+                                label = stringResource(R.string.browser_screen_remove),
+                                tint = QuotaRed.copy(alpha = 0.8f),
+                                onClick = { deps.config.removeRule(b, rule) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -454,11 +509,9 @@ internal fun HooksPage(deps: ClaudeSettingsDeps) {
         deps.config.messages.collect { saving = false }
     }
 
-    AgentCliPath(path, title = "配置文件路径")
-    error?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
+    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     if (settings != null && error == null) {
         androidx.compose.runtime.key(deps.config, path) {
-            Text(stringResource(R.string.claude_hooks_scope), style = AgclioDesign.typography.rowSubtitle)
             ClaudeStructuredHooksEditor(
                 hooks = hooks,
                 saving = saving,
@@ -476,14 +529,22 @@ internal fun HooksPage(deps: ClaudeSettingsDeps) {
             )
         }
     }
-    ai.antigem.ui.designsystem.DsSettingsGroup(1) {
-        DsSettingsRow(
-            title = "官方文档",
-            subtitle = "code.claude.com/docs/en/hooks",
-            icon = DsRoundedIcons.External,
-            showChevron = true,
-            onClick = { uri.openUri("https://code.claude.com/docs/en/hooks") },
-        )
+
+    // Secondary: config path & official docs demoted below editor
+    SettingsSection(
+        title = "配置与文档",
+        footer = stringResource(R.string.claude_hooks_scope),
+    ) {
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = "官方文档",
+                subtitle = "code.claude.com/docs/en/hooks",
+                icon = DsRoundedIcons.External,
+                showChevron = true,
+                onClick = { uri.openUri("https://code.claude.com/docs/en/hooks") },
+            )
+        }
+        AgentCliPath(path, title = "配置文件路径")
     }
 }
 
@@ -499,7 +560,6 @@ internal fun AdvancedPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(Unit) { deps.config.loadSettings() }
     LaunchedEffect(settings) { settings?.let { text = prettyJson.encodeToString(JsonObject.serializer(), it) } }
 
-    AgentCliPath(path, title = "配置文件路径")
     val snapshot = settings
     if (snapshot != null) {
         val env = snapshot["env"]
@@ -507,26 +567,36 @@ internal fun AdvancedPage(deps: ClaudeSettingsDeps) {
         val supported = (env == null || env is JsonObject) &&
             (current == null || current == JsonPrimitive("0") || current == JsonPrimitive("1"))
         val clean = text == prettyJson.encodeToString(JsonObject.serializer(), snapshot)
-        SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    SectionTitle(stringResource(R.string.claude_system_ripgrep))
-                    Hint(stringResource(R.string.claude_system_ripgrep_detail))
-                }
-                DsSwitch(
-                    checked = current == JsonPrimitive("0"),
-                    enabled = supported && clean && error == null,
-                    onCheckedChange = { deps.config.setSystemRipgrep(snapshot, it) }
+        val ripgrepFooter = when {
+            !supported -> stringResource(R.string.claude_system_ripgrep_custom)
+            !clean -> stringResource(R.string.claude_system_ripgrep_unsaved)
+            else -> null
+        }
+        SettingsSection(footer = ripgrepFooter) {
+            DsSettingsGroup(1) {
+                val checked = current == JsonPrimitive("0")
+                val rowEnabled = supported && clean && error == null
+                DsSettingsRow(
+                    title = stringResource(R.string.claude_system_ripgrep),
+                    subtitle = stringResource(R.string.claude_system_ripgrep_detail),
+                    enabled = rowEnabled,
+                    onClick = { deps.config.setSystemRipgrep(snapshot, !checked) },
+                    trailing = {
+                        DsSwitch(
+                            checked = checked,
+                            enabled = rowEnabled,
+                            onCheckedChange = { deps.config.setSystemRipgrep(snapshot, it) }
+                        )
+                    }
                 )
             }
-            if (!supported) Hint(stringResource(R.string.claude_system_ripgrep_custom))
-            else if (!clean) Hint(stringResource(R.string.claude_system_ripgrep_unsaved))
         }
         val compactPct = ((env as? JsonObject)?.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") as? JsonPrimitive)?.content.orEmpty()
-        SettingsContentCard {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionTitle("自动压缩触发比例")
-                Hint("写入 settings.json 的 env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE，控制上下文占用达到多少百分比时自动压缩。")
+        SettingsSection(
+            title = "自动压缩触发比例",
+            footer = "写入 settings.json 的 env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE，控制上下文占用达到多少百分比时自动压缩。"
+        ) {
+            SettingsContentCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -558,34 +628,38 @@ internal fun AdvancedPage(deps: ClaudeSettingsDeps) {
             }
         }
     }
-    error?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
-    DsTextField(
-        value = text,
-        onValueChange = {
-            text = it
-            parseError = null
-        },
-        placeholder = "{ }",
-        singleLine = false,
-        minLines = 12,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),
-        isError = parseError != null
-    )
-    parseError?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
-    DsActionPair(
-        secondaryLabel = stringResource(R.string.browser_screen_reload),
-        primaryLabel = stringResource(R.string.claude_settings_screen_validate_save),
-        onSecondary = { deps.config.loadSettings() },
-        onPrimary = {
-            val parsed: JsonElement? = runCatching { Json.parseToJsonElement(text) }.getOrElse {
-                parseError = "JSON 无效：${it.message}"
-                null
-            }
-            when (parsed) {
-                null -> Unit
-                is JsonObject -> deps.config.saveSettings(parsed, "settings.json 已保存")
-                else -> parseError = "settings.json 必须是 JSON 对象"
-            }
-        },
-    )
+    SettingsSection(title = "settings.json") {
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        DsTextField(
+            value = text,
+            onValueChange = {
+                text = it
+                parseError = null
+            },
+            placeholder = "{ }",
+            singleLine = false,
+            minLines = 12,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),
+            isError = parseError != null
+        )
+        parseError?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.browser_screen_reload),
+            primaryLabel = stringResource(R.string.claude_settings_screen_validate_save),
+            onSecondary = { deps.config.loadSettings() },
+            onPrimary = {
+                val parsed: JsonElement? = runCatching { Json.parseToJsonElement(text) }.getOrElse {
+                    parseError = "JSON 无效：${it.message}"
+                    null
+                }
+                when (parsed) {
+                    null -> Unit
+                    is JsonObject -> deps.config.saveSettings(parsed, "settings.json 已保存")
+                    else -> parseError = "settings.json 必须是 JSON 对象"
+                }
+            },
+        )
+    }
+
+    AgentCliPath(path, title = "配置文件路径")
 }

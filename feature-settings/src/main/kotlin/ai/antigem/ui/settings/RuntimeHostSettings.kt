@@ -18,6 +18,8 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +60,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     var stoppingAll by remember { mutableStateOf<String?>(null) }
     var stoppingSession by remember { mutableStateOf<RuntimeHostSession?>(null) }
     var detailId by remember { mutableStateOf<String?>(null) }
+    var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
     var localExecutions by remember { mutableStateOf<List<RuntimeExecutionStatus>>(emptyList()) }
     val app = context.applicationContext
     val rustHostStatus by LocalServerManager.rustHostStatus.collectAsState()
@@ -114,13 +117,6 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     }
 
     val status = snapshot
-    if (status != null && connected) {
-        val foregroundText = stringResource(if (status.foreground) R.string.runtime_host_foreground
-            else R.string.runtime_host_background)
-        val wakeText = stringResource(if (status.wakeHeld) R.string.runtime_host_wake_on else R.string.runtime_host_wake_off)
-        Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
-            foregroundText, wakeText), style = AgclioDesign.typography.rowSubtitle)
-    }
     val connectionBusy = initialConnecting || busy
     if (connectionBusy && !connected) {
         DsLoadingRow(stringResource(if (initialConnecting || reconnecting) R.string.workspace_runtime_connecting
@@ -230,11 +226,8 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             null -> null
         }
         val environment = item.runtimeId ?: stringResource(R.string.runtime_local_execution_unspecified)
-        val identity = item.owner.conversationId?.let {
-            stringResource(R.string.runtime_local_conversation_id, it.take(8))
-        }
         DsSettingsRow(title = listOfNotNull(agent?.takeUnless { item.owner.role == RuntimeExecutionRole.OPENCODE_SERVER }, role).joinToString(" · "),
-            subtitle = listOfNotNull(environment, phase, identity, item.id.toString().take(8),
+            subtitle = listOfNotNull(environment, phase,
                 item.exitCode?.let { "exit=$it" }).joinToString(" · "),
             icon = DsRoundedIcons.Terminal, showChevron = false)
     }
@@ -267,11 +260,45 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             subtitle = listOfNotNull(
                 if (row.agent == RuntimeExecutionAgent.AGY && row.generation == hubStatus.generation) hubStatus.runtimeLabel else null,
                 label,
-                row.sessionId?.take(8),
                 row.pendingTurns?.let { stringResource(R.string.runtime_native_pending_turns, it) },
                 row.exitCode?.let { "exit=$it" }
             ).joinToString(" · "),
             icon = DsRoundedIcons.Terminal, showChevron = false)
+    }
+    val nativeDiagnosticIds = nativeRows.orEmpty().mapNotNull { row ->
+        row.sessionId?.take(8)?.let { "${row.agent.name} · $it" }
+    }
+    val hasHostDiagnostics = (status != null && connected) || visibleLocal.isNotEmpty() || nativeDiagnosticIds.isNotEmpty()
+    if (hasHostDiagnostics) {
+        DsDisclosureHeader(
+            title = stringResource(R.string.linux_settings_diagnostics),
+            expanded = diagnosticsExpanded,
+            onToggle = { diagnosticsExpanded = !diagnosticsExpanded },
+            compact = true
+        )
+        DsExpandableContent(expanded = diagnosticsExpanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                if (status != null && connected) {
+                    val foregroundText = stringResource(if (status.foreground) R.string.runtime_host_foreground
+                        else R.string.runtime_host_background)
+                    val wakeText = stringResource(if (status.wakeHeld) R.string.runtime_host_wake_on else R.string.runtime_host_wake_off)
+                    Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
+                        foregroundText, wakeText), style = AgclioDesign.typography.rowSubtitle)
+                }
+                visibleLocal.forEach { item ->
+                    val identity = item.owner.conversationId?.let {
+                        stringResource(R.string.runtime_local_conversation_id, it.take(8))
+                    }
+                    Text(
+                        listOfNotNull(item.owner.role.name, identity, item.id.toString().take(8)).joinToString(" · "),
+                        style = AgclioDesign.typography.rowSubtitle
+                    )
+                }
+                nativeDiagnosticIds.forEach { line ->
+                    Text(line, style = AgclioDesign.typography.rowSubtitle)
+                }
+            }
+        }
     }
     target?.let { choice ->
         DsConfirmDialog(title = stringResource(R.string.runtime_host_start), confirmLabel = stringResource(R.string.runtime_host_start),
@@ -304,7 +331,18 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     DsSettingsRow(title = session.executor, subtitle = stringResource(session.phase.runtimeHostStatusRes(connected)),
                         icon = DsRoundedIcons.Terminal)
                 }
-                session.executionId?.let { Text(it, style = AgclioDesign.typography.rowSubtitle) }
+                session.executionId?.let { execId ->
+                    var execIdExpanded by rememberSaveable(id) { mutableStateOf(false) }
+                    DsDisclosureHeader(
+                        title = stringResource(R.string.linux_settings_diagnostics),
+                        expanded = execIdExpanded,
+                        onToggle = { execIdExpanded = !execIdExpanded },
+                        compact = true
+                    )
+                    DsExpandableContent(expanded = execIdExpanded) {
+                        Text(execId, style = AgclioDesign.typography.rowSubtitle)
+                    }
+                }
                 session.detail?.let { Hint(it) }
                 if (session.outputTail.isNotEmpty()) {
                     DsDisclosureHeader(

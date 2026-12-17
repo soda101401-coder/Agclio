@@ -5,7 +5,7 @@
 
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.designsystem.DsHintBanner
 
@@ -34,7 +34,6 @@ import android.content.Context
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -180,7 +179,7 @@ internal fun DataProtectionSubScreen(
             AppToastHelper.showToast(context.getString(R.string.settings_system_settings_failed, e.message), ChatToastType.ERROR)
         }
     }
-    SettingsPageBody {
+    DsSettingsSubPage {
         DsGroupedCard(containerColor = cardBg) {
             DsSettingsRow(
                 title = adminTitle,
@@ -190,7 +189,7 @@ internal fun DataProtectionSubScreen(
                     color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) }
             )
             DsHairlineDivider()
-            Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+            Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 DsButton(
                     text = stringResource(if (isAdminActive) R.string.settings_dialog_deactivate_uninstall_protection else R.string.settings_dialog_activate_uninstall_protection),
                     kind = if (isAdminActive) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
@@ -226,7 +225,7 @@ internal fun DataProtectionSubScreen(
         if (!isAdminActive) DsGroupedCard(containerColor = cardBg) {
             DsDisclosureHeader(title = stringResource(R.string.agclio_protection_help), expanded = showHelp, onToggle = { showHelp = !showHelp })
             DsExpandableContent(expanded = showHelp) {
-                Box(Modifier.padding(SettingsDesign.PageGutter)) {
+                Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                     Hint(stringResource(R.string.settings_dialog_sideloaded_app_tip_android_13_if_your))
                 }
             }
@@ -234,7 +233,7 @@ internal fun DataProtectionSubScreen(
         DsGroupedCard(containerColor = cardBg) {
             DsDisclosureHeader(title = guideTitle, expanded = showGuide, onToggle = { showGuide = !showGuide })
             DsExpandableContent(expanded = showGuide) {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                Column(Modifier.padding(AgclioDesign.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Text(adminTitle, style = AgclioDesign.typography.rowTitle)
                     Hint(stringResource(R.string.settings_dialog_why_enable_this_agclio_hosts_a_full))
                     Text(stringResource(R.string.settings_dialog_app_info_clear_data_shield), style = AgclioDesign.typography.rowTitle)
@@ -283,13 +282,7 @@ private fun CommandsSubScreen(
     onChangePermissionRuleDecision: (rawRule: String, newDecision: String) -> Unit
 ) {
     if (globalSecuritySettings == null) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = LocalPageHeaderHeight.current)
-                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
-        ) {
+        DsSettingsSubPage {
             if (isGlobalSettingsLoading) {
                 Box(
                     modifier = Modifier
@@ -395,20 +388,12 @@ private fun CommandsSubScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(top = LocalPageHeaderHeight.current)
-            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xl)
-    ) {
+    DsSettingsSubPage {
         // 1. Execution & Review
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = "执行与审阅")
 
-            SettingsGroupCard(color = cardBg) {
+            DsGroupedCard(containerColor = cardBg) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -496,7 +481,7 @@ private fun CommandsSubScreen(
                 else -> stringResource(R.string.review_ui_mode_custom_description)
             }
             val showCustomPolicies = activePresetKey == "CUSTOM"
-            SettingsGroupCard(color = cardBg) {
+            DsGroupedCard(containerColor = cardBg) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     ai.antigem.ui.designsystem.DsAnchoredChoiceRow(
                         title = stringResource(R.string.settings_dialog_security_presets),
@@ -572,15 +557,11 @@ private fun CommandsSubScreen(
             globalSettingsError?.takeIf { it.isNotBlank() }?.let { err ->
                 DsHintBanner(text = err, tone = DsStatusTone.DANGER)
             }
-            SettingsGroupCard(color = cardBg) {
+            DsGroupedCard(containerColor = cardBg) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     DsSettingsRow(
                         title = stringResource(R.string.settings_dialog_terminal_sandbox_isolation),
-                        subtitle = when {
-                            pendingSandbox != null -> "正在保存…"
-                            displayedSandbox -> "开启后命令在 AGY 沙盒中运行"
-                            else -> "已关闭，命令直接执行"
-                        },
+                        subtitle = if (pendingSandbox != null) "正在保存…" else "在 AGY 沙盒中隔离执行终端命令",
                         enabled = pendingSandbox == null,
                         onClick = { toggleSandbox(!displayedSandbox) },
                         trailing = {
@@ -615,8 +596,9 @@ private fun CommandsSubScreen(
                 }
             }
         }
+    }
 
-        if (showRulesPage) {
+    if (showRulesPage) {
             SettingsSubPage(title = "自定义权限规则", onBack = { showRulesPage = false }) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -825,7 +807,6 @@ private fun CommandsSubScreen(
                 }
             )
         }
-    }
 }
 
 private data class PermissionGrantRule(

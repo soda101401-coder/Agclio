@@ -32,6 +32,7 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.theme.AgclioDesign
@@ -170,11 +171,6 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         }
         PaseoStartupPhase.FAILED -> stringResource(R.string.agclio_paseo_startup_failed)
     }
-    val startupTone = when {
-        startupPhase == PaseoStartupPhase.FAILED -> DsStatusTone.DANGER
-        startupPhase == PaseoStartupPhase.READY && providers.any { it.available } && toolsInjected == true -> DsStatusTone.SUCCESS
-        else -> DsStatusTone.NEUTRAL
-    }
 
     var mode by remember(saved) { mutableStateOf(saved.mode) }
     var endpoint by remember(saved) { mutableStateOf(saved.endpoint) }
@@ -208,11 +204,21 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     var diagnosticsExpanded by remember { mutableStateOf(false) }
     val connectionUnavailable = !connected && (startupPhase == PaseoStartupPhase.IDLE || startupPhase == PaseoStartupPhase.FAILED || startupPhase == PaseoStartupPhase.READY)
     val paseoScreenContext = androidx.compose.ui.platform.LocalContext.current
+    val unifiedStatusSubtitle = if (!saved.enabled) {
+        stringResource(R.string.agclio_paseo_ui_enable_hint)
+    } else {
+        listOfNotNull(
+            startupLabel,
+            saved.endpoint.takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
+    }
+
     SettingsPageBody {
+        // Unified single status & enable header card (1 Paseo logo, 1 status line, 1 switch)
         DsSettingsGroup(1) {
             DsSettingsRow(
-                title = stringResource(R.string.agclio_paseo_ui_enable),
-                subtitle = stringResource(R.string.agclio_paseo_ui_enable_hint),
+                title = "Paseo",
+                subtitle = unifiedStatusSubtitle,
                 leading = {
                     ai.antigem.ui.components.BrandLogo(
                         spec = ai.antigem.ui.components.BrandMarks.PASEO,
@@ -229,84 +235,67 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             )
         }
         if (!saved.enabled) {
-            Text(
-                text = stringResource(R.string.agclio_paseo_ui_disabled),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+            SettingsSectionFooter(stringResource(R.string.agclio_paseo_ui_disabled))
         } else {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(stringResource(R.string.settings_group_service))
-        DsGroupedCard {
-            DsSettingsRow(
-                title = "Paseo",
-                subtitle = saved.endpoint.takeIf { it.isNotBlank() },
-                leading = {
-                    ai.antigem.ui.components.BrandLogo(
-                        spec = ai.antigem.ui.components.BrandMarks.PASEO,
-                        size = ai.antigem.ui.components.BrandLogoSizes.Settings
+        val showLocalServiceRow = saved.mode == PaseoConnectionMode.AUTO
+        val serviceRowCount = if (showLocalServiceRow) 3 else 2
+        val consoleUrl = backend.consoleWebUrl()
+        DsSettingsGroup(serviceRowCount) { index ->
+            when (index) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.agclio_paseo_ui_open_web),
+                    subtitle = consoleUrl.takeIf { connected },
+                    icon = DsRoundedIcons.External,
+                    enabled = connected,
+                    showChevron = true,
+                    onClick = { openAgentSignInBrowser(paseoScreenContext, consoleUrl) }
+                )
+                1 -> if (showLocalServiceRow) {
+                    val version = localService.version
+                    Box {
+                        DsSettingsRow(
+                            title = stringResource(when {
+                                localService.installing -> R.string.paseo_local_service_installing
+                                version != null -> R.string.paseo_local_service_installed
+                                else -> R.string.paseo_local_service_install
+                            }),
+                            subtitle = when {
+                                localService.installing -> localService.progress.ifBlank { localService.compatibleVersion }
+                                version != null -> version
+                                !localService.prerequisitesReady -> stringResource(R.string.paseo_local_service_prerequisites)
+                                localService.legacyInstalled -> stringResource(R.string.paseo_local_service_legacy)
+                                else -> localService.compatibleVersion
+                            },
+                            icon = DsRoundedIcons.Download,
+                            enabled = localService.prerequisitesReady && !localService.installing,
+                            showChevron = !localService.installing,
+                            onClick = { showVersions = true }
+                        )
+                        PaseoVersionMenu(
+                            expanded = showVersions,
+                            current = localService.version,
+                            compatible = localService.compatibleVersion,
+                            installReady = localService.prerequisitesReady && !localService.installing,
+                            backend = backend,
+                            onDismiss = { showVersions = false },
+                        )
+                    }
+                } else {
+                    DsSettingsRow(
+                        title = stringResource(if (connectionUnavailable) R.string.agclio_connection_retry else R.string.agclio_paseo_reconnect),
+                        icon = DsRoundedIcons.Refresh,
+                        onClick = backend::reconnect
                     )
-                },
-                trailing = {
-                    DsStatusPill(startupLabel, tone = startupTone)
                 }
-            )
-            DsHairlineDivider()
-            val consoleUrl = backend.consoleWebUrl()
-            DsSettingsRow(
-                title = stringResource(R.string.agclio_paseo_ui_open_web),
-                subtitle = if (connected) consoleUrl else stringResource(R.string.agclio_paseo_ui_disconnected),
-                icon = DsRoundedIcons.External,
-                enabled = connected,
-                showChevron = true,
-                onClick = { openAgentSignInBrowser(paseoScreenContext, consoleUrl) }
-            )
-            if (saved.mode == PaseoConnectionMode.AUTO) {
-                DsHairlineDivider()
-                val version = localService.version
-                Box {
-                DsSettingsRow(
-                    title = stringResource(when {
-                        localService.installing -> R.string.paseo_local_service_installing
-                        version != null -> R.string.paseo_local_service_installed
-                        else -> R.string.paseo_local_service_install
-                    }),
-                    subtitle = when {
-                        localService.installing -> localService.progress.ifBlank { localService.compatibleVersion }
-                        version != null -> version
-                        !localService.prerequisitesReady -> stringResource(R.string.paseo_local_service_prerequisites)
-                        localService.legacyInstalled -> stringResource(R.string.paseo_local_service_legacy)
-                        else -> localService.compatibleVersion
-                    },
-                    icon = if (version == null) DsRoundedIcons.Download else null,
-                    leading = if (version != null) {
-                        {
-                            ai.antigem.ui.components.BrandLogo(
-                                spec = ai.antigem.ui.components.BrandMarks.PASEO,
-                                size = ai.antigem.ui.components.BrandLogoSizes.Settings
-                            )
-                        }
-                    } else null,
-                    enabled = localService.prerequisitesReady && !localService.installing,
-                    showChevron = !localService.installing,
-                    onClick = { showVersions = true }
+                else -> DsSettingsRow(
+                    title = stringResource(if (connectionUnavailable) R.string.agclio_connection_retry else R.string.agclio_paseo_reconnect),
+                    icon = DsRoundedIcons.Refresh,
+                    onClick = backend::reconnect
                 )
-                PaseoVersionMenu(
-                    expanded = showVersions,
-                    current = localService.version,
-                    compatible = localService.compatibleVersion,
-                    installReady = localService.prerequisitesReady && !localService.installing,
-                    backend = backend,
-                    onDismiss = { showVersions = false },
-                )
-                }
             }
-            DsHairlineDivider()
-            DsSettingsRow(
-                title = stringResource(if (connectionUnavailable) R.string.agclio_connection_retry else R.string.agclio_paseo_reconnect),
-                icon = DsRoundedIcons.Refresh,
-                onClick = backend::reconnect
-            )
+        }
         }
         if (localService.installing) ComponentTransferProgress(label = stringResource(R.string.paseo_local_service_installing))
         localService.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
@@ -363,6 +352,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             PaseoToolsSetting(backend, connected)
         }
 
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(stringResource(R.string.settings_group_configuration))
         DsGroupedCard {
             DsSettingsRow(
@@ -420,6 +410,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 }
             }
         }
+        }
         FeatureGuideRow(title = stringResource(R.string.agclio_paseo_guide), subtitle = stringResource(R.string.agclio_paseo_guide_subtitle), onClick = { showGuide = true })
         }
     }
@@ -428,6 +419,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         SettingsSubPage(title = stringResource(currentPage.labelRes), onBack = { page = null }) {
             if (currentPage == PaseoSettingsPage.CONNECTION) {
                 LaunchedEffect(backend) { backend.refreshHosts() }
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsSectionHeader(stringResource(R.string.agclio_paseo_daemon_connection))
                 DsGroupedCard {
                     DsSettingsRow(title = stringResource(R.string.agclio_paseo_edit_connection),
@@ -443,6 +435,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     })
                     DsHairlineDivider()
                     DsSettingsRow(title = stringResource(R.string.agclio_paseo_test_connection), icon = DsRoundedIcons.About, enabled = connectionTest?.success != null || connectionTest == null, onClick = backend::testConnection)
+                }
                 }
                 connectionTest?.let { result ->
                     when (result.success) {
@@ -568,6 +561,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         onClick = { if (!connected) backend.reconnect() else backend.refresh() },
                     )
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsSectionHeader(stringResource(R.string.agclio_paseo_new_agent_defaults))
                 DsGroupedCard {
                     PaseoChoice("Provider", providers.filter { it.available }.map { it.id }, selectedProviderId) { value ->
@@ -601,6 +595,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                             }
                         }
                     )
+                }
                 }
                 if (connected && selectedProvider?.available == true) {
                     val cwd = defaultCwd
@@ -830,7 +825,17 @@ private fun PaseoNativeProviderOptions(
             Result.failure(failure)
         }
     }
-    DsSectionHeader(stringResource(R.string.agent_control_provider_options), subtitle = cwd)
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+        DsSectionHeader(stringResource(R.string.agent_control_provider_options))
+        if (cwd.isNotBlank()) {
+            Text(
+                text = cwd,
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+    }
     val response = result?.getOrNull()
     if (result == null) {
         DsLoadingRow(stringResource(R.string.agclio_paseo_ui_loading_options))

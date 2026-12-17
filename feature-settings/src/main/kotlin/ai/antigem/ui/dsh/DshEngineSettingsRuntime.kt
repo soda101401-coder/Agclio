@@ -4,11 +4,11 @@ import ai.antigem.core.resources.R
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -22,10 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,10 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -83,7 +78,7 @@ internal fun ShellSettingsEditor(
             !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
             !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
             isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
-            else -> shellNs!!.ns to DsStatusTone.NEUTRAL
+            else -> null
         }
     )
 
@@ -104,7 +99,6 @@ internal fun ShellSettingsEditor(
             value = timeoutText,
             onValueChange = { timeoutText = it },
             placeholder = targetNs.base.longField("timeoutMs")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-            unit = "ms",
             supportingText = if (timeoutInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_timeout_help),
             isError = timeoutInvalid,
             enabled = !disabled,
@@ -115,7 +109,6 @@ internal fun ShellSettingsEditor(
             value = maxOutputText,
             onValueChange = { maxOutputText = it },
             placeholder = targetNs.base.longField("maxOutputBytes")?.let { stringResource(R.string.agclio_dsh_engine_default_value, it) } ?: stringResource(R.string.agclio_dsh_engine_blank_default),
-            unit = "Bytes",
             supportingText = if (maxOutputInvalid) stringResource(R.string.agclio_dsh_engine_positive_default) else stringResource(R.string.agclio_dsh_engine_output_help),
             isError = maxOutputInvalid,
             enabled = !disabled,
@@ -280,50 +273,7 @@ internal fun EditorStatusRow(
     }
 }
 
-@Composable
-internal fun SectionHeader(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    badge: Pair<String, DsStatusTone>? = null
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = AppColors.primary,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(20.dp)
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    title,
-                    style = AgclioDesign.typography.rowTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                badge?.let { (label, tone) ->
-                    DsStatusPill(label = label, tone = tone)
-                }
-            }
-            Text(
-                subtitle,
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
+/** Dirty-state-only inline save/discard bar — hidden when there are no unsaved edits. */
 @Composable
 internal fun SectionActionRow(
     saving: Boolean,
@@ -332,27 +282,32 @@ internal fun SectionActionRow(
     onDiscard: () -> Unit,
     onSave: () -> Unit
 ) {
-    Spacer(Modifier.height(4.dp))
-    if (canDiscard) {
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.agclio_dsh_engine_discard),
-            primaryLabel = if (saving) stringResource(R.string.agclio_dsh_engine_saving) else stringResource(R.string.agclio_dsh_engine_save),
-            onSecondary = onDiscard,
-            onPrimary = onSave,
-            primaryEnabled = canSave,
-            primaryLoading = saving,
-            modifier = Modifier.fillMaxWidth()
-        )
-    } else {
-        DsButton(
-            text = if (saving) stringResource(R.string.agclio_dsh_engine_saving) else stringResource(R.string.agclio_dsh_engine_save),
-            kind = DsButtonKind.PRIMARY,
-            leadingIcon = DsRoundedIcons.Save,
-            enabled = canSave,
-            loading = saving,
-            onClick = onSave,
-            modifier = Modifier.fillMaxWidth()
-        )
+    val visible = canDiscard || canSave || saving
+    DsExpandableContent(expanded = visible) {
+        Column {
+            Spacer(Modifier.height(4.dp))
+            if (canDiscard) {
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.agclio_dsh_engine_discard),
+                    primaryLabel = if (saving) stringResource(R.string.agclio_dsh_engine_saving) else stringResource(R.string.agclio_dsh_engine_save),
+                    onSecondary = onDiscard,
+                    onPrimary = onSave,
+                    primaryEnabled = canSave,
+                    primaryLoading = saving,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                DsButton(
+                    text = if (saving) stringResource(R.string.agclio_dsh_engine_saving) else stringResource(R.string.agclio_dsh_engine_save),
+                    kind = DsButtonKind.PRIMARY,
+                    leadingIcon = DsRoundedIcons.Save,
+                    enabled = canSave,
+                    loading = saving,
+                    onClick = onSave,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 }
 

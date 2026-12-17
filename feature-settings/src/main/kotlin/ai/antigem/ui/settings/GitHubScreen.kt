@@ -1,6 +1,8 @@
 package ai.antigem.ui.settings
 import ai.antigem.ui.designsystem.DsDangerRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 
 import androidx.compose.ui.text.input.ImeAction
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -106,14 +108,7 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
             )
         }
     ) {
-        Column(
-            Modifier.fillMaxSize()
-                .bouncyVerticalScroll(scrollState)
-                .navigationBarsPadding()
-                .padding(top = LocalPageHeaderHeight.current)
-                .padding(SettingsDesign.PageGutter),
-            verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-        ) {
+        DsSettingsSubPage(scrollState = scrollState) {
             state.message?.let { msg ->
                 DsHintBanner(
                     text = msg,
@@ -155,7 +150,7 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
                     ) { activeTab ->
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                         ) {
                             if (activeTab == 0) {
                                 AccountCard(state, cardBg)
@@ -196,19 +191,28 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                 onClick = { openUrl(context, account.htmlUrl) }
             )
         } else {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().padding(AgclioDesign.spacing.cardPadding),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 if (account?.avatarUrl != null) {
                     AsyncImage(
                         model = account.avatarUrl, contentDescription = stringResource(R.string.settings_github_avatar, account.login),
-                        modifier = Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        modifier = Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                     )
                 } else {
-                    Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-                        ai.antigem.ui.components.ProviderBrandLogo("github", size = 32.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ai.antigem.ui.components.ProviderBrandLogo("github", size = 20.dp)
                     }
                 }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
+                Spacer(Modifier.width(AgclioDesign.spacing.md))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val title = when {
                         account != null -> account.name ?: account.login
                         state.signedIn -> "已登录"
@@ -217,7 +221,13 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                         state.ghInstalled == true -> "未登录"
                         else -> "GitHub"
                     }
-                    Text(title, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        title,
+                        style = AgclioDesign.typography.rowTitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     val subtitle = when {
                         account != null -> "@${account.login}"
                         state.signedIn -> state.accountError ?: "正在加载账号…"
@@ -376,8 +386,8 @@ private fun Busy(text: String, onCancel: (() -> Unit)?) {
 @Composable
 private fun AccountCard(state: GitHubManager.State, cardBg: Color) {
     val account = state.account
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsSectionTitle(stringResource(R.string.settings_github_account_info))
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSectionHeader(stringResource(R.string.settings_github_account_info))
         if (account == null) {
             Hint(state.accountError ?: stringResource(R.string.git_hub_screen_loading_account_details))
         } else {
@@ -393,8 +403,8 @@ private fun AccountCard(state: GitHubManager.State, cardBg: Color) {
             }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsSectionTitle(stringResource(R.string.settings_github_development))
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSectionHeader(stringResource(R.string.settings_github_development))
         val details = listOfNotNull(
             stringResource(R.string.settings_github_git_auth) to stringResource(
                 if (state.gitCredentialHelper) R.string.settings_github_enabled else R.string.settings_github_disabled
@@ -436,7 +446,6 @@ private fun GitHubSignOut(state: GitHubManager.State, cardBg: Color) {
     var confirmLogout by remember { mutableStateOf(false) }
     DsDangerRow(
         label = stringResource(R.string.accounts_ui_sign_out),
-        detail = "需确认",
         icon = DsRoundedIcons.Logout,
         enabled = state.busy == null,
         onClick = { confirmLogout = true },
@@ -459,9 +468,10 @@ private fun GitHubSignOut(state: GitHubManager.State, cardBg: Color) {
 private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
     val account = state.account
     var showIdentity by remember { mutableStateOf(false) }
-    DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Git", style = AgclioDesign.typography.rowTitle)
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSectionHeader("Git")
+        DsGroupedCard(containerColor = cardBg) {
+        Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             if (!state.gitInstalled) {
                 Text(if (GitHubManager.remote) stringResource(R.string.github_screen_git_not_installed_remote) else stringResource(R.string.github_screen_git_not_installed_local),
                     style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
@@ -489,6 +499,7 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
                 showChevron = true,
                 onClick = { showIdentity = true }
             )
+        }
         }
     }
     if (showIdentity) {
@@ -535,9 +546,16 @@ private fun ReposCard(state: GitHubManager.State, cardBg: Color, onClone: (Strin
         if (q.isEmpty()) state.repos
         else state.repos.filter { it.fullName.contains(q, true) || it.description?.contains(q, true) == true || it.language?.contains(q, true) == true }
     }
-    DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (state.reposLoaded) stringResource(R.string.github_screen_repositories_count, state.repos.size) else stringResource(R.string.github_screen_repositories), style = AgclioDesign.typography.rowTitle)
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSectionHeader(
+            if (state.reposLoaded) stringResource(R.string.github_screen_repositories_count, state.repos.size)
+            else stringResource(R.string.github_screen_repositories)
+        )
+        DsGroupedCard(
+            containerColor = cardBg,
+            contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
             state.reposError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             if (state.repos.isNotEmpty()) {
                 DsSearchField(
@@ -577,20 +595,63 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
     var menu by remember { mutableStateOf(false) }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Box {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm)).clickable { menu = true }.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(if (repo.isPrivate) DsRoundedIcons.Lock else DsRoundedIcons.Repository, null, tint = dim, modifier = Modifier.size(15.dp))
-                Text(
-                    if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
-                    style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { menu = true }
+                .padding(vertical = AgclioDesign.spacing.sm),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (repo.isPrivate) DsRoundedIcons.Lock else DsRoundedIcons.Repository,
+                    contentDescription = null,
+                    tint = dim,
+                    modifier = Modifier.size(18.dp)
                 )
-                if (repo.isPrivate) Pill(stringResource(R.string.agy_cloud_ui_private), Amber)
-                if (repo.isFork) Pill(stringResource(R.string.git_hub_screen_fork), MaterialTheme.colorScheme.primary)
-                if (repo.isArchived) Pill(stringResource(R.string.git_hub_screen_archived), dim)
             }
-            repo.description?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            val meta = listOfNotNull(repo.language, if (repo.stars > 0) "${repo.stars} stars" else null, repo.pushedAt?.take(10)?.let { "更新于 $it" })
-            if (meta.isNotEmpty()) Text(meta.joinToString("  ·  "), style = AgclioDesign.typography.rowSubtitle, color = dim)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
+                        style = AgclioDesign.typography.rowTitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (repo.isPrivate) Pill(stringResource(R.string.agy_cloud_ui_private), Amber)
+                    if (repo.isFork) Pill(stringResource(R.string.git_hub_screen_fork), MaterialTheme.colorScheme.primary)
+                    if (repo.isArchived) Pill(stringResource(R.string.git_hub_screen_archived), dim)
+                }
+                repo.description?.let {
+                    Text(
+                        it,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val meta = listOfNotNull(repo.language, if (repo.stars > 0) "${repo.stars} stars" else null, repo.pushedAt?.take(10)?.let { "更新于 $it" })
+                if (meta.isNotEmpty()) {
+                    Text(
+                        meta.joinToString("  ·  "),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = dim,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
             DsActionItem(

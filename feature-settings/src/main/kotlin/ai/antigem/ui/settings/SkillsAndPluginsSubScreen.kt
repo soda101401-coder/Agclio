@@ -1,36 +1,37 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
-import ai.antigem.ui.designsystem.DsPresetChip
-import ai.antigem.ui.designsystem.DsGroupedListRow
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import ai.antigem.ui.designsystem.DsActivityIndicator
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.theme.AgclioDesign
-
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSettingsGroup
-
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.*
+import ai.antigem.data.remote.dto.BuildWithGooglePluginItemDto
+import ai.antigem.data.remote.dto.InstalledPluginDto
+import ai.antigem.data.remote.dto.SkillDefinitionDto
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.*
+import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedListRow
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,32 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
-import ai.antigem.data.remote.dto.BuildWithGooglePluginItemDto
-import ai.antigem.data.remote.dto.InstalledPluginDto
-import ai.antigem.data.remote.dto.SkillDefinitionDto
-import ai.antigem.theme.*
-import ai.antigem.ui.components.MarkdownContent
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.domain.model.AgentKind
-import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,7 +88,7 @@ fun SkillsAndPluginsSubScreen(
                 .fillMaxSize()
                 .padding(top = LocalPageHeaderHeight.current)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             // Status/Error Banners
             if (!errorMessage.isNullOrBlank()) {
@@ -174,7 +154,7 @@ fun SkillsAndPluginsSubScreen(
                 label = "skills_and_plugins_tab"
             ) { activeTab ->
                 when (activeTab) {
-                    0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                         if (localImportsAvailable) DsSettingsGroup(2) { index ->
                             if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_github_skills),
                                 icon = DsRoundedIcons.Add, showChevron = true, onClick = { showSkillsFromGitHub = true })
@@ -189,7 +169,7 @@ fun SkillsAndPluginsSubScreen(
                             onSkillClick = { selectedSkillForDetail = it }
                         )
                     }
-                    1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                         if (localImportsAvailable) DsSettingsGroup(1) {
                             DsSettingsRow(title = stringResource(R.string.agclio_agent_github_plugins),
                                 icon = DsRoundedIcons.Add, showChevron = true, onClick = { showPluginFromGitHub = true })
@@ -261,29 +241,29 @@ private fun SkillsTabView(
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        // Scope Filter Row
+        // Scope Filter Row (flat chips, avoids stacking a second sliding selector below the top tabs)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
-            ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
-                style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                options = listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption("GLOBAL", stringResource(R.string.skills_and_plugins_sub_screen_global_default)),
-                    ai.antigem.ui.designsystem.DsSegmentOption("WORKSPACE", stringResource(R.string.skills_and_plugins_sub_screen_project_workspace)),
-                    ai.antigem.ui.designsystem.DsSegmentOption("ALL", stringResource(R.string.skills_and_plugins_sub_screen_all))
-                ),
-                selected = filterScope,
-                onSelect = onSetScope,
-                modifier = Modifier.fillMaxWidth(),
-                size = ai.antigem.ui.designsystem.DsSlidingSelectorSize.Compact,
-                textStyle = MaterialTheme.typography.labelMedium
+            DsPresetChip(
+                label = stringResource(R.string.skills_and_plugins_sub_screen_global_default),
+                selected = filterScope == "GLOBAL",
+                onClick = { onSetScope("GLOBAL") }
             )
-
-
+            DsPresetChip(
+                label = stringResource(R.string.skills_and_plugins_sub_screen_project_workspace),
+                selected = filterScope == "WORKSPACE",
+                onClick = { onSetScope("WORKSPACE") }
+            )
+            DsPresetChip(
+                label = stringResource(R.string.skills_and_plugins_sub_screen_all),
+                selected = filterScope == "ALL",
+                onClick = { onSetScope("ALL") }
+            )
         }
 
         if (isLoading && skills.isEmpty()) {
@@ -294,8 +274,8 @@ private fun SkillsTabView(
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
                     text = if (filterScope == "WORKSPACE") stringResource(R.string.skills_and_plugins_sub_screen_no_workspace_scoped_skills_agents_skills_found) else stringResource(R.string.skills_and_plugins_sub_screen_no_skills_discovered),
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         } else {
@@ -333,8 +313,7 @@ private fun SkillItemCard(
     DsGroupedListRow(shape = shape, showDivider = showDivider) {
         DsSettingsRow(title = "/${skill.name}",
             leading = {
-                if (!skill.logo.isNullOrBlank()) AsyncImage(model = skill.logo, contentDescription = null, modifier = Modifier.size(22.dp))
-                else Icon(DsRoundedIcons.Skills, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                ExtensionIconTile(logoUrl = skill.logo, fallbackIcon = DsRoundedIcons.Skills)
             },
             trailingText = category, showChevron = true, onClick = onClick)
     }
@@ -352,13 +331,12 @@ private fun InstalledPluginsTabView(
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         Text(
             text = stringResource(R.string.skills_and_plugins_sub_screen_installed_bundles_extensions),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+            style = AgclioDesign.typography.sectionTitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         if (isLoading && plugins.isEmpty()) {
@@ -367,7 +345,11 @@ private fun InstalledPluginsTabView(
             }
         } else if (plugins.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.skills_and_plugins_sub_screen_no_plugin_bundles_installed_in_gemini_config), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                Text(
+                    stringResource(R.string.skills_and_plugins_sub_screen_no_plugin_bundles_installed_in_gemini_config),
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         } else {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -432,10 +414,7 @@ private fun InstalledPluginCard(
                     if (plugin.isGlobal) stringResource(R.string.skills_and_plugins_sub_screen_global) else null
                 ).joinToString(" · "),
                 leading = {
-                    if (plugin.logo.isNotBlank()) AsyncImage(model = plugin.logo, contentDescription = null,
-                        modifier = Modifier.size(24.dp))
-                    else Icon(DsRoundedIcons.Extensions, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                    ExtensionIconTile(logoUrl = plugin.logo, fallbackIcon = DsRoundedIcons.Extensions)
                 },
                 expanded = expanded,
                 onClick = { expanded = !expanded },
@@ -448,35 +427,36 @@ private fun InstalledPluginCard(
                 }
             )
             DsExpandableContent(expanded = expanded) {
-            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter).padding(bottom = AgclioDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            Text(
-                text = plugin.description,
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            // Exposed Skills
-            if (plugin.skills.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    Modifier.padding(horizontal = AgclioDesign.spacing.cardPadding).padding(bottom = AgclioDesign.spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
                     Text(
-                        text = stringResource(R.string.skills_and_plugins_sub_screen_bundled_skills, plugin.skills.size.toString()),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        text = plugin.description,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(plugin.skills) { s ->
-                            DsPresetChip(
-                                label = "/${s.name}",
-                                selected = false,
-                                onClick = { onSkillClick(s.name) }
+
+                    // Exposed Skills
+                    if (plugin.skills.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                            Text(
+                                text = stringResource(R.string.skills_and_plugins_sub_screen_bundled_skills, plugin.skills.size.toString()),
+                                style = AgclioDesign.typography.sectionTitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(plugin.skills) { s ->
+                                    DsPresetChip(
+                                        label = "/${s.name}",
+                                        selected = false,
+                                        onClick = { onSkillClick(s.name) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
-            }
             }
         }
     }
@@ -494,13 +474,12 @@ private fun GooglePluginsStoreTabView(
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         Text(
             text = stringResource(R.string.skills_and_plugins_sub_screen_official_build_with_google_plugins),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+            style = AgclioDesign.typography.sectionTitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         if (isLoading && catalog.isEmpty()) {
@@ -509,7 +488,11 @@ private fun GooglePluginsStoreTabView(
             }
         } else if (catalog.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.skills_and_plugins_sub_screen_no_official_google_plugins_catalog_available), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                Text(
+                    stringResource(R.string.skills_and_plugins_sub_screen_no_official_google_plugins_catalog_available),
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         } else {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -551,13 +534,21 @@ private fun GoogleCatalogPluginCard(
     showDivider: Boolean = false
 ) {
     val p = item.plugin ?: return
+    var showDetails by remember(p.uid) { mutableStateOf(false) }
+    val hasDetails = p.description.isNotBlank() || item.versionShas.isNotEmpty()
 
     DsGroupedListRow(shape = shape, showDivider = showDivider) {
         Column {
             DsSettingsRow(
                 title = p.name,
-                subtitle = listOf(p.uid, p.trustLevel).filter { it.isNotBlank() }.joinToString(" · "),
-                icon = DsRoundedIcons.Extensions,
+                subtitle = p.description.ifBlank {
+                    listOf(p.uid, p.trustLevel).filter { it.isNotBlank() }.joinToString(" · ")
+                },
+                leading = {
+                    ExtensionIconTile(logoUrl = null, fallbackIcon = DsRoundedIcons.Extensions)
+                },
+                expanded = if (hasDetails) showDetails else null,
+                onClick = if (hasDetails) ({ showDetails = !showDetails }) else null,
                 trailing = {
                     if (isInstalled) DsStatusPill(
                         label = stringResource(R.string.claude_settings_screen_installed),
@@ -569,30 +560,39 @@ private fun GoogleCatalogPluginCard(
                     )
                 }
             )
-            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter).padding(bottom = AgclioDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                Text(p.description, style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            // Available versions or tool bindings
-            if (item.versionShas.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            // Hide raw versionShas and extended metadata behind expandable diagnostics/details.
+            DsExpandableContent(expanded = showDetails) {
+                Column(
+                    Modifier
+                        .padding(horizontal = AgclioDesign.spacing.cardPadding)
+                        .padding(bottom = AgclioDesign.spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
-                    Text(
-                        text = stringResource(R.string.skills_and_plugins_sub_screen_versions),
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                    )
-                    Text(
-                        text = item.versionShas.keys.take(3).joinToString(", ") + if (item.versionShas.size > 3) "..." else "",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                    )
+                    if (p.description.isNotBlank()) {
+                        Text(
+                            text = p.description,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (item.versionShas.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.skills_and_plugins_sub_screen_versions),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = item.versionShas.keys.take(3).joinToString(", ") + if (item.versionShas.size > 3) "..." else "",
+                                style = AgclioDesign.typography.monoBadge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
-            }
             }
         }
     }
@@ -611,12 +611,50 @@ fun SkillDetailMarkdownDialog(
             else Icon(DsRoundedIcons.Skills, contentDescription = null, modifier = Modifier.size(24.dp))
         }) {
         SettingsContentCard {
-            if (!skill.displayName.isNullOrBlank()) Text(skill.displayName.orEmpty(), style = AgclioDesign.typography.rowTitle)
+            if (!skill.displayName.isNullOrBlank()) {
+                Text(
+                    text = skill.displayName.orEmpty(),
+                    style = AgclioDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             AgentCliPath(skill.path.ifBlank { skill.discoveredIn }, title = "技能路径")
         }
         if (skill.content.isNotBlank()) SettingsContentCard {
             MarkdownContent(content = skill.content)
         } else DsEmptyState(icon = DsRoundedIcons.File,
             title = stringResource(R.string.skills_and_plugins_sub_screen_no_markdown_content_found_in_skill_md))
+    }
+}
+
+@Composable
+private fun ExtensionIconTile(
+    logoUrl: String?,
+    fallbackIcon: androidx.compose.ui.graphics.vector.ImageVector
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!logoUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = logoUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))
+            )
+        } else {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }

@@ -84,86 +84,86 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
         unsupportedNote
     ).joinToString("\n")
 
+    val rulesList = permissions.orEmpty()
+    val headerSubtitle = listOf(
+        permissions?.let { stringResource(R.string.open_code_saved_rules_count, it.size) }
+            ?: stringResource(R.string.open_code_saved_rules_project_scoped),
+        directory?.let { stringResource(R.string.open_code_saved_rules_current_workspace, it) }
+            ?: stringResource(R.string.open_code_saved_rules_default_workspace)
+    ).joinToString(" · ")
     SettingsSection(footer = footerText) {
-    SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.open_code_saved_rules_title), style = AgclioDesign.typography.rowTitle)
-                Text(
-                    permissions?.let { stringResource(R.string.open_code_saved_rules_count, it.size) } ?: stringResource(R.string.open_code_saved_rules_project_scoped),
-                    style = AgclioDesign.typography.rowSubtitle
+        DsSectionHeader(
+            title = stringResource(R.string.open_code_saved_rules_title),
+            subtitle = headerSubtitle
+        )
+        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        if (loading && permissions == null) {
+            SettingsContentCard {
+                DsLoadingRow(label = stringResource(R.string.open_code_saved_rules_loading))
+            }
+        } else if (!loading && failure == null && permissions?.isEmpty() == true) {
+            SettingsContentCard {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Security,
+                    title = stringResource(R.string.open_code_saved_rules_empty),
+                    kind = DsEmptyStateKind.INLINE
                 )
             }
         }
-        Text(
-            directory?.let { stringResource(R.string.open_code_saved_rules_current_workspace, it) } ?: stringResource(R.string.open_code_saved_rules_default_workspace),
-            style = AgclioDesign.typography.rowSubtitle
-        )
-        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        if (loading && permissions == null) DsLoadingRow(label = stringResource(R.string.open_code_saved_rules_loading))
-        if (!loading && failure == null && permissions?.isEmpty() == true) {
-            DsEmptyState(
-                icon = DsRoundedIcons.Security,
-                title = stringResource(R.string.open_code_saved_rules_empty),
-                kind = DsEmptyStateKind.INLINE
-            )
-        }
-        permissions.orEmpty().forEachIndexed { index, rule ->
-            if (index > 0) DsHairlineDivider()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    val actionLabel = when (rule.action.trim().lowercase()) {
-                        "allow" -> stringResource(R.string.open_code_saved_rules_allow)
-                        "ask" -> stringResource(R.string.open_code_saved_rules_ask)
-                        "deny" -> stringResource(R.string.open_code_saved_rules_deny)
-                        else -> rule.action
-                    }
-                    Text(actionLabel, style = AgclioDesign.typography.rowTitle)
-                    Text(
-                        rule.resource.ifBlank { stringResource(R.string.open_code_saved_rules_any_resource) },
-                        style = AgclioDesign.typography.rowSubtitle
-                    )
+        if (rulesList.isNotEmpty()) {
+            DsSettingsGroup(count = rulesList.size) { index ->
+                val rule = rulesList[index]
+                val actionLabel = when (rule.action.trim().lowercase()) {
+                    "allow" -> stringResource(R.string.open_code_saved_rules_allow)
+                    "ask" -> stringResource(R.string.open_code_saved_rules_ask)
+                    "deny" -> stringResource(R.string.open_code_saved_rules_deny)
+                    else -> rule.action
                 }
                 var ruleMenuOpen by remember(rule) { mutableStateOf(false) }
-                Box {
-                    DsIconButton(
-                        icon = DsRoundedIcons.More,
-                        label = stringResource(R.string.open_code_saved_rules_more),
-                        enabled = !busy && (canEdit || canRemove),
-                        onClick = { ruleMenuOpen = true }
-                    )
-                    DsAnchoredPopup(
-                        expanded = ruleMenuOpen,
-                        onDismissRequest = { ruleMenuOpen = false },
-                        fitContent = true
-                    ) {
-                        if (canEdit) {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.open_code_saved_rules_edit)) },
-                                leadingIcon = { Icon(DsRoundedIcons.Edit, contentDescription = null) },
-                                onClick = {
-                                    ruleMenuOpen = false
-                                    editAction = rule.action
-                                    editResource = rule.resource
-                                    editing = rule
-                                }
+                DsSettingsRow(
+                    title = actionLabel,
+                    subtitle = rule.resource.ifBlank { stringResource(R.string.open_code_saved_rules_any_resource) },
+                    trailing = {
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = stringResource(R.string.open_code_saved_rules_more),
+                                enabled = !busy && (canEdit || canRemove),
+                                onClick = { ruleMenuOpen = true }
                             )
-                        }
-                        if (canRemove) {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.open_code_saved_rules_revoke), color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    ruleMenuOpen = false
-                                    removing = rule
+                            DsAnchoredPopup(
+                                expanded = ruleMenuOpen,
+                                onDismissRequest = { ruleMenuOpen = false },
+                                fitContent = true
+                            ) {
+                                if (canEdit) {
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.open_code_saved_rules_edit)) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Edit, contentDescription = null) },
+                                        onClick = {
+                                            ruleMenuOpen = false
+                                            editAction = rule.action
+                                            editResource = rule.resource
+                                            editing = rule
+                                        }
+                                    )
                                 }
-                            )
+                                if (canRemove) {
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.open_code_saved_rules_revoke), color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            ruleMenuOpen = false
+                                            removing = rule
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
-                }
+                )
             }
         }
-    }
     }
 
     editing?.let { rule ->

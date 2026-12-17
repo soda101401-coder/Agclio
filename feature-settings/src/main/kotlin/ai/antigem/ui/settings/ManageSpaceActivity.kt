@@ -279,14 +279,33 @@ internal fun ManageSpaceScreen(
             // Manual Scan Trigger (no auto-scan on open or after each deletion)
             // ================================================================
             if (!hasScanned) {
-                DsButton(
-                    text = if (isCalculating) stringResource(R.string.storage_manage_scanning) else stringResource(R.string.storage_manage_scan),
-                    onClick = { refreshSizes() },
-                    modifier = Modifier.fillMaxWidth(),
-                    kind = DsButtonKind.PRIMARY,
-                    enabled = !isBusy,
-                    loading = isCalculating,
-                )
+                DsSettingsGroup(1) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(SettingsDesign.PageGutter),
+                        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+                    ) {
+                        if (isCalculating) {
+                            DsLoadingRow(label = stringResource(R.string.storage_manage_scanning))
+                        } else {
+                            DsEmptyState(
+                                icon = DsRoundedIcons.Storage,
+                                title = stringResource(R.string.storage_manage_overview),
+                                subtitle = stringResource(R.string.storage_manage_scan_footer),
+                                kind = DsEmptyStateKind.INLINE
+                            )
+                        }
+                        DsButton(
+                            text = if (isCalculating) stringResource(R.string.storage_manage_scanning) else stringResource(R.string.storage_manage_scan),
+                            onClick = { refreshSizes() },
+                            modifier = Modifier.fillMaxWidth(),
+                            kind = DsButtonKind.PRIMARY,
+                            enabled = !isBusy,
+                            loading = isCalculating,
+                        )
+                    }
+                }
             } else {
                 DsSettingsGroup(1) {
                     DsSettingsRow(
@@ -301,19 +320,10 @@ internal fun ManageSpaceScreen(
                         onClick = { refreshSizes() },
                     )
                 }
-            }
-            if (!hasScanned && !isCalculating) {
-                SettingsSectionFooter(stringResource(R.string.storage_manage_scan_footer))
-            }
 
-            val notScanned = stringResource(R.string.storage_manage_not_scanned)
-            val sizeText: (Long) -> String? = { bytes ->
-                when {
-                    isCalculating -> null
-                    !hasScanned -> notScanned
-                    else -> Formatter.formatFileSize(context, bytes)
+                val sizeText: (Long) -> String? = { bytes ->
+                    if (isCalculating) null else Formatter.formatFileSize(context, bytes)
                 }
-            }
 
             // ================================================================
             // Layer 1: Full App Storage Breakdown
@@ -325,10 +335,10 @@ internal fun ManageSpaceScreen(
                         title = stringResource(R.string.manage_space_activity_total_app_footprint),
                         subtitle = stringResource(R.string.storage_manage_app_storage_sub),
                         icon = DsRoundedIcons.Storage,
-                        trailingText = when {
-                            isCalculating -> stringResource(R.string.manage_space_activity_calculating_storage)
-                            !hasScanned -> notScanned
-                            else -> Formatter.formatFileSize(context, totalDataBytes)
+                        trailingText = if (isCalculating) {
+                            stringResource(R.string.manage_space_activity_calculating_storage)
+                        } else {
+                            Formatter.formatFileSize(context, totalDataBytes)
                         }
                     )
                     1 -> DsSettingsRow(
@@ -548,6 +558,7 @@ internal fun ManageSpaceScreen(
                 }
             }
             SettingsSectionFooter(stringResource(R.string.storage_manage_history_footer))
+            }
 
             // ================================================================
             // Danger Zone: Factory Reset

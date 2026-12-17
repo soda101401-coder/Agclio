@@ -308,10 +308,11 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    var mcpSummaryOpen by androidx.compose.runtime.remember(currentConv?.id, onOpenMcp != null) {
+    val hasMcpSessionSummary = currentConv.hasCodexMcpSessionSummary()
+    var mcpSummaryOpen by androidx.compose.runtime.remember(currentConv?.id, onOpenMcp != null, hasMcpSessionSummary) {
         androidx.compose.runtime.mutableStateOf(false)
     }
-    if (mcpSummaryOpen && onOpenMcp != null) {
+    if (mcpSummaryOpen && onOpenMcp != null && hasMcpSessionSummary) {
         ChatMcpSummaryDialog(
             conversation = currentConv,
             backend = viewModel.codexBackend,
@@ -334,9 +335,10 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onPickFromFiles = onOpenAttachFromFiles,
             showWorkspace = true,
             onDismiss = { onDismissAttachmentSelector() },
-            onOpenWorkspace = onOpenAttachFromFiles,
             onOpenSkills = onOpenSkills,
-            onOpenMcp = if (onOpenMcp != null) ({ mcpSummaryOpen = true }) else null,
+            onOpenMcp = if (onOpenMcp != null) {
+                if (hasMcpSessionSummary) ({ mcpSummaryOpen = true }) else onOpenMcp
+            } else null,
             onOpenNativeCli = onOpenNativeCli,
             onOpenNativeChildren = onOpenNativeChildren,
             onRetainBackgroundTurn = onRetainBackgroundTurn,

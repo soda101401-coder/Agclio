@@ -70,25 +70,19 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
     val actual = effective?.takeIf { it.threadId == active.id }
 
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(res.getString(R.string.codex_preset_title), style = AgclioDesign.typography.rowTitle)
-                val statusSummary = when {
-                    actual != null -> listOfNotNull(
-                        actual.profileId?.let { res.getString(R.string.codex_preset_active, res.codexNativeProfileLabel(it)) },
-                        actual.approvalPolicy?.let { res.codexApprovalPolicyLabel(it) },
-                        actual.sandboxType?.let { res.codexSandboxTypeLabel(it) }
-                    ).joinToString(" · ").ifBlank { res.getString(R.string.codex_preset_applied) }
-                    selected != null -> res.getString(R.string.codex_preset_selected, res.codexNativeProfileLabel(selected))
-                    else -> res.getString(R.string.codex_preset_hint)
-                }
-                Text(
-                    statusSummary,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        val statusSummary = when {
+            actual != null -> listOfNotNull(
+                actual.profileId?.let { res.getString(R.string.codex_preset_active, res.codexNativeProfileLabel(it)) },
+                actual.approvalPolicy?.let { res.codexApprovalPolicyLabel(it) },
+                actual.sandboxType?.let { res.codexSandboxTypeLabel(it) }
+            ).joinToString(" · ").ifBlank { res.getString(R.string.codex_preset_applied) }
+            selected != null -> res.getString(R.string.codex_preset_selected, res.codexNativeProfileLabel(selected))
+            else -> res.getString(R.string.codex_preset_hint)
         }
+        DsSectionHeader(
+            title = res.getString(R.string.codex_preset_title),
+            subtitle = statusSummary
+        )
 
         failure?.let { ai.antigem.ui.settings.CliIssueSummary(it, failureDetail) }
 

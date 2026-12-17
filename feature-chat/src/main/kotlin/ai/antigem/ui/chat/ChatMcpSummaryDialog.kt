@@ -23,6 +23,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 
+internal fun Conversation?.hasCodexMcpSessionSummary(): Boolean =
+    this != null &&
+        agent == AgentKind.CODEX &&
+        acpProvider == null &&
+        !isCloud &&
+        !id.startsWith("codex-new-")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatMcpSummaryDialog(
@@ -31,9 +38,11 @@ internal fun ChatMcpSummaryDialog(
     onDismiss: () -> Unit,
     onManage: () -> Unit,
 ) {
-    val threadId = conversation?.takeIf {
-        it.agent == AgentKind.CODEX && it.acpProvider == null && !it.isCloud && !it.id.startsWith("codex-new-")
-    }?.id
+    val threadId = conversation?.takeIf { it.hasCodexMcpSessionSummary() }?.id
+    if (threadId == null) {
+        LaunchedEffect(Unit) { onManage() }
+        return
+    }
     var loading by remember(threadId) { mutableStateOf(threadId != null) }
     var status by remember(threadId) { mutableStateOf<CodexSessionMcpStatus?>(null) }
     LaunchedEffect(threadId) {

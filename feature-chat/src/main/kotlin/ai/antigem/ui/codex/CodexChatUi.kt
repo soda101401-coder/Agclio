@@ -217,9 +217,14 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                 ModelChoiceGroupLabel(title, shown.size, first = true, windows = windows)
             }
             itemsIndexed(shown, key = { _, model -> "model:${model.id}" }, contentType = { _, _ -> "model" }) { index, model ->
+                val title = model.displayName.ifBlank { model.id }
+                val description = buildList {
+                    if (model.isDefault) add(stringResource(R.string.codex_chat_ui_default_suffix).trimStart(' ', '·'))
+                    model.description.trim().takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) }?.let { add(it) }
+                    model.id.takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) }?.let { add(it) }
+                }.joinToString(" · ")
                 ModelChoiceRow(
-                    model.displayName + if (model.isDefault) stringResource(R.string.codex_chat_ui_default_suffix) else "",
-                    "", index, totalRows, model.id == selected,
+                    title, description, index, totalRows, model.id == selected,
                     onSelect = {
                         choose {
                             if (backend.currentConversation.value?.id == conversationId &&

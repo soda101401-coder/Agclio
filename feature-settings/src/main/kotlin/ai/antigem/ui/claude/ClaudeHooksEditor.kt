@@ -10,9 +10,7 @@ import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -26,18 +24,12 @@ import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsTopBarActions
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,11 +37,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -274,6 +264,13 @@ fun ClaudeStructuredHooksEditor(
             showAddCard = false
             editingRule = null
         },
+        onDelete = editingRule?.let { target ->
+            {
+                showAddCard = false
+                editingRule = null
+                deletingRule = target
+            }
+        },
         onConfirm = { savedRule ->
             val target = editingRule
             rules = if (target == null) {
@@ -379,80 +376,29 @@ fun ClaudeStructuredHooksEditor(
             }
 
             grouped.forEach { (event, eventRules) ->
-                SettingsContentCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = claudeHookEventLabel(event),
-                            style = AgclioDesign.typography.rowTitle,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = stringResource(R.string.claude_hooks_event_count, eventRules.size),
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    eventRules.forEachIndexed { idx, rule ->
-                        if (idx > 0) {
-                            Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                            DsHairlineDivider()
-                            Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                SettingsSection(
+                    title = "${claudeHookEventLabel(event)} · ${stringResource(R.string.claude_hooks_event_count, eventRules.size)}",
+                ) {
+                    DsSettingsGroup(eventRules.size) { idx ->
+                        val rule = eventRules[idx]
+                        val matcherText = if (rule.matcher.isNotBlank()) {
+                            stringResource(R.string.claude_hooks_matcher_label, rule.matcher)
                         } else {
-                            Spacer(Modifier.height(AgclioDesign.spacing.xs))
+                            stringResource(R.string.claude_hooks_matcher_all)
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                val matcherText = if (rule.matcher.isNotBlank()) {
-                                    stringResource(R.string.claude_hooks_matcher_label, rule.matcher)
-                                } else {
-                                    stringResource(R.string.claude_hooks_matcher_all)
-                                }
-                                val metaParts = buildList {
-                                    add(matcherText)
-                                    rule.timeoutSeconds?.let {
-                                        add(stringResource(R.string.claude_hooks_timeout_label, it))
-                                    }
-                                }
-                                Text(
-                                    text = metaParts.joinToString(" · "),
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                SelectionContainer {
-                                    Text(
-                                        text = rule.command,
-                                        style = AgclioDesign.typography.codeInline,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
+                        val metaParts = buildList {
+                            add(matcherText)
+                            rule.timeoutSeconds?.let {
+                                add(stringResource(R.string.claude_hooks_timeout_label, it))
                             }
-                            DsIconButton(
-                                icon = DsRoundedIcons.Edit,
-                                label = stringResource(R.string.claude_hooks_edit_rule),
-                                enabled = !saving,
-                                onClick = { showAddCard = false; editingRule = rule },
-                            )
-                            DsIconButton(
-                                icon = DsRoundedIcons.Delete,
-                                label = stringResource(R.string.claude_hooks_delete_rule),
-                                tint = QuotaRed.copy(alpha = 0.8f),
-                                enabled = !saving,
-                                onClick = { deletingRule = rule },
-                            )
                         }
+                        DsSettingsRow(
+                            title = rule.command,
+                            subtitle = metaParts.joinToString(" · "),
+                            showChevron = true,
+                            enabled = !saving,
+                            onClick = { showAddCard = false; editingRule = rule },
+                        )
                     }
                 }
             }
@@ -480,56 +426,59 @@ fun ClaudeStructuredHooksEditor(
             modifier = Modifier.fillMaxWidth(),
         )
     } else {
-        SettingsContentCard {
-            val events = (hooks as? JsonObject)?.keys.orEmpty()
-            SectionTitle(stringResource(R.string.slash_hooks_label))
-            Hint(if (events.isEmpty()) stringResource(R.string.claude_hooks_empty_title) else events.joinToString(" · "))
-            DsTextField(
-                value = jsonText,
-                onValueChange = {
-                    jsonText = it
-                    jsonError = null
-                },
-                placeholder = "{ }",
-                singleLine = false,
-                minLines = 12,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 240.dp),
-                isError = jsonError != null,
-            )
-            jsonError?.let {
-                Text(
-                    text = stringResource(R.string.claude_hooks_json_invalid, it),
-                    color = QuotaRed,
-                    style = AgclioDesign.typography.rowSubtitle,
+        val events = (hooks as? JsonObject)?.keys.orEmpty()
+        SettingsSection(
+            title = stringResource(R.string.slash_hooks_label),
+            footer = if (events.isEmpty()) stringResource(R.string.claude_hooks_empty_title) else events.joinToString(" · "),
+        ) {
+            SettingsContentCard {
+                DsTextField(
+                    value = jsonText,
+                    onValueChange = {
+                        jsonText = it
+                        jsonError = null
+                    },
+                    placeholder = "{ }",
+                    singleLine = false,
+                    minLines = 12,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 240.dp),
+                    isError = jsonError != null,
+                )
+                jsonError?.let {
+                    Text(
+                        text = stringResource(R.string.claude_hooks_json_invalid, it),
+                        color = QuotaRed,
+                        style = AgclioDesign.typography.rowSubtitle,
+                    )
+                }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.claude_hooks_reload),
+                    primaryLabel = stringResource(R.string.claude_hooks_validate_save),
+                    onSecondary = {
+                        jsonText = originalJson
+                        jsonError = null
+                        onReload?.invoke()
+                    },
+                    onPrimary = {
+                        val parsed = runCatching { Json.parseToJsonElement(jsonText) }.getOrElse {
+                            jsonError = it.message ?: jsonMustBeObjectMsg
+                            null
+                        }
+                        when (parsed) {
+                            is JsonObject -> {
+                                jsonError = null
+                                onSave(parsed)
+                            }
+                            null -> Unit
+                            else -> jsonError = jsonMustBeObjectMsg
+                        }
+                    },
+                    primaryEnabled = !saving && jsonText != originalJson,
+                    secondaryEnabled = !saving,
                 )
             }
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.claude_hooks_reload),
-                primaryLabel = stringResource(R.string.claude_hooks_validate_save),
-                onSecondary = {
-                    jsonText = originalJson
-                    jsonError = null
-                    onReload?.invoke()
-                },
-                onPrimary = {
-                    val parsed = runCatching { Json.parseToJsonElement(jsonText) }.getOrElse {
-                        jsonError = it.message ?: jsonMustBeObjectMsg
-                        null
-                    }
-                    when (parsed) {
-                        is JsonObject -> {
-                            jsonError = null
-                            onSave(parsed)
-                        }
-                        null -> Unit
-                        else -> jsonError = jsonMustBeObjectMsg
-                    }
-                },
-                primaryEnabled = !saving && jsonText != originalJson,
-                secondaryEnabled = !saving,
-            )
         }
     }
 
@@ -555,6 +504,7 @@ private fun ClaudeHookRuleExpandCard(
     expanded: Boolean,
     initial: ClaudeHookRule?,
     onDismiss: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     onConfirm: (ClaudeHookRule) -> Unit,
 ) {
     var lastInitial by remember { mutableStateOf(initial) }
@@ -686,5 +636,13 @@ private fun ClaudeHookRuleExpandCard(
                 }
             },
         )
+        if (displayInitial != null && onDelete != null) {
+            DsButton(
+                text = stringResource(R.string.claude_hooks_delete_rule),
+                kind = DsButtonKind.DANGER,
+                onClick = onDelete,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

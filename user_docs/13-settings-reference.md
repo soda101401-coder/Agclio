@@ -20,6 +20,10 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 
 For a one-time task whose scheduled time has passed, select **Reschedule**, enter a new delay, then save. The task stays off until you confirm.
 
+## Appearance colors
+
+In **Settings → Appearance**, choose an accent preset or enter a custom hex color, then choose **Vivid**, **Tinted**, **Soft**, or **Monochrome**. **Pure black OLED** affects dark mode only. Colored settings icons and smooth theme transitions can be switched off independently; reduced-motion settings disable the transition. Reset accent colors to return to the default accent and Vivid style.
+
 ## Local project review
 
 In **Settings → Local Automations → Local project review**, select a registered local Linux project and choose **On-device checks**. Run once, or explicitly enable a check every 1, 6 or 24 hours. Android may delay a wake-up; delayed runs are not replayed in a burst. Stop a running check, pause a schedule or delete it in the task list. If the project is replaced, the environment changes or the process is interrupted, review the paused task before enabling it again.

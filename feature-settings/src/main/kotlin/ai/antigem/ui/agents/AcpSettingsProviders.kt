@@ -251,24 +251,11 @@ internal fun AcpInstalledProvidersSection(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (provider.enabled) {
-                                    Box(
-                                        Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(QuotaGreen)
-                                    )
-                                }
-                                Text(
-                                    text = provider.name,
-                                    style = AgclioDesign.typography.rowTitle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
+                            Text(
+                                text = provider.name,
+                                style = AgclioDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                         if (hasUpdate && catalogEntry != null && !busy) {
                             DsButton(

@@ -1,31 +1,30 @@
 package ai.antigem.ui.codex
-import ai.antigem.ui.settings.SettingsPageBody
-import ai.antigem.ui.settings.AgentSettingsDetails
-import ai.antigem.core.resources.R
-import android.content.res.Resources
-import androidx.compose.ui.platform.LocalResources
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexContextSettings
 import ai.antigem.data.agent.codex.readContextSettings
 import ai.antigem.data.agent.codex.writeContextSettings
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
+import ai.antigem.ui.settings.AgentSettingsDetails
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
-import ai.antigem.ui.settings.SettingsDesign
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
+import android.content.res.Resources
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String = backend.mcpSettingsTarget()) {
     val res = LocalResources.current
@@ -37,6 +36,8 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     var contextSettings by remember { mutableStateOf<CodexContextSettings?>(null) }
     var contextWindowInput by remember { mutableStateOf("") }
     var autoCompactInput by remember { mutableStateOf("") }
+    var expandWindow by remember { mutableStateOf(false) }
+    var expandCompact by remember { mutableStateOf(false) }
     var contextMessage by remember { mutableStateOf<String?>(null) }
     var contextMessageTone by remember { mutableStateOf(DsStatusTone.SUCCESS) }
     val operation = rememberSettingsOperation(backend)
@@ -69,110 +70,17 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
         }
     }
     LaunchedEffect(backend) { reload() }
+
+    val defaultLabel = res.getString(R.string.codex_fx_default)
+    val windowPresets = listOf(defaultLabel to "", "200K" to "200000", "400K" to "400000", "1M" to "1000000")
+    val compactPresets = listOf(defaultLabel to "", "150K" to "150000", "300K" to "300000", "800K" to "800000")
+    val savedWindow = contextSettings?.modelContextWindow?.toString().orEmpty()
+    val savedCompact = contextSettings?.autoCompactTokenLimit?.toString().orEmpty()
+    val contextDirty = contextWindowInput != savedWindow || autoCompactInput != savedCompact
+    val hasCustomContext = contextWindowInput.isNotEmpty() || autoCompactInput.isNotEmpty() ||
+        contextSettings?.modelContextWindow != null || contextSettings?.autoCompactTokenLimit != null
+
     SettingsPageBody {
-        SettingsSection(
-            title = res.getString(R.string.codex_fx_context),
-            footer = res.getString(R.string.codex_fx_defaults)
-        ) {
-            SettingsContentCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DsTextField(
-                        value = contextWindowInput,
-                        onValueChange = { contextWindowInput = it.filter(Char::isDigit); contextMessage = null },
-                        label = res.getString(R.string.codex_fx_limit),
-                        placeholder = res.getString(R.string.codex_fx_example_context),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(res.getString(R.string.codex_fx_default) to "", "200K" to "200000", "400K" to "400000", "1M" to "1000000").forEach { (label, raw) ->
-                            DsButton(
-                                text = label,
-                                kind = if (contextWindowInput == raw) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
-                                enabled = !busy,
-                                onClick = { contextWindowInput = raw; contextMessage = null },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    DsTextField(
-                        value = autoCompactInput,
-                        onValueChange = { autoCompactInput = it.filter(Char::isDigit); contextMessage = null },
-                        label = res.getString(R.string.codex_fx_compact),
-                        placeholder = res.getString(R.string.codex_fx_example_compact),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(res.getString(R.string.codex_fx_default) to "", "150K" to "150000", "300K" to "300000", "800K" to "800000").forEach { (label, raw) ->
-                            DsButton(
-                                text = label,
-                                kind = if (autoCompactInput == raw) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
-                                enabled = !busy,
-                                onClick = { autoCompactInput = raw; contextMessage = null },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    contextMessage?.let { DsHintBanner(text = it, tone = contextMessageTone) }
-                    DsActionPair(
-                        secondaryLabel = res.getString(R.string.codex_fx_reset),
-                        primaryLabel = res.getString(R.string.codex_fx_save),
-                        secondaryEnabled = !busy && (contextWindowInput.isNotEmpty() || autoCompactInput.isNotEmpty() ||
-                            contextSettings?.modelContextWindow != null || contextSettings?.autoCompactTokenLimit != null),
-                        primaryEnabled = !busy,
-                        onSecondary = {
-                            scope.launch {
-                                operation.run {
-                                    backend.writeContextSettings(null, null, settingsTarget)
-                                        .onSuccess { saved ->
-                                            contextSettings = saved
-                                            contextWindowInput = ""
-                                            autoCompactInput = ""
-                                            contextDetail = null
-                                            contextMessageTone = DsStatusTone.SUCCESS
-                                            contextMessage = res.getString(R.string.codex_fx_reset_ok)
-                                        }
-                                        .onFailure { err ->
-                                            contextMessageTone = DsStatusTone.DANGER
-                                            contextDetail = err.message
-                                            contextMessage = res.getString(R.string.codex_fx_reset_failed)
-                                        }
-                                }
-                            }
-                        },
-                        onPrimary = {
-                            val windowVal = contextWindowInput.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
-                            val compactVal = autoCompactInput.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
-                            scope.launch {
-                                operation.run {
-                                    backend.writeContextSettings(windowVal, compactVal, settingsTarget)
-                                        .onSuccess { saved ->
-                                            contextSettings = saved
-                                            contextWindowInput = saved.modelContextWindow?.toString().orEmpty()
-                                            autoCompactInput = saved.autoCompactTokenLimit?.toString().orEmpty()
-                                            contextDetail = null
-                                            contextMessageTone = DsStatusTone.SUCCESS
-                                            contextMessage = res.getString(R.string.codex_fx_save_ok)
-                                        }
-                                        .onFailure { err ->
-                                            contextMessageTone = DsStatusTone.DANGER
-                                            contextDetail = err.message
-                                            contextMessage = res.getString(R.string.codex_fx_save_failed)
-                                        }
-                                }
-                            }
-                        },
-                    )
-                }
-            }
-        }
         val betaFeatures = features.orEmpty().filter { it.stage == "beta" }
         SettingsSection(
             title = res.getString(R.string.codex_fx_experiments),
@@ -205,6 +113,129 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                 }
             }
         }
+
+        SettingsSection(
+            title = res.getString(R.string.codex_fx_context),
+            footer = res.getString(R.string.codex_fx_defaults)
+        ) {
+            DsSettingsGroup(count = 2) { idx ->
+                if (idx == 0) {
+                    DsExpandableSettingsRow(
+                        title = res.getString(R.string.codex_fx_limit),
+                        value = formatTokenPreset(contextWindowInput, windowPresets, defaultLabel),
+                        expanded = expandWindow,
+                        onToggle = { expandWindow = !expandWindow }
+                    ) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            windowPresets.forEach { (label, raw) ->
+                                DsPresetChip(
+                                    label = label,
+                                    selected = contextWindowInput == raw,
+                                    enabled = !busy,
+                                    onClick = { contextWindowInput = raw; contextMessage = null }
+                                )
+                            }
+                        }
+                        DsTextField(
+                            value = contextWindowInput,
+                            onValueChange = { contextWindowInput = it.filter(Char::isDigit); contextMessage = null },
+                            label = res.getString(R.string.codex_fx_limit),
+                            placeholder = res.getString(R.string.codex_fx_example_context),
+                            singleLine = true,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                } else {
+                    DsExpandableSettingsRow(
+                        title = res.getString(R.string.codex_fx_compact),
+                        value = formatTokenPreset(autoCompactInput, compactPresets, defaultLabel),
+                        expanded = expandCompact,
+                        onToggle = { expandCompact = !expandCompact }
+                    ) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            compactPresets.forEach { (label, raw) ->
+                                DsPresetChip(
+                                    label = label,
+                                    selected = autoCompactInput == raw,
+                                    enabled = !busy,
+                                    onClick = { autoCompactInput = raw; contextMessage = null }
+                                )
+                            }
+                        }
+                        DsTextField(
+                            value = autoCompactInput,
+                            onValueChange = { autoCompactInput = it.filter(Char::isDigit); contextMessage = null },
+                            label = res.getString(R.string.codex_fx_compact),
+                            placeholder = res.getString(R.string.codex_fx_example_compact),
+                            singleLine = true,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            contextMessage?.let { DsHintBanner(text = it, tone = contextMessageTone) }
+            if (expandWindow || expandCompact || contextDirty) {
+                DsActionPair(
+                    secondaryLabel = res.getString(R.string.codex_fx_reset),
+                    primaryLabel = res.getString(R.string.codex_fx_save),
+                    secondaryEnabled = !busy && hasCustomContext,
+                    primaryEnabled = !busy,
+                    onSecondary = {
+                        scope.launch {
+                            operation.run {
+                                backend.writeContextSettings(null, null, settingsTarget)
+                                    .onSuccess { saved ->
+                                        contextSettings = saved
+                                        contextWindowInput = ""
+                                        autoCompactInput = ""
+                                        contextDetail = null
+                                        contextMessageTone = DsStatusTone.SUCCESS
+                                        contextMessage = res.getString(R.string.codex_fx_reset_ok)
+                                    }
+                                    .onFailure { err ->
+                                        contextMessageTone = DsStatusTone.DANGER
+                                        contextDetail = err.message
+                                        contextMessage = res.getString(R.string.codex_fx_reset_failed)
+                                    }
+                            }
+                        }
+                    },
+                    onPrimary = {
+                        val windowVal = contextWindowInput.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+                        val compactVal = autoCompactInput.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+                        scope.launch {
+                            operation.run {
+                                backend.writeContextSettings(windowVal, compactVal, settingsTarget)
+                                    .onSuccess { saved ->
+                                        contextSettings = saved
+                                        contextWindowInput = saved.modelContextWindow?.toString().orEmpty()
+                                        autoCompactInput = saved.autoCompactTokenLimit?.toString().orEmpty()
+                                        contextDetail = null
+                                        contextMessageTone = DsStatusTone.SUCCESS
+                                        contextMessage = res.getString(R.string.codex_fx_save_ok)
+                                    }
+                                    .onFailure { err ->
+                                        contextMessageTone = DsStatusTone.DANGER
+                                        contextDetail = err.message
+                                        contextMessage = res.getString(R.string.codex_fx_save_failed)
+                                    }
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
         AgentSettingsDetails(res.getString(R.string.codex_fx_help), DsRoundedIcons.Settings) {
             Text(res.getString(R.string.codex_fx_context_detail), style = AgclioDesign.typography.rowSubtitle)
             betaFeatures.forEach { feature ->
@@ -241,23 +272,34 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                 pending = null
                 scope.launch {
                     operation.run {
-                    failureDetail = null
-                    notice = null
-                    noticeTone = DsStatusTone.DANGER
-                    backend.setNativeFeature(feature.name, !feature.enabled, settingsTarget).onSuccess {
-                        features = it.features
-                        if (it.overridden) {
-                            noticeTone = DsStatusTone.WARNING
-                            notice = res.getString(R.string.codex_fx_overridden)
+                        failureDetail = null
+                        notice = null
+                        noticeTone = DsStatusTone.DANGER
+                        backend.setNativeFeature(feature.name, !feature.enabled, settingsTarget).onSuccess {
+                            features = it.features
+                            if (it.overridden) {
+                                noticeTone = DsStatusTone.WARNING
+                                notice = res.getString(R.string.codex_fx_overridden)
+                            }
+                        }.onFailure {
+                            failureDetail = it.message
+                            notice = res.getString(R.string.codex_fx_apply_failed)
+                            features = null
                         }
-                    }.onFailure {
-                        failureDetail = it.message
-                        notice = res.getString(R.string.codex_fx_apply_failed)
-                        features = null
-                    }
                     }
                 }
             })
+    }
+}
+
+private fun formatTokenPreset(value: String, presets: List<Pair<String, String>>, defaultLabel: String): String {
+    if (value.isBlank()) return defaultLabel
+    presets.firstOrNull { it.second == value }?.let { return it.first }
+    val num = value.toLongOrNull() ?: return value
+    return when {
+        num >= 1_000_000L && num % 1_000_000L == 0L -> "${num / 1_000_000L}M"
+        num >= 1_000L && num % 1_000L == 0L -> "${num / 1_000L}K"
+        else -> value
     }
 }
 

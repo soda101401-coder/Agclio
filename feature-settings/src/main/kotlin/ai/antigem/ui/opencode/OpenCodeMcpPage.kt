@@ -225,7 +225,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
     val targetLabel = if (remote) endpoint else location?.runtimeId ?: conversation?.id?.let(backend::nativeRuntimeId) ?: selectedRuntimeId
     AgentMcpHeader(
         count = servers.size,
-        subtitle = listOf(targetLabel, directory ?: "服务默认工作区").joinToString(" · "),
+        subtitle = listOf(targetLabel, directory ?: stringResource(R.string.open_code_registered_skills_default_workspace)).joinToString(" · "),
     ) {
         if (location != null && !loading) draft = McpDraft()
         else AppToastHelper.showToast("请先读取目标环境的 MCP 配置。", ChatToastType.INFO)
@@ -239,7 +239,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         servers.forEachIndexed { i, srv ->
             if (i > 0) DsHairlineDivider()
             val (label, color) = when (srv.status) {
-                "connected" -> "已连接" to AppColors.success
+                "connected" -> stringResource(R.string.open_code_providers_page_connected) to AppColors.success
                 "failed" -> "失败" to MaterialTheme.colorScheme.error
                 "disabled" -> "已断开" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 "needs_auth", "needs_client_registration" -> "需要登录" to ai.antigem.theme.AppColors.warning
@@ -254,7 +254,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                     if (current != null && current.directory == directory && srv.status in setOf("connected", "disabled", "failed", "needs_auth") &&
                         (srv.status != "needs_auth" || srv.integrationId != null)) {
                         DsButton(
-                            text = when (srv.status) { "connected" -> "断开"; "needs_auth" -> "登录"; else -> "连接" },
+                            text = when (srv.status) { "connected" -> stringResource(R.string.agy_cloud_ui_disconnect); "needs_auth" -> stringResource(R.string.agclio_opencode_auth_sign_in); else -> stringResource(R.string.agy_cloud_ui_connect) },
                             kind = DsButtonKind.TEXT,
                             enabled = busyName == null && !loading,
                             loading = busyName == srv.name,
@@ -266,7 +266,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                         Box {
                             DsIconButton(
                                 icon = DsRoundedIcons.More,
-                                label = "更多操作",
+                                label = stringResource(R.string.open_code_saved_rules_more),
                                 onClick = { srvMenuOpen = true }
                             )
                             DsAnchoredPopup(

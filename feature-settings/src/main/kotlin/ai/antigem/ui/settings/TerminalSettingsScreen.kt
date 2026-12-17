@@ -7,14 +7,19 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,10 +102,10 @@ internal fun TerminalSettingsScreen(
         }
     }
 
-    SettingsPageBody {
+    DsSettingsSubPage {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            SettingsSectionTitle("会话与连接")
-            GroupedSettingsSurface(1) {
+            DsSectionHeader(title = "会话与连接")
+            DsSettingsGroup(1) {
                 if (remoteMode) {
                     SettingsDetailRow(
                         title = stringResource(R.string.agclio_terminal_connection_mode),
@@ -110,7 +115,7 @@ internal fun TerminalSettingsScreen(
                     )
                 } else {
                     Column(
-                        Modifier.padding(SettingsDesign.PageGutter),
+                        Modifier.padding(AgclioDesign.spacing.cardPadding),
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                     ) {
                         Text(stringResource(R.string.agclio_terminal_connection_mode),
@@ -128,13 +133,12 @@ internal fun TerminalSettingsScreen(
             }
         }
 
-
         DsExpandableContent(expanded = useSshTerminal && !remoteMode) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                SettingsGroupCard {
+                DsGroupedCard {
                     SettingsDetailRow(
                         title = "SSH 连接配置",
                         value = "$sshUser@$sshHost:$sshPort",
@@ -176,8 +180,8 @@ internal fun TerminalSettingsScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            SettingsSectionTitle("外观与缓冲")
-            SettingsContentCard {
+            DsSectionHeader(title = "外观与缓冲")
+            DsGroupedCard(contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -191,7 +195,7 @@ internal fun TerminalSettingsScreen(
                     }
                     Text(
                         "\u276F pwd\n~/projects\n\u276F $cursor",
-                        modifier = Modifier.padding(SettingsDesign.PageGutter),
+                        modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
                         color = ai.antigem.theme.AppColors.terminalFg,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         fontSize = fontSizeState.sp,

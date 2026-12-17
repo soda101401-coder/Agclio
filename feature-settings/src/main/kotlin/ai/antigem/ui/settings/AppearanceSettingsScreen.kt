@@ -5,134 +5,91 @@
 
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-
-import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.core.resources.R
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.preferences.ChatDisplayPrefs
 import ai.antigem.data.preferences.ChatVisualStyle
+import ai.antigem.data.preferences.ComposerGlowConfig
+import ai.antigem.data.preferences.ComposerGlowPrefs
+import ai.antigem.domain.model.ChatDisplayMode
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.CapsuleSelectorStyle
+import ai.antigem.theme.GlassMaterialStyle
+import ai.antigem.theme.PopupMotionStyle
+import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.derivePrismColorScheme
+import ai.antigem.theme.dsCollapseRebound
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.components.LocalChatVisualStyle
-import androidx.compose.runtime.CompositionLocalProvider
-import ai.antigem.data.preferences.ChatDisplayPrefs
-import androidx.annotation.StringRes
-import ai.antigem.theme.AppColors
-import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalResources
-import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.components.composerActiveBorderGlow
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsRadioButton
-import ai.antigem.ui.designsystem.DsSlider
-import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
-import android.Manifest
-import android.app.LocaleManager
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.os.LocaleList
-import android.provider.Settings
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import ai.antigem.theme.isAppInDarkTheme
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
-import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
-import ai.antigem.domain.model.AiModel
-import ai.antigem.domain.model.ModelQuota
-import ai.antigem.data.preferences.AuthPreferences
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import ai.antigem.theme.*
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import ai.antigem.data.updater.AppUpdateManager
-import ai.antigem.data.updater.AppUpdateInfo
-import ai.antigem.ui.updater.AppUpdateDialog
-import ai.antigem.data.local.LocalServerManager
-import android.app.DownloadManager
-import android.widget.Toast
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import android.util.Log
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.zip.ZipFile
-import org.json.JSONObject
-import org.json.JSONArray
-import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.data.daemon.IdeDaemonManager
-import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsMiniScreenThumb
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsPreviewChoice
+import ai.antigem.ui.designsystem.DsPreviewChoiceGroup
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
+import ai.antigem.ui.designsystem.DsSlider
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSpacedColumn
-
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import android.app.LocaleManager
+import android.os.Build
+import android.os.LocaleList
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 
 /**
- * Settings → Themes: self-contained slice backed directly by [AuthPreferences].
- */
-/**
- * Settings → Appearance: self-contained slice backed directly by [AuthPreferences].
- * Chat display preferences are shared with the active chat screen.
+ * Settings → Appearance: self-contained slice backed directly by [AuthPreferences]
+ * and [ThemeManager]. Chat display preferences are shared with the active chat screen.
  */
 @Composable
 internal fun AppearanceSettingsScreen(
@@ -158,50 +115,421 @@ internal fun AppearanceSettingsScreen(
     )
 }
 
-// ==========================================
-// SUB-SCREEN: THEMES (light / dark mode, theme gallery)
-// ==========================================
 @Composable
 private fun AppearanceSubScreen(
     themeMode: String,
     onSetThemeMode: (String) -> Unit,
     chatFontScale: Float,
     cardBg: Color,
-    cardBorder: BorderStroke?,
+    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke?,
     onSetChatFontScale: (Float) -> Unit
 ) {
     val navCtx = LocalContext.current
     LaunchedEffect(navCtx) {
         ChatDisplayPrefs.init(navCtx)
-        ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx)
+        ComposerGlowPrefs.init(navCtx)
     }
-    val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsStateWithLifecycle()
+    val glow by ComposerGlowPrefs.config.collectAsStateWithLifecycle()
+    val manager = ThemeManager
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    fun toggle(id: String) { opened = if (opened == id) null else id }
-    Column(
-        modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(top = LocalPageHeaderHeight.current)
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
+    fun toggle(id: String) {
+        opened = if (opened == id) null else id
+    }
+
+    val normalizedThemeMode = when {
+        themeMode.equals("LIGHT", ignoreCase = true) -> "LIGHT"
+        themeMode.equals("DARK", ignoreCase = true) -> "DARK"
+        else -> "SYSTEM"
+    }
+
+    val baseLightScheme = remember(manager.lightId, manager.customThemes) {
+        manager.schemeOf(manager.themeFor(false))
+    }
+    val baseDarkScheme = remember(manager.darkId, manager.customThemes) {
+        manager.schemeOf(manager.themeFor(true))
+    }
+    val lightPreviewScheme = remember(
+        baseLightScheme,
+        manager.customAccentArgb,
+        manager.colorStyle
     ) {
-        val themeOptions = listOf(
-            "SYSTEM" to stringResource(R.string.review_ui_theme_system),
-            "LIGHT" to stringResource(R.string.review_ui_theme_light),
-            "DARK" to stringResource(R.string.review_ui_theme_dark)
+        derivePrismColorScheme(
+            baseScheme = baseLightScheme,
+            seedArgb = manager.customAccentArgb,
+            isDark = false,
+            style = manager.colorStyle,
+            pureBlack = false
         )
-        val normalizedThemeMode = when {
-            themeMode.equals("LIGHT", ignoreCase = true) -> "LIGHT"
-            themeMode.equals("DARK", ignoreCase = true) -> "DARK"
-            else -> "SYSTEM"
-        }
-        DsSectionHeader(stringResource(R.string.settings_section_themes_title))
-        ai.antigem.ui.designsystem.DsGroupedCard {
-            Box(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md)) {
-                SettingsSegments(themeOptions, normalizedThemeMode, onSetThemeMode)
+    }
+    val standardDarkScheme = remember(
+        baseDarkScheme,
+        manager.customAccentArgb,
+        manager.colorStyle
+    ) {
+        derivePrismColorScheme(
+            baseScheme = baseDarkScheme,
+            seedArgb = manager.customAccentArgb,
+            isDark = true,
+            style = manager.colorStyle,
+            pureBlack = false
+        )
+    }
+    val oledDarkScheme = remember(
+        baseDarkScheme,
+        manager.customAccentArgb,
+        manager.colorStyle
+    ) {
+        derivePrismColorScheme(
+            baseScheme = baseDarkScheme,
+            seedArgb = manager.customAccentArgb,
+            isDark = true,
+            style = manager.colorStyle,
+            pureBlack = true
+        )
+    }
+    val activeDarkPreviewScheme = if (manager.pureBlackEnabled) oledDarkScheme else standardDarkScheme
+    val isGlass = manager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+
+    DsSettingsSubPage {
+        // 1. Live interactive phone mockup preview
+        AppearanceLivePreview(
+            chatFontScale = chatFontScale,
+            cardBg = cardBg
+        )
+
+        // 2. Theme Mode preview selector
+        DsPreviewChoiceGroup(
+            title = stringResource(R.string.settings_section_themes_title),
+            choices = listOf(
+                DsPreviewChoice(
+                    value = "SYSTEM",
+                    label = stringResource(R.string.review_ui_theme_system),
+                    preview = {
+                        DsMiniScreenThumb(
+                            surfaceColor = lightPreviewScheme.background,
+                            cardColor = lightPreviewScheme.surfaceContainerLow,
+                            accentColor = lightPreviewScheme.primary,
+                            glassStyle = isGlass,
+                            splitDarkSurface = activeDarkPreviewScheme.background,
+                            splitDarkCard = activeDarkPreviewScheme.surfaceContainerLow,
+                            splitDarkAccent = activeDarkPreviewScheme.primary
+                        )
+                    }
+                ),
+                DsPreviewChoice(
+                    value = "LIGHT",
+                    label = stringResource(R.string.review_ui_theme_light),
+                    preview = {
+                        DsMiniScreenThumb(
+                            surfaceColor = lightPreviewScheme.background,
+                            cardColor = lightPreviewScheme.surfaceContainerLow,
+                            accentColor = lightPreviewScheme.primary,
+                            glassStyle = isGlass
+                        )
+                    }
+                ),
+                DsPreviewChoice(
+                    value = "DARK",
+                    label = stringResource(R.string.review_ui_theme_dark),
+                    preview = {
+                        DsMiniScreenThumb(
+                            surfaceColor = activeDarkPreviewScheme.background,
+                            cardColor = activeDarkPreviewScheme.surfaceContainerLow,
+                            accentColor = activeDarkPreviewScheme.primary,
+                            glassStyle = isGlass
+                        )
+                    }
+                )
+            ),
+            selected = normalizedThemeMode,
+            onSelect = onSetThemeMode,
+            cardBg = cardBg
+        )
+
+        // 3. Dark Surface preview selector (Standard vs Pure Black OLED)
+        DsPreviewChoiceGroup(
+            title = stringResource(R.string.prism_section_dark_surface),
+            choices = listOf(
+                DsPreviewChoice(
+                    value = false,
+                    label = stringResource(R.string.prism_dark_surface_standard),
+                    subtitle = stringResource(R.string.prism_dark_surface_standard_desc),
+                    preview = {
+                        DsMiniScreenThumb(
+                            surfaceColor = standardDarkScheme.background,
+                            cardColor = standardDarkScheme.surfaceContainerLow,
+                            accentColor = standardDarkScheme.primary,
+                            glassStyle = isGlass
+                        )
+                    }
+                ),
+                DsPreviewChoice(
+                    value = true,
+                    label = stringResource(R.string.prism_dark_surface_oled),
+                    subtitle = stringResource(R.string.prism_dark_surface_oled_desc),
+                    preview = {
+                        DsMiniScreenThumb(
+                            surfaceColor = oledDarkScheme.background,
+                            cardColor = oledDarkScheme.surfaceContainerLow,
+                            accentColor = oledDarkScheme.primary,
+                            glassStyle = isGlass
+                        )
+                    }
+                )
+            ),
+            selected = manager.pureBlackEnabled,
+            onSelect = { manager.updatePureBlackEnabled(it) },
+            cardBg = cardBg
+        )
+
+        // 4. Accent Color & Color Style
+        AppearanceAccentSection(cardBg = cardBg)
+
+        // 5a. Interface Material
+        DsSectionHeader(stringResource(R.string.agclio_material_title))
+        val isLiquidGlass = manager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+        val blur = if (manager.frostedGlassEnabled) manager.glassBlurRadius else 0
+        val plusNotice = stringResource(R.string.agclio_material_liquid_plus_toast)
+        DsSettingsGroup(if (isLiquidGlass) 2 else 3, containerColor = cardBg) { index ->
+            when {
+                index == 0 -> DsSpacedColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                    verticalSpacing = AgclioDesign.spacing.sm
+                ) {
+                    val materialStyleOptions = listOf(
+                        DsSegmentOption(GlassMaterialStyle.FROSTED, stringResource(R.string.agclio_material_frosted)),
+                        DsSegmentOption(GlassMaterialStyle.LIQUID_GLASS, stringResource(R.string.agclio_material_liquid))
+                    )
+                    DsSlidingSelector(
+                        options = materialStyleOptions,
+                        selected = manager.glassMaterialStyle,
+                        onSelect = { manager.updateGlassMaterialStyle(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        style = DsSlidingSelectorStyle.HighContrast,
+                        equalWidth = true,
+                        size = DsSlidingSelectorSize.Standard
+                    )
+                    val glassDescKey = when {
+                        isLiquidGlass -> 0
+                        !manager.frostedGlassEnabled -> 1
+                        else -> 2
+                    }
+                    DsMorphingContent(
+                        targetState = glassDescKey,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "appearance_glass_desc"
+                    ) { descKey ->
+                        Text(
+                            text = when (descKey) {
+                                0 -> stringResource(R.string.agclio_material_liquid_detail)
+                                1 -> stringResource(R.string.agclio_material_no_blur_detail)
+                                else -> stringResource(R.string.agclio_material_frosted_detail)
+                            },
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                isLiquidGlass -> DsSettingsRow(
+                    title = stringResource(R.string.agclio_material_liquid_plus),
+                    trailing = {
+                        DsSwitch(
+                            checked = manager.liquidGlassPlus,
+                            onCheckedChange = { enabled ->
+                                manager.updateLiquidGlassPlus(enabled)
+                                if (enabled) {
+                                    AppToastHelper.showToast(plusNotice, ChatToastType.INFO)
+                                }
+                            }
+                        )
+                    },
+                    onClick = {
+                        val next = !manager.liquidGlassPlus
+                        manager.updateLiquidGlassPlus(next)
+                        if (next) {
+                            AppToastHelper.showToast(plusNotice, ChatToastType.INFO)
+                        }
+                    }
+                )
+                index == 1 -> AppearanceInlineControl(
+                    title = stringResource(R.string.agclio_material_blur),
+                    value = stringResource(R.string.agclio_material_strength, blur)
+                ) {
+                    DsSlider(
+                        value = blur.toFloat(),
+                        onValueChange = { manager.updateMaterialBlur(kotlin.math.round(it).toInt(), persist = false) },
+                        onValueChangeFinished = { manager.persistMaterialSettings() },
+                        valueRange = 0f..64f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                else -> AppearanceInlineControl(
+                    title = stringResource(R.string.agclio_material_transparency),
+                    value = "${manager.cardTransparency}%"
+                ) {
+                    DsSlider(
+                        value = manager.cardTransparency.toFloat(),
+                        onValueChange = { manager.updateCardTransparency(kotlin.math.round(it).toInt(), persist = false) },
+                        onValueChangeFinished = { manager.persistMaterialSettings() },
+                        valueRange = 0f..60f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
+
+        // 5b. Capsule Selector Style
+        DsSectionHeader(stringResource(R.string.agclio_capsule_style_title))
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSpacedColumn(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                verticalSpacing = AgclioDesign.spacing.sm
+            ) {
+                val monochromeLabel = stringResource(R.string.agclio_capsule_style_monochrome)
+                val softMistLabel = stringResource(R.string.agclio_capsule_style_soft_mist)
+                val capsuleStyleOptions = remember(monochromeLabel, softMistLabel) {
+                    listOf(
+                        DsSegmentOption(CapsuleSelectorStyle.MONOCHROME, monochromeLabel),
+                        DsSegmentOption(CapsuleSelectorStyle.SOFT_MIST, softMistLabel)
+                    )
+                }
+                DsSlidingSelector(
+                    options = capsuleStyleOptions,
+                    selected = manager.capsuleSelectorStyle,
+                    onSelect = { manager.updateCapsuleSelectorStyle(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    style = DsSlidingSelectorStyle.HighContrast,
+                    equalWidth = true,
+                    size = DsSlidingSelectorSize.Standard
+                )
+                Text(
+                    text = if (manager.capsuleSelectorStyle == CapsuleSelectorStyle.MONOCHROME) {
+                        stringResource(R.string.agclio_capsule_style_monochrome_detail)
+                    } else {
+                        stringResource(R.string.agclio_capsule_style_soft_mist_detail)
+                    },
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // 5c. Popup & Card Motion
+        DsSectionHeader(stringResource(R.string.agclio_popup_motion_title))
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSpacedColumn(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                verticalSpacing = AgclioDesign.spacing.sm
+            ) {
+                var motionPreviewOpen by remember { mutableStateOf(false) }
+                val motionCrispLabel = stringResource(R.string.agclio_popup_motion_crisp)
+                val motionBouncyLabel = stringResource(R.string.agclio_popup_motion_bouncy)
+                val motionJellyLabel = stringResource(R.string.agclio_popup_motion_jelly)
+                val popupMotionOptions = remember(motionCrispLabel, motionBouncyLabel, motionJellyLabel) {
+                    listOf(
+                        DsSegmentOption(PopupMotionStyle.CRISP, motionCrispLabel),
+                        DsSegmentOption(PopupMotionStyle.BOUNCY, motionBouncyLabel),
+                        DsSegmentOption(PopupMotionStyle.JELLY, motionJellyLabel)
+                    )
+                }
+                DsSlidingSelector(
+                    options = popupMotionOptions,
+                    selected = manager.popupMotionStyle,
+                    onSelect = { manager.updatePopupMotionStyle(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    style = DsSlidingSelectorStyle.HighContrast,
+                    equalWidth = true,
+                    size = DsSlidingSelectorSize.Standard
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    DsMorphingContent(
+                        targetState = manager.popupMotionStyle,
+                        modifier = Modifier.weight(1f),
+                        label = "appearance_popup_motion_desc"
+                    ) { motionStyle ->
+                        Text(
+                            text = when (motionStyle) {
+                                PopupMotionStyle.CRISP -> stringResource(R.string.agclio_popup_motion_crisp_detail)
+                                PopupMotionStyle.BOUNCY -> stringResource(R.string.agclio_popup_motion_bouncy_detail)
+                                PopupMotionStyle.JELLY -> stringResource(R.string.agclio_popup_motion_jelly_detail)
+                            },
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box {
+                        DsButton(
+                            text = stringResource(R.string.agclio_popup_motion_preview_button),
+                            onClick = { motionPreviewOpen = !motionPreviewOpen },
+                            kind = DsButtonKind.SECONDARY,
+                            minHeight = 32.dp,
+                            modifier = Modifier.dsCollapseRebound(expanded = motionPreviewOpen)
+                        )
+                        DsAnchoredPopup(
+                            expanded = motionPreviewOpen,
+                            onDismissRequest = { motionPreviewOpen = false },
+                            fitContent = true
+                        ) {
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_1)) },
+                                onClick = { motionPreviewOpen = false }
+                            )
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_2)) },
+                                onClick = { motionPreviewOpen = false }
+                            )
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_3)) },
+                                onClick = { motionPreviewOpen = false }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. List Icons & Transitions
+        DsSectionHeader(stringResource(R.string.prism_section_icons_and_motion))
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.prism_filled_icons_title),
+                    subtitle = stringResource(R.string.prism_filled_icons_subtitle),
+                    trailing = {
+                        DsSwitch(
+                            checked = manager.filledPrefixIcons,
+                            onCheckedChange = { manager.updateFilledPrefixIcons(it) }
+                        )
+                    },
+                    onClick = { manager.updateFilledPrefixIcons(!manager.filledPrefixIcons) }
+                )
+                1 -> DsSettingsRow(
+                    title = stringResource(R.string.prism_theme_crossfade_title),
+                    subtitle = stringResource(R.string.prism_theme_crossfade_subtitle),
+                    trailing = {
+                        DsSwitch(
+                            checked = manager.themeCrossFadeEnabled,
+                            onCheckedChange = { manager.updateThemeCrossFadeEnabled(it) }
+                        )
+                    },
+                    onClick = { manager.updateThemeCrossFadeEnabled(!manager.themeCrossFadeEnabled) }
+                )
+            }
+        }
+
+        // 7. General & Chat Display
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_language_title)) {
                     val localeManager = remember(navCtx) {
@@ -243,210 +571,6 @@ private fun AppearanceSubScreen(
                         selectedLanguage = appliedLanguage()
                     }
                 }
-                2 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
-                    val manager = ai.antigem.theme.ThemeManager
-                    val blur = if (manager.frostedGlassEnabled) manager.glassBlurRadius else 0
-                    val materialStyleOptions = listOf(
-                        DsSegmentOption(ai.antigem.theme.GlassMaterialStyle.FROSTED, stringResource(R.string.agclio_material_frosted)),
-                        DsSegmentOption(ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS, stringResource(R.string.agclio_material_liquid))
-                    )
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        options = materialStyleOptions,
-                        selected = manager.glassMaterialStyle,
-                        onSelect = { manager.updateGlassMaterialStyle(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        equalWidth = true,
-                        size = DsSlidingSelectorSize.Standard
-                    )
-                    val isLiquidGlass = manager.glassMaterialStyle == ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS
-                    val glassDescKey = when {
-                        isLiquidGlass -> 0
-                        !manager.frostedGlassEnabled -> 1
-                        else -> 2
-                    }
-                    DsMorphingContent(
-                        targetState = glassDescKey,
-                        modifier = Modifier.fillMaxWidth(),
-                        label = "appearance_glass_desc"
-                    ) { descKey ->
-                        Text(
-                            text = when (descKey) {
-                                0 -> stringResource(R.string.agclio_material_liquid_detail)
-                                1 -> stringResource(R.string.agclio_material_no_blur_detail)
-                                else -> stringResource(R.string.agclio_material_frosted_detail)
-                            },
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    val plusNotice = stringResource(R.string.agclio_material_liquid_plus_toast)
-                    DsExpandableContent(expanded = isLiquidGlass) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val next = !manager.liquidGlassPlus
-                                    manager.updateLiquidGlassPlus(next)
-                                    if (next) {
-                                        AppToastHelper.showToast(plusNotice, ChatToastType.INFO)
-                                    }
-                                },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.agclio_material_liquid_plus),
-                                style = AgclioDesign.typography.rowTitle,
-                                modifier = Modifier.weight(1f)
-                            )
-                            DsSwitch(
-                                checked = manager.liquidGlassPlus,
-                                onCheckedChange = { enabled ->
-                                    manager.updateLiquidGlassPlus(enabled)
-                                    if (enabled) {
-                                        AppToastHelper.showToast(plusNotice, ChatToastType.INFO)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    DsExpandableContent(expanded = !isLiquidGlass) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.agclio_material_blur),
-                                    style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                                Text(stringResource(R.string.agclio_material_strength, blur),
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            DsSlider(
-                                value = blur.toFloat(),
-                                onValueChange = { manager.updateMaterialBlur(kotlin.math.round(it).toInt(), persist = false) },
-                                onValueChangeFinished = { manager.persistMaterialSettings() },
-                                valueRange = 0f..64f,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.agclio_material_transparency),
-                                    style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                                Text("${manager.cardTransparency}%", style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            DsSlider(
-                                value = manager.cardTransparency.toFloat(),
-                                onValueChange = { manager.updateCardTransparency(kotlin.math.round(it).toInt(), persist = false) },
-                                onValueChangeFinished = { manager.persistMaterialSettings() },
-                                valueRange = 0f..60f,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                    Text(
-                        text = stringResource(R.string.agclio_capsule_style_title),
-                        style = AgclioDesign.typography.rowTitle
-                    )
-                    val monochromeLabel = stringResource(R.string.agclio_capsule_style_monochrome)
-                    val softMistLabel = stringResource(R.string.agclio_capsule_style_soft_mist)
-                    val capsuleStyleOptions = remember(monochromeLabel, softMistLabel) {
-                        listOf(
-                            DsSegmentOption(ai.antigem.theme.CapsuleSelectorStyle.MONOCHROME, monochromeLabel),
-                            DsSegmentOption(ai.antigem.theme.CapsuleSelectorStyle.SOFT_MIST, softMistLabel)
-                        )
-                    }
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        options = capsuleStyleOptions,
-                        selected = manager.capsuleSelectorStyle,
-                        onSelect = { manager.updateCapsuleSelectorStyle(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        equalWidth = true,
-                        size = DsSlidingSelectorSize.Standard
-                    )
-                    Text(
-                        text = if (manager.capsuleSelectorStyle == ai.antigem.theme.CapsuleSelectorStyle.MONOCHROME) {
-                            stringResource(R.string.agclio_capsule_style_monochrome_detail)
-                        } else {
-                            stringResource(R.string.agclio_capsule_style_soft_mist_detail)
-                        },
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    var motionPreviewOpen by remember { mutableStateOf(false) }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = stringResource(R.string.agclio_popup_motion_title),
-                            style = AgclioDesign.typography.rowTitle
-                        )
-                        Box {
-                            DsButton(
-                                text = stringResource(R.string.agclio_popup_motion_preview_button),
-                                onClick = { motionPreviewOpen = !motionPreviewOpen },
-                                kind = DsButtonKind.SECONDARY,
-                                minHeight = 32.dp,
-                                modifier = Modifier.dsCollapseRebound(expanded = motionPreviewOpen)
-                            )
-                            DsAnchoredPopup(
-                                expanded = motionPreviewOpen,
-                                onDismissRequest = { motionPreviewOpen = false },
-                                fitContent = true
-                            ) {
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_1)) },
-                                    onClick = { motionPreviewOpen = false }
-                                )
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_2)) },
-                                    onClick = { motionPreviewOpen = false }
-                                )
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_3)) },
-                                    onClick = { motionPreviewOpen = false }
-                                )
-                            }
-                        }
-                    }
-                    val motionCrispLabel = stringResource(R.string.agclio_popup_motion_crisp)
-                    val motionBouncyLabel = stringResource(R.string.agclio_popup_motion_bouncy)
-                    val motionJellyLabel = stringResource(R.string.agclio_popup_motion_jelly)
-                    val popupMotionOptions = remember(motionCrispLabel, motionBouncyLabel, motionJellyLabel) {
-                        listOf(
-                            DsSegmentOption(PopupMotionStyle.CRISP, motionCrispLabel),
-                            DsSegmentOption(PopupMotionStyle.BOUNCY, motionBouncyLabel),
-                            DsSegmentOption(PopupMotionStyle.JELLY, motionJellyLabel)
-                        )
-                    }
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        options = popupMotionOptions,
-                        selected = manager.popupMotionStyle,
-                        onSelect = { manager.updatePopupMotionStyle(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        equalWidth = true,
-                        size = DsSlidingSelectorSize.Standard
-                    )
-                    DsMorphingContent(
-                        targetState = manager.popupMotionStyle,
-                        modifier = Modifier.fillMaxWidth(),
-                        label = "appearance_popup_motion_desc"
-                    ) { motionStyle ->
-                        Text(
-                            text = when (motionStyle) {
-                                PopupMotionStyle.CRISP -> stringResource(R.string.agclio_popup_motion_crisp_detail)
-                                PopupMotionStyle.BOUNCY -> stringResource(R.string.agclio_popup_motion_bouncy_detail)
-                                PopupMotionStyle.JELLY -> stringResource(R.string.agclio_popup_motion_jelly_detail)
-                            },
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
                 1 -> {
                     var draftFontScale by remember(chatFontScale) { mutableStateOf(chatFontScale.coerceIn(0.75f, 1.60f)) }
                     AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(draftFontScale * 100).toInt()}%") {
@@ -486,16 +610,30 @@ private fun AppearanceSubScreen(
                             )
                         }
                         DsExpandableContent(opened == "fontPreview") {
-                            Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm),
-                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = AgclioDesign.spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                            ) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    Surface(shape = RoundedCornerShape(AgclioDesign.radii.lg), color = dsSoftSelectedFill()) {
-                                        Text(stringResource(R.string.settings_dialog_how_does_agclio_connect_to_agy_hub),
-                                            modifier = Modifier.padding(AgclioDesign.spacing.md), fontSize = (13 * draftFontScale).sp)
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(AgclioDesign.radii.lg))
+                                            .background(dsSoftSelectedFill())
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.settings_dialog_how_does_agclio_connect_to_agy_hub),
+                                            modifier = Modifier.padding(AgclioDesign.spacing.md),
+                                            fontSize = (13 * draftFontScale).sp
+                                        )
                                     }
                                 }
-                                Text(stringResource(R.string.settings_dialog_agclio_connects_via_grpc_web_to_stream),
-                                    fontSize = (13 * draftFontScale).sp, lineHeight = (19 * draftFontScale).sp)
+                                Text(
+                                    stringResource(R.string.settings_dialog_agclio_connects_via_grpc_web_to_stream),
+                                    fontSize = (13 * draftFontScale).sp,
+                                    lineHeight = (19 * draftFontScale).sp
+                                )
                             }
                         }
                     }
@@ -520,8 +658,17 @@ private fun AppearanceSubScreen(
                         ChatVisualStyle.ENGINEERING to stringResource(R.string.agclio_chat_style_engineering)
                     )
                     SettingsSegments(options, style, ChatDisplayPrefs::setVisualStyle)
-                    CompositionLocalProvider(LocalChatVisualStyle provides style) {
-                        MarkdownContent(stringResource(R.string.agclio_chat_style_preview))
+                    DsButton(
+                        text = stringResource(R.string.settings_dialog_live_preview),
+                        onClick = { toggle("chatStylePreview") },
+                        kind = DsButtonKind.SECONDARY,
+                        minHeight = 36.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    DsExpandableContent(opened == "chatStylePreview") {
+                        CompositionLocalProvider(LocalChatVisualStyle provides style) {
+                            MarkdownContent(stringResource(R.string.agclio_chat_style_preview))
+                        }
                     }
                 }
                 3 -> {
@@ -533,7 +680,6 @@ private fun AppearanceSubScreen(
                 }
             }
         }
-
     }
 }
 
@@ -545,9 +691,9 @@ internal fun ChatMessageDisplaySettings(cardBg: Color) {
         when (index) {
             0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
                 val displayModeOptions = listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.CONCISE, stringResource(R.string.agclio_ui_display_concise)),
-                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
-                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, stringResource(R.string.agclio_ui_display_detailed))
+                    DsSegmentOption(ChatDisplayMode.CONCISE, stringResource(R.string.agclio_ui_display_concise)),
+                    DsSegmentOption(ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
+                    DsSegmentOption(ChatDisplayMode.DETAILED, stringResource(R.string.agclio_ui_display_detailed))
                 )
                 SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ChatDisplayPrefs.setMode(mode) })
             }
@@ -567,13 +713,20 @@ private fun AppearanceInlineControl(
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsSpacedColumn(
-        Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
         verticalSpacing = AgclioDesign.spacing.sm
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-            if (value != null) Text(value, style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (value != null) {
+                Text(
+                    value,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         content()
     }
@@ -584,9 +737,9 @@ private fun AppearanceInlineControl(
  * Shows a live preview pill and extensible preset chips (including multi-color blends & off).
  */
 @Composable
-private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.ComposerGlowConfig) {
+private fun ComposerGlowSettingsSection(config: ComposerGlowConfig) {
     val isDark = isAppInDarkTheme()
-    val prefs = ai.antigem.data.preferences.ComposerGlowPrefs
+    val prefs = ComposerGlowPrefs
     var previewPreset by remember { mutableStateOf<String?>(null) }
     val previewConfig = previewPreset?.let { config.copy(presetId = it) } ?: config
     val options = prefs.presets.associate { palette ->
@@ -603,28 +756,47 @@ private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.Comp
         }
         palette.id to DsSegmentOption(palette.id, label)
     }
+    val previewShape = RoundedCornerShape(AgclioDesign.radii.md)
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().composerActiveBorderGlow(
-                active = previewConfig.isEnabled, config = previewConfig,
-                cornerRadius = AgclioDesign.radii.md, isDark = isDark
-            ),
-            shape = RoundedCornerShape(AgclioDesign.radii.md),
-            color = MaterialTheme.colorScheme.background,
-            border = if (previewConfig.isEnabled) null else BorderStroke(
-                AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .composerActiveBorderGlow(
+                    active = previewConfig.isEnabled,
+                    config = previewConfig,
+                    cornerRadius = AgclioDesign.radii.md,
+                    isDark = isDark
+                )
+                .clip(previewShape)
+                .background(MaterialTheme.colorScheme.background)
+                .then(
+                    if (previewConfig.isEnabled) {
+                        Modifier
+                    } else {
+                        Modifier.border(
+                            AgclioDesign.borders.hairline,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            previewShape
+                        )
+                    }
+                )
         ) {
-            Row(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md),
-                verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(AgclioDesign.spacing.md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     if (previewConfig.isEnabled) stringResource(R.string.agclio_ui_glow_preview)
                     else stringResource(R.string.agclio_ui_glow_preview_off),
-                    style = AgclioDesign.typography.rowSubtitle, modifier = Modifier.weight(1f)
+                    style = AgclioDesign.typography.rowSubtitle,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(options[previewConfig.presetId]?.label ?: stringResource(R.string.agclio_ui_custom),
-                    style = AgclioDesign.typography.rowSubtitle)
+                Text(
+                    options[previewConfig.presetId]?.label ?: stringResource(R.string.agclio_ui_custom),
+                    style = AgclioDesign.typography.rowSubtitle
+                )
             }
         }
         val rows = listOf(
@@ -632,11 +804,11 @@ private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.Comp
             listOf(prefs.PRESET_TERRACOTTA, prefs.PRESET_OCEAN, prefs.PRESET_AURORA, prefs.PRESET_OFF)
         )
         rows.forEach { ids ->
-            ai.antigem.ui.designsystem.DsSlidingSelector(
+            DsSlidingSelector(
                 options = ids.mapNotNull(options::get),
                 selected = config.presetId,
                 onSelect = prefs::selectPreset,
-                style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                style = DsSlidingSelectorStyle.HighContrast,
                 equalWidth = true,
                 size = DsSlidingSelectorSize.Standard,
                 itemContentPadding = PaddingValues(horizontal = 2.dp, vertical = DsSlidingSelectorSize.Standard.verticalPadding),

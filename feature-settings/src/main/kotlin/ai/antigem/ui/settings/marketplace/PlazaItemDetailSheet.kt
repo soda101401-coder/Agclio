@@ -18,6 +18,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -49,6 +50,23 @@ internal fun PlazaItemDetailBottomSheet(
     onOpenDocs: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val dedupedMetadata = remember(spec.subtitle, spec.metadata) {
+        val subtitleTrimmed = spec.subtitle.trim()
+        if (subtitleTrimmed.isEmpty()) {
+            spec.metadata
+        } else {
+            val subtitleTokens = subtitleTrimmed
+                .split(" · ")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            spec.metadata.filterNot { item ->
+                val valueTrimmed = item.value.trim()
+                valueTrimmed.equals(subtitleTrimmed, ignoreCase = true) ||
+                    subtitleTokens.any { token -> token.equals(valueTrimmed, ignoreCase = true) }
+            }
+        }
+    }
+
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
@@ -100,8 +118,8 @@ internal fun PlazaItemDetailBottomSheet(
                 )
             }
 
-            if (spec.metadata.isNotEmpty()) {
-                DsKeyValueCard(rows = spec.metadata)
+            if (dedupedMetadata.isNotEmpty()) {
+                DsKeyValueCard(rows = dedupedMetadata)
             }
 
             val actions = buildList {

@@ -33,11 +33,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -233,255 +230,257 @@ internal fun ProviderEditor(
             }
         }
     ) {
-                    note?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = muted) }
-                    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        note?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = muted) }
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
-                    // ---- connection
-                    EditorSection(stringResource(R.string.agclio_claude_provider_connection)) {
-                        DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = stringResource(R.string.agclio_claude_provider_provider_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                        DsTextField(
-                            value = baseUrl,
-                            onValueChange = { baseUrl = it },
-                            label = stringResource(R.string.claude_providers_page_base_url),
-                            placeholder = "https://api.example.com/anthropic",
-                            supportingText = stringResource(R.string.claude_providers_page_claude_code_calls_base_url_v1_messages),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        DsPasswordField(
-                            value = key,
-                            onValueChange = { key = it },
-                            label = stringResource(R.string.claude_providers_page_api_key),
-                            showDescription = stringResource(R.string.agclio_claude_provider_show),
-                            hideDescription = stringResource(R.string.agclio_claude_provider_hide),
-                            supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), style = AgclioDesign.typography.rowSubtitle, color = muted)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("bearer" to stringResource(R.string.agclio_claude_provider_bearer), "x-api-key" to stringResource(R.string.agclio_claude_provider_x_api_key)).forEach { (mode, label) ->
-                                DsPresetChip(selected = authMode == mode, onClick = { authMode = mode }, label = label)
-                            }
-                        }
-                        Text(
-                            if (authMode == "bearer") stringResource(R.string.claude_providers_page_authorization_bearer_key_anthropic_auth_token_used)
-                            else stringResource(R.string.claude_providers_page_x_api_key_key_anthropic_api_key),
-                            style = AgclioDesign.typography.rowSubtitle, color = muted
-                        )
-                        AgentSettingAction(
-                            title = stringResource(R.string.claude_providers_page_test_connection),
-                            icon = DsRoundedIcons.Gauge,
-                            enabled = !testing && baseUrl.isNotBlank(),
-                            busy = testing,
-                            onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) },
-                        )
-                        Text(
-                            stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: stringResource(R.string.agclio_claude_provider_model_below)).toString()),
-                            style = AgclioDesign.typography.rowSubtitle, color = muted
-                        )
-                        testResult?.let { TestResultView(it) }
+        // ---- connection
+        EditorSection(stringResource(R.string.agclio_claude_provider_connection)) {
+            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = stringResource(R.string.agclio_claude_provider_provider_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsTextField(
+                value = baseUrl,
+                onValueChange = { baseUrl = it },
+                label = stringResource(R.string.claude_providers_page_base_url),
+                placeholder = "https://api.example.com/anthropic",
+                supportingText = stringResource(R.string.claude_providers_page_claude_code_calls_base_url_v1_messages),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsPasswordField(
+                value = key,
+                onValueChange = { key = it },
+                label = stringResource(R.string.claude_providers_page_api_key),
+                showDescription = stringResource(R.string.agclio_claude_provider_show),
+                hideDescription = stringResource(R.string.agclio_claude_provider_hide),
+                supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("bearer" to stringResource(R.string.agclio_claude_provider_bearer), "x-api-key" to stringResource(R.string.agclio_claude_provider_x_api_key)).forEach { (mode, label) ->
+                    DsPresetChip(selected = authMode == mode, onClick = { authMode = mode }, label = label)
+                }
+            }
+            Text(
+                if (authMode == "bearer") stringResource(R.string.claude_providers_page_authorization_bearer_key_anthropic_auth_token_used)
+                else stringResource(R.string.claude_providers_page_x_api_key_key_anthropic_api_key),
+                style = AgclioDesign.typography.rowSubtitle, color = muted
+            )
+            AgentSettingAction(
+                title = stringResource(R.string.claude_providers_page_test_connection),
+                icon = DsRoundedIcons.Gauge,
+                enabled = !testing && baseUrl.isNotBlank(),
+                busy = testing,
+                onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) },
+            )
+            Text(
+                stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: stringResource(R.string.agclio_claude_provider_model_below)).toString()),
+                style = AgclioDesign.typography.rowSubtitle, color = muted
+            )
+            testResult?.let { TestResultView(it) }
+        }
+
+        // ---- models
+        EditorSection(stringResource(R.string.agclio_claude_provider_models_count, models.size), stringResource(R.string.agclio_claude_provider_model_guide)) {
+            if (!openRouter) {
+                DsTextField(
+                    value = modelsUrl,
+                    onValueChange = { modelsUrl = it },
+                    label = stringResource(R.string.claude_providers_page_models_url_optional),
+                    placeholder = "https://api.example.com/v1/models",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                DsSettingsRow(
+                    title = stringResource(R.string.claude_providers_page_only_free_models_that_can_call_tools),
+                    onClick = { freeOnly = !freeOnly },
+                    trailing = {
+                        DsSwitch(checked = freeOnly, onCheckedChange = { freeOnly = it })
                     }
+                )
+            }
+            val canFetch = openRouter || modelsUrl.isNotBlank()
+            DsSettingsGroup(if (fetchRaw != null) 3 else 2) { idx ->
+                when (idx) {
+                    0 -> DsSettingsRow(
+                        title = stringResource(R.string.claude_providers_page_fetch_the_provider_s_list),
+                        subtitle = if (fetching) stringResource(R.string.agclio_claude_provider_fetching) else null,
+                        icon = DsRoundedIcons.Download,
+                        showChevron = true,
+                        enabled = canFetch && !fetching && baseUrl.isNotBlank(),
+                        onClick = { runFetch() },
+                    )
+                    1 -> DsSettingsRow(
+                        title = if (mapping == null) stringResource(R.string.claude_providers_page_field_mapping_pagination) else stringResource(R.string.claude_providers_page_field_mapping_pagination_customised),
+                        icon = DsRoundedIcons.Settings,
+                        showChevron = true,
+                        enabled = canFetch,
+                        onClick = { showMapping = true },
+                    )
+                    else -> DsSettingsRow(
+                        title = stringResource(R.string.claude_providers_page_show_the_raw_response),
+                        icon = DsRoundedIcons.Code,
+                        showChevron = true,
+                        onClick = { showRaw = true },
+                    )
+                }
+            }
+            fetchError?.let { msg ->
+                DsHintBanner(text = stringResource(R.string.claude_providers_page_could_not_fetch_the_models) + "\n" + msg, tone = DsStatusTone.DANGER)
+            }
+            fetchNote?.let { msg ->
+                DsHintBanner(text = stringResource(R.string.claude_providers_page_no_models_to_add) + "\n" + msg, tone = DsStatusTone.WARNING)
+            }
+            if (!canFetch) Text(stringResource(R.string.claude_providers_page_set_a_models_url_to_fetch_the), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            if (isNew && key.isBlank() && canFetch) Text(stringResource(R.string.claude_providers_page_enter_the_api_key_first), style = AgclioDesign.typography.rowSubtitle, color = muted)
 
-                    // ---- models
-                    EditorSection(stringResource(R.string.agclio_claude_provider_models_count, models.size), stringResource(R.string.agclio_claude_provider_model_guide)) {
-                        if (!openRouter) {
-                            DsTextField(
-                                value = modelsUrl,
-                                onValueChange = { modelsUrl = it },
-                                label = stringResource(R.string.claude_providers_page_models_url_optional),
-                                placeholder = "https://api.example.com/v1/models",
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DsSwitch(checked = freeOnly, onCheckedChange = { freeOnly = it })
-                                Spacer(Modifier.width(10.dp))
-                                Text(stringResource(R.string.claude_providers_page_only_free_models_that_can_call_tools), style = AgclioDesign.typography.rowSubtitle)
-                            }
-                        }
-                        val canFetch = openRouter || modelsUrl.isNotBlank()
-                        DsSettingsGroup(if (fetchRaw != null) 3 else 2) { idx ->
-                            when (idx) {
-                                0 -> DsSettingsRow(
-                                    title = stringResource(R.string.claude_providers_page_fetch_the_provider_s_list),
-                                    subtitle = if (fetching) stringResource(R.string.agclio_claude_provider_fetching) else null,
-                                    icon = DsRoundedIcons.Download,
-                                    showChevron = true,
-                                    enabled = canFetch && !fetching && baseUrl.isNotBlank(),
-                                    onClick = { runFetch() },
-                                )
-                                1 -> DsSettingsRow(
-                                    title = if (mapping == null) stringResource(R.string.claude_providers_page_field_mapping_pagination) else stringResource(R.string.claude_providers_page_field_mapping_pagination_customised),
-                                    icon = DsRoundedIcons.Settings,
-                                    showChevron = true,
-                                    enabled = canFetch,
-                                    onClick = { showMapping = true },
-                                )
-                                else -> DsSettingsRow(
-                                    title = stringResource(R.string.claude_providers_page_show_the_raw_response),
-                                    icon = DsRoundedIcons.Code,
-                                    showChevron = true,
-                                    onClick = { showRaw = true },
-                                )
-                            }
-                        }
-                        fetchError?.let { msg ->
-                            DsHintBanner(text = stringResource(R.string.claude_providers_page_could_not_fetch_the_models) + "\n" + msg, tone = DsStatusTone.DANGER)
-                        }
-                        fetchNote?.let { msg ->
-                            DsHintBanner(text = stringResource(R.string.claude_providers_page_no_models_to_add) + "\n" + msg, tone = DsStatusTone.WARNING)
-                        }
-                        if (!canFetch) Text(stringResource(R.string.claude_providers_page_set_a_models_url_to_fetch_the), style = AgclioDesign.typography.rowSubtitle, color = muted)
-                        if (isNew && key.isBlank() && canFetch) Text(stringResource(R.string.claude_providers_page_enter_the_api_key_first), style = AgclioDesign.typography.rowSubtitle, color = muted)
-
-                        models.forEach { m ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).clickable { editingModel = m }.padding(vertical = 4.dp)) {
-                                    Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        listOfNotNull(
-                                            m.id.takeIf { !m.name.isNullOrBlank() },
-                                            m.localizedClaudeContextLabel(draft) ?: stringResource(R.string.agclio_claude_provider_unknown_context),
-                                            m.localizedClaudeThinkingLabel(draft),
-                                            stringResource(R.string.agclio_claude_provider_supports_reasoning).takeIf { m.can_think }
-                                        ).joinToString(" · "),
-                                        style = AgclioDesign.typography.codeInline,
-                                        color = if (m.localizedClaudeContextLabel(draft) != null) muted else QuotaAmber
-                                    )
-                                }
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Gauge,
-                                    label = stringResource(R.string.claude_providers_page_test),
-                                    iconSize = 16.dp,
-                                    enabled = !testing,
-                                    onClick = { runTest(m.id) },
-                                )
-                                DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.claude_providers_page_edit_model), iconSize = 16.dp, onClick = { editingModel = m })
-                                DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, onClick = { models = models - m })
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            DsTextField(
-                                value = newModel,
-                                onValueChange = { newModel = it },
-                                placeholder = stringResource(R.string.agclio_claude_provider_example_id),
-                                modifier = Modifier.weight(1f)
-                            )
-                            DsIconButton(
-                                icon = DsRoundedIcons.Add,
-                                label = stringResource(R.string.claude_providers_page_add_model),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                enabled = newModel.isNotBlank() && newModel.none { it.isWhitespace() } && models.none { it.id == newModel.trim() },
-                                onClick = {
-                                    models = models + ClaudeProviderModel(newModel.trim())
-                                    newModel = ""
-                                }
-                            )
-                        }
-                    }
-
-                    // ---- behaviour
-                    EditorSection(stringResource(R.string.agclio_claude_provider_behavior)) {
-                        ModelIdField(
-                            value = smallModel, onValueChange = { smallModel = it }, models = models,
-                            label = stringResource(R.string.agclio_claude_provider_background_model), placeholder = stringResource(R.string.agclio_claude_provider_background_help)
-                        )
+            models.forEach { m ->
+                val displayName = m.name?.takeIf { it.isNotBlank() }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { editingModel = m }.padding(vertical = 4.dp)) {
+                        Text(displayName ?: m.id, style = AgclioDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            stringResource(R.string.claude_providers_page_sonnet_opus_and_subagent_requests_are_always),
-                            style = AgclioDesign.typography.rowSubtitle, color = muted
+                            listOfNotNull(
+                                m.id.takeIf { displayName != null && displayName != m.id },
+                                m.localizedClaudeContextLabel(draft) ?: stringResource(R.string.agclio_claude_provider_unknown_context),
+                                m.localizedClaudeThinkingLabel(draft),
+                                stringResource(R.string.agclio_claude_provider_supports_reasoning).takeIf { m.can_think }
+                            ).joinToString(" · "),
+                            style = AgclioDesign.typography.codeInline,
+                            color = if (m.localizedClaudeContextLabel(draft) != null) muted else QuotaAmber
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.claude_providers_page_send_a_thinking_budget), style = AgclioDesign.typography.rowTitle)
-                                Text(
-                                    stringResource(R.string.claude_providers_page_off_thinking_in_the_chat_never_sends),
-                                    style = AgclioDesign.typography.rowSubtitle, color = muted
-                                )
-                            }
-                            DsSwitch(checked = sendThinking, onCheckedChange = { sendThinking = it })
-                        }
-                        if (sendThinking) {
-                            DsTextField(
-                                value = budgetText,
-                                onValueChange = { budgetText = it.filter(Char::isDigit) },
-                                label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = "16000",
-                                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                            )
-                        }
-                        Text(
-                            stringResource(R.string.claude_providers_page_this_is_the_provider_s_default_any),
-                            style = AgclioDesign.typography.rowSubtitle, color = muted
-                        )
-                        Text(stringResource(R.string.claude_providers_page_defaults_for_models_without_their_own_size), style = AgclioDesign.typography.rowTitle)
-                        DsTextField(
-                            value = defaultCtxText,
-                            onValueChange = { defaultCtxText = it },
-                            label = stringResource(R.string.claude_providers_page_default_context_window),
-                            isError = parseTokens(defaultCtxText) == null,
-                            placeholder = stringResource(R.string.claude_providers_page_e_g_128k_blank_unknown),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        DsTextField(
-                            value = defaultOutText,
-                            onValueChange = { defaultOutText = it },
-                            label = stringResource(R.string.claude_providers_page_default_max_output),
-                            isError = parseTokens(defaultOutText) == null,
-                            placeholder = stringResource(R.string.claude_providers_page_e_g_8k_blank_unknown),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        DsTextField(
-                            value = timeoutText,
-                            onValueChange = { timeoutText = it.filter(Char::isDigit) },
-                            label = stringResource(R.string.claude_providers_page_request_timeout_seconds_optional),
-                            placeholder = stringResource(R.string.claude_providers_page_default),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        DsTextField(
-                            value = retriesText,
-                            onValueChange = { retriesText = it.filter(Char::isDigit) },
-                            label = stringResource(R.string.claude_providers_page_retries_when_a_request_fails_0_10),
-                            placeholder = stringResource(R.string.claude_providers_page_default_3),
-                            supportingText = stringResource(R.string.claude_providers_page_rate_limits_rejected_keys_and_network_errors),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.claude_providers_page_disable_experimental_betas), style = AgclioDesign.typography.rowTitle)
-                                Text(stringResource(R.string.claude_providers_page_turn_on_if_the_provider_answers_400), style = AgclioDesign.typography.rowSubtitle, color = muted)
-                            }
-                            DsSwitch(checked = disableBetas, onCheckedChange = { disableBetas = it })
-                        }
                     }
+                    DsIconButton(
+                        icon = DsRoundedIcons.Gauge,
+                        label = stringResource(R.string.claude_providers_page_test),
+                        iconSize = 16.dp,
+                        enabled = !testing,
+                        onClick = { runTest(m.id) },
+                    )
+                    DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.claude_providers_page_edit_model), iconSize = 16.dp, onClick = { editingModel = m })
+                    DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, onClick = { models = models - m })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DsTextField(
+                    value = newModel,
+                    onValueChange = { newModel = it },
+                    placeholder = stringResource(R.string.agclio_claude_provider_example_id),
+                    modifier = Modifier.weight(1f)
+                )
+                DsIconButton(
+                    icon = DsRoundedIcons.Add,
+                    label = stringResource(R.string.claude_providers_page_add_model),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    enabled = newModel.isNotBlank() && newModel.none { it.isWhitespace() } && models.none { it.id == newModel.trim() },
+                    onClick = {
+                        models = models + ClaudeProviderModel(newModel.trim())
+                        newModel = ""
+                    }
+                )
+            }
+        }
 
-                    // ---- advanced
-                    EditorSection(stringResource(R.string.agclio_claude_provider_advanced)) {
-                        DsTextField(
-                            value = headers,
-                            onValueChange = { headers = it },
-                            label = stringResource(R.string.claude_providers_page_headers_one_per_line),
-                            singleLine = false,
-                            minLines = 2,
-                            maxLines = 6,
-                            placeholder = stringResource(R.string.claude_providers_page_x_title_agclio_http_referer_https_example),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        DsTextField(
-                            value = env,
-                            onValueChange = { env = it },
-                            label = stringResource(R.string.claude_providers_page_environment_name_value_one_per_line),
-                            singleLine = false,
-                            minLines = 2,
-                            maxLines = 6,
-                            placeholder = "CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(stringResource(R.string.claude_providers_page_these_win_over_everything_above_so_they), style = AgclioDesign.typography.rowSubtitle, color = muted)
-                    }
-                    SettingsSectionFooter(stringResource(R.string.claude_providers_page_changes_apply_the_next_time_a_chat))
+        // ---- behaviour
+        EditorSection(stringResource(R.string.agclio_claude_provider_behavior)) {
+            ModelIdField(
+                value = smallModel, onValueChange = { smallModel = it }, models = models,
+                label = stringResource(R.string.agclio_claude_provider_background_model), placeholder = stringResource(R.string.agclio_claude_provider_background_help)
+            )
+            Text(
+                stringResource(R.string.claude_providers_page_sonnet_opus_and_subagent_requests_are_always),
+                style = AgclioDesign.typography.rowSubtitle, color = muted
+            )
+            DsSettingsRow(
+                title = stringResource(R.string.claude_providers_page_send_a_thinking_budget),
+                subtitle = stringResource(R.string.claude_providers_page_off_thinking_in_the_chat_never_sends),
+                onClick = { sendThinking = !sendThinking },
+                trailing = {
+                    DsSwitch(checked = sendThinking, onCheckedChange = { sendThinking = it })
+                }
+            )
+            if (sendThinking) {
+                DsTextField(
+                    value = budgetText,
+                    onValueChange = { budgetText = it.filter(Char::isDigit) },
+                    label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "16000",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                )
+            }
+            Text(
+                stringResource(R.string.claude_providers_page_this_is_the_provider_s_default_any),
+                style = AgclioDesign.typography.rowSubtitle, color = muted
+            )
+            Text(stringResource(R.string.claude_providers_page_defaults_for_models_without_their_own_size), style = AgclioDesign.typography.rowTitle)
+            DsTextField(
+                value = defaultCtxText,
+                onValueChange = { defaultCtxText = it },
+                label = stringResource(R.string.claude_providers_page_default_context_window),
+                isError = parseTokens(defaultCtxText) == null,
+                placeholder = stringResource(R.string.claude_providers_page_e_g_128k_blank_unknown),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsTextField(
+                value = defaultOutText,
+                onValueChange = { defaultOutText = it },
+                label = stringResource(R.string.claude_providers_page_default_max_output),
+                isError = parseTokens(defaultOutText) == null,
+                placeholder = stringResource(R.string.claude_providers_page_e_g_8k_blank_unknown),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsTextField(
+                value = timeoutText,
+                onValueChange = { timeoutText = it.filter(Char::isDigit) },
+                label = stringResource(R.string.claude_providers_page_request_timeout_seconds_optional),
+                placeholder = stringResource(R.string.claude_providers_page_default),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsTextField(
+                value = retriesText,
+                onValueChange = { retriesText = it.filter(Char::isDigit) },
+                label = stringResource(R.string.claude_providers_page_retries_when_a_request_fails_0_10),
+                placeholder = stringResource(R.string.claude_providers_page_default_3),
+                supportingText = stringResource(R.string.claude_providers_page_rate_limits_rejected_keys_and_network_errors),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsSettingsRow(
+                title = stringResource(R.string.claude_providers_page_disable_experimental_betas),
+                subtitle = stringResource(R.string.claude_providers_page_turn_on_if_the_provider_answers_400),
+                onClick = { disableBetas = !disableBetas },
+                trailing = {
+                    DsSwitch(checked = disableBetas, onCheckedChange = { disableBetas = it })
+                }
+            )
+        }
+
+        // ---- advanced
+        EditorSection(stringResource(R.string.agclio_claude_provider_advanced)) {
+            DsTextField(
+                value = headers,
+                onValueChange = { headers = it },
+                label = stringResource(R.string.claude_providers_page_headers_one_per_line),
+                singleLine = false,
+                minLines = 2,
+                maxLines = 6,
+                placeholder = stringResource(R.string.claude_providers_page_x_title_agclio_http_referer_https_example),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsTextField(
+                value = env,
+                onValueChange = { env = it },
+                label = stringResource(R.string.claude_providers_page_environment_name_value_one_per_line),
+                singleLine = false,
+                minLines = 2,
+                maxLines = 6,
+                placeholder = "CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192",
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(stringResource(R.string.claude_providers_page_these_win_over_everything_above_so_they), style = AgclioDesign.typography.rowSubtitle, color = muted)
+        }
+        SettingsSectionFooter(stringResource(R.string.claude_providers_page_changes_apply_the_next_time_a_chat))
     }
 
     editingModel?.let { m ->
@@ -571,7 +570,7 @@ private fun ModelIdField(
                 )
                 models.forEach { m ->
                     val name = m.name?.takeIf { it.isNotBlank() }
-                    add(DsChoiceMenuOption(id = m.id, label = name ?: m.id, subtitle = m.id.takeIf { name != null }))
+                    add(DsChoiceMenuOption(id = m.id, label = name ?: m.id, subtitle = m.id.takeIf { name != null && name != m.id }))
                 }
             },
             selectedId = value,

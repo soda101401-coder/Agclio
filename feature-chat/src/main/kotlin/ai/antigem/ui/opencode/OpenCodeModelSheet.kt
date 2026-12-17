@@ -46,11 +46,17 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
                 first = false
                 item("provider:$provider") { ModelChoiceGroupLabel(provider, shown.size, firstGroup) }
                 itemsIndexed(shown, key = { _, model -> "model:${model.id}" }, contentType = { _, _ -> "model" }) { index, model ->
+                    val title = model.displayName.ifBlank { model.id.substringAfter('/') }
                     val metadata = model.description.removePrefix(provider).trimStart(' ', '·')
-                    val description = if (model.isDefault) {
-                        (metadata + stringResource(R.string.codex_chat_ui_default_suffix)).trimStart(' ', '·')
-                    } else metadata
-                    ModelChoiceRow(model.displayName, description, index, shown.size, model.id == selectedBase, {
+                    val rawId = model.id.substringAfter('/').takeIf {
+                        it.isNotBlank() && !it.equals(title, ignoreCase = true) && !metadata.contains(it, ignoreCase = true)
+                    }
+                    val description = buildList {
+                        if (metadata.isNotBlank()) add(metadata)
+                        if (model.isDefault) add(stringResource(R.string.codex_chat_ui_default_suffix).trimStart(' ', '·'))
+                        if (rawId != null) add(rawId)
+                    }.joinToString(" · ")
+                    ModelChoiceRow(title, description, index, shown.size, model.id == selectedBase, {
                         choose {
                             if (backend.currentConversation.value?.id == conversationId &&
                                 backend.chatAvailableModels.value.any { it.id == model.id } &&

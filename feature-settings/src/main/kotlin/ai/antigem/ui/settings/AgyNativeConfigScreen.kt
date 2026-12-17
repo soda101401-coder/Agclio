@@ -176,15 +176,24 @@ internal fun AgyNativeConfigScreen(
                         }
                     )
                 }
-                DsGroupedCard {
-                    DsSpacedColumn(Modifier.padding(12.dp), verticalSpacing = 8.dp) {
-                        Text("${state.runtimeId} · ${state.path}", style = MaterialTheme.typography.bodySmall)
-                        Text(if (state.exists) stringResource(R.string.agclio_agy_native_loaded) else stringResource(R.string.agclio_agy_native_create_on_save),
-                            style = MaterialTheme.typography.bodySmall)
-                        DsSettingsRow(title = stringResource(R.string.agclio_agy_native_advanced, state.path.substringAfterLast('/').ifBlank { "settings.json" }), expanded = showEditor,
-                            onClick = { showEditor = !showEditor })
+                DsSettingsGroup(1) {
+                    Column(Modifier.fillMaxWidth()) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_agy_native_advanced, state.path.substringAfterLast('/').ifBlank { "settings.json" }),
+                            subtitle = if (state.exists) stringResource(R.string.agclio_agy_native_loaded) else stringResource(R.string.agclio_agy_native_create_on_save),
+                            expanded = showEditor,
+                            onClick = { showEditor = !showEditor }
+                        )
                         DsExpandableContent(expanded = showEditor) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "${state.runtimeId} · ${state.path}",
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 if (kind.skill && !state.exists) Text(stringResource(R.string.agclio_agy_native_skill_format),
                                     style = MaterialTheme.typography.bodySmall)
                                 else if (kind.agentDefinition && !state.exists) Text(stringResource(R.string.agclio_agy_native_agent_format),

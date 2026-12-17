@@ -298,15 +298,15 @@ fun SettingsDialog(
                 modifier = Modifier.fillMaxSize()
             ) { section ->
                 val isRoot = section == SettingsSection.MAIN
-                val isClaudePage = section == SettingsSection.CLAUDE_PAGE && claude != null
-                val isOpenCodePage = section == SettingsSection.OPENCODE_PAGE && openCode != null
-                val isCodexPage = section == SettingsSection.CODEX_PAGE && codex != null
-                val isDshPage = section == SettingsSection.DSH_PAGE && dsh != null
+                val isClaudePage = section == SettingsSection.CLAUDE_PAGE && claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents
+                val isOpenCodePage = section == SettingsSection.OPENCODE_PAGE && openCode != null && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents
+                val isCodexPage = section == SettingsSection.CODEX_PAGE && codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents
+                val isDshPage = section == SettingsSection.DSH_PAGE && dsh != null && ai.antigem.domain.model.AgentKind.DSH in enabledAgents
                 val headerTitle = when {
-                    isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
-                    isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
-                    isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
-                    isDshPage -> "DeepSeek DSH · ${stringResource(dshPage.titleRes)}"
+                    isClaudePage -> stringResource(claudePage.titleRes)
+                    isOpenCodePage -> stringResource(openCodePage.titleRes)
+                    isCodexPage -> stringResource(codexPage.titleRes)
+                    isDshPage -> stringResource(dshPage.titleRes)
                     else -> stringResource(section.titleRes)
                 }
                 val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
@@ -370,12 +370,7 @@ fun SettingsDialog(
                         SettingsSection.PASEO -> if (paseo != null) {
                             PaseoSettingsScreen(paseo)
                         } else {
-                            Column(
-                                Modifier.fillMaxSize()
-                                    .padding(top = LocalPageHeaderHeight.current)
-                                    .padding(SettingsDesign.PageGutter),
-                                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing),
-                            ) {
+                            SettingsPageBody {
                                 DsHintBanner(
                                     text = stringResource(R.string.agclio_settings_paseo_not_ready),
                                     tone = DsStatusTone.WARNING,

@@ -25,6 +25,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
@@ -157,7 +158,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
             }
         }
     }
-    SettingsPageBody {
+    DsSettingsSubPage {
         if (inventoryResult == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
         inventoryResult?.exceptionOrNull()?.let { error ->
             DsHintBanner(text = error.message.orEmpty(), tone = DsStatusTone.DANGER)
@@ -192,6 +193,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 SharedTool.ANDROID_PLATFORM_37_1, SharedTool.ANDROID_JAVA_TOOLS, SharedTool.ANDROID_NDK_28)
         )
         groups.forEach { (label, tools) ->
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(label))
             if (label == R.string.shared_tools_android) {
                 val sdk = sdkStatus
@@ -209,7 +211,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             sdk == null -> stringResource(R.string.shared_tools_loading)
                             sdk.error != null -> sdk.error
                             missing.isNotEmpty() -> missing.joinToString(" · ") { it.title }
-                            else -> if (sdk.assembled) resources.getString(R.string.agclio_shared_tool_ui_sdk_installed) else resources.getString(R.string.agclio_shared_tool_ui_sdk_prepared)
+                            else -> null
                         },
                         trailingText = when {
                             sdk == null -> null
@@ -290,7 +292,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = SettingsDesign.PageGutter, vertical = 12.dp)
+                            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -506,6 +508,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             }
                         }
                     }
+            }
             }
         }
         var showSdkGuide by remember { mutableStateOf(false) }

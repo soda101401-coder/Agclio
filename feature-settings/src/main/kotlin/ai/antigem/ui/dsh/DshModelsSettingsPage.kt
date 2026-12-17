@@ -5,7 +5,6 @@ import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshConfigurableProvider
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -15,6 +14,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -22,14 +22,9 @@ import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,8 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -240,7 +233,7 @@ fun DshModelsSettingsPage(
             return@SettingsPageBody
         }
 
-        // Configured providers list
+        // Configured providers list (compact DsSettingsGroup + DsSettingsRow)
         SettingsSection(
             title = stringResource(R.string.agclio_dsh_models_configured),
             footer = stringResource(R.string.agclio_dsh_models_guide)
@@ -255,16 +248,17 @@ fun DshModelsSettingsPage(
                     )
                 }
             } else {
-                configuredRows.forEach { row ->
+                DsSettingsGroup(configuredRows.size) { index ->
+                    val row = configuredRows[index]
+                    val canEdit = row.entry.settingsNs.isNotBlank() && namespaces.containsKey(row.entry.settingsNs)
                     ProviderSummaryRow(
                         row = row,
-                        canEdit = row.entry.settingsNs.isNotBlank() && namespaces.containsKey(row.entry.settingsNs),
+                        canEdit = canEdit,
                         busy = busy,
                         onEdit = {
                             showAddCard = false
                             editingProvider = row
-                        },
-                        onRemove = { pendingRemove = row }
+                        }
                     )
                 }
             }
@@ -335,7 +329,8 @@ fun DshModelsSettingsPage(
                     reload(refreshCatalog = true)
                 },
                 onError = { err -> feedback = err to false },
-                onCancel = { editingProvider = null }
+                onCancel = { editingProvider = null },
+                onRemove = if (target.removable) { { pendingRemove = target } } else null
             )
         }
     }
@@ -386,8 +381,7 @@ private fun ProviderSummaryRow(
     row: ProviderRowState,
     canEdit: Boolean,
     busy: Boolean,
-    onEdit: () -> Unit,
-    onRemove: () -> Unit
+    onEdit: () -> Unit
 ) {
     val stateLabel = when {
         !row.entry.error.isNullOrBlank() -> stringResource(R.string.agclio_dsh_models_config_error)
@@ -395,67 +389,22 @@ private fun ProviderSummaryRow(
         row.active -> stringResource(R.string.main_ui_ready)
         else -> stringResource(R.string.agclio_dsh_models_key_missing)
     }
-    val modelCount = pluralStringResource(R.plurals.agclio_dsh_models_custom_count, row.currentModels.size, row.currentModels.size)
-    val meta = buildString {
-        append(row.entry.provider)
-        row.currentProtocol?.let { append(" · ").append(protocolDisplayName(it)) }
-        if (row.currentModels.isNotEmpty()) append(" · " + modelCount)
-        append(" · ").append(stateLabel)
-    }
-    ai.antigem.ui.designsystem.DsObjectCard(
+    val modelCount = if (row.currentModels.isNotEmpty()) {
+        pluralStringResource(R.plurals.agclio_dsh_models_custom_count, row.currentModels.size, row.currentModels.size)
+    } else null
+    val subtitle = row.entry.error?.takeIf { it.isNotBlank() } ?: buildList {
+        add(row.entry.provider)
+        row.currentProtocol?.let { add(protocolDisplayName(it)) }
+        modelCount?.let { add(it) }
+    }.joinToString(" · ")
+
+    DsSettingsRow(
         title = row.entry.displayName,
-        menuLabel = stringResource(R.string.agclio_dsh_models_actions),
-        onClick = if (canEdit && !busy) onEdit else null,
-        menu = if (canEdit || row.removable) {
-            {
-                if (canEdit) {
-                    ai.antigem.ui.designsystem.DsActionItem(
-                        text = { Text(stringResource(R.string.agclio_dsh_models_edit)) },
-                        leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
-                        enabled = !busy,
-                        onClick = onEdit,
-                    )
-                }
-                if (row.removable) {
-                    ai.antigem.ui.designsystem.DsActionItem(
-                        text = { Text(stringResource(R.string.agclio_dsh_models_remove)) },
-                        leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
-                        destructive = true,
-                        enabled = !busy,
-                        onClick = onRemove,
-                    )
-                }
-            }
-        } else null,
-        footer = {
-            Text(
-                text = meta,
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            row.currentBaseUrl?.takeIf { it.isNotBlank() }?.let {
-                Text(
-                    text = "Base URL: $it",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            row.credential?.masked?.let { masked ->
-                Text(
-                    text = stringResource(R.string.agclio_dsh_models_credential_masked, masked + row.credential.source?.let { src -> " ($src)" }.orEmpty()),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            row.entry.error?.let { err ->
-                Text(
-                    text = err,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        },
+        subtitle = subtitle,
+        trailingText = stateLabel,
+        showChevron = canEdit,
+        destructive = !row.entry.error.isNullOrBlank(),
+        enabled = !busy,
+        onClick = if (canEdit && !busy) onEdit else null
     )
 }

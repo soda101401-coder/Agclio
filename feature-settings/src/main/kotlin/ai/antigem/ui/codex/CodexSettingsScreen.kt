@@ -125,6 +125,8 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, header: (@Compo
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        horizontalPadding = AgclioDesign.spacing.screenHorizontal,
+        groupSpacing = AgclioDesign.spacing.xl,
         header = {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 header?.invoke()
@@ -275,12 +277,13 @@ fun CodexSettingsScreen(
     SettingsPageBody {
         // ---- account
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
+            val accountEmail = account?.email?.takeIf { it.isNotBlank() }
+            val accountPlan = account?.plan?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
             AgentSettingsStatusHeader(
                 agent = ai.antigem.domain.model.AgentKind.CODEX,
-                title = stringResource(R.string.agent_secondary_account),
+                title = accountEmail ?: "Codex",
                 status = if (state == CodexState.READY && account != null) {
-                    listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }).joinToString(" · ")
-                        .ifBlank { stringResource(R.string.agent_secondary_signed_in) }
+                    accountPlan ?: stringResource(R.string.agent_secondary_signed_in)
                 } else stringResource(codexStatusLabelRes(state)),
                 statusColor = agentStatusColor(state)
             )
@@ -398,16 +401,14 @@ fun CodexSettingsScreen(
         if (page == CodexSettingsPage.USAGE) {
             LaunchedEffect(Unit) { backend.refreshRateLimits() }
             SettingsContentCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.codex_settings_screen_usage_limits), style = AgclioDesign.typography.rowTitle)
-                        (limits?.plan ?: account?.plan)?.let {
-                            Text(stringResource(R.string.codex_settings_screen_plan_every_codex_model_counts_toward_the, (it.replaceFirstChar { c -> c.uppercase() }).toString()),
-                                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                (limits?.plan ?: account?.plan)?.let {
+                    Text(
+                        stringResource(R.string.codex_settings_screen_plan_every_codex_model_counts_toward_the, it.replaceFirstChar { c -> c.uppercase() }),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
                 }
-                Spacer(Modifier.height(8.dp))
                 val lim = limits
                 when {
                     lim == null -> Text(
@@ -739,76 +740,53 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
 
     SettingsPageBody {
         ai.antigem.ui.settings.SettingsSection(title = stringResource(R.string.agclio_codex_settings_memory_controls)) {
-            SettingsContentCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.agclio_codex_settings_native_memory), style = AgclioDesign.typography.rowTitle)
-                        val subtitle = settings?.let { st ->
-                            when (st.featureEnabled) {
-                                true -> stringResource(R.string.agclio_codex_settings_enabled)
-                                false -> stringResource(R.string.agclio_codex_settings_disabled)
-                                null -> stringResource(R.string.agclio_codex_settings_cli_default)
-                            }
-                        } ?: if (initialReadPending) stringResource(R.string.agclio_codex_settings_reading) else null
-                        if (subtitle != null) {
-                            Text(
-                                subtitle,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                if (initialReadPending && settings == null) {
+            if (initialReadPending && settings == null) {
+                SettingsContentCard {
                     DsLoadingRow(stringResource(R.string.agclio_codex_settings_memory_loading))
                 }
-                settings?.let { state ->
-                    ai.antigem.ui.designsystem.DsHairlineDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.agclio_codex_settings_memory_use), style = AgclioDesign.typography.rowTitle)
-                            Text(
-                                when (state.useMemories) { true -> stringResource(R.string.agclio_codex_settings_enabled); false -> stringResource(R.string.agclio_codex_settings_disabled); null -> stringResource(R.string.agclio_codex_settings_cli_default) },
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        ai.antigem.ui.designsystem.DsSwitch(
-                            checked = state.useMemories == true,
-                            enabled = !loading,
-                            onCheckedChange = { pendingSetting = false to it }
+            }
+            settings?.let { state ->
+                val featureStatus = when (state.featureEnabled) {
+                    true -> stringResource(R.string.agclio_codex_settings_enabled)
+                    false -> stringResource(R.string.agclio_codex_settings_disabled)
+                    null -> stringResource(R.string.agclio_codex_settings_cli_default)
+                }
+                ai.antigem.ui.designsystem.DsSettingsGroup(3) { index ->
+                    when (index) {
+                        0 -> ai.antigem.ui.designsystem.DsSettingsRow(
+                            title = stringResource(R.string.agclio_codex_settings_native_memory),
+                            trailingText = featureStatus
                         )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.agclio_codex_settings_memory_generate), style = AgclioDesign.typography.rowTitle)
-                            Text(
-                                when (state.generateMemories) { true -> stringResource(R.string.agclio_codex_settings_enabled); false -> stringResource(R.string.agclio_codex_settings_disabled); null -> stringResource(R.string.agclio_codex_settings_cli_default) },
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        ai.antigem.ui.designsystem.DsSwitch(
-                            checked = state.generateMemories == true,
+                        1 -> ai.antigem.ui.designsystem.DsSettingsRow(
+                            title = stringResource(R.string.agclio_codex_settings_memory_use),
+                            subtitle = if (state.useMemories == null) stringResource(R.string.agclio_codex_settings_cli_default) else null,
                             enabled = !loading,
-                            onCheckedChange = { pendingSetting = true to it }
+                            onClick = { pendingSetting = false to (state.useMemories != true) },
+                            trailing = {
+                                ai.antigem.ui.designsystem.DsSwitch(
+                                    checked = state.useMemories == true,
+                                    enabled = !loading,
+                                    onCheckedChange = { pendingSetting = false to it }
+                                )
+                            }
+                        )
+                        else -> ai.antigem.ui.designsystem.DsSettingsRow(
+                            title = stringResource(R.string.agclio_codex_settings_memory_generate),
+                            subtitle = if (state.generateMemories == null) stringResource(R.string.agclio_codex_settings_cli_default) else null,
+                            enabled = !loading,
+                            onClick = { pendingSetting = true to (state.generateMemories != true) },
+                            trailing = {
+                                ai.antigem.ui.designsystem.DsSwitch(
+                                    checked = state.generateMemories == true,
+                                    enabled = !loading,
+                                    onCheckedChange = { pendingSetting = true to it }
+                                )
+                            }
                         )
                     }
                 }
-                settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
             }
+            settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
         }
 
         ai.antigem.ui.settings.SettingsSection(title = stringResource(R.string.agclio_codex_settings_stored_memory)) {

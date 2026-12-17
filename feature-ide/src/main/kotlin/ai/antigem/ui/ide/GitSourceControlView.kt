@@ -199,7 +199,7 @@ private fun GitSourceControlContent(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         // --- 1. Branch & Sync Header ---
         GitSourceControlHeader(
@@ -259,7 +259,7 @@ private fun GitSourceControlContent(
             }
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         // --- NON-GIT REPOSITORY VIEW ---
         DsMorphingContent(

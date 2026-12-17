@@ -1,20 +1,20 @@
 package ai.antigem.ui.claude
 
-import ai.antigem.ui.settings.SettingsPageBody
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.claude.ClaudeAccountManager
+import ai.antigem.data.agent.claude.ClaudeChatBackend
+import ai.antigem.data.agent.claude.ClaudeConfigManager
+import ai.antigem.data.agent.claude.ClaudePreferences
+import ai.antigem.data.agent.claude.ClaudeStatus
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.agents.agentStatusColor
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
-import ai.antigem.theme.AppColors
-import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Security
+import ai.antigem.ui.settings.SettingsPageBody
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,14 +22,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import ai.antigem.data.agent.claude.ClaudeAccountManager
-import ai.antigem.data.agent.claude.ClaudeStatus
-import ai.antigem.data.agent.claude.ClaudeChatBackend
-import ai.antigem.data.agent.claude.ClaudeConfigManager
-import ai.antigem.data.agent.claude.ClaudePreferences
+import androidx.compose.ui.res.stringResource
 
 /** Pages of the Claude Code settings. */
 enum class ClaudeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
@@ -82,6 +77,8 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        horizontalPadding = AgclioDesign.spacing.screenHorizontal,
+        groupSpacing = AgclioDesign.spacing.xl,
         header = header,
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
@@ -134,19 +131,19 @@ fun ClaudeSettingsScreen(
     SettingsPageBody {
         androidx.compose.runtime.key(runtime.id, remote, endpoint) {
             when (page) {
-            ClaudeSettingsPage.ACCOUNT -> AccountPage(deps)
-            ClaudeSettingsPage.DEFAULTS -> DefaultsPage(deps)
-            ClaudeSettingsPage.PROVIDERS -> ProvidersPage(deps)
-            ClaudeSettingsPage.PERMISSIONS -> PermissionsPage(deps)
-            ClaudeSettingsPage.MCP -> McpPage(deps, mcpConversation)
-            ClaudeSettingsPage.PLUGINS -> Unit
-            ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, AppColors.primary)
-            ClaudeSettingsPage.MEMORY -> {
-                val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
-                androidx.compose.runtime.key(project?.path) { MemoryPage(deps) }
-            }
-            ClaudeSettingsPage.HOOKS -> HooksPage(deps)
-            ClaudeSettingsPage.ADVANCED -> AdvancedPage(deps)
+                ClaudeSettingsPage.ACCOUNT -> AccountPage(deps)
+                ClaudeSettingsPage.DEFAULTS -> DefaultsPage(deps)
+                ClaudeSettingsPage.PROVIDERS -> ProvidersPage(deps)
+                ClaudeSettingsPage.PERMISSIONS -> PermissionsPage(deps)
+                ClaudeSettingsPage.MCP -> McpPage(deps, mcpConversation)
+                ClaudeSettingsPage.PLUGINS -> Unit
+                ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, AppColors.primary)
+                ClaudeSettingsPage.MEMORY -> {
+                    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+                    androidx.compose.runtime.key(project?.path) { MemoryPage(deps) }
+                }
+                ClaudeSettingsPage.HOOKS -> HooksPage(deps)
+                ClaudeSettingsPage.ADVANCED -> AdvancedPage(deps)
             }
         }
     }

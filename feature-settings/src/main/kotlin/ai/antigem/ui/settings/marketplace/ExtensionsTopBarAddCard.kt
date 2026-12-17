@@ -2,7 +2,6 @@ package ai.antigem.ui.settings.marketplace
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeConfigManager
-import ai.antigem.data.agent.claude.ClaudePluginAction
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.extensions.SharedMcpDefinition
 import ai.antigem.data.agent.extensions.SharedMcpManager
@@ -12,24 +11,25 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsFormFieldRow
-import ai.antigem.ui.designsystem.DsFormGroup
-import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
-import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,8 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * 扩展页顶栏右上角 40dp 玻璃胶囊「+」按钮：点击后旋转 45° 并切换高对比态，触发展开顶部外部添加大卡片。
@@ -98,176 +96,199 @@ internal fun ExternalExtensionAddCard(
         },
         label = "external_extension_add_card"
     ) {
+        DsAdaptiveSlidingSelector(
+            options = listOf(
+                DsSegmentOption(0, stringResource(R.string.ext_plaza_add_type_mcp)),
+                DsSegmentOption(1, stringResource(R.string.ext_plaza_add_type_skill)),
+                DsSegmentOption(2, stringResource(R.string.ext_plaza_add_type_plugin))
+            ),
+            selected = addType,
+            onSelect = {
+                addType = it
+                targetInput = ""
+                nameInput = ""
+                keyInput = ""
+            },
+            style = DsSlidingSelectorStyle.HighContrast,
+            enabled = !submitting,
+            modifier = Modifier.fillMaxWidth()
+        )
 
-                DsAdaptiveSlidingSelector(
-                    options = listOf(
-                        DsSegmentOption(0, stringResource(R.string.ext_plaza_add_type_mcp)),
-                        DsSegmentOption(1, stringResource(R.string.ext_plaza_add_type_skill)),
-                        DsSegmentOption(2, stringResource(R.string.ext_plaza_add_type_plugin))
-                    ),
-                    selected = addType,
-                    onSelect = {
-                        addType = it
-                        targetInput = ""
-                        nameInput = ""
-                        keyInput = ""
-                    },
-                    style = DsSlidingSelectorStyle.Surface,
-                    enabled = !submitting
-                )
-
-                when (addType) {
-                    0 -> {
-                        DsFormGroup {
-                            DsFormFieldRow(
-                                label = "名称",
+        when (addType) {
+            0 -> {
+                DsSettingsGroup(3) { index ->
+                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                        when (index) {
+                            0 -> DsTextField(
                                 value = nameInput,
                                 onValueChange = { nameInput = it },
+                                label = "名称",
                                 placeholder = "my-remote-mcp",
-                                enabled = !submitting
+                                singleLine = true,
+                                enabled = !submitting,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            DsFormFieldRow(
-                                label = "远程 MCP 地址（Streamable HTTP / SSE）",
+                            1 -> DsTextField(
                                 value = targetInput,
                                 onValueChange = { targetInput = it },
+                                label = "远程 MCP 地址",
                                 placeholder = "https://example.com/mcp",
-                                enabled = !submitting
+                                supportingText = "支持 Streamable HTTP / SSE",
+                                singleLine = true,
+                                enabled = !submitting,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            DsPasswordFormFieldRow(
-                                label = stringResource(R.string.ext_plaza_api_key_label),
+                            else -> DsPasswordField(
                                 value = keyInput,
                                 onValueChange = { keyInput = it },
+                                label = stringResource(R.string.ext_plaza_api_key_label),
                                 showDescription = stringResource(R.string.agclio_dsh_models_show_key),
                                 hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
-                                placeholder = stringResource(R.string.ext_plaza_api_key_optional_hint),
+                                supportingText = stringResource(R.string.ext_plaza_api_key_optional_hint),
                                 enabled = !submitting,
-                                showDivider = false
+                                modifier = Modifier.fillMaxWidth()
                             )
+                        }
+                    }
+                }
+            }
+            1 -> {
+                DsSettingsGroup(2) { index ->
+                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                        if (index == 0) {
+                            DsTextField(
+                                value = targetInput,
+                                onValueChange = { targetInput = it },
+                                label = "GitHub 仓库",
+                                placeholder = "owner/repo，如 vercel-labs/agent-skills",
+                                singleLine = true,
+                                enabled = !submitting,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            DsTextField(
+                                value = nameInput,
+                                onValueChange = { nameInput = it },
+                                label = "显示名称（可选）",
+                                placeholder = "留空则自动使用仓库名",
+                                singleLine = true,
+                                enabled = !submitting,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+            else -> {
+                DsSettingsGroup(2) { index ->
+                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                        if (index == 0) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                                enabledAgents.filter {
+                                    (it == AgentKind.CLAUDE && claude != null) || (it == AgentKind.CODEX && codex != null)
+                                }.forEach { agent ->
+                                    DsPresetChip(plazaAgentLabel(agent), selectedAgent == agent, {
+                                        if (!submitting) selectedAgent = agent
+                                    })
+                                }
+                            }
+                        } else {
+                            DsTextField(
+                                value = targetInput,
+                                onValueChange = { targetInput = it },
+                                label = "插件市场仓库",
+                                placeholder = "owner/repo，如 wshobson/agents",
+                                singleLine = true,
+                                enabled = !submitting,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val targetTrimmed = targetInput.trim()
+        val canSubmit = !submitting && when (addType) {
+            0 -> targetTrimmed.startsWith("https://") || targetTrimmed.startsWith("http://")
+            2 -> targetTrimmed.isNotEmpty() && selectedAgent != null
+            else -> targetTrimmed.isNotEmpty()
+        }
+
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.ext_plaza_cancel),
+            primaryLabel = stringResource(R.string.ext_plaza_add_to_library),
+            onSecondary = onDismiss,
+            secondaryEnabled = !submitting,
+            primaryEnabled = canSubmit,
+            primaryLoading = submitting,
+            onPrimary = submit@{
+                if (!canSubmit) return@submit
+                when (addType) {
+                    0 -> {
+                        submitting = true
+                        scope.launch {
+                            try {
+                                val slug = McpPlazaCatalog.sanitizeSlug(
+                                    nameInput.trim().ifBlank {
+                                        targetTrimmed.removePrefix("https://").removePrefix("http://")
+                                            .substringBefore('/').ifBlank { "custom-mcp" }
+                                    }
+                                )
+                                val token = keyInput.trim()
+                                val headers = if (token.isNotEmpty()) {
+                                    mapOf("Authorization" to if (token.startsWith("Bearer ", ignoreCase = true)) token else "Bearer $token")
+                                } else emptyMap()
+                                val def = SharedMcpDefinition(
+                                    name = slug,
+                                    url = targetTrimmed,
+                                    headers = headers
+                                )
+                                mcpManager.add(def)
+                                plazaToast(context.getString(R.string.ext_plaza_mcp_added_toast, slug), ok = true)
+                                nameInput = ""
+                                targetInput = ""
+                                keyInput = ""
+                                onDismiss()
+                                onMcpAdded()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (e: Exception) {
+                                plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
+                            } finally {
+                                submitting = false
+                            }
                         }
                     }
                     1 -> {
-                        DsFormGroup {
-                            DsFormFieldRow(
-                                label = "GitHub 仓库（owner/repo）",
-                                value = targetInput,
-                                onValueChange = { targetInput = it },
-                                placeholder = "vercel-labs/agent-skills",
-                                enabled = !submitting
-                            )
-                            DsFormFieldRow(
-                                label = "显示名称（可选）",
-                                value = nameInput,
-                                onValueChange = { nameInput = it },
-                                placeholder = "留空则自动使用仓库名",
-                                enabled = !submitting,
-                                showDivider = false
-                            )
-                        }
+                        val display = nameInput.trim().ifBlank { targetTrimmed }
+                        onDismiss()
+                        onInspectSkillRepo(display, targetTrimmed)
                     }
                     else -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                            enabledAgents.filter {
-                                (it == AgentKind.CLAUDE && claude != null) || (it == AgentKind.CODEX && codex != null)
-                            }.forEach { agent ->
-                                ai.antigem.ui.designsystem.DsPresetChip(plazaAgentLabel(agent), selectedAgent == agent, {
-                                    if (!submitting) selectedAgent = agent
-                                })
-                            }
-                        }
-                        DsFormGroup {
-                            DsFormFieldRow(
-                                label = "插件市场仓库（GitHub owner/repo）",
-                                value = targetInput,
-                                onValueChange = { targetInput = it },
-                                placeholder = "wshobson/agents",
-                                enabled = !submitting,
-                                showDivider = false
-                            )
-                        }
-                    }
-                }
-
-                val targetTrimmed = targetInput.trim()
-                val canSubmit = !submitting && when (addType) {
-                    0 -> targetTrimmed.startsWith("https://") || targetTrimmed.startsWith("http://")
-                    2 -> targetTrimmed.isNotEmpty() && selectedAgent != null
-                    else -> targetTrimmed.isNotEmpty()
-                }
-
-                DsActionPair(
-                    secondaryLabel = stringResource(R.string.ext_plaza_cancel),
-                    primaryLabel = stringResource(R.string.ext_plaza_add_to_library),
-                    onSecondary = onDismiss,
-                    secondaryEnabled = !submitting,
-                    primaryEnabled = canSubmit,
-                    primaryLoading = submitting,
-                    onPrimary = submit@{
-                        if (!canSubmit) return@submit
-                        when (addType) {
-                            0 -> {
-                                submitting = true
-                                scope.launch {
-                                    try {
-                                        val slug = McpPlazaCatalog.sanitizeSlug(
-                                            nameInput.trim().ifBlank {
-                                                targetTrimmed.removePrefix("https://").removePrefix("http://")
-                                                    .substringBefore('/').ifBlank { "custom-mcp" }
-                                            }
-                                        )
-                                        val token = keyInput.trim()
-                                        val headers = if (token.isNotEmpty()) {
-                                            mapOf("Authorization" to if (token.startsWith("Bearer ", ignoreCase = true)) token else "Bearer $token")
-                                        } else emptyMap()
-                                        val def = SharedMcpDefinition(
-                                            name = slug,
-                                            url = targetTrimmed,
-                                            headers = headers
-                                        )
-                                        mcpManager.add(def)
-                                        plazaToast(context.getString(R.string.ext_plaza_mcp_added_toast, slug), ok = true)
-                                        nameInput = ""
-                                        targetInput = ""
-                                        keyInput = ""
-                                        onDismiss()
-                                        onMcpAdded()
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (e: Exception) {
-                                        plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
-                                    } finally {
-                                        submitting = false
-                                    }
-                                }
-                            }
-                            1 -> {
-                                val display = nameInput.trim().ifBlank { targetTrimmed }
+                        submitting = true
+                        scope.launch {
+                            try {
+                                addPlazaSource(context, skillsTarget, checkNotNull(selectedAgent),
+                                    targetTrimmed, claude, codex)
+                                plazaToast(
+                                    context.getString(R.string.ext_plaza_plugins_source_added_toast, targetTrimmed),
+                                    ok = true
+                                )
+                                targetInput = ""
                                 onDismiss()
-                                onInspectSkillRepo(display, targetTrimmed)
-                            }
-                            else -> {
-                                submitting = true
-                                scope.launch {
-                                    try {
-                                        addPlazaSource(context, skillsTarget, checkNotNull(selectedAgent),
-                                            targetTrimmed, claude, codex)
-                                        plazaToast(
-                                            context.getString(R.string.ext_plaza_plugins_source_added_toast, targetTrimmed),
-                                            ok = true
-                                        )
-                                        targetInput = ""
-                                        onDismiss()
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (e: Exception) {
-                                        plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
-                                    } finally {
-                                        submitting = false
-                                    }
-                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (e: Exception) {
+                                plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
+                            } finally {
+                                submitting = false
                             }
                         }
                     }
-                )
+                }
+            }
+        )
     }
 }
 

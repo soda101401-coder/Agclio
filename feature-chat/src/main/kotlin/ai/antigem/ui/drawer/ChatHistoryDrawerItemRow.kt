@@ -230,35 +230,90 @@ internal fun ChatHistoryItemRow(
             overflow = TextOverflow.Ellipsis
         )
 
-        if (conv.awaitingApproval) {
-            Spacer(Modifier.width(6.dp))
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = AppColors.warning.copy(alpha = 0.16f)
-            ) {
-                Text(
-                    text = stringResource(R.string.agclio_chat_shell_pending_confirmation),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AppColors.warning,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                    maxLines = 1
+        // At most 2 prioritized trailing cues: (1) primary status cue, (2) concise timestamp or subagent count.
+        when {
+            conv.awaitingApproval -> {
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = AppColors.warning.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = stringResource(R.string.agclio_chat_shell_pending_confirmation),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppColors.warning,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        maxLines = 1
+                    )
+                }
+            }
+            activeInst != null -> {
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable {
+                            onTerminateInstance(activeInst, conv.title)
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(MaterialTheme.colorScheme.onSurface, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.agclio_execution_state_running),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+            statusDotColor != null -> {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(statusDotColor, CircleShape)
                 )
             }
-        } else if (conv.hasUnread && !isSelected) {
-            Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-            )
+            conv.hasUnread && !isSelected -> {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                )
+            }
+            isPinned -> {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    DsRoundedIcons.Pin,
+                    stringResource(R.string.upgrade_201_chat_pinned),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
         }
 
-        if (isPinned) {
-            Spacer(Modifier.width(4.dp))
-            Icon(DsRoundedIcons.Pin, stringResource(R.string.upgrade_201_chat_pinned),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
-        }
-        if (subagents.isNotEmpty()) {
+        if (conv.updatedAt > 0L) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                historyDate(conv.updatedAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        } else if (subagents.isNotEmpty()) {
             Spacer(Modifier.width(6.dp))
             DsRollingText(
                 text = subagents.size.toString(),
@@ -266,53 +321,7 @@ internal fun ChatHistoryItemRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (conv.updatedAt > 0L) {
-            Spacer(Modifier.width(6.dp))
-            Text(historyDate(conv.updatedAt), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-
         Spacer(modifier = Modifier.width(4.dp))
-
-        if (activeInst != null) {
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable {
-                        onTerminateInstance(activeInst, conv.title)
-                    }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .background(MaterialTheme.colorScheme.onSurface, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.agclio_execution_state_running),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-        } else if (statusDotColor != null) {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 2.dp)
-                    .size(7.dp)
-                    .background(statusDotColor, CircleShape)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-        }
 
         var showRename by remember { mutableStateOf(false) }
         val isClaudeConv = conv.agent == ai.antigem.domain.model.AgentKind.CLAUDE
@@ -399,6 +408,8 @@ internal fun ChatHistoryItemRow(
                         }
                     }
                 }
+                val nativeOpenCode = conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
+                    conv.acpProvider == null && !conv.paseo
                 if (onTogglePin != null) {
                     DsActionItem(
                         text = { Text(if (isPinned) stringResource(R.string.upgrade_201_chat_unpin) else stringResource(R.string.upgrade_201_chat_pin_to_top)) },
@@ -415,28 +426,29 @@ internal fun ChatHistoryItemRow(
                         }
                     )
                 }
-                DsActionItem(
-                    text = { Text(stringResource(R.string.chat_history_drawer_copy_conversation_id)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = DsRoundedIcons.Copy,
-                            contentDescription = null,
+                if (claudeActions != null) {  // every agent: AGY renames go to the daemon annotations
+                    DsActionItem(
+                        text = { Text(if (conv.acpProvider != null) stringResource(R.string.agclio_chat_shell_rename_local) else stringResource(R.string.agy_cloud_ui_rename)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Edit,
+                                contentDescription = null,
                                 modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
-                    },
-                    onClick = dismissThen {
-                        clipboardManager.setText(AnnotatedString(conv.id))
-                        AppToastHelper.showToast(context.getString(R.string.main_ui_conversation_id_copied), ChatToastType.SUCCESS)
-                    }
-                )
+                        },
+                        onClick = dismissThen {
+                            showRename = true
+                        }
+                    )
+                }
                 if (canFork) DsActionItem(
                     text = { Text(stringResource(R.string.chat_history_drawer_fork_conversation)) },
                     leadingIcon = {
                         Icon(
                             imageVector = DsRoundedIcons.Branch,
                             contentDescription = null,
-                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                            )
+                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                        )
                     },
                     onClick = dismissThen {
                         onForkConversation(conv.id)
@@ -455,21 +467,6 @@ internal fun ChatHistoryItemRow(
                         onHandoffConversation(conv)
                     }
                 )
-                if (claudeActions != null) {  // every agent: AGY renames go to the daemon annotations
-                    DsActionItem(
-                        text = { Text(if (conv.acpProvider != null) stringResource(R.string.agclio_chat_shell_rename_local) else stringResource(R.string.agy_cloud_ui_rename)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = DsRoundedIcons.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                            )
-                        },
-                        onClick = dismissThen {
-                            showRename = true
-                        }
-                    )
-                }
                 if (conv.agent == ai.antigem.domain.model.AgentKind.DSH &&
                     !conv.hasUnread && !isSelected && claudeActions?.markUnread != null
                 ) {
@@ -504,7 +501,43 @@ internal fun ChatHistoryItemRow(
                         }
                     )
                 }
+                if (nativeOpenCode && !isSubagent && !isSelected && !isActivelyRunning && claudeActions?.moveOpenCode != null) {
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.agclio_chat_shell_move_workspace)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                        },
+                        onClick = dismissThen { claudeActions.moveOpenCode?.invoke(conv.id) }
+                    )
+                }
                 ai.antigem.ui.designsystem.DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
+                DsActionItem(
+                    text = { Text(stringResource(R.string.share_text)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                        )
+                    },
+                    onClick = dismissThen {
+                        ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_preparing_agclio_share), ai.antigem.ui.components.ChatToastType.INFO)
+                        scope.launch(Dispatchers.IO) {
+                            ConversationShareHelper.shareConversation(
+                                context = context,
+                                conversationId = conv.id,
+                                title = conv.title,
+                                activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                allowAgyFallback = !isAgentConv,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                    }
+                )
                 for (format in listOf(ConversationExportHelper.ExportFormat.MARKDOWN, ConversationExportHelper.ExportFormat.HTML)) {
                     val markdown = format == ConversationExportHelper.ExportFormat.MARKDOWN
                     DsActionItem(
@@ -535,40 +568,25 @@ internal fun ChatHistoryItemRow(
                         }
                     )
                 }
-                val nativeOpenCode = conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
-                    conv.acpProvider == null && !conv.paseo
                 if (nativeOpenCode && claudeActions?.exportOpenCode != null && !nativeExportBusy) {
                     DsActionItem(text = { Text(stringResource(R.string.agclio_chat_shell_export_sanitized)) }, onClick = dismissThen { nativeExport = true })
                     DsActionItem(text = { Text(stringResource(R.string.agclio_chat_shell_export_raw)) }, onClick = dismissThen { nativeExport = false })
                 }
-                if (nativeOpenCode && !isSubagent && !isSelected && !isActivelyRunning && claudeActions?.moveOpenCode != null) {
-                    DsActionItem(text = { Text(stringResource(R.string.agclio_chat_shell_move_workspace)) },
-                        onClick = dismissThen { claudeActions.moveOpenCode?.invoke(conv.id) })
-                }
+                ai.antigem.ui.designsystem.DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
                 DsActionItem(
-                    text = { Text(stringResource(R.string.share_text)) },
+                    text = { Text(stringResource(R.string.chat_history_drawer_copy_conversation_id)) },
                     leadingIcon = {
                         Icon(
-                            imageVector = DsRoundedIcons.Share,
+                            imageVector = DsRoundedIcons.Copy,
                             contentDescription = null,
-                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                            )
+                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                        )
                     },
                     onClick = dismissThen {
-                        ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_preparing_agclio_share), ai.antigem.ui.components.ChatToastType.INFO)
-                        scope.launch(Dispatchers.IO) {
-                            ConversationShareHelper.shareConversation(
-                                context = context,
-                                conversationId = conv.id,
-                                title = conv.title,
-                                activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
-                                allowAgyFallback = !isAgentConv,
-                                snackbarHostState = snackbarHostState
-                            )
-                        }
+                        clipboardManager.setText(AnnotatedString(conv.id))
+                        AppToastHelper.showToast(context.getString(R.string.main_ui_conversation_id_copied), ChatToastType.SUCCESS)
                     }
                 )
-                ai.antigem.ui.designsystem.DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
                 if (claudeActions != null) {
                     DsActionItem(
                         text = { Text(if (conv.archived) stringResource(R.string.chat_history_drawer_unarchive) else stringResource(R.string.chat_history_drawer_archive)) },
@@ -607,8 +625,8 @@ internal fun ChatHistoryItemRow(
                         Icon(
                             imageVector = DsRoundedIcons.Delete,
                             contentDescription = null,
-                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                            )
+                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                        )
                     },
                     onClick = dismissThen {
                         onRequestDelete(conv)

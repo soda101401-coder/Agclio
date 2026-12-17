@@ -5,15 +5,13 @@
 
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -24,13 +22,18 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsKeyValueCard
+import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -41,12 +44,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import ai.antigem.theme.AppMotion
-import androidx.compose.animation.animateContentSize
-import ai.antigem.ui.designsystem.DsSpacedColumn
 
 private data class McpPreset(
     val name: String,
@@ -57,6 +58,34 @@ private data class McpPreset(
     val added: Boolean = false,
     val subtitle: String? = null
 )
+
+@Composable
+private fun mcpServerStatusTone(server: ai.antigem.domain.model.McpServerState): DsStatusTone = when {
+    !server.isEnabled || server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() == "UNKNOWN" -> DsStatusTone.NEUTRAL
+    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("READY", "RUNNING", "OK", "CONNECTED") -> DsStatusTone.SUCCESS
+    server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> DsStatusTone.DANGER
+    else -> DsStatusTone.WARNING
+}
+
+@Composable
+private fun mcpServerStatusLabel(server: ai.antigem.domain.model.McpServerState): String = when {
+    !server.isEnabled -> stringResource(R.string.ordinary_mcp_status_disabled)
+    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("READY", "RUNNING", "OK", "CONNECTED") -> stringResource(R.string.ordinary_mcp_status_ready)
+    server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> stringResource(R.string.ordinary_mcp_status_error)
+    else -> when (server.status.removePrefix("MCP_SERVER_STATUS_").uppercase()) {
+        "RUNNING" -> stringResource(R.string.ordinary_mcp_status_running)
+        "STARTING", "PENDING" -> stringResource(R.string.ordinary_mcp_status_starting)
+        "DISABLED_BY_ADMIN" -> stringResource(R.string.ordinary_mcp_status_admin_disabled)
+        "STOPPED" -> stringResource(R.string.ordinary_mcp_status_stopped)
+        "CONNECTED" -> stringResource(R.string.ordinary_mcp_status_connected)
+        "CONNECTING" -> stringResource(R.string.ordinary_mcp_status_connecting)
+        "UNKNOWN" -> stringResource(R.string.ordinary_mcp_status_unknown)
+        "OK" -> stringResource(R.string.ordinary_mcp_status_ready)
+        "ERROR" -> stringResource(R.string.ordinary_mcp_status_error)
+        "FAILED" -> stringResource(R.string.ordinary_mcp_status_failed)
+        else -> server.status.removePrefix("MCP_SERVER_STATUS_")
+    }
+}
 
 @Composable
 internal fun McpSubScreen(
@@ -86,11 +115,9 @@ internal fun McpSubScreen(
     var showGuide by remember { mutableStateOf(false) }
     var showPresets by remember { mutableStateOf(false) }
     var showNativeTemplates by remember { mutableStateOf(false) }
-    var expandedServers by remember { mutableStateOf(setOf<String>()) }
+    var selectedServerName by remember { mutableStateOf<String?>(null) }
     var serverToEdit by remember { mutableStateOf<ai.antigem.domain.model.McpServerSpec?>(null) }
     var serverToDelete by remember { mutableStateOf<String?>(null) }
-    var expandedTools by remember { mutableStateOf(setOf<String>()) }
-    var expandedErrors by remember { mutableStateOf(setOf<String>()) }
 
     // Successful operations are already reflected in server rows and loading state.
     // Do not show a second, floating success card or clear a concurrent error.
@@ -105,7 +132,7 @@ internal fun McpSubScreen(
                 .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(top = LocalPageHeaderHeight.current)
                 .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             nativeStateNotice?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
             if (!errorMessage.isNullOrBlank() && mcpServers.isNotEmpty()) {
@@ -131,8 +158,11 @@ internal fun McpSubScreen(
             // Empty / Error / Loading state
             if (mcpServers.isEmpty()) {
                 if (isLoading) {
-                    DsGroupedCard(containerColor = cardBg) {
-                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    DsGroupedCard(
+                        containerColor = cardBg,
+                        contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
+                    ) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm), contentAlignment = Alignment.Center) {
                             DsLoadingRow(stringResource(R.string.settings_dialog_loading_mcp_servers))
                         }
                     }
@@ -152,7 +182,10 @@ internal fun McpSubScreen(
                         kind = ai.antigem.ui.designsystem.DsEmptyStateKind.INLINE
                     )
                 } else {
-                    DsGroupedCard(containerColor = cardBg) {
+                    DsGroupedCard(
+                        containerColor = cardBg,
+                        contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
+                    ) {
                         DsEmptyState(
                             icon = DsRoundedIcons.Mcp,
                             title = stringResource(R.string.settings_dialog_no_mcp_servers_configured),
@@ -160,175 +193,36 @@ internal fun McpSubScreen(
                         )
                     }
                 }
-            }
-
-            // Server Cards
-            mcpServers.forEach { server ->
-                val detailsExpanded = server.name in expandedServers
-                val isExpanded = expandedTools.contains(server.name)
-                val isErrorExpanded = expandedErrors.contains(server.name)
-                val isSse = server.spec?.serverUrl?.isNotBlank() == true
-
-                val statusTone = when {
-                    !server.isEnabled || server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() == "UNKNOWN" -> DsStatusTone.NEUTRAL
-                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("READY", "RUNNING", "OK", "CONNECTED") -> DsStatusTone.SUCCESS
-                    server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> DsStatusTone.DANGER
-                    else -> DsStatusTone.WARNING
-                }
-                val statusLabel = when {
-                    !server.isEnabled -> stringResource(R.string.ordinary_mcp_status_disabled)
-                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("READY", "RUNNING", "OK", "CONNECTED") -> stringResource(R.string.ordinary_mcp_status_ready)
-                    server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> stringResource(R.string.ordinary_mcp_status_error)
-                    else -> when (server.status.removePrefix("MCP_SERVER_STATUS_").uppercase()) {
-                        "RUNNING" -> stringResource(R.string.ordinary_mcp_status_running)
-                        "STARTING", "PENDING" -> stringResource(R.string.ordinary_mcp_status_starting)
-                        "DISABLED_BY_ADMIN" -> stringResource(R.string.ordinary_mcp_status_admin_disabled)
-                        "STOPPED" -> stringResource(R.string.ordinary_mcp_status_stopped)
-                        "CONNECTED" -> stringResource(R.string.ordinary_mcp_status_connected)
-                        "CONNECTING" -> stringResource(R.string.ordinary_mcp_status_connecting)
-                        "UNKNOWN" -> stringResource(R.string.ordinary_mcp_status_unknown)
-                        "OK" -> stringResource(R.string.ordinary_mcp_status_ready)
-                        "ERROR" -> stringResource(R.string.ordinary_mcp_status_error)
-                        "FAILED" -> stringResource(R.string.ordinary_mcp_status_failed)
-                        else -> server.status.removePrefix("MCP_SERVER_STATUS_")
-                    }
-                }
-
-                SettingsContentCard {
-                    val isThisRefreshing = isRefreshing && (refreshingServerName == server.name)
+            } else {
+                // Slim server list rows: <= 2 lines (name + 1-line transport/status) + 1 right control (Switch).
+                // Raw command/URL, errors, OAuth panel, tools, and edit/delete actions live in the detail sheet.
+                DsSettingsGroup(mcpServers.size, containerColor = cardBg) { index ->
+                    val server = mcpServers[index]
+                    val isSse = server.spec?.serverUrl?.isNotBlank() == true
                     val transportLabel = if (isSse) "HTTP" else stringResource(R.string.claude_settings_screen_stdio)
-                    val cmdText = if (isSse) {
-                        server.spec?.serverUrl ?: ""
-                    } else {
-                        val baseCmd = server.spec?.command ?: ""
-                        val argsJoined = server.spec?.args?.joinToString(" ") ?: ""
-                        "$baseCmd $argsJoined".trim()
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = server.name,
-                                style = AgclioDesign.typography.rowTitle,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = listOfNotNull(
-                                    statusLabel,
-                                    transportLabel,
-                                    server.serverVersion?.let { "v$it" },
-                                    server.tools.takeIf { it.isNotEmpty() }?.let {
-                                        stringResource(R.string.ordinary_mcp_tool_count, it.size)
-                                    }
-                                ).joinToString(" · "),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        DsSwitch(server.isEnabled, { onToggleServer(server.name, it) })
-                        Box {
-                            DsIconButton(
-                                icon = DsRoundedIcons.More,
-                                label = server.name,
-                                onClick = { expandedServers = expandedServers + server.name },
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            DsAnchoredPopup(
-                                expanded = detailsExpanded,
-                                onDismissRequest = { expandedServers = expandedServers - server.name },
-                                fitContent = true
-                            ) {
-                                DsActionItem(
-                                    text = { Text(if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh)) },
-                                    leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
-                                    enabled = !isRefreshing && !isLoading,
-                                    onClick = {
-                                        expandedServers = expandedServers - server.name
-                                        onRefreshServer(server.name)
-                                    }
-                                )
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.chat_screen_edit)) },
-                                    leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
-                                    onClick = {
-                                        expandedServers = expandedServers - server.name
-                                        serverToEdit = server.spec ?: ai.antigem.domain.model.McpServerSpec(serverName = server.name)
-                                        showDialog = true
-                                    }
-                                )
-                                DsHairlineDivider()
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.browser_screen_remove), color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        expandedServers = expandedServers - server.name
-                                        serverToDelete = server.name
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    val statusLabel = mcpServerStatusLabel(server)
+                    val summary = listOfNotNull(
+                        transportLabel,
+                        statusLabel.takeIf { server.isEnabled },
+                        server.tools.takeIf { it.isNotEmpty() }?.let {
+                            stringResource(R.string.ordinary_mcp_tool_count, it.size)
+                        },
+                        if (!server.error.isNullOrBlank() && server.isEnabled) {
+                            stringResource(R.string.settings_dialog_connection_issue)
+                        } else null
+                    ).distinct().joinToString(" · ")
 
-                    DsSpacedColumn(
-                        Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.xs),
-                        verticalSpacing = AgclioDesign.spacing.xs
-                    ) {
-                        HubMcpOAuthPanel(server, onRefreshAll)
-                        if (cmdText.isNotBlank()) {
-                            Mono(if (isSse) stringResource(R.string.claude_settings_screen_url, cmdText) else "> $cmdText")
-                        }
-                        if (server.toolErrors.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.ordinary_mcp_tool_errors, server.toolErrors.size),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = AppColors.warning
+                    DsSettingsRow(
+                        title = server.name,
+                        subtitle = summary,
+                        trailing = {
+                            DsSwitch(
+                                checked = server.isEnabled,
+                                onCheckedChange = { onToggleServer(server.name, it) }
                             )
-                        }
-                        if (!server.error.isNullOrBlank()) {
-                            DsDisclosureHeader(
-                                title = stringResource(R.string.settings_dialog_connection_issue),
-                                expanded = isErrorExpanded,
-                                onToggle = {
-                                    expandedErrors = if (isErrorExpanded) expandedErrors - server.name else expandedErrors + server.name
-                                },
-                                compact = true
-                            )
-                            DsHintBanner(
-                                text = if (isErrorExpanded) server.error.orEmpty() else server.error.orEmpty().take(160),
-                                icon = DsRoundedIcons.Warning,
-                                tone = DsStatusTone.DANGER,
-                                modifier = Modifier.animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
-                            )
-                        }
-                        if (server.tools.isNotEmpty()) {
-                            DsDisclosureHeader(
-                                title = stringResource(R.string.settings_dialog_discovered_tool, server.tools.size.toString(), if (server.tools.size > 1) "s" else ""),
-                                expanded = isExpanded,
-                                onToggle = {
-                                    expandedTools = if (isExpanded) expandedTools - server.name else expandedTools + server.name
-                                },
-                                compact = true
-                            )
-                            DsExpandableContent(expanded = isExpanded) {
-                                Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-                                    DsHairlineDivider(Modifier.padding(vertical = 4.dp))
-                                    server.tools.forEach { tool ->
-                                        Column(modifier = Modifier.padding(vertical = 3.dp)) {
-                                            Text(tool.name, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface)
-                                            if (tool.description.isNotBlank()) {
-                                                Text(tool.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                        },
+                        onClick = { selectedServerName = server.name }
+                    )
                 }
             }
 
@@ -388,15 +282,34 @@ internal fun McpSubScreen(
                 }
             }
 
-
             FeatureGuideRow(
                 title = stringResource(R.string.ordinary_mcp_guide),
                 subtitle = stringResource(R.string.ordinary_mcp_guide_summary),
                 onClick = { showGuide = true }
             )
         }
+    }
 
-
+    val detailServer = selectedServerName?.let { target -> mcpServers.firstOrNull { it.name == target } }
+    if (detailServer != null) {
+        McpServerDetailSheet(
+            server = detailServer,
+            isLoading = isLoading,
+            isRefreshing = isRefreshing,
+            isThisRefreshing = isRefreshing && (refreshingServerName == detailServer.name),
+            onRefreshAll = onRefreshAll,
+            onRefreshServer = { onRefreshServer(detailServer.name) },
+            onEdit = {
+                selectedServerName = null
+                serverToEdit = detailServer.spec ?: ai.antigem.domain.model.McpServerSpec(serverName = detailServer.name)
+                showDialog = true
+            },
+            onDelete = {
+                selectedServerName = null
+                serverToDelete = detailServer.name
+            },
+            onDismiss = { selectedServerName = null }
+        )
     }
 
     if (serverToDelete != null) {
@@ -448,20 +361,171 @@ internal fun McpSubScreen(
     if (showGuide) {
         FeatureGuideDialog(title = stringResource(R.string.ordinary_mcp_guide), onDismiss = { showGuide = false }) {
             SettingsSection(title = stringResource(R.string.ordinary_mcp_transport)) {
-                DsGroupedCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Hint(stringResource(R.string.ordinary_mcp_stdio_hint))
-                        Hint(stringResource(R.string.ordinary_mcp_http_hint))
-                    }
+                DsGroupedCard(
+                    contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    Hint(stringResource(R.string.ordinary_mcp_stdio_hint))
+                    Hint(stringResource(R.string.ordinary_mcp_http_hint))
                 }
             }
             SettingsSection(title = stringResource(R.string.ordinary_mcp_config_help)) {
-                DsGroupedCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Mono("~/.gemini/antigravity/mcp_config.json")
-                        Hint(stringResource(R.string.ordinary_mcp_refresh_hint))
-                        Hint(stringResource(R.string.ordinary_mcp_connection_hint))
+                DsGroupedCard(
+                    contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    Mono("~/.gemini/antigravity/mcp_config.json")
+                    Hint(stringResource(R.string.ordinary_mcp_refresh_hint))
+                    Hint(stringResource(R.string.ordinary_mcp_connection_hint))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun McpServerDetailSheet(
+    server: ai.antigem.domain.model.McpServerState,
+    isLoading: Boolean,
+    isRefreshing: Boolean,
+    isThisRefreshing: Boolean,
+    onRefreshAll: () -> Unit,
+    onRefreshServer: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isSse = server.spec?.serverUrl?.isNotBlank() == true
+    val transportLabel = if (isSse) "HTTP" else stringResource(R.string.claude_settings_screen_stdio)
+    val cmdText = if (isSse) {
+        server.spec?.serverUrl.orEmpty()
+    } else {
+        val baseCmd = server.spec?.command.orEmpty()
+        val argsJoined = server.spec?.args?.joinToString(" ").orEmpty()
+        "$baseCmd $argsJoined".trim()
+    }
+    val statusTone = mcpServerStatusTone(server)
+    val statusLabel = mcpServerStatusLabel(server)
+    var toolsExpanded by remember(server.name) { mutableStateOf(false) }
+
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+        DsSheetScrollColumn(
+            contentPadding = PaddingValues(
+                horizontal = AgclioDesign.spacing.lg,
+                vertical = AgclioDesign.spacing.md
+            ),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                Text(
+                    text = server.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                DsStatusPill(label = statusLabel, tone = statusTone)
+            }
+
+            val metaRows = buildList {
+                add(DsKeyValueItem(stringResource(R.string.ordinary_mcp_transport), transportLabel))
+                server.serverVersion?.takeIf { it.isNotBlank() }?.let {
+                    add(DsKeyValueItem("Version", "v$it"))
+                }
+                if (cmdText.isNotBlank()) {
+                    add(
+                        DsKeyValueItem(
+                            label = if (isSse) "URL" else stringResource(R.string.settings_dialog_command),
+                            value = cmdText,
+                            monospace = true
+                        )
+                    )
+                }
+                if (server.toolErrors.isNotEmpty()) {
+                    add(
+                        DsKeyValueItem(
+                            label = stringResource(R.string.settings_dialog_connection_issue),
+                            value = stringResource(R.string.ordinary_mcp_tool_errors, server.toolErrors.size)
+                        )
+                    )
+                }
+            }
+            if (metaRows.isNotEmpty()) {
+                DsKeyValueCard(rows = metaRows)
+            }
+
+            if (!server.error.isNullOrBlank()) {
+                DsHintBanner(
+                    text = server.error.orEmpty(),
+                    icon = DsRoundedIcons.Warning,
+                    tone = DsStatusTone.DANGER
+                )
+            }
+
+            if (server.hasAuthToken || server.needsPluginSignIn || server.oauthAvailable) {
+                DsGroupedCard(
+                    contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    HubMcpOAuthPanel(server, onRefreshAll)
+                }
+            }
+
+            if (server.tools.isNotEmpty()) {
+                DsGroupedCard(contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)) {
+                    DsDisclosureHeader(
+                        title = stringResource(R.string.settings_dialog_discovered_tool, server.tools.size.toString(), if (server.tools.size > 1) "s" else ""),
+                        expanded = toolsExpanded,
+                        onToggle = { toolsExpanded = !toolsExpanded },
+                        compact = true
+                    )
+                    DsExpandableContent(expanded = toolsExpanded) {
+                        Column(Modifier.padding(top = AgclioDesign.spacing.xs)) {
+                            DsHairlineDivider(Modifier.padding(vertical = 4.dp))
+                            server.tools.forEach { tool ->
+                                Column(modifier = Modifier.padding(vertical = 3.dp)) {
+                                    Text(tool.name, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface)
+                                    if (tool.description.isNotBlank()) {
+                                        Text(
+                                            tool.description,
+                                            style = AgclioDesign.typography.rowSubtitle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
+                }
+            }
+
+            DsSettingsGroup(3) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(
+                        title = if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh),
+                        icon = DsRoundedIcons.Refresh,
+                        enabled = !isRefreshing && !isLoading,
+                        onClick = onRefreshServer
+                    )
+                    1 -> DsSettingsRow(
+                        title = stringResource(R.string.chat_screen_edit),
+                        icon = DsRoundedIcons.Edit,
+                        showChevron = true,
+                        onClick = onEdit
+                    )
+                    else -> DsSettingsRow(
+                        title = stringResource(R.string.browser_screen_remove),
+                        icon = DsRoundedIcons.Delete,
+                        destructive = true,
+                        onClick = onDelete
+                    )
                 }
             }
         }
@@ -503,8 +567,8 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
         Text("在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         DsTextField(value = code, onValueChange = { code = it.take(4096) }, label = "授权码",
             singleLine = true,
-                placeholder = "粘贴 OAuth 授权码",
-                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            placeholder = "粘贴 OAuth 授权码",
+            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
         DsActionPair(
             secondaryLabel = "取消",
             primaryLabel = "提交",

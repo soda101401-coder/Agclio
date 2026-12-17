@@ -309,7 +309,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         }
     }
 
-    val enabledList = if (showBuiltInModes) AgentKind.entries.filter { it in enabled } else emptyList()
+    val enabledBuiltInList = AgentKind.entries.filter { it in enabled }
+    val enabledList = if (showBuiltInModes) enabledBuiltInList else emptyList()
     if (showBuiltInModes && enabledList.isEmpty() && providers.isEmpty()) return
 
     val catalogById = remember(catalog) { catalog.associateBy { it.id } }
@@ -331,78 +332,31 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         )
     }
 
-    SettingsContentCard {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.agclio_acp_overview_title),
-                    style = AgclioDesign.typography.rowTitle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.agclio_acp_overview_counts, providers.size, catalog.size),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            DsHairlineDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val libcLabel = if (isMusl) "musl" else "glibc"
-                val envSummary = if (!runtimeReady) {
-                    stringResource(R.string.agclio_acp_overview_install_linux)
-                } else {
-                    "$runtimeLabel · $libcLabel"
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (runtimeReady && hasNode) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(QuotaGreen)
-                        )
-                    }
-                    Text(
-                        text = envSummary,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (runtimeReady) {
-                    Text(
-                        text = listOf(
-                            stringResource(if (hasNode) R.string.agclio_acp_overview_node_ready else R.string.agclio_acp_overview_node_missing),
-                            stringResource(if (hasUv) R.string.agclio_acp_overview_uv_ready else R.string.agclio_acp_overview_uv_missing),
-                        ).joinToString(" · "),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (nodeToolState?.running == true) {
-                    ComponentTransferProgress(
-                        label = stringResource(R.string.component_transfer_installing_named, "Node.js"),
-                        downloaded = nodeToolState.downloadedBytes,
-                        total = nodeToolState.totalBytes,
-                        processingLabel = if (nodeToolState.extracting) stringResource(R.string.component_transfer_unpacking) else null,
-                    )
-                }
-                if (uvToolState?.running == true) {
-                    ComponentTransferProgress(
-                        label = stringResource(R.string.component_transfer_installing_named, "uv"),
-                        downloaded = uvToolState.downloadedBytes,
-                        total = uvToolState.totalBytes,
-                        processingLabel = if (uvToolState.extracting) stringResource(R.string.component_transfer_unpacking) else null,
-                    )
-                }
-            }
-            status?.let { msg ->
-                DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
-            }
-        }
+    ai.antigem.ui.designsystem.DsSectionHeader(
+        title = stringResource(R.string.agclio_acp_overview_title),
+        subtitle = stringResource(R.string.agclio_acp_overview_counts, providers.size, catalog.size),
+    )
+    if (!runtimeReady) {
+        DsHintBanner(text = stringResource(R.string.agclio_acp_overview_install_linux), tone = DsStatusTone.WARNING)
+    }
+    if (nodeToolState?.running == true) {
+        ComponentTransferProgress(
+            label = stringResource(R.string.component_transfer_installing_named, "Node.js"),
+            downloaded = nodeToolState.downloadedBytes,
+            total = nodeToolState.totalBytes,
+            processingLabel = if (nodeToolState.extracting) stringResource(R.string.component_transfer_unpacking) else null,
+        )
+    }
+    if (uvToolState?.running == true) {
+        ComponentTransferProgress(
+            label = stringResource(R.string.component_transfer_installing_named, "uv"),
+            downloaded = uvToolState.downloadedBytes,
+            total = uvToolState.totalBytes,
+            processingLabel = if (uvToolState.extracting) stringResource(R.string.component_transfer_unpacking) else null,
+        )
+    }
+    status?.let { msg ->
+        DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
     }
 
     val addProviderLabel = stringResource(R.string.agclio_acp_overview_add)
@@ -496,10 +450,10 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         )
     }
 
-    // Section 2: Locally detected CLIs on PATH (excluding native agents' built-in ACPs when shown above)
+    // Section 2: Locally detected CLIs on PATH (excluding native agents' built-in ACPs)
     AcpDiscoveredCandidatesSection(
         discovered = discovered,
-        enabledList = enabledList,
+        enabledList = enabledBuiltInList,
         providers = providers,
         catalogById = catalogById,
         preferences = preferences,
@@ -522,16 +476,47 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         onDelete = { deleting = it },
     )
 
-    if (runtimeReady && isMusl) {
-        var showGuide by remember { mutableStateOf(false) }
-        DsDisclosureHeader(
-            title = stringResource(R.string.agclio_acp_overview_guide),
-            expanded = showGuide,
-            onToggle = { showGuide = !showGuide },
-            compact = true,
-        )
-        DsExpandableContent(expanded = showGuide) {
-            SettingsSectionFooter(text = stringResource(R.string.agclio_acp_overview_alpine_guide))
+    if (runtimeReady) {
+        var showDiagnostics by remember { mutableStateOf(false) }
+        val libcLabel = if (isMusl) "musl" else "glibc"
+        DsSettingsGroup(1) {
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_paseo_diagnostics),
+                    icon = DsRoundedIcons.About,
+                    expanded = showDiagnostics,
+                    onClick = { showDiagnostics = !showDiagnostics },
+                )
+                DsExpandableContent(expanded = showDiagnostics) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    ) {
+                        Text(
+                            text = "$runtimeLabel · $libcLabel",
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = listOf(
+                                stringResource(if (hasNode) R.string.agclio_acp_overview_node_ready else R.string.agclio_acp_overview_node_missing),
+                                stringResource(if (hasUv) R.string.agclio_acp_overview_uv_ready else R.string.agclio_acp_overview_uv_missing),
+                            ).joinToString(" · "),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (isMusl) {
+                            Text(
+                                text = stringResource(R.string.agclio_acp_overview_alpine_guide),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

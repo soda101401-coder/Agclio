@@ -566,12 +566,19 @@ internal fun ServersSshPage(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (selectedAuthTab == "password") {
+                        DsPasswordField(
+                            value = sshPass,
+                            onValueChange = { onSshPassChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
+                            label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
+                            showDescription = stringResource(R.string.agclio_server_subpage_show_password),
+                            hideDescription = stringResource(R.string.agclio_server_subpage_hide_password),
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         if (sshKey.isNotBlank()) {
                             var confirmRemoveKey by remember { mutableStateOf(false) }
                             Hint(stringResource(R.string.agclio_server_subpage_saved_key))
                             DsDangerRow(
                                 label = stringResource(R.string.agclio_server_subpage_remove_key),
-                                detail = stringResource(R.string.agclio_server_subpage_confirmation),
                                 icon = DsRoundedIcons.Delete,
                                 standalone = false,
                                 onClick = { confirmRemoveKey = true }
@@ -630,15 +637,6 @@ internal fun ServersSshPage(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-
-                        DsPasswordField(
-                            value = sshPass,
-                            onValueChange = { onSshPassChange(it); onSshTestStatusChange(null); onClearSaveFeedback() },
-                            label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
-                            showDescription = stringResource(R.string.agclio_server_subpage_show_password),
-                            hideDescription = stringResource(R.string.agclio_server_subpage_hide_password),
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
             }
@@ -682,7 +680,6 @@ internal fun ServersSshPage(
         var confirmForgetHostKey by remember { mutableStateOf(false) }
         DsDangerRow(
             label = stringResource(R.string.servers_settings_screen_forget_host_key),
-            detail = stringResource(R.string.agclio_server_subpage_confirmation),
             icon = DsRoundedIcons.Delete,
             standalone = false,
             onClick = { confirmForgetHostKey = true },

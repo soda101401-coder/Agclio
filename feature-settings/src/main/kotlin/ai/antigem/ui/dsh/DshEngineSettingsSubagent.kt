@@ -11,7 +11,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -147,9 +146,7 @@ internal fun SubagentSettingsCard(
     val isInvalid = maxDepthInvalid || maxActiveInvalid || allowedRequiredError
 
     SettingsContentCard {
-        SectionHeader(
-            icon = DsRoundedIcons.Agent,
-            title = stringResource(R.string.agclio_dsh_engine_subagents),
+        EditorStatusRow(
             subtitle = stringResource(R.string.agclio_dsh_engine_subagents_desc),
             badge = when {
                 !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL

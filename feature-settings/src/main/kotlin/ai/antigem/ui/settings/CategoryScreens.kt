@@ -28,6 +28,7 @@ import ai.antigem.domain.model.QuotaPillWindow
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
+import ai.antigem.theme.SettingsGlyphTone
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -106,17 +107,14 @@ internal fun ChatSettingsScreen(
     val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsStateWithLifecycle(initialValue = 0)
     val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsStateWithLifecycle(initialValue = false)
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(top = LocalPageHeaderHeight.current)
-            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
-        DsSectionHeader(stringResource(R.string.agclio_chat_display))
-        ChatMessageDisplaySettings(cardBg)
-        DsSettingsGroup(if (showModelQuota) 4 else 3, containerColor = cardBg) { index ->
+    SettingsPageBody {
+        SettingsSection(title = stringResource(R.string.agclio_chat_display)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            ) {
+                ChatMessageDisplaySettings(cardBg)
+                DsSettingsGroup(if (showModelQuota) 4 else 3, containerColor = cardBg) { index ->
             val item = if (!showModelQuota && index > 0) index + 1 else index
             when (item) {
                 0 -> DsSettingsRow(
@@ -193,18 +191,23 @@ internal fun ChatSettingsScreen(
             }
         }
 
-        DsSectionHeader(stringResource(R.string.agclio_chat_history))
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(
-                title = stringResource(R.string.agclio_chat_group_workspace),
-                trailing = { DsSwitch(groupChatsByWorkspace, { enabled ->
-                    settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
-                }) }
-            )
+            }
         }
 
-        DsSectionHeader(stringResource(R.string.settings_section_notifications_title))
-        NotificationsSettingsGroup(cardBg)
+        SettingsSection(title = stringResource(R.string.agclio_chat_history)) {
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_chat_group_workspace),
+                    trailing = { DsSwitch(groupChatsByWorkspace, { enabled ->
+                        settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
+                    }) }
+                )
+            }
+        }
+
+        SettingsSection(title = stringResource(R.string.settings_section_notifications_title)) {
+            NotificationsSettingsGroup(cardBg)
+        }
     }
 }
 
@@ -414,10 +417,11 @@ internal fun ExtensionsMenuScreen(
                     } else {
                         SettingsSectionFooter(stringResource(R.string.agclio_extensions_scope))
                         SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh)
-                        ai.antigem.ui.designsystem.DsSectionHeader(
+                        SettingsSection(
                             title = stringResource(R.string.settings_shared_skills_title)
-                        )
-                        AgentSkillsContent(null, c.primary, showAdd = false, showInstalled = true)
+                        ) {
+                            AgentSkillsContent(null, c.primary, showAdd = false, showInstalled = true)
+                        }
                     }
                 }
             }
@@ -472,7 +476,8 @@ internal fun DataAndSecurityMenuScreen(
                     SettingsRowItem(
                         DsRoundedIcons.BackupRestore,
                         c.info,
-                        stringResource(SettingsSection.BACKUPS.titleRes)
+                        stringResource(SettingsSection.BACKUPS.titleRes),
+                        glyphTone = SettingsGlyphTone.DATA
                     ) { onNavigate(SettingsSection.BACKUPS) }
                 } else null,
                 SettingsRowItem(
@@ -485,7 +490,8 @@ internal fun DataAndSecurityMenuScreen(
                         null -> null
                         else -> stringResource(R.string.settings_off)
                     },
-                    valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
+                    valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null,
+                    glyphTone = SettingsGlyphTone.DATA
                 ) { onNavigate(SettingsSection.PROJECT_CHECKPOINTS) }
             )
         )
@@ -495,7 +501,8 @@ internal fun DataAndSecurityMenuScreen(
                     SettingsRowItem(
                         DsRoundedIcons.History,
                         c.accentAlt,
-                        stringResource(SettingsSection.AGENT_HISTORY.titleRes)
+                        stringResource(SettingsSection.AGENT_HISTORY.titleRes),
+                        glyphTone = SettingsGlyphTone.DATA
                     ) { onNavigate(SettingsSection.AGENT_HISTORY) }
                 )
             )
@@ -505,20 +512,25 @@ internal fun DataAndSecurityMenuScreen(
                 SettingsRowItem(
                     DsRoundedIcons.Storage,
                     c.info,
-                    stringResource(SettingsSection.STORAGE_MANAGEMENT.titleRes)
+                    stringResource(SettingsSection.STORAGE_MANAGEMENT.titleRes),
+                    glyphTone = SettingsGlyphTone.DATA
                 ) { onNavigate(SettingsSection.STORAGE_MANAGEMENT) },
                 SettingsRowItem(
                     DsRoundedIcons.Security,
                     c.success,
-                    stringResource(SettingsSection.DATA_PROTECTION.titleRes)
+                    stringResource(SettingsSection.DATA_PROTECTION.titleRes),
+                    glyphTone = SettingsGlyphTone.SYSTEM
                 ) { onNavigate(SettingsSection.DATA_PROTECTION) }
             )
         )
     }
     val headerHeight = LocalPageHeaderHeight.current
-    val groupSpacing = AgclioDesign.spacing.xxl
+    val groupSpacing = SettingsDesign.GroupSpacing
     SettingsRowList(
         cardBg = cardBg,
+        horizontalPadding = AgclioDesign.spacing.screenHorizontal,
+        verticalPadding = AgclioDesign.spacing.md,
+        groupSpacing = groupSpacing,
         groupLabels = groupLabels,
         groups = groups,
         header = if (headerHeight > 0.dp) {

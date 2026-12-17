@@ -458,8 +458,8 @@ fun ChatHistoryDrawer(
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val reducedMotion = AgclioDesign.reducedMotion
                     val density = LocalDensity.current
-                    val topBarHideOffsetPx = remember(density) { with(density) { 54.dp.toPx() } }
-                    val topBarShowOffsetPx = remember(density) { with(density) { 68.dp.toPx() } }
+                    val topBarHideOffsetPx = remember(density) { with(density) { 46.dp.toPx() } }
+                    val topBarShowOffsetPx = remember(density) { with(density) { 60.dp.toPx() } }
                     var showTopBar by remember { mutableStateOf(true) }
                     LaunchedEffect(listState, topBarHideOffsetPx, topBarShowOffsetPx) {
                         androidx.compose.runtime.snapshotFlow {
@@ -481,7 +481,7 @@ fun ChatHistoryDrawer(
                     }
                     val topBarVisible = (searchActive && drawerVisible) || (workspaceHistory == null && showTopBar)
                     val topEdgeHeight by animateDpAsState(
-                        targetValue = if (topBarVisible) statusBarTop + 72.dp else statusBarTop + 10.dp,
+                        targetValue = if (topBarVisible) statusBarTop + 62.dp else statusBarTop + 10.dp,
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
                         label = "drawer_top_edge_height"
                     )
@@ -558,8 +558,8 @@ fun ChatHistoryDrawer(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(top = 12.dp)
-                                            .defaultMinSize(minHeight = 46.dp),
+                                            .padding(top = 8.dp)
+                                            .defaultMinSize(minHeight = 42.dp),
                                         contentAlignment = Alignment.CenterStart
                                     ) {
                                         Text(
@@ -851,7 +851,7 @@ fun ChatHistoryDrawer(
                             slideOutVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { -it / 2 },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = statusBarTop + 12.dp, start = 16.dp, end = 16.dp)
+                            .padding(top = statusBarTop + 8.dp, start = 16.dp, end = 16.dp)
                     ) {
                         ChatHistoryDrawerTopBar(
                             isOpen = drawerVisible,

@@ -17,10 +17,12 @@ import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -90,12 +92,10 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
         DsSegmentOption(VoiceModeEngine.GEMINI_LIVE, stringResource(R.string.voice_engine_gemini_live))
     )
 
-    SettingsPageBody {
+    DsSettingsSubPage {
         // 1. Dictation (STT)
-        DsSectionHeader(
-            title = stringResource(R.string.voice_settings_section_dictation),
-            subtitle = stringResource(R.string.voice_settings_section_dictation_subtitle)
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.voice_settings_section_dictation))
         val dictationRows = buildList<@Composable () -> Unit> {
             add {
                 DsSettingsRow(
@@ -172,15 +172,15 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                 }
             }
         }
-        DsSettingsGroup(count = dictationRows.size, containerColor = cardBg) { index ->
-            dictationRows[index]()
+            DsSettingsGroup(count = dictationRows.size, containerColor = cardBg) { index ->
+                dictationRows[index]()
+            }
+            DsSectionFooter(text = stringResource(R.string.voice_settings_section_dictation_subtitle))
         }
 
         // 2. Read Aloud & TTS
-        DsSectionHeader(
-            title = stringResource(R.string.voice_settings_section_tts),
-            subtitle = stringResource(R.string.voice_settings_section_tts_subtitle)
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.voice_settings_section_tts))
         val ttsVoiceOptions = remember(settings.ttsVoice) {
             choiceOptionsWithCurrent(OPENAI_TTS_VOICES, settings.ttsVoice)
         }
@@ -278,15 +278,15 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                 )
             }
         }
-        DsSettingsGroup(count = ttsRows.size, containerColor = cardBg) { index ->
-            ttsRows[index]()
+            DsSettingsGroup(count = ttsRows.size, containerColor = cardBg) { index ->
+                ttsRows[index]()
+            }
+            DsSectionFooter(text = stringResource(R.string.voice_settings_section_tts_subtitle))
         }
 
         // 3. Voice Mode (Full-Duplex)
-        DsSectionHeader(
-            title = stringResource(R.string.voice_settings_section_voice_mode),
-            subtitle = stringResource(R.string.voice_settings_section_voice_mode_subtitle)
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.voice_settings_section_voice_mode))
         val realtimeModelOptions = remember(settings.realtimeModel) {
             choiceOptionsWithCurrent(OPENAI_REALTIME_MODELS, settings.realtimeModel)
         }
@@ -455,44 +455,48 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                 )
             }
         }
-        DsSettingsGroup(count = voiceModeRows.size, containerColor = cardBg) { index ->
-            voiceModeRows[index]()
+            DsSettingsGroup(count = voiceModeRows.size, containerColor = cardBg) { index ->
+                voiceModeRows[index]()
+            }
+            DsSectionFooter(text = stringResource(R.string.voice_settings_section_voice_mode_subtitle))
         }
 
         // 4. Local Speech Models (On-Demand)
-        DsSectionHeader(
-            title = stringResource(R.string.voice_settings_section_local_models),
-            subtitle = stringResource(R.string.voice_settings_section_local_models_subtitle),
-            trailing = if (totalInstalledBytes > 0L) {
-                {
-                    Text(
-                        text = stringResource(
-                            R.string.voice_settings_local_models_installed_total,
-                            formatVoiceBytes(totalInstalledBytes)
-                        ),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(
+                title = stringResource(R.string.voice_settings_section_local_models),
+                trailingAction = if (totalInstalledBytes > 0L) {
+                    {
+                        Text(
+                            text = stringResource(
+                                R.string.voice_settings_local_models_installed_total,
+                                formatVoiceBytes(totalInstalledBytes)
+                            ),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else null
+            )
+            if (localModels.isEmpty()) {
+                DsSettingsGroup(count = 1, containerColor = cardBg) {
+                    DsSettingsRow(title = stringResource(R.string.voice_settings_local_models_empty))
+                }
+            } else {
+                DsSettingsGroup(count = localModels.size, containerColor = cardBg) { index ->
+                    val status = localModels[index]
+                    LocalSpeechModelRow(
+                        status = status,
+                        onDownload = {
+                            scope.launch {
+                                modelManager.download(status.spec.id)
+                            }
+                        },
+                        onRequestDelete = { pendingDeleteModel = status }
                     )
                 }
-            } else null
-        )
-        if (localModels.isEmpty()) {
-            DsSettingsGroup(count = 1, containerColor = cardBg) {
-                DsSettingsRow(title = stringResource(R.string.voice_settings_local_models_empty))
             }
-        } else {
-            DsSettingsGroup(count = localModels.size, containerColor = cardBg) { index ->
-                val status = localModels[index]
-                LocalSpeechModelRow(
-                    status = status,
-                    onDownload = {
-                        scope.launch {
-                            modelManager.download(status.spec.id)
-                        }
-                    },
-                    onRequestDelete = { pendingDeleteModel = status }
-                )
-            }
+            DsSectionFooter(text = stringResource(R.string.voice_settings_section_local_models_subtitle))
         }
     }
 

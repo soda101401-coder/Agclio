@@ -1,53 +1,62 @@
 package ai.antigem.ui.claude
 
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsDisclosureHeader
-import ai.antigem.ui.settings.AgentMcpHeader
-import ai.antigem.ui.settings.AgentMcpPresets
-import ai.antigem.ui.settings.AgentMcpPresetUi
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.settings.AgentCliPath
-import ai.antigem.ui.settings.SettingsDesign
-import ai.antigem.ui.settings.SettingsInsetBlock
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
-import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.data.agent.agy.AgyNativePluginManager
+import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.QuotaAmber
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.theme.QuotaRed
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.settings.AgentCliPath
+import ai.antigem.ui.settings.AgentMcpHeader
+import ai.antigem.ui.settings.AgentMcpPresetUi
+import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgyPluginLogo
 import ai.antigem.ui.settings.CatalogLogoResolver
-import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsInsetBlock
+import ai.antigem.ui.settings.SettingsSection
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,18 +68,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
-import ai.antigem.theme.QuotaAmber
-import ai.antigem.theme.QuotaGreen
-import ai.antigem.theme.QuotaRed
 import kotlinx.serialization.json.JsonPrimitive
-import ai.antigem.theme.AppMotion
-import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsSegmentedContent
-import androidx.compose.animation.animateContentSize
 
 private fun activeProjectPath(): String? =
     ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }
@@ -105,7 +107,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     val mcpError = cachedMcpError.takeIf { current }
     var addDraft by remember(target) { mutableStateOf<ClaudeMcpAddRequest?>(null) }
     var toDelete by remember(target) { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
-    var expandedTools by remember(target) { mutableStateOf(setOf<String>()) }
+    var expandedServers by remember(target) { mutableStateOf(setOf<String>()) }
     var expandedErrors by remember(target) { mutableStateOf(setOf<String>()) }
     val pluginManager = remember(context) { AgyNativePluginManager(context) }
     var officialLogos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -162,94 +164,154 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
         }
     }
 
-    servers.forEach { srv ->
-        val op = ops[srv.name]
-        val (statusColor, statusLabel) = when {
-            op != null -> MaterialTheme.colorScheme.onSurfaceVariant to op
-            srv.status == "connected" -> QuotaGreen to "已连接"
-            srv.status == "pending" -> QuotaAmber to "启动中"
-            srv.status == "failed" -> QuotaRed to "失败"
-            srv.status == "needs-auth" -> QuotaAmber to "需要登录"
-            srv.status == "disabled" -> MaterialTheme.colorScheme.onSurfaceVariant to "已停用"
-            else -> MaterialTheme.colorScheme.onSurfaceVariant to srv.status.ifBlank { "未知" }.replaceFirstChar { it.uppercase() }
-        }
-        val cfg = srv.config
-        fun cfgStr(key: String) = (cfg?.get(key) as? JsonPrimitive)?.content
-        val transport = cfgStr("type") ?: if (cfgStr("url") != null) "http" else "stdio"
-        val target = cfgStr("url") ?: listOfNotNull(cfgStr("command"),
-            (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
-        val serverLogoUrl = remember(srv.name, target, officialLogos) {
-            CatalogLogoResolver.resolve(
-                name = srv.name,
-                officialLogos = officialLogos,
-                extraUrl = cfgStr("url")
-            )
-        }
-        DsGroupedCard {
-            DsSettingsRow(
-                title = srv.name,
-                leading = {
-                    AgyPluginLogo(
-                        displayName = srv.name,
-                        logoUrl = serverLogoUrl,
-                        fallbackSeed = srv.name
-                    )
-                },
-                subtitle = listOfNotNull(transport, statusLabel, (srv.scope ?: srv.source)?.let { scopeLabel(it) }).joinToString(" · "),
-                trailing = { when {
-                    op != null -> DsActivityIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    srv.scope in setOf("user", "project", "local") -> DsIconButton(
-                        icon = DsRoundedIcons.Delete,
-                        label = stringResource(R.string.browser_screen_remove),
-                        tint = QuotaRed.copy(alpha = 0.8f),
-                        onClick = { toDelete = srv }
-                    )
-                } }
-            )
-            if (target.isNotBlank() || !srv.error.isNullOrBlank() || srv.tools.isNotEmpty()) {
-            Column(Modifier.padding(start = SettingsDesign.PageGutter, end = SettingsDesign.PageGutter, bottom = AgclioDesign.spacing.sm)) {
-            if (target.isNotBlank()) {
-                SettingsInsetBlock(Modifier.fillMaxWidth()) {
-                    Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), style = AgclioDesign.typography.codeInline,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                }
+    if (servers.isNotEmpty()) {
+        val cardSurface = dsGroupedCardColor()
+        DsSettingsGroup(servers.size) { idx ->
+            val srv = servers[idx]
+            val op = ops[srv.name]
+            val (statusColor, statusLabel) = when {
+                op != null -> MaterialTheme.colorScheme.onSurfaceVariant to op
+                srv.status == "connected" -> QuotaGreen to "已连接"
+                srv.status == "pending" -> QuotaAmber to "启动中"
+                srv.status == "failed" -> QuotaRed to "失败"
+                srv.status == "needs-auth" -> QuotaAmber to "需要登录"
+                srv.status == "disabled" -> MaterialTheme.colorScheme.onSurfaceVariant to "已停用"
+                else -> MaterialTheme.colorScheme.onSurfaceVariant to srv.status.ifBlank { "未知" }.replaceFirstChar { it.uppercase() }
             }
-            srv.error?.takeIf { it.isNotBlank() }?.let { err ->
-                val open = srv.name in expandedErrors
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                        .background(QuotaRed.copy(alpha = 0.08f))
-                        .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
-                        .clickable { expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name }
-                ) {
-                    Text(err, style = AgclioDesign.typography.rowSubtitle, color = QuotaRed, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                }
-            }
-            if (srv.tools.isNotEmpty()) {
-                val open = srv.name in expandedTools
-                Spacer(Modifier.height(6.dp))
-                DsDisclosureHeader(
-                    title = stringResource(R.string.claude_settings_screen_tools, srv.tools.size.toString()),
-                    expanded = open,
-                    onToggle = { expandedTools = if (open) expandedTools - srv.name else expandedTools + srv.name },
-                    compact = true
+            val cfg = srv.config
+            fun cfgStr(key: String) = (cfg?.get(key) as? JsonPrimitive)?.content
+            val transport = cfgStr("type") ?: if (cfgStr("url") != null) "http" else "stdio"
+            val serverTarget = cfgStr("url") ?: listOfNotNull(
+                cfgStr("command"),
+                (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }
+            ).joinToString(" ").trim()
+            val serverLogoUrl = remember(srv.name, serverTarget, officialLogos) {
+                CatalogLogoResolver.resolve(
+                    name = srv.name,
+                    officialLogos = officialLogos,
+                    extraUrl = cfgStr("url")
                 )
-                DsExpandableContent(expanded = open) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        srv.tools.forEach { tool ->
-                            SettingsInsetBlock(radius = AgclioDesign.radii.xs) {
-                                Text(tool.name, style = AgclioDesign.typography.codeInline, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+            val canRemove = srv.scope in setOf("user", "project", "local")
+            val hasDetails = serverTarget.isNotBlank() || !srv.error.isNullOrBlank() || srv.tools.isNotEmpty()
+            val isOpen = srv.name in expandedServers
+
+            Column(Modifier.fillMaxWidth()) {
+                // Compact ≤ 2 lines + 1 right control; statusColor applied to status indicator dot
+                DsSettingsRow(
+                    title = srv.name,
+                    leading = {
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            AgyPluginLogo(
+                                displayName = srv.name,
+                                logoUrl = serverLogoUrl,
+                                fallbackSeed = srv.name
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(statusColor)
+                                    .border(1.5.dp, cardSurface, CircleShape)
+                            )
+                        }
+                    },
+                    subtitle = listOfNotNull(
+                        statusLabel,
+                        transport,
+                        (srv.scope ?: srv.source)?.let { scopeLabel(it) }
+                    ).joinToString(" · "),
+                    trailing = when {
+                        op != null -> {
+                            { DsActivityIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+                        }
+                        !hasDetails && canRemove -> {
+                            {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Delete,
+                                    label = stringResource(R.string.browser_screen_remove),
+                                    tint = QuotaRed.copy(alpha = 0.8f),
+                                    onClick = { toDelete = srv }
+                                )
+                            }
+                        }
+                        else -> null
+                    },
+                    expanded = if (op == null && hasDetails) isOpen else null,
+                    onClick = if (hasDetails) {
+                        { expandedServers = if (isOpen) expandedServers - srv.name else expandedServers + srv.name }
+                    } else null
+                )
+
+                if (hasDetails) {
+                    DsExpandableContent(expanded = isOpen) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                        ) {
+                            if (serverTarget.isNotBlank()) {
+                                SettingsInsetBlock(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = if (transport == "stdio") "> $serverTarget" else stringResource(R.string.claude_settings_screen_url, serverTarget),
+                                        style = AgclioDesign.typography.codeInline,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                            srv.error?.takeIf { it.isNotBlank() }?.let { err ->
+                                val errOpen = srv.name in expandedErrors
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                                        .background(QuotaRed.copy(alpha = 0.08f))
+                                        .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
+                                        .clickable { expandedErrors = if (errOpen) expandedErrors - srv.name else expandedErrors + srv.name }
+                                ) {
+                                    Text(
+                                        text = err,
+                                        style = AgclioDesign.typography.rowSubtitle,
+                                        color = QuotaRed,
+                                        maxLines = if (errOpen) Int.MAX_VALUE else 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                            if (srv.tools.isNotEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.claude_settings_screen_tools, srv.tools.size.toString()),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    srv.tools.forEach { tool ->
+                                        SettingsInsetBlock(radius = AgclioDesign.radii.xs) {
+                                            Text(
+                                                text = tool.name,
+                                                style = AgclioDesign.typography.codeInline,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (canRemove && op == null) {
+                                DsButton(
+                                    text = stringResource(R.string.browser_screen_remove),
+                                    kind = DsButtonKind.DANGER,
+                                    onClick = { toDelete = srv },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
                 }
-            }
-            }
             }
         }
     }
@@ -332,9 +394,17 @@ private fun AddMcpDialog(
             )
         }
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            DsTextField(value = name, onValueChange = { name = it.trim() }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 filesystem 或 github", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsGroupedCard(contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)) {
+                DsTextField(
+                    value = name,
+                    onValueChange = { name = it.trim() },
+                    label = stringResource(R.string.browser_screen_name),
+                    placeholder = "例如 filesystem 或 github",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Text(stringResource(R.string.claude_settings_screen_transport), style = AgclioDesign.typography.rowTitle)
             ai.antigem.ui.settings.SettingsSegments(listOf("stdio" to "Stdio", "http" to "HTTP", "sse" to "SSE"), transport, { transport = it })
             Text(stringResource(R.string.claude_settings_screen_available_in), style = AgclioDesign.typography.rowTitle)
@@ -348,9 +418,9 @@ private fun AddMcpDialog(
                 modifier = Modifier.fillMaxWidth(),
                 label = "claude_mcp_transport"
             ) { selectedTransport ->
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                DsGroupedCard(
+                    contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                 ) {
                     if (selectedTransport == "stdio") {
                         DsTextField(
@@ -368,8 +438,7 @@ private fun AddMcpDialog(
                             singleLine = false,
                             minLines = 2,
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = "API_KEY=your_value",
-                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                            placeholder = "API_KEY=your_value"
                         )
                     } else {
                         DsTextField(
@@ -378,8 +447,7 @@ private fun AddMcpDialog(
                             label = "URL",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = "https://example.com/mcp",
-                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                            placeholder = "https://example.com/mcp"
                         )
                         DsTextField(
                             value = pairs,
@@ -388,8 +456,7 @@ private fun AddMcpDialog(
                             singleLine = false,
                             minLines = 2,
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = "Authorization: Bearer ...",
-                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                            placeholder = "Authorization: Bearer ..."
                         )
                     }
                 }
@@ -427,140 +494,154 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(memory) { memory?.let { text = it.content } }
     LaunchedEffect(cwd) { deps.config.loadAutoMemory(cwd); deps.config.loadSettings() }
 
-    SettingsContentCard {
-        SectionTitle("自动记忆配置")
-        val native = settings
-        val raw = native?.get("autoMemoryEnabled")
-        val selected = when (raw) {
-            null -> "inherit"
-            JsonPrimitive(true) -> "true"
-            JsonPrimitive(false) -> "false"
-            else -> null
-        }
-        when {
-            native == null -> if (settingsError != null) DsHintBanner(text = settingsError.orEmpty(), tone = DsStatusTone.DANGER)
-                else DsLoadingRow("正在读取 Claude 配置…")
-            selected == null -> Hint("原生字段格式未知，请在 CLI 配置中检查。")
-            else -> ai.antigem.ui.settings.SettingsSegments(
-                listOf("inherit" to "继承默认", "true" to "启用", "false" to "停用"),
-                selected, { next -> deps.config.setValue("autoMemoryEnabled",
-                    if (next == "inherit") null else JsonPrimitive(next == "true")) })
-        }
-        (native?.get("autoMemoryDirectory") as? JsonPrimitive)?.takeIf { it.isString }?.let {
-            Hint("自定义记忆目录：${it.content}。目录管理以 CLI 为准。")
+    val native = settings
+    val customDirHint = (native?.get("autoMemoryDirectory") as? JsonPrimitive)
+        ?.takeIf { it.isString }
+        ?.let { "自定义记忆目录：${it.content}。目录管理以 CLI 为准。" }
+    SettingsSection(
+        title = "自动记忆配置",
+        footer = customDirHint,
+    ) {
+        SettingsContentCard {
+            val raw = native?.get("autoMemoryEnabled")
+            val selected = when (raw) {
+                null -> "inherit"
+                JsonPrimitive(true) -> "true"
+                JsonPrimitive(false) -> "false"
+                else -> null
+            }
+            when {
+                native == null -> if (settingsError != null) DsHintBanner(text = settingsError.orEmpty(), tone = DsStatusTone.DANGER)
+                    else DsLoadingRow("正在读取 Claude 配置…")
+                selected == null -> Hint("原生字段格式未知，请在 CLI 配置中检查。")
+                else -> ai.antigem.ui.settings.SettingsSegments(
+                    listOf("inherit" to "继承默认", "true" to "启用", "false" to "停用"),
+                    selected, { next -> deps.config.setValue("autoMemoryEnabled",
+                        if (next == "inherit") null else JsonPrimitive(next == "true")) })
+            }
         }
     }
 
     // ---- auto memory
-    SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                SectionTitle(stringResource(R.string.claude_settings_screen_claude_s_memory, projectName.toString()))
-            }
-        }
+    SettingsSection(
+        title = stringResource(R.string.claude_settings_screen_claude_s_memory, projectName),
+    ) {
         val a = auto
         when {
-            a == null -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+            a == null -> SettingsContentCard { DsLoadingRow(stringResource(R.string.bridge_ui_checking)) }
             a.error != null -> DsHintBanner(text = a.error.orEmpty(), tone = DsStatusTone.DANGER)
-            a.files.isEmpty() -> Hint(stringResource(R.string.claude_settings_screen_no_notes_yet_ask_claude_to_remember))
+            a.files.isEmpty() -> SettingsContentCard { Hint(stringResource(R.string.claude_settings_screen_no_notes_yet_ask_claude_to_remember)) }
             else -> {
-                AgentCliPath(a.dir, title = "记忆目录")
-                a.files.forEach { f ->
+                DsSettingsGroup(a.files.size) { idx ->
+                    val f = a.files[idx]
                     val open = openNote == f.name
-                    DsHairlineDivider(Modifier.padding(vertical = 6.dp))
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.xs)).clickable { openNote = if (open) null else f.name },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(f.name, style = AgclioDesign.typography.codeInline)
-                            Hint(java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.modified)))
-                        }
-                        DsIconButton(
-                            icon = DsRoundedIcons.Delete,
-                            label = stringResource(R.string.browser_screen_delete),
-                            tint = QuotaRed.copy(alpha = 0.8f),
-                            onClick = { noteToDelete = f.name }
-                        )
+                    val modifiedLabel = remember(f.modified) {
+                        java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.modified))
                     }
-                    DsExpandableContent(expanded = open) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            SettingsInsetBlock(Modifier.fillMaxWidth()) {
-                                Text(f.content, style = AgclioDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(AgclioDesign.spacing.sm))
-                            }
-                            if (cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
-                                !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                                DsButton(
-                                    text = "复制到公共项目记忆",
-                                    kind = DsButtonKind.SECONDARY,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = { noteToShare = Triple(a.dir, f, storageScope) }
-                                )
+                    Column(Modifier.fillMaxWidth()) {
+                        DsSettingsRow(
+                            title = f.name,
+                            subtitle = modifiedLabel,
+                            expanded = open,
+                            onClick = { openNote = if (open) null else f.name }
+                        )
+                        DsExpandableContent(expanded = open) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                            ) {
+                                SettingsInsetBlock(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = f.content,
+                                        style = AgclioDesign.typography.codeBlock,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(AgclioDesign.spacing.sm)
+                                    )
+                                }
+                                val canShare = cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
+                                    !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+                                if (canShare) {
+                                    DsActionPair(
+                                        secondaryLabel = stringResource(R.string.browser_screen_delete),
+                                        primaryLabel = "复制到公共项目记忆",
+                                        onSecondary = { noteToDelete = f.name },
+                                        onPrimary = { noteToShare = Triple(a.dir, f, storageScope) }
+                                    )
+                                } else {
+                                    DsButton(
+                                        text = stringResource(R.string.browser_screen_delete),
+                                        kind = DsButtonKind.DANGER,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { noteToDelete = f.name }
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                AgentCliPath(a.dir, title = "记忆目录")
             }
         }
     }
 
     // ---- CLAUDE.md
-    SettingsContentCard {
-        SectionTitle(stringResource(R.string.claude_settings_screen_instructions_claude_md))
-        Spacer(Modifier.height(8.dp))
-        ai.antigem.ui.settings.SettingsSegments(
-            listOf("user" to stringResource(R.string.claude_settings_screen_all_projects), "project" to projectName),
-            scope, { next ->
-                if (next != scope) {
-                    text = ""
-                    deps.config.loadMemory(next, if (next == "project") cwd else null)
-                    scope = next
-                }
-            })
-        Spacer(Modifier.height(8.dp))
-        val m = memory
-        val memoryEditorState = Triple(scope, m == null, memoryError != null)
-        DsMorphingContent(
-            targetState = memoryEditorState,
-            modifier = Modifier.fillMaxWidth(),
-            direction = { from, to ->
-                val fromIdx = if (from.first == "user") 0 else 1
-                val toIdx = if (to.first == "user") 0 else 1
-                toIdx.compareTo(fromIdx)
-            },
-            label = "claude_memory_editor"
-        ) { (currentScope, isNull, hasError) ->
-            Column(Modifier.fillMaxWidth()) {
-                if (isNull || m == null) {
-                    if (hasError) {
-                        DsHintBanner(text = memoryError.orEmpty(), tone = DsStatusTone.DANGER)
-                    } else {
-                        DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+    SettingsSection(
+        title = stringResource(R.string.claude_settings_screen_instructions_claude_md),
+    ) {
+        SettingsContentCard {
+            ai.antigem.ui.settings.SettingsSegments(
+                listOf("user" to stringResource(R.string.claude_settings_screen_all_projects), "project" to projectName),
+                scope, { next ->
+                    if (next != scope) {
+                        text = ""
+                        deps.config.loadMemory(next, if (next == "project") cwd else null)
+                        scope = next
                     }
-                } else {
-                    Hint(
-                        (if (currentScope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +
-                            m.path + if (!m.exists) "（保存时创建）" else ""
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    DsTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        placeholder = stringResource(R.string.claude_settings_screen_instructions_claude_follows_in_every_chat_prefer),
-                        singleLine = false,
-                        minLines = 8,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    DsButton(
-                        text = stringResource(R.string.claude_providers_page_save),
-                        onClick = { deps.config.saveMemory(currentScope, if (currentScope == "project") cwd else null, text) },
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = text != m.content
-                    )
+                })
+            Spacer(Modifier.height(8.dp))
+            val m = memory
+            val memoryEditorState = Triple(scope, m == null, memoryError != null)
+            DsMorphingContent(
+                targetState = memoryEditorState,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { from, to ->
+                    val fromIdx = if (from.first == "user") 0 else 1
+                    val toIdx = if (to.first == "user") 0 else 1
+                    toIdx.compareTo(fromIdx)
+                },
+                label = "claude_memory_editor"
+            ) { (currentScope, isNull, hasError) ->
+                Column(Modifier.fillMaxWidth()) {
+                    if (isNull || m == null) {
+                        if (hasError) {
+                            DsHintBanner(text = memoryError.orEmpty(), tone = DsStatusTone.DANGER)
+                        } else {
+                            DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+                        }
+                    } else {
+                        Hint(
+                            (if (currentScope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +
+                                m.path + if (!m.exists) "（保存时创建）" else ""
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        DsTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            placeholder = stringResource(R.string.claude_settings_screen_instructions_claude_follows_in_every_chat_prefer),
+                            singleLine = false,
+                            minLines = 8,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        DsButton(
+                            text = stringResource(R.string.claude_providers_page_save),
+                            onClick = { deps.config.saveMemory(currentScope, if (currentScope == "project") cwd else null, text) },
+                            kind = DsButtonKind.PRIMARY,
+                            enabled = text != m.content
+                        )
+                    }
                 }
             }
         }

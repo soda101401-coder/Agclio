@@ -1,20 +1,33 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsMetricTileData
-import ai.antigem.ui.designsystem.DsMetricTileRow
-import ai.antigem.ui.designsystem.DsStatusHeroCard
-import ai.antigem.ui.designsystem.DsStatusTone
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import ai.antigem.data.agent.codex.CodexAccount
 import ai.antigem.data.agent.codex.CodexRateLimits
 import ai.antigem.data.agent.codex.CodexState
 import ai.antigem.data.agent.codex.CodexStatus
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.agents.codexStatusLabelRes
-import ai.antigem.ui.designsystem.DsUsageMeter
+import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.BrandLogoSizes
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 
+/** Lightweight single-line Codex status strip; plan, usage, and version live in the rows below. */
 @Composable
 internal fun CodexSettingsStatusCard(
     account: CodexAccount?,
@@ -23,9 +36,6 @@ internal fun CodexSettingsStatusCard(
     state: CodexState,
     cardBg: Color,
 ) {
-    val planLabel = account?.plan?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
-        ?: limits?.plan?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
-    val versionLabel = status?.version?.takeIf { it.isNotBlank() }
     val codexTone = when {
         status?.running == true || state == CodexState.READY -> DsStatusTone.SUCCESS
         status?.starting == true -> DsStatusTone.WARNING
@@ -38,41 +48,32 @@ internal fun CodexSettingsStatusCard(
         status?.installed == true -> stringResource(R.string.status_card_codex_stopped)
         else -> stringResource(codexStatusLabelRes(state))
     }
-    val primaryLimit = limits?.primary
-    val codexMetrics = listOf(
-        DsMetricTileData(
-            label = stringResource(R.string.status_card_codex_plan),
-            value = planLabel ?: stringResource(codexStatusLabelRes(state))
-        ),
-        DsMetricTileData(
-            label = stringResource(R.string.status_card_codex_version),
-            value = versionLabel ?: "—"
-        )
-    )
-    DsStatusHeroCard(
-        title = "Codex",
-        subtitle = listOfNotNull(
-            planLabel,
-            versionLabel?.let { if (it.startsWith("v")) it else "v$it" }
-        ).joinToString(" · ").ifBlank { stringResource(codexStatusLabelRes(state)) },
-        statusLabel = codexStatusBadge,
-        tone = codexTone,
-        lifecycleDot = status?.running == true,
-        leading = {
-            ai.antigem.ui.components.AgentBrandLogo(
-                ai.antigem.domain.model.AgentKind.CODEX,
-                size = ai.antigem.ui.components.BrandLogoSizes.Settings
-            )
-        },
-        containerColor = cardBg
+    val identityLabel = account?.email?.takeIf { it.isNotBlank() }?.let { "Codex · $it" } ?: "Codex"
+    DsGroupedCard(
+        containerColor = cardBg,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        DsMetricTileRow(items = codexMetrics)
-        if (primaryLimit != null) {
-            val usedFraction = (primaryLimit.usedPercent / 100.0).toFloat().coerceIn(0f, 1f)
-            DsUsageMeter(
-                label = stringResource(R.string.codex_settings_screen_usage_limits),
-                value = stringResource(R.string.codex_settings_screen_used, primaryLimit.usedPercent.toInt().toString()),
-                fraction = usedFraction
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AgentBrandLogo(
+                AgentKind.CODEX,
+                size = BrandLogoSizes.Settings
+            )
+            Text(
+                text = identityLabel,
+                style = AgclioDesign.typography.rowTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            DsStatusPill(
+                label = codexStatusBadge,
+                tone = codexTone,
+                lifecycleDot = status?.running == true
             )
         }
     }

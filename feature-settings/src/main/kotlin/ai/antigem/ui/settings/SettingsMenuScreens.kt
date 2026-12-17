@@ -102,6 +102,7 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.SettingsGlyphTone
 
 
 /** Settings root: summaries describe the actual selected runtime and app preferences. */
@@ -229,7 +230,6 @@ internal fun AgyCliSettingsRoute(
                 ai.antigem.ui.designsystem.DsDangerRow(
                     label = stringResource(R.string.accounts_ui_sign_out),
                     icon = ai.antigem.ui.designsystem.DsRoundedIcons.Logout,
-                    detail = stringResource(R.string.agclio_settings_signout_confirmation),
                     onClick = { confirmSignOut = true }
                 )
             }
@@ -268,24 +268,29 @@ private fun MainSettingsMenu(
     val c = ai.antigem.theme.AppColors
     val context = LocalContext.current
     val resources = LocalResources.current
-    fun row(section: SettingsSection, icon: ImageVector, tint: Color, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(
-            icon = icon,
-            tint = tint,
-            title = resources.getString(section.titleRes),
-            value = value,
-            valueColor = valueColor
-        ) { onNavigate(section) }
+    fun row(
+        section: SettingsSection,
+        icon: ImageVector,
+        tint: Color,
+        glyphTone: SettingsGlyphTone,
+        value: String? = null,
+        valueColor: Color? = null
+    ) = SettingsRowItem(
+        icon = icon,
+        tint = tint,
+        title = resources.getString(section.titleRes),
+        value = value,
+        valueColor = valueColor,
+        glyphTone = glyphTone
+    ) { onNavigate(section) }
 
     val agentRowTint = MaterialTheme.colorScheme.primary
     fun agentRow(kind: ai.antigem.domain.model.AgentKind, section: SettingsSection): SettingsRowItem {
-        val on = kind in enabledAgents
         return SettingsRowItem(
             icon = DsIconKind.Agent.vector,
             tint = agentRowTint,
             title = resources.getString(section.titleRes),
-            value = if (on) resources.getString(R.string.agclio_agent_enabled) else resources.getString(R.string.agclio_agent_disabled),
-            valueColor = if (on) QuotaGreen else null,
+            glyphTone = SettingsGlyphTone.CONNECTION,
             leading = { ai.antigem.ui.components.AgentBrandLogo(kind, size = 24.dp) }
         ) { onNavigate(section) }
     }
@@ -363,11 +368,10 @@ private fun MainSettingsMenu(
         if (paseoEnabled) {
             add(
                 SettingsRowItem(
-                    DsRoundedIcons.Hub,
-                    c.info,
-                    "Paseo",
-                    resources.getString(R.string.agclio_agent_enabled),
-                    QuotaGreen,
+                    icon = DsRoundedIcons.Hub,
+                    tint = c.info,
+                    title = "Paseo",
+                    glyphTone = SettingsGlyphTone.CONNECTION,
                     leading = { ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp) }
                 ) { onNavigate(SettingsSection.PASEO) }
             )
@@ -383,7 +387,8 @@ private fun MainSettingsMenu(
                 DsRoundedIcons.Hub,
                 MaterialTheme.colorScheme.primary,
                 resources.getString(SettingsSection.AGENTS.titleRes),
-                manageSummary
+                manageSummary,
+                glyphTone = SettingsGlyphTone.CONNECTION
             ) { onNavigate(SettingsSection.AGENTS) }
         )
         add(
@@ -391,16 +396,20 @@ private fun MainSettingsMenu(
                 DsRoundedIcons.Agent,
                 c.accentTeal,
                 resources.getString(SettingsSection.AGENT_TEAM.titleRes),
-                resources.getString(R.string.settings_section_agent_team_subtitle)
+                resources.getString(R.string.settings_section_agent_team_subtitle),
+                glyphTone = SettingsGlyphTone.CONNECTION
             ) { onNavigate(SettingsSection.AGENT_TEAM) }
         )
     }
 
     val headerHeight = LocalPageHeaderHeight.current
-    val groupSpacing = AgclioDesign.spacing.xxl
+    val groupSpacing = SettingsDesign.GroupSpacing
     SettingsRowList(
         scrollState = scrollState,
         cardBg = cardBg,
+        horizontalPadding = AgclioDesign.spacing.screenHorizontal,
+        verticalPadding = AgclioDesign.spacing.md,
+        groupSpacing = groupSpacing,
         edgeToEdgeBottom = true,
         header = if (headerHeight > 0.dp) {
             { Spacer(Modifier.height((headerHeight - groupSpacing).coerceAtLeast(0.dp))) }
@@ -416,13 +425,14 @@ private fun MainSettingsMenu(
         groups = listOf(
             // 1. Experience: Appearance, Chat & Notifications, Content Rendering (promoted to L1)
             listOf(
-                row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, themeModeLabel),
-                row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt),
-                row(SettingsSection.VOICE, DsRoundedIcons.AudioWave, c.accentTeal, value = voiceSummary),
+                row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, SettingsGlyphTone.SETTINGS, value = themeModeLabel),
+                row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt, SettingsGlyphTone.SETTINGS),
+                row(SettingsSection.VOICE, DsRoundedIcons.AudioWave, c.accentTeal, SettingsGlyphTone.SETTINGS, value = voiceSummary),
                 row(
                     SettingsSection.STEM_RENDERING,
                     DsRoundedIcons.Code,
                     c.accentTeal,
+                    SettingsGlyphTone.SETTINGS,
                     value = renderValue,
                     valueColor = if (renderEnabledCount > 0) QuotaGreen else null
                 )
@@ -431,25 +441,27 @@ private fun MainSettingsMenu(
             activeAgentRows,
             // 3. Shared capabilities (strictly cross-agent public capabilities)
             listOf(
-                row(SettingsSection.APP_RUNTIME_STRATEGY, DsIconKind.Runtime.vector, c.accentAlt),
-                row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
-                row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
+                row(SettingsSection.APP_RUNTIME_STRATEGY, DsIconKind.Runtime.vector, c.accentAlt, SettingsGlyphTone.SYSTEM),
+                row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt, SettingsGlyphTone.SETTINGS),
+                row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt, SettingsGlyphTone.SETTINGS),
                 row(
                     SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt,
+                    SettingsGlyphTone.DATA,
                     value = resources.getString(if (memoryEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled)
                 ),
-                row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
+                row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt, SettingsGlyphTone.SETTINGS)
             ),
             // 4. Runtime & Linux: Runtime/Executor/Distro download, Terminal, Dev Toolchains, GitHub
             listOfNotNull(
-                row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, runtimeLabel),
+                row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, SettingsGlyphTone.CONNECTION, value = runtimeLabel),
                 row(
                     SettingsSection.TERMINAL,
                     DsIconKind.Terminal.vector,
                     c.accentIndigo,
-                    if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
+                    SettingsGlyphTone.SETTINGS,
+                    value = if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
                 ),
-                row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal),
+                row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal, SettingsGlyphTone.SYSTEM),
                 githubRow
             ),
             // 5. Device & Automation: Scheduled tasks, Android Automation, ADB & Shizuku
@@ -464,6 +476,7 @@ private fun MainSettingsMenu(
                     SettingsSection.PROJECT_CHECKPOINTS,
                     DsRoundedIcons.History,
                     c.info,
+                    SettingsGlyphTone.DATA,
                     value = when (checkpointSettings?.mode) {
                         ai.antigem.data.checkpoint.CheckpointSettings.MODE_SELECTED -> resources.getString(R.string.settings_chosen_projects)
                         ai.antigem.data.checkpoint.CheckpointSettings.MODE_ALL -> resources.getString(R.string.claude_settings_screen_all_projects)
@@ -472,18 +485,19 @@ private fun MainSettingsMenu(
                     },
                     valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
                 ),
-                row(SettingsSection.TOKEN_STATS, DsRoundedIcons.Usage, c.accentIndigo, value = tokenStatsSummary),
-                row(SettingsSection.STORAGE_MANAGEMENT, DsRoundedIcons.Storage, c.info),
+                row(SettingsSection.TOKEN_STATS, DsRoundedIcons.Usage, c.accentIndigo, SettingsGlyphTone.DATA, value = tokenStatsSummary),
+                row(SettingsSection.STORAGE_MANAGEMENT, DsRoundedIcons.Storage, c.info, SettingsGlyphTone.DATA),
                 if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
-                    row(SettingsSection.BACKUPS, DsRoundedIcons.BackupRestore, c.info)
+                    row(SettingsSection.BACKUPS, DsRoundedIcons.BackupRestore, c.info, SettingsGlyphTone.DATA)
                 } else null,
-                row(SettingsSection.DATA_PROTECTION, DsRoundedIcons.Security, c.success),
+                row(SettingsSection.DATA_PROTECTION, DsRoundedIcons.Security, c.success, SettingsGlyphTone.SYSTEM),
                 if (hasLegacyHistory) {
-                    row(SettingsSection.AGENT_HISTORY, DsRoundedIcons.History, c.accentAlt)
+                    row(SettingsSection.AGENT_HISTORY, DsRoundedIcons.History, c.accentAlt, SettingsGlyphTone.DATA)
                 } else null,
                 SettingsRowItem(
                     DsIconKind.About.vector, c.accentAlt, resources.getString(SettingsSection.ABOUT.titleRes),
                     "v${ai.antigem.data.preferences.AppBuildConfig.versionName}",
+                    glyphTone = SettingsGlyphTone.SYSTEM,
                     leading = { ai.antigem.ui.components.AppIconImage(contentDescription = null,
                         modifier = Modifier.size(24.dp).clip(RoundedCornerShape(AgclioDesign.radii.xs))) }
                 ) { onNavigate(SettingsSection.ABOUT) }
@@ -536,22 +550,32 @@ internal fun AntigravitySettingsMenu(
     }
     SettingsRowList(
         cardBg = cardBg,
+        horizontalPadding = AgclioDesign.spacing.screenHorizontal,
+        verticalPadding = AgclioDesign.spacing.md,
+        groupSpacing = SettingsDesign.GroupSpacing,
         header = header,
         groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions)),
         groups = listOf(
             listOf(
                 SettingsRowItem(DsRoundedIcons.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor,
+                    glyphTone = SettingsGlyphTone.CONNECTION,
                     leading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }
                 ) { onNavigate(SettingsSection.AGY_CLI) }
             ),
             listOf(
-                SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) {
+                SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor,
+                    glyphTone = SettingsGlyphTone.SYSTEM
+                ) {
                     onNavigate(SettingsSection.COMMANDS)
                 }
             ),
             listOf(
-                SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
-                SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
+                SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor,
+                    glyphTone = SettingsGlyphTone.CONNECTION
+                ) { onNavigate(SettingsSection.MCP) },
+                SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
+                    glyphTone = SettingsGlyphTone.SETTINGS
+                ) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
             )
         ),
         footer = {
@@ -589,6 +613,7 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
         stringResource(SettingsSection.GITHUB.titleRes),
         value,
         color,
+        glyphTone = SettingsGlyphTone.CONNECTION,
         leading = {
             ai.antigem.ui.components.BrandLogo(
                 spec = ai.antigem.ui.components.BrandMarks.forProvider("github", "GitHub"),
@@ -641,16 +666,19 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
                 adb.adbInstalled == false -> stringResource(R.string.android_dev_screen_not_installed)
                 else -> null
             },
-            if (shellReady || connected != null) QuotaGreen else if (adb.adbInstalled == false) c.warning else null
+            if (shellReady || connected != null) QuotaGreen else if (adb.adbInstalled == false) c.warning else null,
+            glyphTone = SettingsGlyphTone.CONNECTION
         ) { onNavigate(SettingsSection.ADB_CONNECT) },
         automation = SettingsRowItem(
             DsRoundedIcons.Touch, c.accentAlt, stringResource(SettingsSection.ANDROID_AUTOMATION.titleRes),
-            if (automationAllowed) stringResource(R.string.app_permissions_dialog_allowed) else stringResource(R.string.settings_off), if (automationAllowed) QuotaGreen else null
+            if (automationAllowed) stringResource(R.string.app_permissions_dialog_allowed) else stringResource(R.string.settings_off), if (automationAllowed) QuotaGreen else null,
+            glyphTone = SettingsGlyphTone.SYSTEM
         ) { onNavigate(SettingsSection.ANDROID_AUTOMATION) },
         localAutomations = SettingsRowItem(
             DsRoundedIcons.Clock, c.info, stringResource(SettingsSection.LOCAL_AUTOMATIONS.titleRes),
             if (enabledAutomations > 0) "$enabledAutomations" else null,
-            if (enabledAutomations > 0) QuotaGreen else null
+            if (enabledAutomations > 0) QuotaGreen else null,
+            glyphTone = SettingsGlyphTone.SYSTEM
         ) { onNavigate(SettingsSection.LOCAL_AUTOMATIONS) }
     )
 }

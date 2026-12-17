@@ -58,6 +58,7 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsTopBar
@@ -221,11 +222,10 @@ private fun ProjectCheckpointsScopedScreen(
                         )
                         Spacer(Modifier.height(AgclioDesign.spacing.lg))
                         DsStatusHeroCard(
-                            title = stringResource(R.string.settings_section_project_checkpoints_title),
-                            subtitle = modeLabel,
+                            title = modeLabel,
                             statusLabel = if (projects != null && mode != CheckpointSettings.MODE_OFF) {
                                 stringResource(R.string.status_card_checkpoint_enabled_badge, enabledProjectsCount)
-                            } else modeLabel,
+                            } else null,
                             tone = checkpointTone,
                             lifecycleDot = mode != CheckpointSettings.MODE_OFF
                         ) {
@@ -412,8 +412,17 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun ChoiceRow(title: String, current: Int, options: List<Pair<Int, String>>, onPick: (Int) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
+    Column(
+        Modifier.padding(horizontal = AgclioDesign.spacing.cardPadding, vertical = AgclioDesign.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+    ) {
+        Text(
+            title,
+            style = AgclioDesign.typography.rowTitle,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         SettingsSegments(options, selected = current) { if (it != current) onPick(it) }
     }
 }
@@ -424,54 +433,88 @@ private fun ProjectCard(
     onToggle: (Boolean) -> Unit, onHistory: () -> Unit, onClean: () -> Unit, onDeleteAll: () -> Unit
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val (status, color) = when {
-        !p.exists -> "找不到文件夹" to AppColors.danger
-        mode == null -> "检查点设置未确认" to AppColors.warning
-        p.tracked -> "正在保存检查点" to AppColors.success
-        mode == CheckpointSettings.MODE_OFF -> "检查点已关闭" to muted
-        !p.isGit -> "不是 git 仓库" to AppColors.warning
-        else -> "此项目已关闭" to muted
+    val color = when {
+        !p.exists -> AppColors.danger
+        mode == null || !p.isGit -> AppColors.warning
+        p.tracked -> AppColors.success
+        else -> muted
+    }
+    val issueStatus = when {
+        !p.exists -> "找不到文件夹" to DsStatusTone.DANGER
+        mode == null -> "检查点设置未确认" to DsStatusTone.WARNING
+        !p.isGit -> "不是 git 仓库" to DsStatusTone.WARNING
+        else -> null
     }
     val switchOn = when (mode) {
         CheckpointSettings.MODE_ALL -> p.decision != "off"
         else -> p.decision == "on"
     }
-    Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(AgclioDesign.radii.sm)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                Icon(DsRoundedIcons.Folder, null, tint = color, modifier = Modifier.size(19.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(AgclioDesign.spacing.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(color.copy(alpha = 0.13f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(DsRoundedIcons.Folder, null, tint = color, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(p.name, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(p.path, fontSize = 11.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    p.name,
+                    style = AgclioDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    p.path,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (mode != null) SettingsSwitch(checked = switchOn, enabled = mode != CheckpointSettings.MODE_OFF && p.exists, onCheckedChange = onToggle)
         }
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            DsStatusPill(label = status, tone = when (color) {
-                AppColors.success -> DsStatusTone.SUCCESS
-                AppColors.danger -> DsStatusTone.DANGER
-                AppColors.warning -> DsStatusTone.WARNING
-                else -> DsStatusTone.NEUTRAL
-            })
-            if (p.hasData) Text(
-                "${p.count} 个检查点 · ${formatBytes(p.sizeBytes)}" +
-                    if (p.lastTime > 0) " · ${formatCheckpointTime(p.lastTime)}" else "",
-                style = MaterialTheme.typography.bodySmall, color = muted
-            )
+        if (issueStatus != null || p.hasData) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                issueStatus?.let { (label, tone) ->
+                    DsStatusPill(label = label, tone = tone)
+                }
+                if (p.hasData) Text(
+                    "${p.count} 个检查点 · ${formatBytes(p.sizeBytes)}" +
+                        if (p.lastTime > 0) " · ${formatCheckpointTime(p.lastTime)}" else "",
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         if (!p.isGit && p.exists && mode != null && mode != CheckpointSettings.MODE_OFF) {
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.project_checkpoints_screen_run_git_init_in_this_folder_to), fontSize = 11.5.sp, color = muted)
+            Text(
+                stringResource(R.string.project_checkpoints_screen_run_git_init_in_this_folder_to),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         if (p.hasData) {
-            Spacer(Modifier.height(8.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 DsJoinedActionPair(
                     first = DsAction(
@@ -493,7 +536,7 @@ private fun ProjectCard(
                     onClick = onDeleteAll
                 )
             }
-        } else Spacer(Modifier.height(6.dp))
+        }
     }
 }
 
@@ -593,7 +636,7 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
             }
         } else if (list != null) {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = headerHeight + 8.dp, bottom = 8.dp + navBottom), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = headerHeight + 8.dp, bottom = 8.dp + navBottom), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 items(list, key = { it.id }) { cp -> HistoryRow(cp) { open = cp } }
             }
         }
@@ -616,19 +659,31 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
 private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
     val agent = agentOf(cp.agent)
     val color = if (cp.isPreRestore) AppColors.info else MaterialTheme.colorScheme.primary
-    SettingsGroupCard {
+    DsGroupedCard(tactile = true) {
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(AgclioDesign.spacing.cardPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(AgclioDesign.radii.sm)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(color.copy(alpha = 0.13f)),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(if (cp.isPreRestore) DsRoundedIcons.Undo else DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     cp.title?.takeIf { it.isNotBlank() } ?: if (cp.isPreRestore) stringResource(R.string.project_checkpoints_screen_before_a_restore) else stringResource(R.string.project_checkpoints_screen_message),
-                    fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis
+                    style = AgclioDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val flags = listOfNotNull(
                     if (cp.isPreRestore) "撤销点" else agent?.label(),
@@ -637,7 +692,13 @@ private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
                     if (cp.late) "延迟" else null,
                     if (cp.repos > 1) "${cp.repos} 个仓库" else null
                 )
-                Text(flags.joinToString(" · "), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    flags.joinToString(" · "),
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

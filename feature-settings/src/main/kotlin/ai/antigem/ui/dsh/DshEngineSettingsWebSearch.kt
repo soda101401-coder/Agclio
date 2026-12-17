@@ -4,19 +4,28 @@ import ai.antigem.core.resources.R
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,14 +43,16 @@ private const val PROVIDER_API_SEARCH = "deepseek-search-api"
 private const val PROVIDER_LOCAL_FETCH = "http"
 private const val PROVIDER_API_FETCH = "deepseek-fetch-api"
 
-// ── 1. Web Search & Fetch ───────────────────────────────────────────────────
+// ── 1. Web Search & Fetch (Modal Bottom Sheet) ──────────────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WebSearchSettingsEditor(
+internal fun WebSearchSettingsSheet(
     webNs: DshSettingsNamespace?,
     apiNs: DshSettingsNamespace?,
     saving: Boolean,
     anySaving: Boolean,
+    onDismiss: () -> Unit,
     onSave: (apiOps: List<DshSettingsOp>, webOps: List<DshSettingsOp>) -> Unit
 ) {
     val available = webNs != null
@@ -84,194 +95,235 @@ internal fun WebSearchSettingsEditor(
 
     val isInvalid = countInvalid
 
-    EditorStatusRow(
-        subtitle = stringResource(R.string.agclio_dsh_engine_web_desc),
-        badge = when {
-            !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
-            !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
-            isDirty -> stringResource(R.string.agclio_dsh_engine_unsaved) to DsStatusTone.WARNING
-            else -> null
-        }
-    )
-
-    if (!available) {
-        Text(
-            stringResource(R.string.agclio_dsh_engine_web_unavailable),
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        return
+    val statusBadge: Pair<String, DsStatusTone>? = when {
+        !available -> stringResource(R.string.agclio_dsh_engine_not_loaded) to DsStatusTone.NEUTRAL
+        !writable -> stringResource(R.string.agclio_dsh_engine_read_only) to DsStatusTone.WARNING
+        else -> null
     }
 
-    // Search provider
-    Text(stringResource(R.string.agclio_dsh_engine_search_provider), style = MaterialTheme.typography.labelLarge)
-    val automatic = stringResource(R.string.agclio_dsh_engine_automatic)
-    val searchOptions = remember(searchProvider, automatic) {
-        buildList {
-            add(DsSegmentOption("", automatic))
-            add(DsSegmentOption(PROVIDER_API_SEARCH, "Search API"))
-            if (searchProvider.isNotEmpty() &&
-                searchProvider != PROVIDER_API_SEARCH
+    DsBottomSheet(
+        onDismiss = { if (!saving) onDismiss() },
+        skipPartiallyExpanded = true,
+        dismissible = !saving
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsSheetHeightCap(0.88f)
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            DsSheetHeader(
+                title = stringResource(R.string.agclio_dsh_engine_web),
+                subtitle = stringResource(R.string.agclio_dsh_engine_web_desc),
+                actions = statusBadge?.let { (label, tone) ->
+                    { DsStatusPill(label = label, tone = tone) }
+                }
+            )
+
+            DsSheetScrollColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                contentPadding = PaddingValues(vertical = AgclioDesign.spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                add(DsSegmentOption(searchProvider, searchProvider))
-            }
-        }
-    }
-    DsAdaptiveSlidingSelector(
-        options = searchOptions,
-        selected = searchProvider,
-        onSelect = { if (!disabled) searchProvider = it },
-        style = DsSlidingSelectorStyle.HighContrast
-    )
-    DsMorphingContent(
-        targetState = searchProvider,
-        modifier = Modifier.fillMaxWidth(),
-        direction = { from, to ->
-            searchOptions.indexOfFirst { it.value == to }
-                .compareTo(searchOptions.indexOfFirst { it.value == from })
-        },
-        label = "dsh_web_search_provider_desc"
-    ) { currentProvider ->
-        Text(
-            text = when (currentProvider) {
-                "" -> stringResource(R.string.agclio_dsh_engine_search_auto_help)
-                PROVIDER_API_SEARCH -> stringResource(R.string.agclio_dsh_engine_search_api_help)
-                else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
-            },
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+                if (!available) {
+                    Text(
+                        stringResource(R.string.agclio_dsh_engine_web_unavailable),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    // Search provider
+                    Text(stringResource(R.string.agclio_dsh_engine_search_provider), style = MaterialTheme.typography.labelLarge)
+                    val automatic = stringResource(R.string.agclio_dsh_engine_automatic)
+                    val searchOptions = remember(searchProvider, automatic) {
+                        buildList {
+                            add(DsSegmentOption("", automatic))
+                            add(DsSegmentOption(PROVIDER_API_SEARCH, "Search API"))
+                            if (searchProvider.isNotEmpty() && searchProvider != PROVIDER_API_SEARCH) {
+                                add(DsSegmentOption(searchProvider, searchProvider))
+                            }
+                        }
+                    }
+                    DsAdaptiveSlidingSelector(
+                        options = searchOptions,
+                        selected = searchProvider,
+                        onSelect = { if (!disabled) searchProvider = it },
+                        style = DsSlidingSelectorStyle.HighContrast
+                    )
+                    DsMorphingContent(
+                        targetState = searchProvider,
+                        modifier = Modifier.fillMaxWidth(),
+                        direction = { from, to ->
+                            searchOptions.indexOfFirst { it.value == to }
+                                .compareTo(searchOptions.indexOfFirst { it.value == from })
+                        },
+                        label = "dsh_web_search_provider_desc"
+                    ) { currentProvider ->
+                        Text(
+                            text = when (currentProvider) {
+                                "" -> stringResource(R.string.agclio_dsh_engine_search_auto_help)
+                                PROVIDER_API_SEARCH -> stringResource(R.string.agclio_dsh_engine_search_api_help)
+                                else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
+                            },
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
-    // DeepSeek Search API sub-panel
-    DsExpandableContent(expanded = searchProvider == PROVIDER_API_SEARCH && apiNs != null) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DsFormGroup {
-                DsFormFieldRow(
-                    label = stringResource(R.string.agclio_dsh_engine_search_count),
-                    value = countText,
-                    onValueChange = { countText = it },
-                    placeholder = stringResource(R.string.agclio_dsh_engine_search_default),
-                    supportingText = if (countInvalid) stringResource(R.string.agclio_dsh_engine_search_invalid) else stringResource(R.string.agclio_dsh_engine_search_count_help),
-                    isError = countInvalid,
-                    enabled = !disabled,
-                    showDivider = false,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    // DeepSeek Search API sub-panel
+                    DsExpandableContent(expanded = searchProvider == PROVIDER_API_SEARCH && apiNs != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                            DsFormGroup {
+                                DsFormFieldRow(
+                                    label = stringResource(R.string.agclio_dsh_engine_search_count),
+                                    value = countText,
+                                    onValueChange = { countText = it },
+                                    placeholder = stringResource(R.string.agclio_dsh_engine_search_default),
+                                    supportingText = if (countInvalid) stringResource(R.string.agclio_dsh_engine_search_invalid) else stringResource(R.string.agclio_dsh_engine_search_count_help),
+                                    isError = countInvalid,
+                                    enabled = !disabled,
+                                    showDivider = false,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                            }
+
+                            BillingSelector(
+                                label = stringResource(R.string.agclio_dsh_engine_search_billing),
+                                selected = searchBilling,
+                                advancedOverrides = searchAdvancedOverrides,
+                                enabled = !disabled && searchAdvancedOverrides.isEmpty(),
+                                onSelect = { searchBilling = it }
+                            )
+                        }
+                    }
+
+                    DsHairlineDivider()
+
+                    // Fetch provider
+                    Text(stringResource(R.string.agclio_dsh_engine_fetch_provider), style = MaterialTheme.typography.labelLarge)
+                    val localFetch = stringResource(R.string.agclio_dsh_engine_local_fetch)
+                    val fetchOptions = remember(fetchProvider, automatic, localFetch) {
+                        buildList {
+                            add(DsSegmentOption("", automatic))
+                            add(DsSegmentOption(PROVIDER_LOCAL_FETCH, localFetch))
+                            add(DsSegmentOption(PROVIDER_API_FETCH, "Fetch API"))
+                            if (fetchProvider.isNotEmpty() &&
+                                fetchProvider != PROVIDER_LOCAL_FETCH &&
+                                fetchProvider != PROVIDER_API_FETCH
+                            ) {
+                                add(DsSegmentOption(fetchProvider, fetchProvider))
+                            }
+                        }
+                    }
+                    DsAdaptiveSlidingSelector(
+                        options = fetchOptions,
+                        selected = fetchProvider,
+                        onSelect = { if (!disabled) fetchProvider = it },
+                        style = DsSlidingSelectorStyle.HighContrast
+                    )
+                    DsMorphingContent(
+                        targetState = fetchProvider,
+                        modifier = Modifier.fillMaxWidth(),
+                        direction = { from, to ->
+                            fetchOptions.indexOfFirst { it.value == to }
+                                .compareTo(fetchOptions.indexOfFirst { it.value == from })
+                        },
+                        label = "dsh_web_fetch_provider_desc"
+                    ) { currentProvider ->
+                        Text(
+                            text = when (currentProvider) {
+                                "" -> stringResource(R.string.agclio_dsh_engine_fetch_auto_help)
+                                PROVIDER_LOCAL_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_local_help)
+                                PROVIDER_API_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_api_help)
+                                else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
+                            },
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    DsExpandableContent(expanded = fetchProvider == PROVIDER_API_FETCH && apiNs != null) {
+                        BillingSelector(
+                            label = stringResource(R.string.agclio_dsh_engine_fetch_billing),
+                            selected = fetchBilling,
+                            advancedOverrides = fetchAdvancedOverrides,
+                            enabled = !disabled && fetchAdvancedOverrides.isEmpty(),
+                            onSelect = { fetchBilling = it }
+                        )
+                    }
+                }
+            }
+
+            if (available) {
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                    primaryLabel = if (saving) stringResource(R.string.agclio_dsh_engine_saving) else stringResource(R.string.agclio_dsh_engine_save),
+                    secondaryEnabled = !saving,
+                    primaryEnabled = !disabled && isDirty && !isInvalid,
+                    primaryLoading = saving,
+                    onSecondary = onDismiss,
+                    onPrimary = {
+                        val webOps = buildList {
+                            if (searchProvider != savedSearchProvider) {
+                                if (searchProvider.isEmpty() || searchProvider == baseSearchProvider) {
+                                    add(DshSettingsOp.Unset(listOf("searchProvider")))
+                                } else {
+                                    add(DshSettingsOp.Set(listOf("searchProvider"), JsonPrimitive(searchProvider)))
+                                }
+                            }
+                            if (fetchProvider != savedFetchProvider) {
+                                if (fetchProvider.isEmpty() || fetchProvider == baseFetchProvider) {
+                                    add(DshSettingsOp.Unset(listOf("fetchProvider")))
+                                } else {
+                                    add(DshSettingsOp.Set(listOf("fetchProvider"), JsonPrimitive(fetchProvider)))
+                                }
+                            }
+                        }
+                        val apiOps = buildList {
+                            if (apiNs != null) {
+                                if (countTrimmed != savedCount) {
+                                    if (countTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("count")))
+                                    else parsedCount?.let { add(DshSettingsOp.Set(listOf("count"), JsonPrimitive(it))) }
+                                }
+                                if (searchBilling != savedSearchBilling) {
+                                    if (searchBilling == baseSearchBilling) add(DshSettingsOp.Unset(listOf("searchBilling")))
+                                    else add(DshSettingsOp.Set(listOf("searchBilling"), JsonPrimitive(searchBilling)))
+                                }
+                                if (fetchBilling != savedFetchBilling) {
+                                    if (fetchBilling == baseFetchBilling) add(DshSettingsOp.Unset(listOf("fetchBilling")))
+                                    else add(DshSettingsOp.Set(listOf("fetchBilling"), JsonPrimitive(fetchBilling)))
+                                }
+                            }
+                        }
+                        onSave(apiOps, webOps)
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-
-            BillingSelector(
-                label = stringResource(R.string.agclio_dsh_engine_search_billing),
-                selected = searchBilling,
-                advancedOverrides = searchAdvancedOverrides,
-                enabled = !disabled && searchAdvancedOverrides.isEmpty(),
-                onSelect = { searchBilling = it }
-            )
         }
     }
+}
 
-    DsHairlineDivider()
-
-    // Fetch provider
-    Text(stringResource(R.string.agclio_dsh_engine_fetch_provider), style = MaterialTheme.typography.labelLarge)
-    val localFetch = stringResource(R.string.agclio_dsh_engine_local_fetch)
-    val fetchOptions = remember(fetchProvider, automatic, localFetch) {
-        buildList {
-            add(DsSegmentOption("", automatic))
-            add(DsSegmentOption(PROVIDER_LOCAL_FETCH, localFetch))
-            add(DsSegmentOption(PROVIDER_API_FETCH, "Fetch API"))
-            if (fetchProvider.isNotEmpty() &&
-                fetchProvider != PROVIDER_LOCAL_FETCH &&
-                fetchProvider != PROVIDER_API_FETCH
-            ) {
-                add(DsSegmentOption(fetchProvider, fetchProvider))
-            }
-        }
+@Composable
+internal fun formatWebSearchSummary(webNs: DshSettingsNamespace?): String {
+    val autoLabel = stringResource(R.string.agclio_dsh_engine_automatic)
+    val localFetchLabel = stringResource(R.string.agclio_dsh_engine_local_fetch)
+    val searchRaw = webNs?.value.stringField("searchProvider").orEmpty()
+    val fetchRaw = webNs?.value.stringField("fetchProvider").orEmpty()
+    val searchLabel = when (searchRaw) {
+        "" -> autoLabel
+        PROVIDER_API_SEARCH -> "Search API"
+        else -> searchRaw
     }
-    DsAdaptiveSlidingSelector(
-        options = fetchOptions,
-        selected = fetchProvider,
-        onSelect = { if (!disabled) fetchProvider = it },
-        style = DsSlidingSelectorStyle.HighContrast
-    )
-    DsMorphingContent(
-        targetState = fetchProvider,
-        modifier = Modifier.fillMaxWidth(),
-        direction = { from, to ->
-            fetchOptions.indexOfFirst { it.value == to }
-                .compareTo(fetchOptions.indexOfFirst { it.value == from })
-        },
-        label = "dsh_web_fetch_provider_desc"
-    ) { currentProvider ->
-        Text(
-            text = when (currentProvider) {
-                "" -> stringResource(R.string.agclio_dsh_engine_fetch_auto_help)
-                PROVIDER_LOCAL_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_local_help)
-                PROVIDER_API_FETCH -> stringResource(R.string.agclio_dsh_engine_fetch_api_help)
-                else -> stringResource(R.string.agclio_dsh_engine_third_party, currentProvider)
-            },
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    val fetchLabel = when (fetchRaw) {
+        "" -> null
+        PROVIDER_LOCAL_FETCH -> localFetchLabel
+        PROVIDER_API_FETCH -> "Fetch API"
+        else -> fetchRaw
     }
-
-    DsExpandableContent(expanded = fetchProvider == PROVIDER_API_FETCH && apiNs != null) {
-        BillingSelector(
-            label = stringResource(R.string.agclio_dsh_engine_fetch_billing),
-            selected = fetchBilling,
-            advancedOverrides = fetchAdvancedOverrides,
-            enabled = !disabled && fetchAdvancedOverrides.isEmpty(),
-            onSelect = { fetchBilling = it }
-        )
-    }
-
-    SectionActionRow(
-        saving = saving,
-        canSave = !disabled && isDirty && !isInvalid,
-        canDiscard = !anySaving && isDirty,
-        onDiscard = {
-            searchProvider = savedSearchProvider
-            fetchProvider = savedFetchProvider
-            countText = savedCount
-            searchBilling = savedSearchBilling
-            fetchBilling = savedFetchBilling
-        },
-        onSave = {
-            val webOps = buildList {
-                if (searchProvider != savedSearchProvider) {
-                    if (searchProvider.isEmpty() || searchProvider == baseSearchProvider) {
-                        add(DshSettingsOp.Unset(listOf("searchProvider")))
-                    } else {
-                        add(DshSettingsOp.Set(listOf("searchProvider"), JsonPrimitive(searchProvider)))
-                    }
-                }
-                if (fetchProvider != savedFetchProvider) {
-                    if (fetchProvider.isEmpty() || fetchProvider == baseFetchProvider) {
-                        add(DshSettingsOp.Unset(listOf("fetchProvider")))
-                    } else {
-                        add(DshSettingsOp.Set(listOf("fetchProvider"), JsonPrimitive(fetchProvider)))
-                    }
-                }
-            }
-            val apiOps = buildList {
-                if (apiNs != null) {
-                    if (countTrimmed != savedCount) {
-                        if (countTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("count")))
-                        else parsedCount?.let { add(DshSettingsOp.Set(listOf("count"), JsonPrimitive(it))) }
-                    }
-                    if (searchBilling != savedSearchBilling) {
-                        if (searchBilling == baseSearchBilling) add(DshSettingsOp.Unset(listOf("searchBilling")))
-                        else add(DshSettingsOp.Set(listOf("searchBilling"), JsonPrimitive(searchBilling)))
-                    }
-                    if (fetchBilling != savedFetchBilling) {
-                        if (fetchBilling == baseFetchBilling) add(DshSettingsOp.Unset(listOf("fetchBilling")))
-                        else add(DshSettingsOp.Set(listOf("fetchBilling"), JsonPrimitive(fetchBilling)))
-                    }
-                }
-            }
-            onSave(apiOps, webOps)
-        }
-    )
+    return listOfNotNull(searchLabel, fetchLabel).joinToString(" · ")
 }
 
 private val BILLING_VALUES = setOf("auto", "account", "api-key")

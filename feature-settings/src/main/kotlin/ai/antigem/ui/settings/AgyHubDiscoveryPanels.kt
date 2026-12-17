@@ -143,6 +143,5 @@ internal fun AgyRemoteControlStatus(online: Boolean) {
         result?.enabled == false -> "原生报告未启用"
         else -> "连接后可查询"
     })
-    Text("与云端 Agent 不同。此处只读取状态；开启或停止请使用官方终端 /remote-control 或服务管理命令。",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsSectionFooter("与云端 Agent 不同。此处只读取状态；开启或停止请使用官方终端 /remote-control 或服务管理命令。")
 }

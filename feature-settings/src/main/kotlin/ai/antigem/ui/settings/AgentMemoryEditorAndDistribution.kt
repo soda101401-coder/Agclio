@@ -334,32 +334,34 @@ internal fun ProjectMemoryIndexPanel(
                 )
             }
         }
-        if (targets.size > 1) {
-            ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
-                options = targets.map {
-                    ai.antigem.ui.designsystem.DsSegmentOption(it, it.label, enabled = !busy)
-                },
-                selected = destination,
-                onSelect = { if (!busy) { saved = null; destination = it } },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
         DsSectionHeader(stringResource(R.string.agclio_memory_ui_status))
         val observed = inventory
-        if (observed != null) {
-            DsSettingsGroup(observed.size) { index ->
-                val item = observed[index]
-                DsSettingsRow(title = item.target.label,
-                    subtitle = item.error ?: if (item.unresolved.isEmpty()) stringResource(R.string.agclio_memory_ui_assigned, item.references.size)
-                        else stringResource(R.string.agclio_memory_ui_assigned_partial, item.references.size, item.unresolved.size),
-                    showChevron = false, enabled = !busy, onClick = { destination = item.target })
+        val observedByTarget = remember(observed) { observed?.associateBy { it.target }.orEmpty() }
+        DsSettingsGroup(targets.size) { index ->
+            val targetItem = targets[index]
+            val item = observedByTarget[targetItem]
+            val subtitle = when {
+                item != null -> item.error ?: if (item.unresolved.isEmpty()) stringResource(R.string.agclio_memory_ui_assigned, item.references.size)
+                    else stringResource(R.string.agclio_memory_ui_assigned_partial, item.references.size, item.unresolved.size)
+                inventoryError != null -> null
+                else -> stringResource(R.string.agclio_memory_ui_verify_indexes)
             }
-        } else if (inventoryError != null) {
+            DsSettingsRow(
+                title = targetItem.label,
+                subtitle = subtitle,
+                trailing = if (targets.size > 1) {
+                    { ai.antigem.ui.designsystem.DsRadioButton(selected = destination == targetItem, onClick = null) }
+                } else null,
+                showChevron = false,
+                enabled = !busy,
+                onClick = { if (!busy) { saved = null; destination = targetItem } }
+            )
+        }
+        if (inventoryError != null) {
             DsHintBanner(text = inventoryError.orEmpty(), tone = DsStatusTone.DANGER)
             DsButton(text = stringResource(R.string.agclio_memory_ui_retry), kind = DsButtonKind.TEXT,
                 enabled = !busy, onClick = { loaded = false; preview = null; saved = null; revision++ })
-        } else if (!busy) DsLoadingRow(stringResource(R.string.agclio_memory_ui_verify_indexes))
+        }
         if (loaded && missingRefs > 0) Text(stringResource(R.string.agclio_memory_ui_orphaned_refs, missingRefs), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (entries.isNotEmpty()) {
             DsSettingsGroup(entries.size) { index ->
