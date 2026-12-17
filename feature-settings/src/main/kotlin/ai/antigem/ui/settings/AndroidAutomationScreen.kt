@@ -53,7 +53,9 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AndroidAutomationScreen(
-    codex: ai.antigem.data.agent.codex.CodexChatBackend?, cardBg: Color, cardBorder: BorderStroke?,
+    sharedMcp: ai.antigem.data.agent.extensions.SharedMcpManager?,
+    enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
+    cardBg: Color, cardBorder: BorderStroke?,
     onOpenAdbConnect: () -> Unit, onOpenSharedMcp: () -> Unit
 ) {
     val context = LocalContext.current
@@ -239,7 +241,7 @@ fun AndroidAutomationScreen(
             }
         }
 
-        PhoneAutomationSettings(codex, running, shizuku, ::enableService, onOpenSharedMcp)
+        PhoneAutomationSettings(sharedMcp, enabledAgents, running, shizuku, onOpenSharedMcp)
 
         FeatureGuideRow(
             title = "Android 自动化使用指南",

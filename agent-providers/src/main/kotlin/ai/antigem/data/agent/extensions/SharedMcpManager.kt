@@ -185,8 +185,10 @@ class SharedMcpManager(
         }
     }
 
-    private suspend fun agyConfig(): JsonObject =
-        Json.parseToJsonElement(IdeApiClient.getMcpConfig() ?: error("AGY configuration unavailable")).jsonObject
+    private suspend fun agyConfig(): JsonObject {
+        val raw = IdeApiClient.getMcpConfig() ?: error("AGY configuration unavailable")
+        return Json.parseToJsonElement(raw.ifBlank { "{}" }).jsonObject
+    }
 
     private suspend fun read(agent: AgentKind): Map<String, Native> {
         check(available(agent)) { "Agent unavailable" }
