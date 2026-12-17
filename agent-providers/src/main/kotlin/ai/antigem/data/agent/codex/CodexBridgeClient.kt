@@ -251,13 +251,19 @@ class CodexBridgeClient(
     }
 
     private suspend fun execute(request: Request, http: OkHttpClient = client,
-        localHttp: OkHttpClient = directClient, binding: RustCodexRuntime.Binding? = null): String = withContext(Dispatchers.IO) {
+        localHttp: OkHttpClient = directClient, binding: RustCodexRuntime.Binding? = null,
+        allowLocalStart: Boolean = true): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
         val local = if (binding != null) {
             requirePinnedBinding(binding)
             binding
         } else if (path in setOf("/api/codex/status", "/api/codex/rpc", "/api/codex/requests", "/api/codex/turns-meta") ||
-            (path.startsWith("/api/codex/requests/") && path.endsWith("/reply"))) directOrRequireInstalled() else null
+            (path.startsWith("/api/codex/requests/") && path.endsWith("/reply"))) {
+            if (allowLocalStart) directOrRequireInstalled() else {
+                check(AuthPreferences.isRemoteEndpoint()) { "Codex 所属连接已切换，请刷新。" }
+                null
+            }
+        } else null
         val call = if (local == null) http.newCall(request) else localHttp.newCall(directRequest(request, local))
         call.execute().use { resp ->
             val text = resp.body?.string().orEmpty()
@@ -283,10 +289,16 @@ class CodexBridgeClient(
         binding: RustCodexRuntime.Binding? = null): Result<JsonElement> =
         rpcEnvelope(method, params, timeoutMs, binding).map { it.result }
 
+    /** A settings preview must not turn an absent or replaced local binding into a launch. */
+    internal suspend fun readMcpOverviewConfig(binding: RustCodexRuntime.Binding?): Result<JsonElement> =
+        rpcEnvelope("config/read", buildJsonObject { put("includeLayers", false) },
+            binding = binding, allowLocalStart = false).map { it.result }
+
     internal data class RpcEnvelope(val result: JsonElement, val eventNextSeq: Long?)
 
     internal suspend fun rpcEnvelope(method: String, params: JsonElement? = null, timeoutMs: Long? = null,
-        binding: RustCodexRuntime.Binding? = null): Result<RpcEnvelope> = runCatching {
+        binding: RustCodexRuntime.Binding? = null,
+        allowLocalStart: Boolean = true): Result<RpcEnvelope> = runCatching {
         val threadId = params.obj().str("threadId")
         val runtimeId = runtimeIdForThread(threadId)
         check(runtimeId == null || binding == null ||
@@ -306,7 +318,9 @@ class CodexBridgeClient(
         }
         val request = post("/rpc", body)
         val account = method == "account/login/start" || method == "account/login/cancel" || method == "account/logout"
-        val reply = if (account) {
+        val reply = if (!allowLocalStart) {
+            execute(request, binding = route, allowLocalStart = false)
+        } else if (account) {
             execute(request, accountHttp, binding = route)
         } else {
             // The local bridge accepts up to 600s RPCs. Its own deadline

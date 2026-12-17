@@ -710,7 +710,7 @@ class CodexChatBackend(
     /** Names of the MCP servers in Codex's config. */
     suspend fun configuredMcpServers(binding: RustCodexRuntime.Binding? = null, cwd: String? = null) : Result<JsonObject> = configuredMcpServersImpl(binding, cwd)
 
-    suspend fun mcpServerNames(): Result<Set<String>> = configuredMcpServers().map { it.keys }
+    suspend fun mcpServerNames(): Result<Set<String>> = mcpServerNamesImpl()
 
     /** Adds or edits a local MCP server in the native user config. */
     suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>,
