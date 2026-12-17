@@ -288,12 +288,8 @@ fun ChatScreen(
             restore = { mutableStateListOf<String>().apply { addAll(it) } }
         )
     ) { mutableStateListOf<String>() }
-    val saveCurrentScroll: () -> Unit = {
-        saveVisibleConversationScroll(currentConv?.id, feedItems.isNotEmpty(), scrollState.listState, scrollState.isAtBottom)
-    }
     val navigateBackConversation: () -> Unit = {
         popConversationBackStack(conversationBackStack, conversations)?.let { previousId ->
-            saveCurrentScroll()
             viewModel.selectConversation(previousId)
         }
     }
@@ -311,7 +307,6 @@ fun ChatScreen(
         feedSize = feedItems.size,
         isAtBottom = scrollState.isAtBottom,
         conversationBackStack = conversationBackStack,
-        saveCurrentScroll = saveCurrentScroll,
         onNavigateToIde = onNavigateToIde,
         onNavigateToFiles = onNavigateToFiles,
         onPreviewMarkdown = { dialogs.activeMarkdownDoc = it },
@@ -648,7 +643,6 @@ fun ChatScreen(
                     onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },
                     onOpenNativeTerminals = remember(reviewConversationId) { reviewConversationId?.let { { nativeTerminalsOpen = true } } },
                     conversationBackStack = conversationBackStack,
-                    saveCurrentScroll = saveCurrentScroll,
                     navigateBackConversation = navigateBackConversation,
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },

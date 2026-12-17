@@ -97,7 +97,6 @@ internal fun ChatScreenScaffold(
     onOpenNativeReview: (() -> Unit)?,
     onOpenNativeTerminals: (() -> Unit)?,
     conversationBackStack: MutableList<String>,
-    saveCurrentScroll: () -> Unit,
     navigateBackConversation: () -> Unit,
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
@@ -199,7 +198,6 @@ internal fun ChatScreenScaffold(
                                 agentEntries = statuses.agentEntries,
                                 systemConnectionState = systemConnectionState,
                                 isLocalToolsInstalled = isLocalToolsInstalled,
-                                onSaveCurrentScroll = saveCurrentScroll,
                                 conversationBackStack = conversationBackStack,
                                 onClearConversationBackStack = { conversationBackStack.clear() },
                                 onNavigateBackConversation = navigateBackConversation,
@@ -324,7 +322,6 @@ internal fun ChatScreenScaffold(
                                     bottomOverlayPadding = overlayPadding,
                                     topOverlayPadding = if (hasPaseoError) 0.dp else paddingValues.calculateTopPadding(),
                                     onPullUpNewChat = {
-                                        saveCurrentScroll()
                                         conversationBackStack.clear()
                                         viewModel.startNewChat()
                                     }

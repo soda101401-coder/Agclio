@@ -79,7 +79,6 @@ internal fun ChatTopBar(
     agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     isLocalToolsInstalled: Boolean,
-    onSaveCurrentScroll: () -> Unit,
     conversationBackStack: List<String>,
     onClearConversationBackStack: () -> Unit,
     onNavigateBackConversation: () -> Unit,
@@ -301,14 +300,12 @@ internal fun ChatTopBar(
                 if (agent == ai.antigem.domain.model.AgentKind.DSH && agent !in enabledAgents && dshAcpProvider != null) {
                     if (dshAcpProvider.id != currentConv?.acpProvider) {
                         if (isChatStarted) {
-                            onSaveCurrentScroll()
                             onClearConversationBackStack()
                         }
                         viewModel.startNewAcpChat(dshAcpProvider)
                     }
                 } else if (agent != activeAgent || isPaseoChat || activeCustomAcp != null || promotedAcpAgent != null) {
                     if (isChatStarted || activeCustomAcp != null || promotedAcpAgent != null) {
-                        onSaveCurrentScroll()
                         onClearConversationBackStack()
                     }
                     // One owner transition via the ViewModel, even for an empty DSH session.
@@ -318,7 +315,6 @@ internal fun ChatTopBar(
             val handlePickCustomAcp: (ai.antigem.data.agent.acp.AcpProvider) -> Unit = { provider ->
                 if (provider.id != activeCustomAcp?.id) {
                     if (isChatStarted) {
-                        onSaveCurrentScroll()
                         onClearConversationBackStack()
                     }
                     viewModel.startNewAcpChat(provider)
@@ -451,7 +447,6 @@ internal fun ChatTopBar(
                 visitedIds = recentVisited,
                 onSelect = { id ->
                     if (id != currentConv?.id) {
-                        onSaveCurrentScroll()
                         onClearConversationBackStack()
                         viewModel.selectConversation(id)
                     }
@@ -529,7 +524,6 @@ internal fun ChatTopBar(
                             icon = DsRoundedIcons.Add,
                             contentDescription = stringResource(R.string.chat_screen_new_chat),
                             onClick = {
-                                onSaveCurrentScroll()
                                 onClearConversationBackStack()
                                 viewModel.startNewChat()
                             },

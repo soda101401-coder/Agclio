@@ -310,9 +310,11 @@ internal fun rememberChatListScrollState(
             isUserDragging = false
         }
     }
-    DisposableEffect(convKey, listState, hasFeedItems) {
+    var hadFeedItems by remember(listState) { mutableStateOf(false) }
+    SideEffect { if (hasFeedItems) hadFeedItems = true }
+    DisposableEffect(convKey, listState) {
         onDispose {
-            if (convKey != "empty") saveVisibleConversationScroll(convKey, hasFeedItems, listState, isAtBottom)
+            if (convKey != "empty") saveVisibleConversationScroll(convKey, hadFeedItems, listState, isAtBottom)
         }
     }
     return ChatListScrollState(
@@ -360,7 +362,6 @@ internal fun rememberChatLinkHandlers(
     feedSize: Int,
     isAtBottom: Boolean,
     conversationBackStack: MutableList<String>,
-    saveCurrentScroll: () -> Unit,
     onNavigateToIde: () -> Unit,
     onNavigateToFiles: (() -> Unit)?,
     onPreviewMarkdown: (Pair<String, String>) -> Unit,
@@ -558,7 +559,6 @@ internal fun rememberChatLinkHandlers(
     }
     val gitLinkScope = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
     val latestConversations by rememberUpdatedState(conversations)
-    val latestSaveCurrentScroll by rememberUpdatedState(saveCurrentScroll)
     val latestBackStack by rememberUpdatedState(conversationBackStack)
     val latestUriHandler by rememberUpdatedState(currentUriHandler)
     val latestOnNavigateToIde by rememberUpdatedState(onNavigateToIde)
@@ -623,7 +623,6 @@ internal fun rememberChatLinkHandlers(
                 if (target != null) {
                     val currentId = currentConv?.id
                     if (!currentId.isNullOrBlank() && !currentId.equals(target.id, ignoreCase = true)) {
-                        latestSaveCurrentScroll()
                         latestBackStack.add(currentId)
                     }
                     viewModel.selectConversation(target.id)
