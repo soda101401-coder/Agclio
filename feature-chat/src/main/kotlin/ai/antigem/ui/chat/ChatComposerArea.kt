@@ -262,7 +262,9 @@ internal fun ChatComposerArea(
 
     // Workspace placement is a display preference; the picker and current conversation stay shared.
     remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
-    val showBottomWorkspace = state.navStyle.usesBottomWorkspace && !isReadOnlyChat
+    val workspaceLayoutMode by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
+    val isTopWorkspaceCard = workspaceLayoutMode == ai.antigem.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD
+    val showBottomWorkspace = state.navStyle.usesBottomWorkspace && !isReadOnlyChat && !isTopWorkspaceCard
     val showLocalRuntime = showBottomWorkspace && !isPaseoChat && currentConv?.isCloud != true &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var workspaceRuntimeId by remember(currentConv?.id, showLocalRuntime) { mutableStateOf<String?>(null) }
@@ -342,6 +344,9 @@ internal fun ChatComposerArea(
     val latestPlan = remember(currentConv?.id, messages) {
         if (currentConv != null && !isReadOnlyChat) activeSessionPlan(messages) else null
     }
+    val activeSubagents = remember(currentConv?.id, messages) {
+        if (currentConv != null && !isReadOnlyChat) activeSessionSubagents(messages) else emptyList()
+    }
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
         onComposerWidthChanged = onComposerWidthChanged,
@@ -379,17 +384,31 @@ internal fun ChatComposerArea(
         scrollCollapseComposer = !workspaceCapsuleVisible && !workspaceExpanded && !WindowInsets.isImeVisible && !state.isModelPopoverOpen && !state.isAttachmentMenuOpen && !petEnabled,
         onExpandComposer = onExpandComposer,
         workspaceStatusOverhang = petEnabled,
-        workspaceStatus = if (petEnabled || latestPlan != null) {
+        workspaceStatus = if (petEnabled || (!isTopWorkspaceCard && latestPlan != null)) {
             {
                 if (petEnabled) {
-                    CompanionAndPlan(showBottomWorkspace, currentConv?.id, latestPlan) {
+                    CompanionAndPlan(
+                        showBottomWorkspace,
+                        currentConv?.id,
+                        if (isTopWorkspaceCard) null else latestPlan
+                    ) {
                         key(activeConversationKey) {
                             CrimsonIris(visibleRunSnapshot?.phase ?: AgentRunPhase.IDLE, petVisible)
                         }
                     }
-                } else if (currentConv != null && latestPlan != null) {
+                } else if (!isTopWorkspaceCard && currentConv != null && latestPlan != null) {
                     ChatComposerExecutionPlanSlot(currentConv.id, latestPlan)
                 }
+            }
+        } else null,
+        attachedHeader = if (isTopWorkspaceCard && currentConv != null) {
+            {
+                ChatComposerAttachedStatusCard(
+                    convId = currentConv.id,
+                    latestPlan = latestPlan,
+                    subagents = activeSubagents,
+                    onOpenChild = { childId -> viewModel.selectConversation(childId) },
+                )
             }
         } else null,
         workspaceAction = if (showBottomWorkspace) {

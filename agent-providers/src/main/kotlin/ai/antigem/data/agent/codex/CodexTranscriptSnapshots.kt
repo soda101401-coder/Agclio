@@ -203,6 +203,59 @@ internal fun CodexTranscript.buildSessionUsageSummaryImpl(conversationId: String
 
 // ------------------------------------------------------------------ tool & structured block mapping
 
+/**
+ * Deduplicates [StructuredBlock.SubagentActivity] blocks emitted for the same child agent
+ * by both `subAgentActivity` and `collabAgentToolCall` within a single turn.
+ */
+internal fun deduplicateSubagentBlocks(
+    blocks: List<StructuredBlock>,
+    nativeActivityEventIds: Set<String>,
+): List<StructuredBlock> {
+    if (blocks.count { it is StructuredBlock.SubagentActivity } <= 1) return blocks
+    val result = ArrayList<StructuredBlock>(blocks.size)
+    val indexByKey = LinkedHashMap<String, Int>()
+    for (block in blocks) {
+        if (block !is StructuredBlock.SubagentActivity) {
+            result.add(block)
+            continue
+        }
+        val childKey = block.childConversationId?.trim()?.takeIf { it.isNotEmpty() }?.let { "child:$it" }
+        val nativeKey = block.nativeEventId?.trim()?.takeIf { it.isNotEmpty() }?.let { "event:$it" }
+        val key = childKey ?: nativeKey ?: "id:${block.id}"
+        val existingIdx = indexByKey[key]
+        if (existingIdx == null) {
+            indexByKey[key] = result.size
+            result.add(block)
+        } else {
+            val prev = result[existingIdx] as StructuredBlock.SubagentActivity
+            val mergedRole = when {
+                prev.role.isNotBlank() && prev.role != "子智能体" -> prev.role
+                block.role.isNotBlank() && block.role != "子智能体" -> block.role
+                else -> prev.role.ifBlank { block.role }
+            }
+            val prevNative = prev.nativeEventId in nativeActivityEventIds
+            val blockNative = block.nativeEventId in nativeActivityEventIds
+            val mergedStatus = when {
+                prevNative != blockNative -> if (blockNative) block.status else prev.status
+                block.status == ExecutionState.UNKNOWN -> prev.status
+                else -> block.status
+            }
+            result[existingIdx] = prev.copy(
+                timestampMs = maxOf(prev.timestampMs, block.timestampMs),
+                status = mergedStatus,
+                nativeEventId = if (blockNative) block.nativeEventId else prev.nativeEventId,
+                childConversationId = prev.childConversationId?.takeIf { it.isNotBlank() } ?: block.childConversationId,
+                role = mergedRole,
+                agentType = prev.agentType.takeIf { it.isNotBlank() && it != "codex" } ?: block.agentType.ifBlank { prev.agentType },
+                taskPrompt = prev.taskPrompt.ifBlank { block.taskPrompt },
+                resultSummary = block.resultSummary.ifBlank { prev.resultSummary },
+                durationMs = listOfNotNull(prev.durationMs, block.durationMs).maxOrNull()
+            )
+        }
+    }
+    return result
+}
+
 internal fun CodexTranscript.structuredBlockForTool(item: Item, t: Turn, call: ToolCall, sequence: Int, timestampMs: Long): StructuredBlock {
     val execState = ExecutionState.fromLegacyStatus(call.status)
     return when (item.type) {

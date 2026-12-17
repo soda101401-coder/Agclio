@@ -106,6 +106,30 @@ internal fun ChatScreenScaffold(
 ) {
     val density = LocalDensity.current
     val petEnabled by ChatDisplayPrefs.chatPet.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
+    val workspaceLayoutMode by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
+    val isTopWorkspaceCard = workspaceLayoutMode == ai.antigem.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD && !isReadOnlyChat
+    val activeSubagents = remember(currentConv?.id, messages, isReadOnlyChat) {
+        if (currentConv != null && !isReadOnlyChat) activeSessionSubagents(messages) else emptyList()
+    }
+    val topBarShowLocalRuntime = isTopWorkspaceCard && !mode.isPaseo && currentConv?.isCloud != true &&
+        !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    var topBarWorkspaceRuntimeId by remember(currentConv?.id, topBarShowLocalRuntime) { mutableStateOf<String?>(null) }
+    LaunchedEffect(
+        topBarShowLocalRuntime, currentConv?.id, currentConv?.agent, currentConv?.acpProvider,
+        composerUiState.codexState, composerUiState.openCodeState, composerUiState.claudeState,
+        composerUiState.dshRuntimeStatus, systemConnectionState
+    ) {
+        if (!topBarShowLocalRuntime) {
+            topBarWorkspaceRuntimeId = null
+        } else {
+            topBarWorkspaceRuntimeId = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (currentConv == null) ai.antigem.data.local.RuntimeEnvironments.current(context).id
+                else viewModel.workspaceRuntimeId(currentConv)
+            }
+        }
+    }
     var bottomDockHeight by remember { mutableIntStateOf(0) }
     var composerContentHeight by remember { mutableIntStateOf(0) }
     val overlayHeader = hasFeedItems && (!mode.isPaseo || conversationError.isNullOrBlank())
@@ -202,6 +226,27 @@ internal fun ChatScreenScaffold(
                                 onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
                                 onCapsuleDragOffsetChange = { topCapsuleDragPx = it },
                                 contextHudState = contextHudState,
+                                workspaceLayoutMode = workspaceLayoutMode,
+                                activeSubagents = activeSubagents,
+                                showTopWorkspaceButton = isTopWorkspaceCard,
+                                showLocalRuntime = topBarShowLocalRuntime,
+                                workspaceRuntimeId = topBarWorkspaceRuntimeId,
+                                onOpenTerminal = composerCallbacks.onOpenTerminal,
+                                onOpenSubagentChild = { childId -> viewModel.selectConversation(childId) },
+                                workspacePicker = if (isTopWorkspaceCard) {
+                                    { close ->
+                                        ChatWorkspacePicker(
+                                            viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,
+                                            cloudProjects, usedProjects, close,
+                                            onOpenWorkspaceFolderBrowser = { dialogs.showWorkspaceFolderBrowserDialog = true },
+                                            onOpenGitClone = { dialogs.showGitCloneDialog = true },
+                                            onOpenCloudCreate = { dialogs.showCloudCreate = true },
+                                            onOpenCloudProjects = { dialogs.showCloudProjects = true },
+                                            onOpenProjectInstructions = { dialogs.projectContextWorkspace = it },
+                                            inline = true
+                                        )
+                                    }
+                                } else null,
                             )
                         }
                     }
@@ -227,7 +272,7 @@ internal fun ChatScreenScaffold(
                     }
                     val overlayPadding = with(density) { bottomDockHeight.toDp() }
                     val hasSeparateWorkspaceRow = composerUiState.navStyle.usesBottomWorkspace &&
-                        !isReadOnlyChat
+                        !isReadOnlyChat && !isTopWorkspaceCard
                     val hasActiveExecutionPlan = remember(currentConv?.id, messages) {
                         currentConv != null && activeSessionPlan(messages) != null
                     }

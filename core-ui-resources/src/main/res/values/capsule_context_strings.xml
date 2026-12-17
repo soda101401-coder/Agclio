@@ -21,4 +21,18 @@
     <string name="agclio_capsule_hud_terminal">Local terminal</string>
     <string name="agclio_capsule_hud_telemetry">Usage details</string>
     <string name="agclio_capsule_hud_diagnostics">Diagnostics</string>
+    <string name="agclio_workspace_layout_mode">Workspace &amp; subagent layout</string>
+    <string name="agclio_workspace_layout_island">Bottom capsules + Top island</string>
+    <string name="agclio_workspace_layout_top_card">Top workspace + Composer card</string>
+    <string name="agclio_subagent_waiting">Needs approval</string>
+    <string name="agclio_subagent_done">Done</string>
+    <string name="agclio_subagent_sheet_title">Subagents</string>
+    <string name="agclio_subagent_waiting_title">Subagent approval needed</string>
+    <string name="agclio_subagent_count_fmt">%1$d subagents</string>
+    <string name="agclio_subagent_tab">Subagents</string>
+    <string name="agclio_plan_tab">Plan</string>
+    <string name="agclio_status_expand">Expand</string>
+    <string name="agclio_status_collapse">Collapse</string>
+    <string name="agclio_status_waiting_count">Needs approval · %1$d</string>
+    <string name="agclio_workspace_button_desc">Workspace, Git &amp; runtime</string>
 </resources>

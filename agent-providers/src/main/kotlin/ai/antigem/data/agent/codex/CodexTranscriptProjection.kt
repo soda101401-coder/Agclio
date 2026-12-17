@@ -380,7 +380,10 @@ private fun CodexTranscript.assistantMessage(conversationId: String, t: Turn, it
         tokenUsage = legacyUsage,
         createdAt = started,
         modelId = turnModel,
-        structuredBlocks = blocks,
+        structuredBlocks = deduplicateSubagentBlocks(
+            blocks,
+            items.asSequence().filter { it.type == "subAgentActivity" }.map { it.id }.toSet()
+        ),
         turnUsage = liveTurnUsage,
         responseDurationMs = if (turnEnd && !running) t.durationMs else null,
         nativeTurnId = t.id,

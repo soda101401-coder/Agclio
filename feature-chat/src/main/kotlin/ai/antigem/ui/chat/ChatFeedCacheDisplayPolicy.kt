@@ -293,7 +293,9 @@ internal fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
 }
 
 private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
-    is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent ->
+    is StructuredBlock.CompactionEvent,
+    is StructuredBlock.ModelSwitchEvent,
+    is StructuredBlock.SubagentActivity ->
         block.status != ExecutionState.WAITING_APPROVAL && block.status != ExecutionState.WAITING_INPUT &&
             block.status != ExecutionState.FAILED
     else -> false
@@ -509,6 +511,53 @@ internal fun activeSessionPlan(messages: List<ChatMessage>): StructuredBlock.Pla
     return sessionLatest.takeIf { plan ->
         plan.steps.any { it.executionState != ExecutionState.SUCCESS }
     }
+}
+
+/**
+ * Current-turn deduplicated subagent projection for the top Dynamic Island and composer status card.
+ * Only inspects the active user turn so completed subagents from earlier turns never haunt the header.
+ */
+internal fun activeSessionSubagents(messages: List<ChatMessage>): List<StructuredBlock.SubagentActivity> {
+    val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
+    if (start < 0) return emptyList()
+    val raw = messages.subList(start + 1, messages.size).flatMap { msg ->
+        msg.structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>()
+    }
+    if (raw.isEmpty()) return emptyList()
+    val ordered = ArrayList<StructuredBlock.SubagentActivity>(raw.size)
+    val indexByKey = LinkedHashMap<String, Int>()
+    for (block in raw) {
+        val childKey = block.childConversationId?.trim()?.takeIf { it.isNotEmpty() }?.let { "child:$it" }
+        val nativeKey = block.nativeEventId?.trim()?.takeIf { it.isNotEmpty() }?.let { "event:$it" }
+        val key = childKey ?: nativeKey ?: "id:${block.id}"
+        val idx = indexByKey[key]
+        if (idx == null) {
+            indexByKey[key] = ordered.size
+            ordered.add(block)
+        } else {
+            val prev = ordered[idx]
+            val mergedRole = when {
+                prev.role.isNotBlank() && prev.role != "子智能体" -> prev.role
+                block.role.isNotBlank() && block.role != "子智能体" -> block.role
+                else -> prev.role.ifBlank { block.role }
+            }
+            val mergedStatus = when {
+                block.status == ExecutionState.UNKNOWN || block.timestampMs < prev.timestampMs -> prev.status
+                else -> block.status
+            }
+            ordered[idx] = prev.copy(
+                timestampMs = maxOf(prev.timestampMs, block.timestampMs),
+                status = mergedStatus,
+                childConversationId = prev.childConversationId?.takeIf { it.isNotBlank() } ?: block.childConversationId,
+                role = mergedRole,
+                agentType = prev.agentType.takeIf { it.isNotBlank() && it != "codex" } ?: block.agentType.ifBlank { prev.agentType },
+                taskPrompt = prev.taskPrompt.ifBlank { block.taskPrompt },
+                resultSummary = block.resultSummary.ifBlank { prev.resultSummary },
+                durationMs = listOfNotNull(prev.durationMs, block.durationMs).maxOrNull()
+            )
+        }
+    }
+    return ordered
 }
 
 /** The composer owns the current plan; older plans are independent historical snapshots. */

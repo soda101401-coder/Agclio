@@ -126,6 +126,7 @@ object AppMotion {
 
         // Existing loop rhythms: retain the visual identity of each dedicated effect.
         const val STATUS_PULSE_HALF_CYCLE = 850
+        const val SUBAGENT_WAVE_CYCLE = 900
         const val AGENT_BREATH_DOT_CYCLE = 1900
         const val AGENT_LABEL_SHIMMER_CYCLE = 2100
         const val COMPOSER_GLOW_ROTATION_CYCLE = 3200

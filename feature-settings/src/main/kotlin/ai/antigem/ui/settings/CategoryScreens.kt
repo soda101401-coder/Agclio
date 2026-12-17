@@ -103,6 +103,7 @@ internal fun ChatSettingsScreen(
     }
     val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
+    val workspaceLayoutMode by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
     val showModelQuota by authPrefs.showModelQuota.collectAsStateWithLifecycle(initialValue = true)
     val showContextUsage by authPrefs.showContextUsage.collectAsStateWithLifecycle(initialValue = true)
     val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.AGY).collectAsStateWithLifecycle()
@@ -126,6 +127,10 @@ internal fun ChatSettingsScreen(
     val capsuleLongPressOptions = listOf(
         DsSegmentOption(ai.antigem.data.preferences.CapsuleLongPressAction.CONTEXT, stringResource(R.string.agclio_capsule_action_context)),
         DsSegmentOption(ai.antigem.data.preferences.CapsuleLongPressAction.MODEL, stringResource(R.string.agclio_capsule_action_model))
+    )
+    val workspaceLayoutOptions = listOf(
+        DsSegmentOption(ai.antigem.data.preferences.ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND, stringResource(R.string.agclio_workspace_layout_island)),
+        DsSegmentOption(ai.antigem.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD, stringResource(R.string.agclio_workspace_layout_top_card))
     )
 
     SettingsPageBody {
@@ -180,7 +185,7 @@ internal fun ChatSettingsScreen(
                     }
                 }
 
-                DsSettingsGroup(2, containerColor = cardBg) { index ->
+                DsSettingsGroup(3, containerColor = cardBg) { index ->
                     when (index) {
                         0 -> ChatExpandableSelectorRow(
                             title = stringResource(R.string.agclio_context_position),
@@ -190,7 +195,7 @@ internal fun ChatSettingsScreen(
                             onToggle = { toggleSelector("contextPosition") },
                             onSelect = { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(context, it) }
                         )
-                        else -> {
+                        1 -> {
                             val showDoubleTapHint =
                                 capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL &&
                                     contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE
@@ -204,6 +209,14 @@ internal fun ChatSettingsScreen(
                                 onSelect = { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(context, it) }
                             )
                         }
+                        else -> ChatExpandableSelectorRow(
+                            title = stringResource(R.string.agclio_workspace_layout_mode),
+                            options = workspaceLayoutOptions,
+                            selected = workspaceLayoutMode,
+                            expanded = expandedSelector == "workspaceLayoutMode",
+                            onToggle = { toggleSelector("workspaceLayoutMode") },
+                            onSelect = { ai.antigem.data.preferences.ChatNavStylePrefs.setWorkspaceLayoutMode(context, it) }
+                        )
                     }
                 }
             }

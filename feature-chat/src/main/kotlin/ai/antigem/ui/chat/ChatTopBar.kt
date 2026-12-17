@@ -14,7 +14,14 @@ import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
@@ -98,6 +105,14 @@ internal fun ChatTopBar(
     onOpenAcpSettings: (() -> Unit)? = null,
     onCapsuleDragOffsetChange: (Float) -> Unit = {},
     contextHudState: TopBarContextHudState? = null,
+    workspaceLayoutMode: ai.antigem.data.preferences.ChatWorkspaceLayoutMode = ai.antigem.data.preferences.ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND,
+    activeSubagents: List<ai.antigem.domain.model.StructuredBlock.SubagentActivity> = emptyList(),
+    showTopWorkspaceButton: Boolean = false,
+    showLocalRuntime: Boolean = false,
+    workspaceRuntimeId: String? = null,
+    onOpenTerminal: () -> Unit = {},
+    onOpenSubagentChild: ((String) -> Unit)? = null,
+    workspacePicker: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -120,7 +135,39 @@ internal fun ChatTopBar(
     var showAgentDropdown by remember { mutableStateOf(false) }
     var showWorkspaceDropdown by remember { mutableStateOf(false) }
     var centerCapsuleExpanded by remember { mutableStateOf(false) }
-    val isCenterMenuExpanded = showAgentDropdown || showWorkspaceDropdown || centerCapsuleExpanded
+    var islandExpanded by remember(currentConv?.id, workspaceLayoutMode) { mutableStateOf(false) }
+    val isCenterMenuExpanded = showAgentDropdown || showWorkspaceDropdown || centerCapsuleExpanded || islandExpanded
+    val isIslandLayout = workspaceLayoutMode == ai.antigem.data.preferences.ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND
+    val rawIslandPhase = remember(activeSubagents) { resolveSubagentIslandPhase(activeSubagents) }
+    var islandSawActive by remember(currentConv?.id) { mutableStateOf(false) }
+    var islandShowDone by remember(currentConv?.id) { mutableStateOf(false) }
+    LaunchedEffect(currentConv?.id, rawIslandPhase) {
+        when (rawIslandPhase) {
+            SubagentIslandPhase.RUNNING, SubagentIslandPhase.WAITING -> {
+                islandSawActive = true
+                islandShowDone = false
+            }
+            SubagentIslandPhase.DONE -> {
+                if (islandSawActive) {
+                    islandShowDone = true
+                    kotlinx.coroutines.delay(2_000L)
+                    islandShowDone = false
+                    islandSawActive = false
+                }
+            }
+            SubagentIslandPhase.IDLE -> {
+                islandSawActive = false
+                islandShowDone = false
+                islandExpanded = false
+            }
+        }
+    }
+    val showSubagentIsland = isIslandLayout && (
+        rawIslandPhase == SubagentIslandPhase.RUNNING ||
+            rawIslandPhase == SubagentIslandPhase.WAITING ||
+            islandShowDone ||
+            islandExpanded
+        )
     val menuSideAlpha by animateFloatAsState(
         targetValue = if (isCenterMenuExpanded) 0.54f else 1f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
@@ -285,39 +332,68 @@ internal fun ChatTopBar(
                 },
                 contentAlignment = Alignment.Center
             ) {
-                ChatTopBarGestureSwipeCapsule(
-                    currentConv = currentConv,
-                    isPaseoChat = isPaseoChat,
-                    isDark = isDark,
-                    orderedAgents = orderedAgents,
-                    activeAgent = activeAgent,
-                    activeAgentLabel = activeAgentLabel,
-                    enabledCustomAcp = enabledCustomAcp,
-                    activeCustomAcp = activeCustomAcp,
-                    showAgentDropdown = showAgentDropdown,
-                    onShowAgentDropdownChange = { showAgentDropdown = it },
-                    showStatusDot = showStatusDot,
-                    onOpenStatusMenu = { statusMenuOpen = true },
-                    showTopContext = showTopContext,
-                    longPressOpensModel = longPressOpensModel,
-                    contextState = contextState,
-                    topControlBase = topControlBase,
-                    topControlFill = topControlFill,
-                    topControlBorder = topControlBorder,
-                    topControlShadow = topControlShadow,
-                    onPickAgent = handlePickAgent,
-                    onPickCustomAcp = handlePickCustomAcp,
-                    onOpenAcpSettings = onOpenAcpSettings,
-                    onOpenChatTelemetry = onOpenChatTelemetry,
-                    onDismissSessionStats = onDismissSessionStats,
-                    onOpenModelPicker = onOpenModelPicker,
-                    onCapsuleDragOffsetChange = onCapsuleDragOffsetChange,
-                    contextHudState = contextHudState,
-                    onPullDownContextHudStart = {
-                        showAgentDropdown = false
-                        showWorkspaceDropdown = false
+                AnimatedContent(
+                    targetState = showSubagentIsland,
+                    transitionSpec = {
+                        (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+                            scaleIn(initialScale = 0.90f, animationSpec = AppMotion.Springs.snappy(reducedMotion))) togetherWith
+                            (fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
+                                scaleOut(targetScale = 0.92f, animationSpec = AppMotion.Springs.snappy(reducedMotion))) using
+                            SizeTransform(clip = false) { _, _ -> AppMotion.Springs.snappy(reducedMotion) }
                     },
-                )
+                    contentAlignment = Alignment.Center,
+                    label = "topbar_center_island_morph"
+                ) { isIslandActive ->
+                    if (isIslandActive) {
+                        androidx.compose.runtime.key(currentConv?.id) {
+                            ChatTopBarSubagentIsland(
+                                agentLabel = activeAgentLabel,
+                                projectName = displayedProjectName,
+                                subagents = activeSubagents,
+                                topControlBase = topControlBase,
+                                topControlFill = topControlFill,
+                                topControlBorder = topControlBorder,
+                                topControlShadow = topControlShadow,
+                                onOpenChild = onOpenSubagentChild,
+                                onExpandedChange = { islandExpanded = it },
+                            )
+                        }
+                    } else {
+                        ChatTopBarGestureSwipeCapsule(
+                            currentConv = currentConv,
+                            isPaseoChat = isPaseoChat,
+                            isDark = isDark,
+                            orderedAgents = orderedAgents,
+                            activeAgent = activeAgent,
+                            activeAgentLabel = activeAgentLabel,
+                            enabledCustomAcp = enabledCustomAcp,
+                            activeCustomAcp = activeCustomAcp,
+                            showAgentDropdown = showAgentDropdown,
+                            onShowAgentDropdownChange = { showAgentDropdown = it },
+                            showStatusDot = showStatusDot,
+                            onOpenStatusMenu = { statusMenuOpen = true },
+                            showTopContext = showTopContext,
+                            longPressOpensModel = longPressOpensModel,
+                            contextState = contextState,
+                            topControlBase = topControlBase,
+                            topControlFill = topControlFill,
+                            topControlBorder = topControlBorder,
+                            topControlShadow = topControlShadow,
+                            onPickAgent = handlePickAgent,
+                            onPickCustomAcp = handlePickCustomAcp,
+                            onOpenAcpSettings = onOpenAcpSettings,
+                            onOpenChatTelemetry = onOpenChatTelemetry,
+                            onDismissSessionStats = onDismissSessionStats,
+                            onOpenModelPicker = onOpenModelPicker,
+                            onCapsuleDragOffsetChange = onCapsuleDragOffsetChange,
+                            contextHudState = contextHudState,
+                            onPullDownContextHudStart = {
+                                showAgentDropdown = false
+                                showWorkspaceDropdown = false
+                            },
+                        )
+                    }
+                }
                 val requestCompact: () -> Unit = {
                     if (compact?.enabled == true) viewModel.requestContextCompact(compact)
                 }
@@ -412,20 +488,59 @@ internal fun ChatTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Add,
-                    contentDescription = stringResource(R.string.chat_screen_new_chat),
-                    onClick = {
-                        onSaveCurrentScroll()
-                        onClearConversationBackStack()
-                        viewModel.startNewChat()
+                AnimatedContent(
+                    targetState = showTopWorkspaceButton && workspacePicker != null,
+                    transitionSpec = {
+                        (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+                            scaleIn(initialScale = 0.88f, animationSpec = AppMotion.Springs.snappy(reducedMotion))) togetherWith
+                            (fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
+                                scaleOut(targetScale = 0.88f, animationSpec = AppMotion.Springs.snappy(reducedMotion)))
                     },
-                    containerColor = topControlBase,
-                    border = topControlBorder,
-                    shadowElevation = topControlShadow,
-                    separatedSurface = true,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                )
+                    contentAlignment = Alignment.Center,
+                    label = "topbar_right_action_morph"
+                ) { useTopWorkspace ->
+                    if (useTopWorkspace && workspacePicker != null) {
+                        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                        val panelHeight = (configuration.screenHeightDp.dp * 0.55f).coerceAtMost(420.dp)
+                        val panelWidth = (configuration.screenWidthDp.dp - 24.dp).coerceIn(1.dp, 400.dp)
+                        val activeLocalWsPath = currentConv
+                            ?.takeIf { !it.isCloud && !it.paseo }
+                            ?.workspaceUri
+                            ?.removePrefix("file://")
+                            ?.takeIf { it.startsWith("/") }
+                            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.takeIf { it.startsWith("/") }
+                        ChatTopBarWorkspaceButton(
+                            topControlBase = topControlBase,
+                            topControlBorder = topControlBorder,
+                            topControlShadow = topControlShadow,
+                            showLocalRuntime = showLocalRuntime,
+                            workspaceRuntimeId = workspaceRuntimeId,
+                            activeLocalWorkspacePath = activeLocalWsPath,
+                            panelWidth = panelWidth,
+                            panelHeight = panelHeight,
+                            onOpenTerminal = onOpenTerminal,
+                            onSelectWorktree = { path, name ->
+                                viewModel.selectChatWorkspace(ai.antigem.data.daemon.ProjectItem(name, path))
+                            },
+                            workspacePicker = workspacePicker,
+                        )
+                    } else {
+                        DsCircleIconButton(
+                            icon = DsRoundedIcons.Add,
+                            contentDescription = stringResource(R.string.chat_screen_new_chat),
+                            onClick = {
+                                onSaveCurrentScroll()
+                                onClearConversationBackStack()
+                                viewModel.startNewChat()
+                            },
+                            containerColor = topControlBase,
+                            border = topControlBorder,
+                            shadowElevation = topControlShadow,
+                            separatedSurface = true,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
 
             }
         },
