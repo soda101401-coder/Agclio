@@ -32,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -251,7 +252,13 @@ internal fun ChatModelSheetsHost(
         val draft = acpDraftModels.current(id, draftSignal)
         val controls = routedControls?.takeIf { it.conversationId == id }
         val connected = controls?.connection == AgentConnection.READY
-        val canLoad = !connected && draft?.phase != AcpDraftModelsPhase.UNSUPPORTED && acpDraftModels.canLoad(id)
+        val action = acpModelPickerAction(
+            currentConv.sessionId, controls?.connection, draft?.phase, acpDraftModels.canLoad(id),
+        )
+        // Opening the picker explicitly requests model discovery, never a native chat.
+        LaunchedEffect(id, currentConv.acpProvider) {
+            if (draft == null && action == AcpModelPickerAction.LOAD_DRAFT) acpDraftModels.load(id)
+        }
         val ready = !connected && draft?.phase == AcpDraftModelsPhase.READY
         val footer: (@Composable () -> Unit)? = if (ready) {
             { DsSectionFooter(text = stringResource(R.string.acp_start_model_pending)) }
@@ -261,20 +268,22 @@ internal fun ChatModelSheetsHost(
                 models = if (ready) draft?.models.orEmpty() else controls?.models.orEmpty(),
                 selectedModelId = if (ready) draft?.modelId.orEmpty() else controls?.modelId.orEmpty(),
                 refreshing = draft?.phase == AcpDraftModelsPhase.LOADING || controls?.connection == AgentConnection.CONNECTING,
-                onRefresh = when {
-                    connected || controls?.connection == AgentConnection.CONNECTING -> null
-                    canLoad -> { { acpDraftModels.load(id) } }
-                    else -> onReconnectControls
+                onRefresh = when (action) {
+                    AcpModelPickerAction.LOAD_DRAFT -> { { acpDraftModels.load(id) } }
+                    AcpModelPickerAction.RECONNECT -> onReconnectControls
+                    AcpModelPickerAction.NONE -> null
                 },
                 onSelect = { modelId -> onSelectModel(id, modelId) },
                 onDismiss = onDismissModelSelector,
                 enabled = connected || ready,
                 modelExtra = footer,
-                refreshLabel = if (canLoad) stringResource(R.string.acp_start_model_load) else null,
+                refreshLabel = if (action == AcpModelPickerAction.LOAD_DRAFT) stringResource(R.string.acp_start_model_load) else null,
                 emptyMessage = when (draft?.phase) {
                     AcpDraftModelsPhase.FAILED -> stringResource(R.string.acp_start_model_load_failed)
                     AcpDraftModelsPhase.UNSUPPORTED -> stringResource(R.string.acp_start_model_unsupported)
-                    else -> null
+                    else -> if (currentConv.sessionId.isBlank() && action == AcpModelPickerAction.NONE &&
+                        controls?.connection != AgentConnection.CONNECTING && !connected
+                    ) stringResource(R.string.acp_start_model_unsupported) else null
                 },
             )
         }

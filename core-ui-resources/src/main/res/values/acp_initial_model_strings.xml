@@ -2,7 +2,7 @@
 <resources>
     <string name="acp_start_model_load">Load models before starting</string>
     <string name="acp_start_model_load_failed">Couldn’t load models. Try again, or send using the agent’s default.</string>
-    <string name="acp_start_model_unsupported">This agent didn’t provide a model list before starting. Connect to choose a model.</string>
+    <string name="acp_start_model_unsupported">Models aren’t available before the first message. Use the agent’s default to start, then check the list again.</string>
     <string name="acp_start_model_pending">Your choice takes effect when the agent confirms it at the start of the conversation.</string>
     <string name="acp_start_model_stale">The available models or chat environment changed. Choose a model again before sending.</string>
     <string name="acp_start_model_unconfirmed">The agent didn’t confirm the selected model. Nothing was sent. Check the model before trying again.</string>

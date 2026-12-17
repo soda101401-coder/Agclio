@@ -2,7 +2,7 @@
 <resources>
     <string name="acp_start_model_load">先加载模型</string>
     <string name="acp_start_model_load_failed">模型暂未加载。可以重试，或用智能体的默认模型发送。</string>
-    <string name="acp_start_model_unsupported">此智能体未提供启动前的模型列表。连接后可选择模型。</string>
+    <string name="acp_start_model_unsupported">首条消息发送前暂无法选择模型。可先用智能体的默认模型发送，再查看列表。</string>
     <string name="acp_start_model_pending">启动会话时，以智能体确认的模型为准。</string>
     <string name="acp_start_model_stale">模型列表或对话环境已变化，请重新选择后再发送。</string>
     <string name="acp_start_model_unconfirmed">智能体未确认所选模型，消息未发送。请核对模型后再试。</string>
