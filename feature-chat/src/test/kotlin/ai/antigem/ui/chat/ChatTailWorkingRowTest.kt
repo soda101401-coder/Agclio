@@ -60,4 +60,32 @@ class ChatTailWorkingRowTest {
         assertEquals("", normalRun.label)
         assertEquals(AgentRunPhase.WAITING_MODEL, normalRun.phase)
     }
+
+    @Test fun agentStatusStaysBelowTheSameBubbleWhenTheNativeIdArrives() {
+        val local = message("pending").copy(renderClientId = "client-turn")
+        val echoed = local.copy(id = "native")
+        val feed = withExactUserRenderIdentity(listOf(ChatFeedItem.User(local)))
+        assertTrue(isLatestTurnInFeed(listOf(echoed), feed))
+    }
+
+    @Test fun ambiguousClientIdentityOrDifferentConversationCannotBorrowPreviousBubble() {
+        val local = message("pending").copy(renderClientId = "client-turn")
+        val echoed = local.copy(id = "native")
+        val feed = withExactUserRenderIdentity(listOf(ChatFeedItem.User(local)))
+        assertFalse(isLatestTurnInFeed(listOf(echoed, echoed.copy(id = "second")), feed))
+        assertFalse(isLatestTurnInFeed(listOf(echoed.copy(conversationId = "other")), feed))
+    }
+
+    @Test fun workingRowFollowsRealPhaseAndDoesNotReappearAfterCompletion() {
+        val user = message("u1")
+        val reply = message("reply", MessageRole.ASSISTANT).copy(isStreaming = true)
+        val messages = listOf(user, reply)
+        val feed = listOf(ChatFeedItem.User(user))
+        val running = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.READING, label = "Reading")
+        assertEquals(running, chatTailWorkingSnapshot(messages, running, true, feed, false))
+        assertEquals(null, chatTailWorkingSnapshot(messages, running.copy(phase = AgentRunPhase.COMPLETED), true, feed, false))
+        assertEquals(null, chatTailWorkingSnapshot(messages, running.copy(phase = AgentRunPhase.WAITING_APPROVAL), true, feed, false))
+        assertEquals(null, chatTailWorkingSnapshot(messages, running, true, feed, true))
+        assertEquals(null, chatTailWorkingSnapshot(messages, running, true, emptyList(), false))
+    }
 }

@@ -15,6 +15,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.theme.*
@@ -24,7 +26,6 @@ import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -300,12 +301,17 @@ private fun ChatMessage.belongsToFeed(conversationKey: String): Boolean =
     if (conversationKey == "empty") conversationId.isEmpty() || conversationId == "empty" || conversationId == "new"
     else conversationId == conversationKey
 
-/** The first bubble and its divider are cheap to project before the full feed is ready. */
+/** Only live first sends can use the short feed; history needs its complete list to restore scrolling. */
 internal fun firstUserFeed(conversationKey: String, messages: List<ChatMessage>): List<ChatFeedItem> {
-    val user = messages.firstOrNull { it.role != MessageRole.SYSTEM } ?: return emptyList()
-    if (user.role != MessageRole.USER || user.isSupplement ||
-        messages.count { it.role == MessageRole.USER } != 1 ||
-        messages.any { !it.belongsToFeed(conversationKey) }
+    if (ConversationScrollCache.get(conversationKey) != null) return emptyList()
+    val first = messages.indexOfFirst { it.role != MessageRole.SYSTEM }
+    val user = messages.getOrNull(first) ?: return emptyList()
+    if (user.role != MessageRole.USER || user.isSupplement || messages.indices.any { index ->
+            val message = messages[index]
+            !message.belongsToFeed(conversationKey) ||
+                (index != first && message.role != MessageRole.SYSTEM &&
+                    (message.role != MessageRole.ASSISTANT || !message.isStreaming))
+        }
     ) return emptyList()
     return withExactUserRenderIdentity(ChatFeedCache.buildFeedItems(listOf(user), "", dividers = true))
 }
@@ -364,65 +370,37 @@ internal fun applySlashCommandRunStatus(
 
 /** The send state can update before the asynchronously projected chat rows. */
 internal fun isLatestTurnInFeed(messages: List<ChatMessage>, feedItems: List<ChatFeedItem>): Boolean {
-    val userMessage = messages.lastOrNull { it.role == MessageRole.USER && !it.isSupplement } ?: return true
+    val user = messages.lastOrNull { it.role == MessageRole.USER && !it.isSupplement } ?: return true
     val displayed = feedItems.lastOrNull { it is ChatFeedItem.User && !it.message.isSupplement } as? ChatFeedItem.User
-    return displayed?.message?.id == userMessage.id
+        ?: return false
+    if (displayed.message.conversationId != user.conversationId) return false
+    if (displayed.message.id == user.id) return true
+    // The optimistic bubble and provider echo may be published on different frames.
+    val clientKey = displayed.stableClientKey ?: return false
+    return user.renderClientId == clientKey && messages.count {
+        it.role == MessageRole.USER && it.renderClientId == clientKey
+    } == 1
 }
 
-/** Owns the tail's effects and transient working-row visibility independently of the screen. */
-@Composable
-internal fun rememberChatTailWorkingRow(
-    convKey: String,
+/** Resolve the row and its label from the same inputs; terminal state never remounts a running row. */
+internal fun chatTailWorkingSnapshot(
     messages: List<ChatMessage>,
-    activeRunState: ai.antigem.domain.model.AgentRunSnapshot,
+    run: AgentRunSnapshot,
     isActivelyRunning: Boolean,
     feedItems: List<ChatFeedItem>,
     pendingNativeInteraction: Boolean,
-): Boolean {
-    // The working row follows the actual run state; the timeline owns scrolling.
-    val lastMsg = messages.lastOrNull()
-    val lastToolCalls = lastMsg?.toolCalls.orEmpty()
-    val isRunningOrStreaming = if (activeRunState.phase.isTerminal) {
-        false
-    } else {
-        activeRunState.isActive || isActivelyRunning || lastMsg?.isStreaming == true
-    }
-
-    // The end of a turn is one step: the working row stays until the reply's footer (tokens, actions) exists, then
-    // the footer replaces it in place without a separate scroll animation
-    val lastIsAssistantWithText = lastMsg?.role == ai.antigem.domain.model.MessageRole.ASSISTANT && lastMsg.content.isNotEmpty()
-    val footerShown = feedItems.lastOrNull() is ChatFeedItem.AssistantFooter
-    var tailFinishing by remember(convKey) { mutableStateOf(false) }
-    var wasRunning by remember(convKey) { mutableStateOf(isRunningOrStreaming) }
-    LaunchedEffect(convKey, isRunningOrStreaming) {
-        val finished = wasRunning && !isRunningOrStreaming
-        wasRunning = isRunningOrStreaming
-        if (!finished) {
-            tailFinishing = false
-            return@LaunchedEffect
-        }
-        tailFinishing = true
-        delay(1_000) // safety: never hold the end longer than this
-        tailFinishing = false
-    }
-    LaunchedEffect(tailFinishing, footerShown, lastIsAssistantWithText) {
-        if (tailFinishing && (footerShown || !lastIsAssistantWithText)) {
-            tailFinishing = false
-        }
-    }
-    val holdingTail = tailFinishing && lastIsAssistantWithText && !footerShown
-
-    // The Claude Code-style working row: under the reply for as long as the agent works, but not while it waits for
-    // the user (an approval or a question)
-    val waitingForUser = activeRunState.phase in setOf(
-        ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL,
-        ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
-    ) || pendingNativeInteraction ||
-        lastToolCalls.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" }
-    // Insert the new bubble and its working row in the same feed update, so the
-    // shared tail anchor does not scroll to this row under the previous turn first.
-    val showActive = isRunningOrStreaming && isLatestTurnInFeed(messages, feedItems)
-    val showFinishing = holdingTail && !footerShown &&
-        (!activeRunState.phase.isTerminal || activeRunState.phase == ai.antigem.domain.model.AgentRunPhase.COMPLETED)
-    return (showActive || showFinishing) && !waitingForUser
+): AgentRunSnapshot? {
+    val last = messages.lastOrNull()
+    if (run.phase.isTerminal || pendingNativeInteraction ||
+        run.phase == AgentRunPhase.WAITING_APPROVAL || run.phase == AgentRunPhase.WAITING_INPUT ||
+        last?.toolCalls?.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" } == true ||
+        (!run.isActive && !isActivelyRunning && last?.isStreaming != true) ||
+        !isLatestTurnInFeed(messages, feedItems)
+    ) return null
+    val snapshot = if (run.isActive) run else run.copy(
+        phase = if (last?.role == MessageRole.ASSISTANT && last.isStreaming &&
+            !last.thoughtText.isNullOrEmpty() && last.content.isBlank()
+        ) AgentRunPhase.THINKING else AgentRunPhase.GENERATING
+    )
+    return applySlashCommandRunStatus(snapshot, messages)
 }

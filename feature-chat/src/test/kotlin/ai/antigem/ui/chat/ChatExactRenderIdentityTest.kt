@@ -48,4 +48,21 @@ class ChatExactRenderIdentityTest {
         assertEquals(emptyList<ChatFeedItem>(), firstUserFeed("other", messages))
         assertEquals(emptyList<ChatFeedItem>(), firstUserFeed("session", messages + user.copy(id = "second")))
     }
+
+    @Test fun aFinishedOneTurnHistoryIsNotMountedAsAProvisionalShortList() {
+        val user = row("past", conversation = "history").message
+        val reply = user.copy(id = "reply", role = MessageRole.ASSISTANT, content = "A completed answer")
+        assertEquals(emptyList<ChatFeedItem>(), firstUserFeed("history", listOf(user, reply)))
+    }
+
+    @Test fun aSavedViewportIsNotClampedByTheProvisionalList() {
+        val user = row("past", conversation = "restored").message
+        val reply = user.copy(id = "reply", role = MessageRole.ASSISTANT, isStreaming = true)
+        ConversationScrollCache.save("restored", index = 8, offset = 40, isNearBottom = false)
+        try {
+            assertEquals(emptyList<ChatFeedItem>(), firstUserFeed("restored", listOf(user, reply)))
+        } finally {
+            ConversationScrollCache.clear("restored")
+        }
+    }
 }

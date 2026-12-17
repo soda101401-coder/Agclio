@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
@@ -99,9 +100,8 @@ internal data class ChatTimelineUiState(
     val shouldAutoScroll: Boolean,
     val isUserDragging: Boolean,
     val showScrollButton: Boolean,
-    val showWorkingRow: Boolean,
     val backgroundTaskCount: Int? = null,
-    val visibleRunSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null,
+    val workingSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null,
     val dockedQuestionId: String? = null,
     val showToolResults: Boolean = true,
     val speakingMessageId: String? = null
@@ -189,7 +189,7 @@ internal fun ChatTimeline(
     val paseoSubmissions = state.paseoSubmissions
     val isAtBottom = state.isAtBottom
     val showScrollButton = state.showScrollButton
-    val showWorkingRow = state.showWorkingRow
+    val workingSnapshot = state.workingSnapshot
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
 
     fun rejectTool(toolCall: ToolCall, messageId: String) {
@@ -285,7 +285,7 @@ internal fun ChatTimeline(
                             }
                         }
                     } else {
-                        val bottomIndex = feedItems.size + (if (showWorkingRow) 1 else 0) +
+                        val bottomIndex = feedItems.size + (if (workingSnapshot != null) 1 else 0) +
                             (if ((state.backgroundTaskCount ?: 0) > 0) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
                         // One layout-time owner for initial open, send, streaming, footer replacement
@@ -620,7 +620,7 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (showWorkingRow) {
+                                    if (workingSnapshot != null) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             val workingEnter = userEnterTracker.workingRowEnterSpec()
                                             val workingModifier = if (workingEnter != null) {
@@ -634,8 +634,7 @@ internal fun ChatTimeline(
                                                 dsObjectItemMotion(appearanceOnly = true)
                                             }
                                             ai.antigem.ui.components.AgentWorkingSpinner(
-                                                snapshot = state.visibleRunSnapshot,
-                                                // leaves in the frame the reply's footer arrives, which fades in in its place
+                                                snapshot = workingSnapshot,
                                                 modifier = workingModifier
                                             )
                                         }

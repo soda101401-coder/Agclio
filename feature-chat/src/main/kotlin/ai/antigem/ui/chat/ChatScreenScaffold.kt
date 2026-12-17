@@ -102,7 +102,6 @@ internal fun ChatScreenScaffold(
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
     onDockedQuestionChanged: (String?) -> Unit,
-    onTurnStatusChanged: (ai.antigem.domain.model.AgentRunSnapshot?) -> Unit,
 ) {
     val density = LocalDensity.current
     val petEnabled by ChatDisplayPrefs.chatPet.collectAsStateWithLifecycle()
@@ -431,7 +430,6 @@ internal fun ChatScreenScaffold(
                                     onComposerWidthChanged = onComposerWidthChanged,
                                     onAttachmentAnchorChanged = { dialogs.attachmentAnchor = it },
                                     onDockedQuestionChanged = onDockedQuestionChanged,
-                                    onTurnStatusChanged = onTurnStatusChanged,
                                     workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
                                     onExpandComposer = scrollState.onResumeFollowTail,
                                     petEnabled = petEnabled,

@@ -114,7 +114,6 @@ fun ChatScreen(
             viewModel.claudeBackend.refreshContextUsage()
         }
     }
-    var visibleRunSnapshot by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
     var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var showModelPopover by remember(currentConv?.id) { mutableStateOf(false) }
     var acpSessionSettingsTarget by remember(currentConv?.id, currentConv?.acpProvider) {
@@ -252,10 +251,10 @@ fun ChatScreen(
             planInComposer = currentConv != null && !isReadOnlyChat)
     )
     val scrollState = rememberChatListScrollState(convKey, feedItems)
-    val showWorkingRow = rememberChatTailWorkingRow(
-        convKey = convKey,
+    val workingSnapshot = if (isReadOnlyChat) null else chatTailWorkingSnapshot(
         messages = messages,
-        activeRunState = activeRunState,
+        run = activeRunState.takeIf { it.conversationId == currentConv?.id }
+            ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE,
         isActivelyRunning = isActivelyRunning,
         feedItems = feedItems,
         pendingNativeInteraction = (mode.isClaude && statuses.claudePending.isNotEmpty()) ||
@@ -377,8 +376,7 @@ fun ChatScreen(
         shouldAutoScroll = scrollState.shouldAutoScroll,
         isUserDragging = scrollState.isUserDragging,
         showScrollButton = scrollState.showScrollButton,
-        showWorkingRow = showWorkingRow && !isReadOnlyChat,
-        visibleRunSnapshot = visibleRunSnapshot,
+        workingSnapshot = workingSnapshot,
         dockedQuestionId = dockedQuestionId,
         showToolResults = chatDisplayPolicy.showToolResults,
         backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount,
@@ -645,7 +643,6 @@ fun ChatScreen(
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
                     onDockedQuestionChanged = { dockedQuestionId = it },
-                    onTurnStatusChanged = { visibleRunSnapshot = it },
                 )
             }
 

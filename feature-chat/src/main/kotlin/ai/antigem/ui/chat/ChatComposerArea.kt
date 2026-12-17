@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -154,7 +153,6 @@ internal fun ChatComposerArea(
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
     onAttachmentAnchorChanged: (IntRect) -> Unit,
-    onTurnStatusChanged: (AgentRunSnapshot?) -> Unit,
     onDockedQuestionChanged: (String?) -> Unit,
     workspaceCapsuleVisible: Boolean = true,
     onExpandComposer: (() -> Unit)? = null,
@@ -319,7 +317,6 @@ internal fun ChatComposerArea(
             it.isActive || (it.phase.isTerminal && (sawActive || showTerminal))
         }
     } else null
-    SideEffect { onTurnStatusChanged(visibleRunSnapshot) }
 
     val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
     val cloudLabel = stringResource(R.string.main_ui_cloud)
