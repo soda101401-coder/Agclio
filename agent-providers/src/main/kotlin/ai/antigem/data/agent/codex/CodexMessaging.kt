@@ -173,12 +173,16 @@ internal fun CodexChatBackend.validateExecutionDirectory(conversation: Conversat
 }
 
 internal fun CodexChatBackend.selectConversationImpl(id: String) {
+    val focused = store.currentConversation.value?.takeIf { it.id == id && it.agent == AgentKind.CODEX }
+    val keepVisibleHistory = focused?.isCloud == false && canKeepCodexVisibleHistory(focused.id, id, _messages.value)
+    // Reselecting the visible running turn is not a reason to reset its state or approvals.
+    if (keepVisibleHistory && (_isStreaming.value || _runState.value.isActive || _pendingApprovals.value.isNotEmpty())) return
     persistentRestore = null
     _effectivePermission.value = null
     _nativeServiceTierChoice.value = null
     val conv = _conversations.value.find { it.id == id }
-        ?: Conversation(id = id, title = "Codex 聊天", sessionId = id, agent = AgentKind.CODEX)
-    store.currentConversation.value = conv
+        ?: focused ?: Conversation(id = id, title = "Codex 聊天", sessionId = id, agent = AgentKind.CODEX)
+    store.currentConversation.value = conv.copy(codexFirstPromptHandoff = focused?.codexFirstPromptHandoff)
     restorePermissionChoice(conv)
     _selectedModelId.value = conv.modelId
     _effort.value = ""
@@ -199,7 +203,7 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
         store.messages.value = CodexCloudWorkspace.messagesFor(id).orEmpty()
         return
     }
-    _messages.value = emptyList()
+    if (!keepVisibleHistory) _messages.value = emptyList()
     backendScope.launch(worker) {
         // another chat was opened meanwhile: this one's load is no longer wanted
         if (wantedId != id) return@launch
@@ -218,7 +222,11 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
             }
             emitNow()
         }
-        if (wantedId == id) _isLoadingConversation.value = false
+        if (wantedId == id) {
+            _isLoadingConversation.value = false
+            // With a visible transcript the empty-screen retry card is not mounted.
+            if (keepVisibleHistory) _conversationError.value?.let(_toasts::tryEmit)
+        }
     }
 }
 

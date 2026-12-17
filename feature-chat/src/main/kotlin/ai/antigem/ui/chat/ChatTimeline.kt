@@ -211,15 +211,16 @@ internal fun ChatTimeline(
                         isLoadingConversation = isLoadingConversation
                     )
                     val engineStatus = state.engineStatus?.takeUnless { it.isReady }
-                    val isLoadingHistory = isExistingConversation &&
-                        (isLoadingConversation || messages.any { it.role == MessageRole.USER })
-
                     val acpStripHandlesError = currentConv?.acpProvider != null && !isReadOnlyChat
                     val loadError = conversationError?.takeIf { it.isNotBlank() && currentConv != null && !acpStripHandlesError }
 
-                    if (engineStatus == null && loadError == null && feedItems.isEmpty() && isLoadingHistory) {
+                    val historyPlaceholder = if (feedItems.isEmpty()) {
+                        chatHistoryPlaceholder(currentConv, isExistingConversation, isLoadingConversation,
+                            messages.any { it.role == MessageRole.USER }, engineStatus != null || loadError != null)
+                    } else ChatHistoryPlaceholder.DEFAULT
+                    if (historyPlaceholder == ChatHistoryPlaceholder.SKELETON) {
                         ai.antigem.ui.components.ConversationLoadingSkeleton(Modifier.padding(top = topOverlayPadding))
-                    } else if (feedItems.isEmpty()) {
+                    } else if (feedItems.isEmpty() && historyPlaceholder != ChatHistoryPlaceholder.QUIET) {
                         BoxWithConstraints(
                             modifier = Modifier.fillMaxSize().padding(top = topOverlayPadding)
                         ) {
@@ -284,7 +285,7 @@ internal fun ChatTimeline(
                                 }
                             }
                         }
-                    } else {
+                    } else if (feedItems.isNotEmpty()) {
                         val bottomIndex = feedItems.size + (if (workingSnapshot != null) 1 else 0) +
                             (if ((state.backgroundTaskCount ?: 0) > 0) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
