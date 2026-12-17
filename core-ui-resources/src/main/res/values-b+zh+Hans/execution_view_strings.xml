@@ -3,6 +3,16 @@
     <string name="agclio_execution_thinking">思考过程</string>
     <string name="agclio_execution_open_diff">查看变更</string>
     <string name="agclio_execution_open_file">打开文件</string>
+    <string name="agclio_execution_files_changed">已更改 %1$d 个文件</string>
+    <string name="agclio_execution_show_more_files">展开其余 %1$d 个文件</string>
+    <string name="agclio_execution_collapse_files">收起文件列表</string>
+    <string name="agclio_execution_diff_no_preview">无行级变更预览</string>
+    <string name="agclio_execution_change_added">新增</string>
+    <string name="agclio_execution_change_deleted">删除</string>
+    <string name="agclio_execution_change_modified">修改</string>
+    <string name="agclio_execution_prev_file">上一个文件</string>
+    <string name="agclio_execution_next_file">下一个文件</string>
+    <string name="agclio_execution_close">关闭</string>
     <string name="agclio_execution_tool_input">工具输入</string>
     <string name="agclio_execution_tool_output">工具输出</string>
     <string name="agclio_execution_steps">步骤</string>

@@ -62,6 +62,8 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
     @Immutable
     data class AssistantFooter(val message: ChatMessage, val diagnosticText: String? = null) : ChatFeedItem("footer_${message.id}", "FOOTER")
     @Immutable
+    data class TurnDiffSummary(val messageId: String, val block: StructuredBlock.FileDiff) : ChatFeedItem("turn_diff_summary_${messageId}_${block.id}", "TURN_DIFF_SUMMARY")
+    @Immutable
     data class StreamingMessage(val message: ChatMessage) : ChatFeedItem("streaming_${message.id}", "STREAMING")
     /** A wavy-line divider with a label: a new day, or a model switch. */
     @Immutable

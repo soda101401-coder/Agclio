@@ -162,6 +162,14 @@ internal fun ChatTimeline(
         if (hasSubmissions) canonicalMessages.mapTo(HashSet()) { it.id } else emptySet()
     }
     val feedItems = state.feedItems
+    val hiddenTailDiffSummaryKey = remember(feedItems, state.isActivelyRunning) {
+        if (!state.isActivelyRunning) null else {
+            feedItems.asReversed().asSequence()
+                .takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
+                .firstOrNull { it is ChatFeedItem.TurnDiffSummary }
+                ?.key
+        }
+    }
     val diagnosticFooterIds = remember(feedItems) {
         val visibleDiagnostics = feedItems.mapNotNullTo(HashSet()) { item ->
             when (item) {
@@ -496,6 +504,18 @@ internal fun ChatTimeline(
                                         // with the working animation on, the working row below replaces these dots
                                         // progress shows in the working row under the reply (the working animation is always on)
                                         is ChatFeedItem.AssistantTyping -> Unit
+                                        is ChatFeedItem.TurnDiffSummary -> {
+                                            if (feedItem.key != hiddenTailDiffSummaryKey) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
+                                                        .dsObjectItemMotion(appearanceOnly = true)
+                                                ) {
+                                                    ai.antigem.ui.components.TurnFileDiffSummaryBar(block = feedItem.block)
+                                                }
+                                            }
+                                        }
                                         is ChatFeedItem.AssistantFooter -> {
                                             val autoPreviewWorkspace = state.currentConv?.workingDirectory ?: state.currentConv?.workspaceUri
                                             val previewState = rememberFooterPreview(feedItem.message, autoPreviewWorkspace)

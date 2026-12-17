@@ -488,6 +488,27 @@ class ChatDisplayPolicyTest {
         assertEquals(1, capsuleDiffs.size)
         assertEquals(listOf("A.kt", "B.kt"), capsuleDiffs.single().entries.map { it.path })
         assertTrue(group.records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() })
+        val bottomSummary = result.filterIsInstance<ChatFeedItem.TurnDiffSummary>().single()
+        assertEquals(listOf("A.kt", "B.kt"), bottomSummary.block.entries.map { it.path })
+        val answerIdx = result.indexOf(answer)
+        val summaryIdx = result.indexOf(bottomSummary)
+        val footerIdx = result.indexOf(footer)
+        assertTrue(answerIdx in 0 until summaryIdx && summaryIdx < footerIdx)
+    }
+
+    @Test
+    fun activeTurnHidesBottomDiffSummaryWhileKeepingCapsuleTab() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Edit files"))
+        val diff = ChatFeedItem.Structured("a1", StructuredBlock.FileDiff(
+            id = "d1", sequence = 1, status = ExecutionState.SUCCESS,
+            entries = listOf(ai.antigem.domain.model.FileDiffEntry(path = "A.kt", changeType = "modify", addedLines = 3, removedLines = 1))
+        ))
+        val running = ChatFeedItem.AssistantThinking("a1", "working", null, isStreaming = true)
+        val result = display(listOf(prompt, diff, running), ChatDisplayMode.STANDARD)
+        assertTrue(result.filterIsInstance<ChatFeedItem.TurnDiffSummary>().isEmpty())
+        val group = result.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertTrue(group.records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() })
     }
 
     @Test
@@ -540,6 +561,8 @@ class ChatDisplayPolicyTest {
         assertEquals(1, capsuleDiffs.single().entries.first().addedLines)
         assertEquals(1, capsuleDiffs.single().entries.first().removedLines)
         assertTrue(group.records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() })
+        val bottomSummary = result.filterIsInstance<ChatFeedItem.TurnDiffSummary>().single()
+        assertEquals(listOf("/repo/FileA.kt", "/repo/FileB.kt"), bottomSummary.block.entries.map { it.path })
     }
 
     @Test

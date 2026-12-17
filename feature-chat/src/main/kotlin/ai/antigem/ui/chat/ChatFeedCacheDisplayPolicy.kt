@@ -89,7 +89,10 @@ internal fun applyDisplayPolicyAndFolding(
             }
         }
     }
-    val mergedRaw = mergeTurnFileDiffsInFeed(filtered)
+    val mergedRaw = mergeTurnFileDiffsInFeed(
+        items = filtered,
+        emitCompletedTurnSummary = policy.mode != ChatDisplayMode.DETAILED
+    )
     val mergedDiffs = if (policy.showToolResults) mergedRaw else mergedRaw.map { item ->
         val assistant = item as? ChatFeedItem.AssistantBlock
         val b = assistant?.block as? MarkdownBlock.AgentTool
@@ -365,8 +368,14 @@ private fun toolEditDiffEntry(tool: ToolCall): ai.antigem.domain.model.FileDiffE
 }
 
 /** Merges [StructuredBlock.FileDiff] blocks (and edit-file tool calls when no native diff covers them)
- * within the same user turn into one end-of-turn summary card. */
-internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedItem> {
+ * within the same user turn. Keeps a merged record at the turn's execution position (for the capsule's
+ * DIFF tab, both during and after execution), and when [emitCompletedTurnSummary] is true and the turn
+ * has finished with an [ChatFeedItem.AssistantFooter], also emits a [ChatFeedItem.TurnDiffSummary] right
+ * before the trailing footer as the final turn total. */
+internal fun mergeTurnFileDiffsInFeed(
+    items: List<ChatFeedItem>,
+    emitCompletedTurnSummary: Boolean = false
+): List<ChatFeedItem> {
     val hasAnyDiffOrEdit = items.any { item ->
         (item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff) ||
             (item is ChatFeedItem.AssistantBlock && (item.block as? MarkdownBlock.AgentTool)?.toolCall?.toolType == ToolType.EDIT_FILE)
@@ -485,16 +494,37 @@ internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedI
                 it is ChatFeedItem.AssistantBlock &&
                     (it.block as? MarkdownBlock.AgentTool)?.toolCall?.toolType == ToolType.EDIT_FILE
             }
-            val insertPos = diffIndices.firstOrNull() ?: firstEditIdx ?: run {
-                var pos = end
-                while (pos > index && items[pos - 1] is ChatFeedItem.AssistantFooter) pos--
-                pos
+            var footerStart = end
+            while (footerStart > index && items[footerStart - 1] is ChatFeedItem.AssistantFooter) footerStart--
+            val hasTrailingFooter = footerStart < end
+            val summaryStructured = summaryItem as? ChatFeedItem.Structured
+            val summaryBlock = summaryStructured?.block as? StructuredBlock.FileDiff
+            val turnIsActive = (index until end).any { i ->
+                val it = items[i]
+                it.isLiveProcess() ||
+                    it is ChatFeedItem.StreamingMessage ||
+                    it is ChatFeedItem.AssistantTyping ||
+                    (it is ChatFeedItem.Structured && (
+                        it.block.status == ExecutionState.WAITING_APPROVAL ||
+                            it.block.status == ExecutionState.WAITING_INPUT
+                        ))
             }
+            val shouldEmitBottomSummary = emitCompletedTurnSummary &&
+                !turnIsActive &&
+                hasTrailingFooter &&
+                summaryBlock != null &&
+                summaryBlock.entries.isNotEmpty() &&
+                summaryBlock.status != ExecutionState.WAITING_APPROVAL &&
+                summaryBlock.status != ExecutionState.WAITING_INPUT
+            val insertPos = diffIndices.firstOrNull() ?: firstEditIdx ?: footerStart
             for (i in index until insertPos) {
                 if (i !in diffIndexSet) out.add(items[i])
             }
             out.add(summaryItem)
             for (i in insertPos until end) {
+                if (shouldEmitBottomSummary && i == footerStart && summaryStructured != null && summaryBlock != null) {
+                    out.add(ChatFeedItem.TurnDiffSummary(summaryStructured.messageId, summaryBlock))
+                }
                 if (i !in diffIndexSet) out.add(items[i])
             }
         }

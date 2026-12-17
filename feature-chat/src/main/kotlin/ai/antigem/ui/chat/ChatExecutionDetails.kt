@@ -134,8 +134,15 @@ internal fun executionRecordRenderer(
                         )
                     }
                     is ai.antigem.domain.model.StructuredBlock.FileDiff ->
-                        ai.antigem.ui.components.FileDiffCard(sb, initiallyExpanded = tab == ExecutionDetailTab.DIFF,
-                            showDiffPreview = tab != ExecutionDetailTab.STEPS)
+                        if (tab == ExecutionDetailTab.DIFF) {
+                            ai.antigem.ui.components.CompactFileDiffList(sb)
+                        } else {
+                            ai.antigem.ui.components.FileDiffCard(
+                                sb,
+                                initiallyExpanded = false,
+                                showDiffPreview = tab != ExecutionDetailTab.STEPS
+                            )
+                        }
                     is ai.antigem.domain.model.StructuredBlock.ArtifactDelivery ->
                         ai.antigem.ui.components.ArtifactDeliveryCard(
                             block = sb,

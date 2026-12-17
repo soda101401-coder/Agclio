@@ -3,6 +3,16 @@
     <string name="agclio_execution_thinking">Thinking</string>
     <string name="agclio_execution_open_diff">View diff</string>
     <string name="agclio_execution_open_file">Open file</string>
+    <string name="agclio_execution_files_changed">%1$d files changed</string>
+    <string name="agclio_execution_show_more_files">Show %1$d more files</string>
+    <string name="agclio_execution_collapse_files">Show fewer files</string>
+    <string name="agclio_execution_diff_no_preview">No inline diff preview</string>
+    <string name="agclio_execution_change_added">Added</string>
+    <string name="agclio_execution_change_deleted">Deleted</string>
+    <string name="agclio_execution_change_modified">Modified</string>
+    <string name="agclio_execution_prev_file">Previous file</string>
+    <string name="agclio_execution_next_file">Next file</string>
+    <string name="agclio_execution_close">Close</string>
     <string name="agclio_execution_tool_input">Tool input</string>
     <string name="agclio_execution_tool_output">Tool output</string>
     <string name="agclio_execution_steps">Steps</string>
