@@ -204,8 +204,10 @@ private fun ChatViewModel.superviseIdleAgents(app: Application) {
         while (isActive) {
             // A previously used external endpoint may outlive its chat. A positive native
             // exclusion is permanent for that generation; a read failure is never permission.
+            // A known busy instance keeps its lease, but cannot use an idle slot or be stopped.
+            val openCodeBusyAtAdmission = sharedWork(app) || openCodeBusy() || RuntimeBindingInventory.isEvictionProtected()
             val openCode = RustOpenCodeRuntime.activeConnections(app).filterNot {
-                RustOpenCodeRuntime.isPolicyProtected(it)
+                !openCodeBusyAtAdmission && RustOpenCodeRuntime.isPolicyProtected(it)
             }
             val now = SystemClock.elapsedRealtime()
             Signal.sampleMemoryOnEvent(app, now)
@@ -224,7 +226,8 @@ private fun ChatViewModel.superviseIdleAgents(app: Application) {
                 for (connection in openCode) {
                     add(AgentResidency.Candidate(Instance.OpenCode(connection),
                         focusedNative(AgentKind.OPENCODE, connection.runtimeId),
-                        guard || openCodeBusy() || RuntimeBindingInventory.isEvictionProtected()))
+                        openCodeBusyAtAdmission || guard || openCodeBusy() ||
+                            RuntimeBindingInventory.isEvictionProtected()))
                 }
                 for ((key, item) in acp) {
                     add(AgentResidency.Candidate(key, store.currentConversation.value?.id == key.conversationId,
