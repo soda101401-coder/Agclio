@@ -333,6 +333,10 @@ fun ChatScreen(
     var nativeTerminalsOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
     val canOpenCodexSessionActions = !isReadOnlyChat && mode.isCodex &&
         currentConv?.sessionId?.isNotBlank() == true && currentConv?.isCloud != true
+    val openAgyBackgroundTerminals: (() -> Unit)? = reviewConversationId?.let { { nativeTerminalsOpen = true } }
+    val openBackgroundTerminals: (() -> Unit)? = if (canOpenCodexSessionActions) {
+        { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
+    } else openAgyBackgroundTerminals
 
     val voice = key(viewModel, currentConv?.id, currentConv?.agent ?: newChatAgent) {
         rememberChatVoiceBinding(
@@ -397,11 +401,7 @@ fun ChatScreen(
         onUserSentMessage = scrollState.onUserSentMessage,
         onResumeFollowTail = scrollState.onResumeFollowTail,
         onPauseFollowTail = scrollState.onPauseFollowTail,
-        onOpenBackgroundTasks = when {
-            reviewConversationId != null -> { { nativeTerminalsOpen = true } }
-            canOpenCodexSessionActions -> { { dialogs.showCodexBackgroundTerminals = true } }
-            else -> null
-        },
+        onOpenBackgroundTasks = openBackgroundTerminals,
         onOpenAgyNativeChild = { childId ->
             if (mode.isAcp && !isReadOnlyChat) {
                 dialogs.nativeLiveChildId = childId
@@ -641,7 +641,7 @@ fun ChatScreen(
                     activeReportedUsage = activeReportedUsage,
                     newChatAgent = newChatAgent,
                     onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },
-                    onOpenNativeTerminals = remember(reviewConversationId) { reviewConversationId?.let { { nativeTerminalsOpen = true } } },
+                    onOpenNativeTerminals = openAgyBackgroundTerminals,
                     onOpenMcp = when {
                         isReadOnlyChat || mode.isPaseo -> null
                         mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
@@ -699,7 +699,7 @@ fun ChatScreen(
                 onOpenAcpSessionSettings = { acpSessionSettingsTarget = it },
                 canOpenCodexSessionActions = canOpenCodexSessionActions,
                 onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },
-                onOpenNativeTerminals = remember(reviewConversationId) { reviewConversationId?.let { { nativeTerminalsOpen = true } } },
+                onOpenBackgroundTerminals = openBackgroundTerminals,
                 cloudEnabled = cloudEnabled,
                 cloudProjects = cloudProjects,
                 usedProjects = usedProjects,

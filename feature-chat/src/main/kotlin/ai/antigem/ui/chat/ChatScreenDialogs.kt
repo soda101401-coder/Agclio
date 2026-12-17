@@ -290,7 +290,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
     onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit,
     canOpenCodexSessionActions: Boolean,
     onOpenNativeReview: (() -> Unit)? = null,
-    onOpenNativeTerminals: (() -> Unit)? = null,
+    onOpenBackgroundTerminals: (() -> Unit)? = null,
     cloudEnabled: Boolean,
     cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
     usedProjects: List<ProjectItem>,
@@ -489,13 +489,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onOpenCodexGoal = if (canOpenCodexSessionActions) {
             { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL) }
         } else null,
-        onOpenBackgroundTerminals = when {
-            canOpenCodexSessionActions -> {
-                { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
-            }
-            onOpenNativeTerminals != null -> onOpenNativeTerminals
-            else -> null
-        },
+        onOpenBackgroundTerminals = onOpenBackgroundTerminals,
         onOpenSessionChanges = onOpenNativeReview,
         onOpenAgyHooksRules = if (!isReadOnlyChat && !mode.isPaseo && !AuthPreferences.currentRemoteMode &&
             (mode.isAgy || statuses.isAgyAcpChat)) {
