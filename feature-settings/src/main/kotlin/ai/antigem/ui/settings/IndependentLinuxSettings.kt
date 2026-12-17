@@ -521,6 +521,7 @@ private fun IndependentLinuxDetail(
             if (diagnosticError == null) R.string.linux_settings_reading else R.string.linux_inspect_environment_failed
         )
         val statusLabel = linuxInstallLabel(selectedStatus, status)
+        val installFailed = selectedStatus?.phase == LinuxInstallPhase.FAILED
         val busy = selectedStatus?.phase?.busy == true || backupBusy
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
@@ -534,7 +535,8 @@ private fun IndependentLinuxDetail(
             } else if (idle && interrupted || !busy && inspected?.admission == "UNCONFIRMED") {
                 actions.add(Triple(stringResource(R.string.linux_maintenance_recover), DsRoundedIcons.Refresh) { confirmation = Triple(selected, LinuxMaintenanceOperation.RECOVER, null) })
             } else if (idle && inspected?.state == "NOT_INSTALLED" && canInstall) {
-                actions.add(Triple(stringResource(R.string.linux_independent_install), DsRoundedIcons.Download) { LinuxEnvironmentManager.start(context, selected) })
+                val label = if (installFailed) R.string.shared_tools_retry else R.string.linux_independent_install
+                actions.add(Triple(stringResource(label), DsRoundedIcons.Download) { LinuxEnvironmentManager.start(context, selected) })
             } else if (inspected != null && !interrupted) {
                 if (installed && supported && openPolicy != null && !savingExecutor && inspected.tickets.isEmpty() &&
                     inspected.state in setOf("INSTALLED", "OLD_IMAGE", "IN_USE")) {
@@ -570,6 +572,9 @@ private fun IndependentLinuxDetail(
                     onAction = { refresh++ }
                 )
             }
+            if (installFailed) {
+                DsHintBanner(text = statusLabel, tone = DsStatusTone.DANGER)
+            }
             if (selectedStatus?.phase?.busy == true) {
                 if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
                     ai.antigem.ui.designsystem.DsProgress(
@@ -586,7 +591,8 @@ private fun IndependentLinuxDetail(
             ) {
                 DsSettingsGroup(1, containerColor = cardBg) {
                     DsSettingsRow(title = stringResource(R.string.linux_independent_install),
-                        subtitle = if (!canInstall) stringResource(R.string.linux_catalog_unsupported) else statusLabel,
+                        subtitle = if (!canInstall) stringResource(R.string.linux_catalog_unsupported)
+                            else if (installFailed) status else statusLabel,
                         icon = DsRoundedIcons.Download, enabled = false)
                 }
             }
