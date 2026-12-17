@@ -13,6 +13,7 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -63,7 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
+import java.io.IOException
 import java.util.zip.ZipFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -302,20 +305,27 @@ internal fun ProjectsBackupRestorePage(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            scope.launch(Dispatchers.IO) {
+            scope.launch {
                 try {
-                    val destFile = File(context.cacheDir, "project_restore_payload_${System.currentTimeMillis()}.zip")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        destFile.outputStream().use { output ->
-                            input.copyTo(output)
+                    val path = withContext(Dispatchers.IO) {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: throw IOException("No stream for the selected backup archive")
+                        input.use { source ->
+                            val destFile = File(context.cacheDir, "project_restore_payload_${System.currentTimeMillis()}.zip")
+                            destFile.outputStream().use { output -> source.copyTo(output) }
+                            destFile.absolutePath
                         }
                     }
-                    withContext(Dispatchers.Main) {
-                        restoreZipPath = destFile.absolutePath
-                        inspectArchive(destFile.absolutePath)
-                    }
-                } catch (e: Exception) {
-                    Log.e("ProjectsBackup", "Failed copying selected backup file", e)
+                    restoreZipPath = path
+                    inspectArchive(path)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.e("ProjectsBackup", "Failed copying selected backup file", failure)
+                    AppToastHelper.showToast(
+                        context.getString(R.string.agclio_ui_backup_archive_read_failed),
+                        ChatToastType.ERROR
+                    )
                 }
             }
         }
