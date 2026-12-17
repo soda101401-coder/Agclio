@@ -2,16 +2,12 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.adb.ShizukuAutomation
-import ai.antigem.data.agent.extensions.SharedMcpManager
-import ai.antigem.data.agent.extensions.syncPhoneAutomation
 import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.automation.AutomationControl.Mode
 import ai.antigem.data.automation.AutomationControl.State
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.AndroidLocalBridgeServer
 import ai.antigem.data.remote.PhoneAgentMcp
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSwitch
@@ -22,15 +18,9 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun PhoneAutomationSettings(
-    sharedMcp: SharedMcpManager?,
-    enabledAgents: Set<AgentKind>,
     running: Boolean,
     shizuku: ShizukuAutomation.Status,
     onOpenSharedMcp: () -> Unit
@@ -39,33 +29,11 @@ internal fun PhoneAutomationSettings(
     val controller = AutomationControl
     LaunchedEffect(context) { controller.initialize(context) }
     val status by controller.status.collectAsState()
-    val scope = rememberCoroutineScope()
     val ready = shizuku == ShizukuAutomation.Status.READY
     var prompt by remember { mutableStateOf<Int?>(null) }
-    var busy by remember { mutableStateOf(false) }
 
     fun toggleShareWithLocalAgents(enable: Boolean) {
-        if (busy) return
-        busy = true
         PhoneAgentMcp.setEnabled(context, enable)
-        scope.launch {
-            try {
-                if (sharedMcp != null) {
-                    val preset = if (enable) {
-                        val bridge = AndroidLocalBridgeServer.instance
-                        bridge.start(context)
-                        withTimeoutOrNull(3_000L) {
-                            while (bridge.listeningPort() == null) delay(50)
-                            bridge.androidAutomationPreset()
-                        }
-                    } else null
-                    runCatching { sharedMcp.syncPhoneAutomation(enable, preset, enabledAgents) }
-                        .onFailure { if (it is CancellationException) throw it }
-                }
-            } finally {
-                busy = false
-            }
-        }
     }
 
     DsSectionHeader(stringResource(R.string.phone_policy))
@@ -99,15 +67,14 @@ internal fun PhoneAutomationSettings(
                 DsSettingsRow(stringResource(R.string.phone_local_agents), icon = DsRoundedIcons.Mcp,
                     subtitle = when {
                         !localMode -> stringResource(R.string.phone_local_agents_remote)
-                        busy -> stringResource(R.string.phone_busy)
                         !enabled -> stringResource(R.string.phone_local_agents_off)
                         !running -> stringResource(R.string.phone_needs_access)
                         status.state != State.READY -> stringResource(R.string.phone_local_agents_paused)
                         discoveredNames.isNotEmpty() -> stringResource(R.string.phone_local_agents_discovered, discoveredNames)
                         else -> stringResource(R.string.phone_local_agents_pending)
                     },
-                    enabled = !busy && (localMode || enabled),
-                    trailing = { DsSwitch(checked = enabled, onCheckedChange = null, enabled = !busy && (localMode || enabled)) },
+                    enabled = localMode || enabled,
+                    trailing = { DsSwitch(checked = enabled, onCheckedChange = null, enabled = localMode || enabled) },
                     onClick = { toggleShareWithLocalAgents(!enabled) })
             }
             1 -> {

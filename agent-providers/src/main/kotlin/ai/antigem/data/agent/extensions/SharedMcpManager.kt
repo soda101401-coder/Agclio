@@ -45,7 +45,10 @@ data class SharedMcpDefinition(
     val assignments: Set<String> = emptySet()
 ) {
     val remote: Boolean get() = url.isNotBlank()
-    val nativeName: String get() = "agclio_" + name.take(32) + "_" + id.take(12)
+    /** Native MCP name shared by every provider; DSH accepts at most 32 characters. */
+    val nativeName: String get() = "agclio_" + name.take(12) + "_" + id.take(12)
+    /** Older long native names stay readable so existing native assignments remain attached. */
+    internal val legacyNativeName: String get() = "agclio_" + name.take(32) + "_" + id.take(12)
 
     internal fun validate() {
         require(name.matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")))
@@ -124,6 +127,28 @@ class SharedMcpManager(
         AgentKind.DSH -> dsh != null && dsh.connected.value
     }
 
+    internal fun assignedAgents(def: SharedMcpDefinition): Set<AgentKind> =
+        AgentKind.entries.filter { agent ->
+            def.assignments.any { it.split('|').getOrNull(1) == agent.name }
+        }.toSet()
+
+    /** Another user/native MCP already serves this phone endpoint; never duplicate it. */
+    internal suspend fun hasOtherPhoneBinding(agent: AgentKind, def: SharedMcpDefinition): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                try {
+                    read(agent).entries.any { (name, native) ->
+                        name != def.nativeName && name != def.legacyNativeName &&
+                            native.config?.let { hasPhoneMcpBinding(it, name) } == true
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+
     private suspend fun nativeAgySnapshot(workspace: String?): AgyNativeConfigSnapshot =
         nativeAgy.inspect(AgyNativeConfigTarget(AgyNativeConfigKind.MCP, workspace = workspace))
 
@@ -135,6 +160,15 @@ class SharedMcpManager(
             .mapValues { Native(it.value as? JsonObject) }
 
     private fun nativeAgyExpected(def: SharedMcpDefinition) = nativeMcpConfig(def, AgentKind.AGY)
+
+    private fun nativeEntryKey(def: SharedMcpDefinition, entries: Map<String, Native>): String? {
+        if (entries[def.nativeName] != null) return def.nativeName
+        if (def.legacyNativeName != def.nativeName && entries[def.legacyNativeName] != null) return def.legacyNativeName
+        return null
+    }
+
+    private fun nativeAgyEntryKey(def: SharedMcpDefinition, entries: Map<String, Native>): String? =
+        nativeEntryKey(def, entries)
 
     private fun nativeAgyMatches(def: SharedMcpDefinition, entry: JsonObject): Boolean {
         val expected = nativeAgyExpected(def)
@@ -166,10 +200,13 @@ class SharedMcpManager(
             val before = nativeAgySnapshot(workspace)
             checkScope(scope)
             check(agyAcpSelected() && nativeAgyKey(scope, before) in def.assignments)
-            val entry = nativeAgyEntries(before)[def.nativeName]?.config
+            val entries = nativeAgyEntries(before)
+            val entryKey = nativeAgyEntryKey(def, entries)
+            val entry = entryKey?.let { entries[it]?.config }
             check(entry != null && nativeAgyMatches(def, entry)) { "Native MCP configuration conflict" }
-            val after = nativeAgy.patch(before, listOf("mcpServers", def.nativeName, "disabled"), JsonPrimitive(!enabled))
-            check(nativeAgyEntries(after)[def.nativeName]?.config?.get("disabled") == JsonPrimitive(!enabled))
+            val key = checkNotNull(entryKey)
+            val after = nativeAgy.patch(before, listOf("mcpServers", key, "disabled"), JsonPrimitive(!enabled))
+            check(nativeAgyEntries(after)[key]?.config?.get("disabled") == JsonPrimitive(!enabled))
         }
     }
 
@@ -177,7 +214,8 @@ class SharedMcpManager(
         if (snapshot == null) return SharedMcpState.UNAVAILABLE
         val tracked = nativeAgyKey(scope, snapshot) in def.assignments
         val legacy = snapshot.target.workspace == null && agyAcpAssignment(scope) in def.assignments
-        val entry = nativeAgyEntries(snapshot)[def.nativeName]?.config
+        val entries = nativeAgyEntries(snapshot)
+        val entry = nativeEntryKey(def, entries)?.let { entries[it]?.config }
         return when {
             entry == null -> if (tracked || legacy) SharedMcpState.MISSING else SharedMcpState.OFF
             tracked && nativeAgyMatches(def, entry) -> SharedMcpState.ASSIGNED
@@ -217,7 +255,7 @@ class SharedMcpManager(
     private fun state(def: SharedMcpDefinition, agent: AgentKind, scope: String, entries: Map<String, Native>?): SharedMcpState {
         if (entries == null) return SharedMcpState.UNAVAILABLE
         val tracked = targetKey(scope, agent) in def.assignments
-        val entry = entries[def.nativeName]
+        val entry = nativeEntryKey(def, entries)?.let { entries[it] }
         return when {
             entry == null -> if (tracked) SharedMcpState.MISSING else SharedMcpState.OFF
             tracked && matches(def, agent, entry) -> SharedMcpState.ASSIGNED
@@ -254,7 +292,8 @@ class SharedMcpManager(
                     }
                 }
             }, nativeAgyEnabled = defs.associate { def ->
-                val entry = native?.let { nativeAgyEntries(it)[def.nativeName]?.config }
+                val entries = native?.let(::nativeAgyEntries)
+                val entry = entries?.let { nativeEntryKey(def, it)?.let { key -> it[key]?.config } }
                 val enabled = when (val disabled = entry?.get("disabled")) {
                     null -> if (entry == null) null else true
                     JsonPrimitive(true) -> false
@@ -301,12 +340,14 @@ class SharedMcpManager(
             val newConfig = nativeAgyExpected(definition)
             val plans = old.assignments.sorted().map { key ->
                 val before = resolveNativeAssignment(scope, key)
-                val entry = nativeAgyEntries(before)[old.nativeName]?.config
+                val entries = nativeAgyEntries(before)
+                val entryKey = nativeEntryKey(old, entries)
+                val entry = entryKey?.let { entries[it]?.config }
                 check(entry != null && nativeAgyMatches(old, entry)) { "Native MCP configuration conflict or missing assignment" }
                 var text = before.text
                 for ((field, value) in newConfig) {
                     if (oldConfig[field] != value) text = AgyConfigPatch.change(before.kind, text,
-                        listOf("mcpServers", old.nativeName, field), value)
+                        listOf("mcpServers", checkNotNull(entryKey), field), value)
                 }
                 before to text
             }
@@ -363,7 +404,9 @@ class SharedMcpManager(
                 check(agyAcpSelected()) { "AGY protocol changed; reopen shared MCP settings" }
                 val key = nativeAgyKey(scope, before)
                 val legacy = agyAcpAssignment(scope).takeIf { agyWorkspace == null }
-                val entry = nativeAgyEntries(before)[def.nativeName]?.config
+                val entries = nativeAgyEntries(before)
+                val entryKey = nativeAgyEntryKey(def, entries)
+                val entry = entryKey?.let { entries[it]?.config }
                 val expected = nativeAgyExpected(def)
                 suspend fun record(attached: Boolean) {
                     val retained = if (legacy == null) def.assignments else def.assignments - legacy
@@ -391,8 +434,9 @@ class SharedMcpManager(
                             (entry["disabled"] == null || entry["disabled"] in listOf(JsonPrimitive(true), JsonPrimitive(false)))) {
                             "Native MCP has been customized; remove or reconcile it in native settings first"
                         }
-                        val after = nativeAgy.patch(before, listOf("mcpServers", def.nativeName), null)
-                        check(def.nativeName !in nativeAgyEntries(after))
+                        val removeKey = checkNotNull(entryKey)
+                        val after = nativeAgy.patch(before, listOf("mcpServers", removeKey), null)
+                        check(removeKey !in nativeAgyEntries(after))
                     }
                     record(false)
                 }
@@ -400,7 +444,9 @@ class SharedMcpManager(
             }
             check(agent != AgentKind.AGY || !agyOtherAcpSelected()) { "Custom ACP provider is not the native AGY target" }
             val key = targetKey(scope, agent)
-            val entry = read(agent)[def.nativeName]
+            val entries = read(agent)
+            val entryKey = nativeEntryKey(def, entries)
+            val entry = entryKey?.let { entries[it] }
             checkScope(scope)
             suspend fun record(attached: Boolean) {
                 val next = if (attached) def.assignments + key else def.assignments - key
@@ -414,7 +460,7 @@ class SharedMcpManager(
                 // Persist intent first; an interrupted write must not orphan an untracked config.
                 record(true)
                 checkScope(scope)
-                write(def, agent, true)
+                write(def, agent, true, def.nativeName)
                 checkScope(scope)
                 val actual = read(agent)[def.nativeName]
                 check(actual != null && matches(def, agent, actual)) { "Native configuration written but could not be verified" }
@@ -422,17 +468,16 @@ class SharedMcpManager(
                 if (entry != null) {
                     check(key in def.assignments && matches(def, agent, entry)) { "Native MCP changed outside the catalog; no configuration removed" }
                     checkScope(scope)
-                    write(def, agent, false)
+                    write(def, agent, false, checkNotNull(entryKey))
                     checkScope(scope)
-                    check(def.nativeName !in read(agent)) { "Native configuration removal could not be verified" }
+                    check(entryKey !in read(agent)) { "Native configuration removal could not be verified" }
                 }
                 record(false)
             }
         }
     }
 
-    private suspend fun write(def: SharedMcpDefinition, agent: AgentKind, enable: Boolean) {
-        val name = def.nativeName
+    private suspend fun write(def: SharedMcpDefinition, agent: AgentKind, enable: Boolean, name: String) {
         when (agent) {
             AgentKind.CODEX -> {
                 val backend = checkNotNull(codex)

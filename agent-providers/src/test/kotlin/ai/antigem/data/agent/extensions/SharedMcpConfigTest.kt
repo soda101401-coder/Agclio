@@ -6,6 +6,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SharedMcpConfigTest {
+    @Test fun nativeNameFitsEveryProviderLimitAndKeepsLegacyAlias() {
+        val def = SharedMcpDefinition(
+            "android_automation_mcp",
+            url = "http://127.0.0.1:8769/android",
+            id = "537dea56c9e64440aa3bdd6ccbf82283",
+        )
+        assertTrue(def.nativeName.matches(Regex("[A-Za-z0-9_-]{1,32}")))
+        assertEquals(32, def.nativeName.length)
+        assertEquals("agclio_huggingface_0123456789ab", SharedMcpDefinition(
+            "huggingface",
+            url = "https://example.com/mcp",
+            id = "0123456789abcdef0123456789abcdef",
+        ).nativeName)
+    }
+
     @Test fun eachProviderReceivesItsNativeTransportShape() {
         val http = SharedMcpDefinition("demo", url = "https://example.com/mcp", headers = mapOf("X-Test" to "abc"))
         assertEquals(JsonPrimitive("https://example.com/mcp"), nativeMcpConfig(http, AgentKind.AGY)["serverUrl"])

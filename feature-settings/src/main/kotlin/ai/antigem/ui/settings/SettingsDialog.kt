@@ -760,12 +760,6 @@ fun SettingsDialog(
                         SettingsSection.ADB_CONNECT -> AdbConnectScreen(cardBg = cardBg)
 
                         SettingsSection.ANDROID_AUTOMATION -> AndroidAutomationScreen(
-                            sharedMcp = remember(context, mcpManager, claude, codex, openCode, enabledAgents, dsh) {
-                                ai.antigem.data.agent.extensions.SharedMcpManager(
-                                    context, mcpManager, claude?.config, codex, openCode, enabledAgents, dsh
-                                )
-                            },
-                            enabledAgents = enabledAgents,
                             cardBg = cardBg,
                             cardBorder = cardBorder,
                             onOpenAdbConnect = { openShortcut(section, SettingsSection.ADB_CONNECT) },
