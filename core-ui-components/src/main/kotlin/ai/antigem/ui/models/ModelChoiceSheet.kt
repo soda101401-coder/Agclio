@@ -131,8 +131,7 @@ fun ModelChoiceSheet(
                             placeholder = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
                             clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                             modifier = Modifier.weight(1f),
-                            onSearch = { keyboardController?.hide() },
-                            containerColor = dsGroupedCanvasColor()
+                            onSearch = { keyboardController?.hide() }
                         )
                     } else {
                         Spacer(Modifier.weight(1f))

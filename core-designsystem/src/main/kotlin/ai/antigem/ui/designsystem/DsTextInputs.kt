@@ -431,10 +431,9 @@ fun DsStateTextField(
 
 /**
  * Unified 46.dp pill search bar across drawers, dialogs, settings pages, and floating headers.
- * - Inset (`floating = false`, default): borderless soft solid pill using `containerColor ?: dsGroupedCardColor()`.
- * - Floating (`floating = true`): `DsMaterial` floating glass (`dsMaterialBackdrop` + `dsFloatingControlElevation`,
- *   falling back cleanly to `dsMaterialCardColor` + `dsSubtleSpecularHighlight` when no backdrop is present).
- * Touch focus uses a subtle fill lift with zero white border; keyboard focus draws a crisp focus ring.
+ * All placements use the same translucent capsule and tactile treatment. Only floating fields
+ * can sample a live backdrop: inset fields can themselves be part of that backdrop's source.
+ * Touch focus lifts the fill; keyboard focus draws a crisp focus ring.
  */
 @Composable
 fun DsSearchField(
@@ -445,14 +444,13 @@ fun DsSearchField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onSearch: (() -> Unit)? = null,
-    floating: Boolean = false,
-    containerColor: Color? = null
+    floating: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val baseFill = containerColor ?: dsGroupedCardColor()
+    val baseFill = dsGroupedCardColor()
     val disabledFill = if (isDark) {
         dsDisabledActionFill(baseFill, colors.surface, AgclioDesign.alpha.secondaryText)
     } else {
@@ -469,7 +467,7 @@ fun DsSearchField(
         label = "dsSearchFieldFill"
     )
     val focusBorder = if (focused && enabled) dsKeyboardFocusBorder() else Color.Transparent
-    val referenceFill = if (floating) dsMaterialCardColor(baseFill) else animatedFill
+    val referenceFill = dsGlassSurfaceTint(dsMaterialCardColor(animatedFill), isDark)
     val textColor = if (enabled) {
         dsReadableForeground(referenceFill, colors.onSurface)
     } else {
@@ -482,41 +480,24 @@ fun DsSearchField(
     }
     val cursorColor = dsReadableForeground(referenceFill, dsHighContrastFill(), 3f)
     val inputStyle = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal, color = textColor)
-    val hasBackdrop = floating && dsMaterialHasBackdrop()
-    val pillSurfaceModifier = if (floating) {
-        val elevationMod = Modifier.dsFloatingControlElevation(
+    val tactile = rememberDsTactileState(DsTactilePreset.CARD)
+    val pillSurfaceModifier = if (floating && dsMaterialHasBackdrop()) {
+        Modifier.dsMaterialBackdrop(
             shape = CircleShape,
-            isDark = isDark,
-            enabled = true
+            base = animatedFill,
+            observePress = false
         )
-        val backdropMod = if (hasBackdrop) {
-            Modifier.dsMaterialBackdrop(
-                shape = CircleShape,
-                base = if (focused && enabled) dsFocusedFieldFill(baseFill) else baseFill,
-                pressedScale = 1.01f
-            )
-        } else {
-            Modifier
-                .clip(CircleShape)
-                .background(dsMaterialCardColor(animatedFill))
-                .dsSubtleSpecularHighlight(CircleShape)
-        }
-        elevationMod.then(backdropMod)
     } else {
         Modifier
             .clip(CircleShape)
-            .background(animatedFill)
-    }
-    val keyboardBorderModifier = if (focusBorder.alpha > 0.001f) {
-        Modifier.border(2.dp, focusBorder, CircleShape)
-    } else {
-        Modifier
+            .background(referenceFill)
+            .dsSubtleSpecularHighlight(CircleShape)
     }
 
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier,
+        modifier = modifier.dsTactilePointer(tactile, enabled = enabled),
         enabled = enabled,
         interactionSource = interaction,
         singleLine = true,
@@ -525,78 +506,56 @@ fun DsSearchField(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
         decorationBox = { innerTextField ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 46.dp)
-                    .then(pillSurfaceModifier)
-                    .then(keyboardBorderModifier)
-                    .padding(start = 14.dp, end = if (value.isNotEmpty()) 4.dp else 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Search,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = if (focused && enabled) textColor else mutedColor
-                )
+            Box(Modifier.fillMaxWidth().heightIn(min = 46.dp), contentAlignment = Alignment.Center) {
+                // The shell is draw-only: input coordinates, cursor, selection and buttons stay fixed.
                 Box(
-                    modifier = Modifier.weight(1f).padding(vertical = 10.dp),
-                    contentAlignment = Alignment.CenterStart
+                    Modifier.matchParentSize()
+                        .dsTactileShell(tactile, CircleShape, enabled = enabled)
+                        .then(pillSurfaceModifier)
+                        .then(if (focusBorder == Color.Transparent) Modifier else Modifier.border(2.dp, focusBorder, CircleShape))
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                        .clip(CircleShape)
+                        .padding(start = 14.dp, end = if (value.isNotEmpty()) 4.dp else 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (value.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            style = inputStyle,
-                            color = mutedColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Icon(
+                        imageVector = DsRoundedIcons.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = if (focused && enabled) textColor else mutedColor
+                    )
+                    Box(
+                        modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (value.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = inputStyle,
+                                color = mutedColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        innerTextField()
+                    }
+                    if (value.isNotEmpty()) {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Close,
+                            label = clearDescription,
+                            onClick = { onValueChange("") },
+                            enabled = enabled,
+                            modifier = Modifier.size(38.dp),
+                            tint = mutedColor,
+                            iconSize = 18.dp
                         )
                     }
-                    innerTextField()
-                }
-                if (value.isNotEmpty()) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Close,
-                        label = clearDescription,
-                        onClick = { onValueChange("") },
-                        enabled = enabled,
-                        modifier = Modifier.size(38.dp),
-                        tint = mutedColor,
-                        iconSize = 18.dp
-                    )
                 }
             }
         }
-    )
-}
-
-/** Compatibility wrapper delegating to the unified [DsSearchField]. */
-@Deprecated(
-    message = "Use unified DsSearchField instead.",
-    replaceWith = ReplaceWith(
-        "DsSearchField(value = value, onValueChange = onValueChange, placeholder = placeholder, clearDescription = clearDescription, modifier = modifier, onSearch = onSearch, containerColor = containerColor)"
-    )
-)
-@Composable
-fun DsPillSearchField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    clearDescription: String,
-    modifier: Modifier = Modifier,
-    containerColor: Color = dsGroupedCardColor(),
-    onSearch: () -> Unit
-) {
-    DsSearchField(
-        value = value,
-        onValueChange = onValueChange,
-        placeholder = placeholder,
-        clearDescription = clearDescription,
-        modifier = modifier,
-        onSearch = onSearch,
-        containerColor = containerColor
     )
 }
 
@@ -652,8 +611,7 @@ fun DsCollapsibleSearchBar(
                     modifier = Modifier.weight(1f).focusRequester(focusRequester),
                     enabled = enabled,
                     onSearch = onSearch,
-                    floating = floating,
-                    containerColor = containerColor
+                    floating = floating
                 )
                 DsCircleIconButton(
                     icon = DsRoundedIcons.Close,

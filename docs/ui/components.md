@@ -25,9 +25,9 @@
 - **输入框统一标准（无框横线规范）**：彻底弃用四边描边方框与聚焦外发光 Halo。
   - **多字段紧凑/数值/凭据表单**（名称、URL、端口、超时、数量、API Key 等）：统一收进 `DsFormGroup` + `DsFormFieldRow` / `DsPasswordFormFieldRow`（左标签 + 右输入 + 内缩细横线分隔），聚焦时只靠柔和行底提亮与清晰光标反馈，压缩纵向高度避免弹键盘顶撞顶栏；
   - **独立单行与多行文本输入**（`DsTextField` / `DsPasswordField` / `DsStateTextField`）：单行采用无框透明底 + 底部细横线（聚焦/报错时横线提亮加粗），多行采用无框柔和底槽 + 底部横线。
-  - **统一搜索栏规范（`DsSearchField` / `DsCollapsibleSearchBar`）**：所有常规搜索统一使用 `46.dp` 胶囊高度的 `DsSearchField`（触控聚焦仅轻提填充、不画白色描边，仅键盘焦点显示焦点环；不再使用 `DsTextField` 充当搜索栏，`DsPillSearchField` 仅保留兼容委托）：
-    - **内嵌实色胶囊（默认 `floating = false`）**：用于抽屉、弹窗、设置页与列表顶部，无边框柔和实色底（画布上默认 `dsGroupedCardColor()`，卡片/弹窗内可传 `containerColor = dsGroupedCanvasColor()` 保持层次）；
-    - **悬浮玻璃胶囊（`floating = true`）**：用于盖在滚动内容之上的悬浮顶栏（如文件管理器、文本阅读器），走 `DsMaterial` 悬浮玻璃材质（`dsMaterialBackdrop` + `dsMaterialCardColor` + `dsSubtleSpecularHighlight` + `dsFloatingControlElevation`），无底层采样源时平滑回退为实色；
+  - **统一搜索栏规范（`DsSearchField` / `DsCollapsibleSearchBar`）**：所有常规搜索共用同一套 `46.dp` 起的玻璃胶囊。可以内嵌、悬浮或折叠，但展开态的圆角、材质、按压反馈和输入交互不另做一套。
+    - 悬浮在安全的独立采样层上时可采样实时背景；内嵌或无采样层时使用同一玻璃着色与高光轮廓，不递归采样自身。
+    - 玻璃外壳复用公共手势观测、跟手拉伸、局部柔光及回弹；文本、光标、选择手柄和按钮的点击区域不变。滚动或文字选择消费拖动时结束反馈，遵循系统减弱动效；键盘焦点仍有焦点环。
     - **紧凑顶栏折叠搜索（`DsCollapsibleSearchBar`）**：当标题栏/工具栏横向空间紧张、放不下整宽胶囊时使用，默认折叠为圆形搜索触发按钮，点击后按 `AppMotion.Transitions.searchBarSwitch` 展开为完整 `DsSearchField`；
     - **IDE / 日志微工具栏搜索（`DsCompactSearchField`）**：严格限定于 `36.dp` 密集 IDE 编辑器查找栏或日志工具栏，不用于常规页面。
 - 确认弹窗取消在左、确认在右，危险用对应语义色。保持真实范围、后果、关闭、返回、IME 和提交；业务负责校验。密码默认隐藏；数字输入选对键盘，不替代校验。

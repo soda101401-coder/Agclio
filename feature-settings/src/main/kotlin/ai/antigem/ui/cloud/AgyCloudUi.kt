@@ -557,8 +557,7 @@ private fun CloudProjectEditor(
                 onValueChange = { search = it },
                 placeholder = "搜索当前资源",
                 clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = dsGroupedCanvasColor()
+                modifier = Modifier.fillMaxWidth()
             )
             val shown = available.orEmpty().filter { search.isBlank() ||
                 it.display_name.contains(search, true) || it.resource_id.contains(search, true) }

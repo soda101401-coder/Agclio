@@ -75,7 +75,6 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import kotlinx.coroutines.launch
 
 private fun toast(msg: String, ok: Boolean = true) =
@@ -332,8 +331,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 onValueChange = { skillQuery = it },
                 placeholder = stringResource(R.string.settings_search_installed_skills),
                 clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm),
-                containerColor = dsGroupedCanvasColor()
+                modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm)
             )
             if (visibleSkills.isEmpty()) {
                 PanelHint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = AgclioDesign.spacing.sm))

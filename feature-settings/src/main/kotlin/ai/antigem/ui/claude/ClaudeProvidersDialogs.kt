@@ -28,7 +28,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.settings.SettingsInsetBlock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -176,8 +175,7 @@ internal fun FetchedModelsDialog(
                     onValueChange = { query = it },
                     placeholder = stringResource(R.string.browser_screen_search),
                     clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = dsGroupedCanvasColor()
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             DsJoinedActionPair(

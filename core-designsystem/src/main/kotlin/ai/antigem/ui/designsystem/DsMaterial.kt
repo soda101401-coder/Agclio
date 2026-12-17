@@ -265,6 +265,7 @@ fun Modifier.dsMaterialBackdrop(
     base: Color,
     pressedScale: Float = 1.05f,
     adaptiveLuminance: Boolean = false,
+    observePress: Boolean = true,
 ): Modifier {
     val liquidBackdrop = LocalLiquidBackdrop.current
     val isDark = isAppInDarkTheme()
@@ -280,7 +281,7 @@ fun Modifier.dsMaterialBackdrop(
     if (isLiquidGlass) {
         val sampleLayer = if (adaptiveLuminance) rememberGraphicsLayer() else null
         val luminance = if (sampleLayer != null) rememberDsGlassLuminance(sampleLayer, enabled = true) else null
-        val interaction = rememberDsGlassInteraction()
+        val interaction = if (observePress) rememberDsGlassInteraction() else null
         val reducedMotion = LocalReducedMotion.current
         val plusMode = ThemeManager.liquidGlassPlus
         val glassModifier = dsDrawInteractiveLiquidGlass(
