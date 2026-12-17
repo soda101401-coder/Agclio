@@ -1,6 +1,9 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentConnection
+import ai.antigem.data.agent.acp.AcpDraftModels
+import ai.antigem.data.agent.acp.AcpDraftModelsPhase
 import ai.antigem.data.agent.claude.ClaudeAccountManager
 import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.agent.codex.CodexChatBackend
@@ -18,6 +21,7 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.models.ModelSelectorBottomSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
@@ -209,6 +214,7 @@ internal fun ChatCloudDialogsHost(
 internal fun ChatModelSheetsHost(
     currentConv: Conversation?,
     routedControls: ai.antigem.data.agent.AgentChatControls?,
+    acpDraftModels: AcpDraftModels,
     isClaudeChat: Boolean,
     isCodexChat: Boolean,
     isOpenCodeChat: Boolean,
@@ -239,19 +245,37 @@ internal fun ChatModelSheetsHost(
     if (isClaudeChat) ai.antigem.ui.claude.ClaudeProviderSwitchDialog(claudeBackend)
 
     if (showModelSelector && currentConv?.acpProvider != null) {
-        val controls = routedControls?.takeIf { it.conversationId == currentConv.id }
-        androidx.compose.runtime.key(currentConv.id, currentConv.acpProvider) {
+        val id = currentConv.id
+        // Observe optional draft results only inside the existing full model picker.
+        val draftSignal by acpDraftModels.ui.collectAsStateWithLifecycle()
+        val draft = acpDraftModels.current(id, draftSignal)
+        val controls = routedControls?.takeIf { it.conversationId == id }
+        val connected = controls?.connection == AgentConnection.READY
+        val canLoad = !connected && draft?.phase != AcpDraftModelsPhase.UNSUPPORTED && acpDraftModels.canLoad(id)
+        val ready = !connected && draft?.phase == AcpDraftModelsPhase.READY
+        val footer: (@Composable () -> Unit)? = if (ready) {
+            { DsSectionFooter(text = stringResource(R.string.acp_start_model_pending)) }
+        } else agyAcpQuotaGroupPicker
+        androidx.compose.runtime.key(id, currentConv.acpProvider) {
             ai.antigem.ui.models.AdvertisedModelSheet(
-                models = controls?.models.orEmpty(),
-                selectedModelId = controls?.modelId.orEmpty(),
-                refreshing = controls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING,
-                // The negotiated catalogue changes through config updates. A quota read
-                // does not refresh models; only offer recovery when not connected.
-                onRefresh = onReconnectControls.takeIf { controls == null || controls.connection == ai.antigem.data.agent.AgentConnection.DISCONNECTED },
-                onSelect = { modelId -> onSelectModel(currentConv?.id, modelId) },
+                models = if (ready) draft?.models.orEmpty() else controls?.models.orEmpty(),
+                selectedModelId = if (ready) draft?.modelId.orEmpty() else controls?.modelId.orEmpty(),
+                refreshing = draft?.phase == AcpDraftModelsPhase.LOADING || controls?.connection == AgentConnection.CONNECTING,
+                onRefresh = when {
+                    connected || controls?.connection == AgentConnection.CONNECTING -> null
+                    canLoad -> { { acpDraftModels.load(id) } }
+                    else -> onReconnectControls
+                },
+                onSelect = { modelId -> onSelectModel(id, modelId) },
                 onDismiss = onDismissModelSelector,
-                enabled = controls?.connection == ai.antigem.data.agent.AgentConnection.READY,
-                modelExtra = agyAcpQuotaGroupPicker,
+                enabled = connected || ready,
+                modelExtra = footer,
+                refreshLabel = if (canLoad) stringResource(R.string.acp_start_model_load) else null,
+                emptyMessage = when (draft?.phase) {
+                    AcpDraftModelsPhase.FAILED -> stringResource(R.string.acp_start_model_load_failed)
+                    AcpDraftModelsPhase.UNSUPPORTED -> stringResource(R.string.acp_start_model_unsupported)
+                    else -> null
+                },
             )
         }
     } else if (showModelSelector && isClaudeChat) {

@@ -158,6 +158,8 @@ fun AdvertisedModelSheet(
     onDismiss: () -> Unit,
     enabled: Boolean = true,
     modelExtra: (@Composable () -> Unit)? = null,
+    refreshLabel: String? = null,
+    emptyMessage: String? = null,
 ) {
     ModelChoiceSheet(onDismiss, refreshing, onRefresh, models.size) { query, noMatches, choose ->
         if (query.isBlank() && modelExtra != null) item("model-extra") { modelExtra() }
@@ -167,10 +169,11 @@ fun AdvertisedModelSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
-                ModelChoiceMessage(if (query.isNotBlank()) noMatches else stringResource(R.string.main_ui_no_models_loaded))
+                ModelChoiceMessage(if (query.isNotBlank()) noMatches
+                    else emptyMessage ?: stringResource(R.string.main_ui_no_models_loaded))
                 if (query.isBlank() && onRefresh != null) {
                     DsButton(
-                        text = stringResource(R.string.chat_screen_reconnect),
+                        text = refreshLabel ?: stringResource(R.string.chat_screen_reconnect),
                         onClick = onRefresh,
                         kind = DsButtonKind.SECONDARY,
                         enabled = !refreshing,

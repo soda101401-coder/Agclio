@@ -111,12 +111,36 @@ class AcpClient private constructor(
         if (code == -32601 || code == -32602) null else throw failure
     }
 
+    val canGetSessionOptions: Boolean
+        get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("options") is JsonObject
+
+    /** Read startup options without creating or resuming a session. */
+    suspend fun sessionOptions(cwd: String, sessionId: String? = null): JsonObject {
+        require(canGetSessionOptions) { "ACP agent does not advertise session/options" }
+        require(cwd.startsWith("/")) { "Session directory must be absolute" }
+        require(sessionId == null || (sessionId.isNotBlank() && canRestoreSession)) {
+            "An existing session must be restorable"
+        }
+        val result = requestObject("session/options", buildJsonObject {
+            put("cwd", cwd)
+            if (sessionId != null) put("sessionId", sessionId)
+        }, timeoutMillis = 12_000)
+        val options = result["configOptions"] as? JsonArray
+        if (options == null || options.any { it !is JsonObject }) {
+            throw IOException("Expected a configuration list from session/options")
+        }
+        return result
+    }
+
     suspend fun newSession(
         cwd: String,
         mcpServers: JsonArray = JsonArray(emptyList()),
         metadata: JsonObject? = null,
+        initialConfig: List<AcpInitialConfigValue> = emptyList(),
+        beforeWrite: (() -> Unit)? = null,
         onSetupResponse: (suspend (JsonObject) -> Unit)? = null,
-    ) = sessionSetup("session/new", cwd, mcpServers, metadata = metadata, onSetupResponse = onSetupResponse)
+    ) = sessionSetup("session/new", cwd, mcpServers, metadata = metadata,
+        onSetupResponse = onSetupResponse, initialConfig = initialConfig, beforeWrite = beforeWrite)
 
     val canListSessions: Boolean
         get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("list") is JsonObject
@@ -141,6 +165,7 @@ class AcpClient private constructor(
         cwd: String,
         mcpServers: JsonArray = JsonArray(emptyList()),
         metadata: JsonObject? = null,
+        initialConfig: List<AcpInitialConfigValue> = emptyList(),
         onSetupResponse: (suspend (JsonObject) -> Unit)? = null,
     ): JsonObject {
         val method = when {
@@ -148,7 +173,7 @@ class AcpClient private constructor(
             (capabilities["sessionCapabilities"] as? JsonObject)?.get("resume") is JsonObject -> "session/resume"
             else -> error("ACP agent does not advertise session restoration")
         }
-        return sessionSetup(method, cwd, mcpServers, sessionId, metadata, onSetupResponse)
+        return sessionSetup(method, cwd, mcpServers, sessionId, metadata, onSetupResponse, initialConfig)
     }
 
     private suspend fun sessionSetup(
@@ -158,12 +183,19 @@ class AcpClient private constructor(
         sessionId: String? = null,
         metadata: JsonObject? = null,
         onSetupResponse: (suspend (JsonObject) -> Unit)? = null,
-    ) = requestObject(method, buildJsonObject {
-        put("cwd", cwd)
-        put("mcpServers", mcpServers)
-        if (sessionId != null) put("sessionId", sessionId)
-        if (metadata != null) put("_meta", metadata)
-    }, onResponse = onSetupResponse)
+        initialConfig: List<AcpInitialConfigValue> = emptyList(),
+        beforeWrite: (() -> Unit)? = null,
+    ): JsonObject {
+        require(initialConfig.isEmpty() || canGetSessionOptions) { "ACP agent does not advertise initial configuration" }
+        require(initialConfig.distinctBy { it.configId }.size == initialConfig.size) { "Duplicate ACP config option" }
+        return requestObject(method, buildJsonObject {
+            put("cwd", cwd)
+            put("mcpServers", mcpServers)
+            if (sessionId != null) put("sessionId", sessionId)
+            if (metadata != null) put("_meta", metadata)
+            if (initialConfig.isNotEmpty()) put("configOptions", JsonArray(initialConfig.map { it.toJson() }))
+        }, onResponse = onSetupResponse, beforeWrite = beforeWrite)
+    }
 
     suspend fun prompt(sessionId: String, content: JsonArray, onDispatched: (() -> Unit)? = null): JsonObject =
         requestObject("session/prompt", promptParams(sessionId, content), timeoutMillis = null, onDispatched = onDispatched)

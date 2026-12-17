@@ -212,6 +212,7 @@ internal fun AcpChatBackend.updateWorkspaceImpl(id: String, workspace: String): 
     )
     if (currentPath == path) return true
     if (!canUpdateWorkspace(id)) return false
+    draftModels.discard(id)
     editConversation(id) { conversation ->
         conversation.copy(
             workspaceUri = path,
@@ -309,6 +310,7 @@ internal fun AcpChatBackend.disconnectAllImpl() {
 }
 
 internal fun AcpChatBackend.disconnect(id: String, nativeDeleted: Boolean = false) {
+    draftModels.discard(id)
     cancelApprovals(id)
     val executor = executors.remove(id) ?: return
     executor.feedbackJob?.cancel()
@@ -734,9 +736,13 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
                 if (executor.pendingLiveSessionUpdates == null) executor.pendingLiveSessionUpdates = mutableListOf()
             }
         }
+        val initialModel = if (executor.restoring) null else draftModels.forNewSession(id, client, directory)
         var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers,
             onSetupResponse = onSetupResponse)
-            else client.newSession(directory, mcpServers, onSetupResponse = onSetupResponse)
+            else client.newSession(directory, mcpServers, initialConfig = listOfNotNull(initialModel?.configuration),
+                beforeWrite = initialModel?.let { request -> { draftModels.requireCurrent(request) } },
+                onSetupResponse = onSetupResponse)
+        val initialModelConfirmed = initialModel?.confirmedBy(setup) != false
         val sessionId = resolveAcpSessionIdentity(setup.str("sessionId"),
             conversation.sessionId.takeIf { executor.restoring })
         // Restored sessions use the Agent's current configuration.
@@ -784,6 +790,8 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
                 contextUsageAtMs = if (newNativeSession) 0L else transcript.contextUsageAtMs,
             ))
         }
+        draftModels.discard(id)
+        check(initialModelConfirmed) { app.getString(R.string.acp_start_model_unconfirmed) }
         val pendingUpdates = executor.pendingSessionUpdates.orEmpty()
         val pendingLiveUpdates = executor.pendingLiveSessionUpdates.orEmpty()
         executor.pendingSessionUpdates = null

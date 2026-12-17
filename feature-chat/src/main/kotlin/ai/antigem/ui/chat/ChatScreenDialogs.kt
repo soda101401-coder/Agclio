@@ -333,6 +333,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         ChatModelSheetsHost(
             currentConv = currentConv,
             routedControls = backendControls,
+            acpDraftModels = viewModel.acpBackend.draftModels,
             isClaudeChat = mode.isClaude,
             isCodexChat = mode.isCodex,
             isOpenCodeChat = mode.isOpenCode,

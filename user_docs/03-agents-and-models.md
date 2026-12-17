@@ -118,6 +118,8 @@ If the current chat is already connecting, you can tap Send once without waiting
 
 Open the model panel above the keyboard. **More settings** appears when the current Agent offers additional session options. It uses the Agent's labels and values; an unfamiliar option is not translated into a global permission or reasoning preset. A missing selection means the Agent has not confirmed a matching value.
 
+In a new local ACP chat, open the full model list and choose **Load models before starting** where available. A supporting agent can show its models without creating a conversation. Your selection applies only to that draft. Agclio sends the first message only after the agent confirms the model. If the agent does not offer startup models, use the existing **Reconnect** action or start with its default and choose afterward. This does not change the configuration of older conversations.
+
 ## 🛡️ 6. Permission Modes & Approvals
 
 AI agents need to run terminal commands, create files, and inspect code. To protect your phone, Agclio provides comprehensive security policies and interactive approval cards:

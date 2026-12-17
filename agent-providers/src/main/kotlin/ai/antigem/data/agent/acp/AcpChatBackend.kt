@@ -361,6 +361,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
 
     internal val mutableSessions = MutableStateFlow<Map<String, SessionState>>(emptyMap())
     val sessions = mutableSessions.asStateFlow()
+    val draftModels = AcpDraftModels(this)
     internal val transcriptStore = AcpTranscriptStore(app, scope) { records ->
         val restored = records.associate { record ->
             val interrupted = record.messages.lastOrNull()?.isStreaming == true

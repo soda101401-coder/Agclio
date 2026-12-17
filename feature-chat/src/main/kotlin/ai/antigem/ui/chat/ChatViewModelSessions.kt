@@ -516,6 +516,7 @@ internal fun ChatViewModel.selectModelForConversationImpl(conversationId: String
     val current = store.currentConversation.value
     if (current?.id != conversationId) return
     if (current != null && backendRegistry.ownerOf(current) == AgentBackendRegistry.Owner.ACP) {
+        if (acpBackend.draftModels.select(current.id, modelId)) return
         val controls = backendRegistry.controlBackend(current)?.controls(current.id)
             ?.takeIf { it.conversationId == current.id && it.connection == ai.antigem.data.agent.AgentConnection.READY }
             ?: return
