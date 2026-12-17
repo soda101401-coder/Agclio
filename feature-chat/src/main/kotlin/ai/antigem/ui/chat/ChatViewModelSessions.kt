@@ -636,7 +636,15 @@ internal fun ChatViewModel.cancelUserChoicesImpl(toolCall: ai.antigem.domain.mod
 /** Other chats (any agent) still running in the project at [path]. */
 internal fun ChatViewModel.runningChatsInProjectImpl(path: String): Int {
     val open = store.currentConversation.value?.id
+    val acpSessions = acpBackend.sessions.value
+    fun Conversation.isOtherChatInProject(): Boolean =
+        id != open && ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(workspaceUri) == path
+
+    // History excludes ACP drafts, even while their first send is already in progress.
     return allConversations.value.count {
-        it.id != open && (it.isRunning || it.notFullyIdle) && ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(it.workspaceUri) == path
+        it.id !in acpSessions && (it.isRunning || it.notFullyIdle) && it.isOtherChatInProject()
+    } + acpSessions.values.count { session ->
+        val conversation = session.transcript.conversation
+        (session.busy || conversation.notFullyIdle) && conversation.isOtherChatInProject()
     }
 }
