@@ -42,6 +42,6 @@ This is a read-only local check, not an AI review. It never runs repository scri
 
 See [Troubleshooting](14-troubleshooting-and-diagnostics.md) if a setting is unavailable or does not take effect.
 
-### Token 统计
+### Token statistics
 
-在设置进入「Token 统计」后，可选择开启本机记录，默认关闭。统计使用当前已识别会话上报的用量，不读取消息正文、不上传、不导入旧历史，也不保证涵盖所有后台任务或未上报用量的引擎。关掉开关停止新记录；如需移除已存数据，在统计页确认「清空统计」。
+In **Settings → Token statistics**, turn on **Record token usage on this device** to start collecting usage. It is off by default. The app counts usage reported by recognized active chats; it does not read message text, upload usage records, or import old history. Background tasks and engines that do not report usage may be missing. Turning recording off stops new entries. To delete existing records, select **Clear statistics** and confirm.
