@@ -2,4 +2,8 @@
     <string name="root_companion_section">Root Linux</string>
     <string name="root_companion_open_setup">打开 Root Linux 管理器</string>
     <string name="root_companion_open_description">在独立管理器中确认权限并管理运行环境。</string>
+    <string name="root_ubuntu_onboarding_title">Root Ubuntu</string>
+    <string name="root_ubuntu_onboarding_rooted_only">仅限已 Root 设备</string>
+    <string name="root_ubuntu_onboarding_description">通过独立管理器设置 Root Ubuntu，不会更改当前环境。</string>
+    <string name="root_ubuntu_onboarding_unavailable">受信任的 Root 管理器尚不可用，暂不能启动 Root Ubuntu。</string>
 </resources>

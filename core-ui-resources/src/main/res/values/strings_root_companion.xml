@@ -2,4 +2,8 @@
     <string name="root_companion_section">Root Linux</string>
     <string name="root_companion_open_setup">Open Root Linux companion</string>
     <string name="root_companion_open_description">Set up permission and manage the environment in the companion app.</string>
+    <string name="root_ubuntu_onboarding_title">Root Ubuntu</string>
+    <string name="root_ubuntu_onboarding_rooted_only">Rooted devices only</string>
+    <string name="root_ubuntu_onboarding_description">Open the separate companion to set up Root Ubuntu without changing your current environment.</string>
+    <string name="root_ubuntu_onboarding_unavailable">A trusted Root companion isn’t available, so Root Ubuntu can’t start yet.</string>
 </resources>

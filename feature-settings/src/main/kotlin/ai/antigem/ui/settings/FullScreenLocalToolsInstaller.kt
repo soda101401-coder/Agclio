@@ -6,6 +6,7 @@ import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxInstallPhase
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RootChrootCompanion
 import ai.antigem.data.local.RuntimeEnvironmentHealth
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
@@ -69,7 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** First-launch setup of the local independent Linux environment (Debian default or Ubuntu). */
+/** First-launch setup of local Linux; independent Linux defaults to Debian. */
 @Composable
 fun FullScreenLocalToolsInstaller(
     authPreferences: AuthPreferences,
@@ -79,7 +80,6 @@ fun FullScreenLocalToolsInstaller(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val debian = LinuxTerminalRuntime.DEBIAN
-    val ubuntu = LinuxTerminalRuntime.UBUNTU
     val linuxStates by LinuxEnvironmentManager.states.collectAsState()
     val linuxAvailable = remember(context) { LinuxEnvironmentManager.supported(context) }
 
@@ -88,9 +88,8 @@ fun FullScreenLocalToolsInstaller(
     }
     var selectedDistroName by rememberSaveable { mutableStateOf(preferred.name) }
     val selectedDistro = LinuxTerminalRuntime.entries.firstOrNull { it.name == selectedDistroName } ?: debian
-    val debianStatus = linuxStates[debian]
-    val ubuntuStatus = linuxStates[ubuntu]
-    val busyLinuxDistro = listOf(preferred, debian, ubuntu).firstOrNull { linuxStates[it]?.phase?.busy == true }
+    val distroOptions = onboardingLinuxChoices(preferred)
+    val busyLinuxDistro = distroOptions.firstOrNull { linuxStates[it]?.phase?.busy == true }
     val targetDistro = busyLinuxDistro ?: selectedDistro
     val targetStatus = linuxStates[targetDistro]
     val targetInstalled = remember(context, targetDistro, targetStatus) {
@@ -118,6 +117,7 @@ fun FullScreenLocalToolsInstaller(
         }
     }
 
+    var rootCompanionUnavailable by rememberSaveable { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showHardware by remember { mutableStateOf(false) }
 
@@ -247,79 +247,58 @@ fun FullScreenLocalToolsInstaller(
             )
             Spacer(modifier = Modifier.height(AgclioDesign.spacing.lg))
 
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 if (linuxAvailable) {
-                    if (preferred != debian && preferred != ubuntu) {
-                        SourceOption(
-                            icon = DsRoundedIcons.Runtime,
-                            title = preferred.title,
-                            leading = { LinuxDistroBrandLogo(preferred.name) },
-                            tag = stringResource(R.string.linux_catalog_current),
-                            description = (if (selectedDistro == preferred) linuxError else null)
-                                ?: linuxInstallLabel(linuxStates[preferred], fallback = missingLinux),
-                            selected = targetDistro == preferred,
-                            onClick = {
-                                if (!checkingLinux && !linuxInstalling) {
-                                    linuxError = null
-                                    selectedDistroName = preferred.name
+                    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                        distroOptions.forEach { distro ->
+                            val status = linuxStates[distro]
+                            val selectionError = if (selectedDistro == distro) linuxError else null
+                            SourceOption(
+                                icon = DsRoundedIcons.Runtime,
+                                title = distro.title,
+                                leading = { LinuxDistroBrandLogo(distro.name) },
+                                tag = if (distro == debian) {
+                                    stringResource(
+                                        R.string.linux_independent_recommended_tag,
+                                        stringResource(R.string.linux_independent_no_root)
+                                    )
+                                } else {
+                                    stringResource(R.string.linux_independent_no_root)
+                                },
+                                description = when (status?.phase) {
+                                    LinuxInstallPhase.READY -> selectionError ?: stringResource(R.string.settings_start_using)
+                                    LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_independent_cancelled)
+                                    else -> linuxInstallLabel(
+                                        status,
+                                        fallback = selectionError
+                                            ?: stringResource(R.string.linux_independent_setup_description)
+                                    )
+                                },
+                                selected = targetDistro == distro,
+                                onClick = {
+                                    if (!checkingLinux && !linuxInstalling) {
+                                        linuxError = null
+                                        selectedDistroName = distro.name
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
-                    SourceOption(
-                        icon = DsRoundedIcons.Runtime,
-                        title = debian.title,
-                        leading = { LinuxDistroBrandLogo(debian.name) },
-                        tag = stringResource(
-                            R.string.linux_independent_recommended_tag,
-                            stringResource(R.string.linux_independent_no_root)
-                        ),
-                        description = when (debianStatus?.phase) {
-                            LinuxInstallPhase.DOWNLOADING -> linuxInstallLabel(debianStatus, fallback = "")
-                            LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
-                            LinuxInstallPhase.VERIFYING -> stringResource(R.string.linux_maintenance_verifying)
-                            LinuxInstallPhase.MAINTAINING -> stringResource(R.string.linux_maintenance_working)
-                            LinuxInstallPhase.READY -> (if (selectedDistro == debian) linuxError else null)
-                                ?: stringResource(R.string.settings_start_using)
-                            LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, debianStatus.error.orEmpty())
-                            LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_independent_cancelled)
-                            else -> (if (selectedDistro == debian) linuxError else null)
-                                ?: stringResource(R.string.linux_independent_setup_description)
-                        },
-                        selected = targetDistro == debian,
-                        onClick = {
-                            if (!checkingLinux && !linuxInstalling) {
-                                linuxError = null
-                                selectedDistroName = debian.name
-                            }
-                        }
-                    )
-                    SourceOption(
-                        icon = DsRoundedIcons.Runtime,
-                        title = ubuntu.title,
-                        leading = { LinuxDistroBrandLogo(ubuntu.name) },
-                        tag = stringResource(R.string.linux_independent_no_root),
-                        description = when (ubuntuStatus?.phase) {
-                            LinuxInstallPhase.DOWNLOADING -> linuxInstallLabel(ubuntuStatus, fallback = "")
-                            LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
-                            LinuxInstallPhase.VERIFYING -> stringResource(R.string.linux_maintenance_verifying)
-                            LinuxInstallPhase.MAINTAINING -> stringResource(R.string.linux_maintenance_working)
-                            LinuxInstallPhase.READY -> (if (selectedDistro == ubuntu) linuxError else null)
-                                ?: stringResource(R.string.settings_start_using)
-                            LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, ubuntuStatus.error.orEmpty())
-                            LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_independent_cancelled)
-                            else -> (if (selectedDistro == ubuntu) linuxError else null)
-                                ?: stringResource(R.string.linux_independent_setup_description)
-                        },
-                        selected = targetDistro == ubuntu,
-                        onClick = {
-                            if (!checkingLinux && !linuxInstalling) {
-                                linuxError = null
-                                selectedDistroName = ubuntu.name
-                            }
-                        }
-                    )
                 }
+                SourceOption(
+                    icon = DsRoundedIcons.Terminal,
+                    title = stringResource(R.string.root_ubuntu_onboarding_title),
+                    tag = stringResource(R.string.root_ubuntu_onboarding_rooted_only),
+                    description = stringResource(
+                        if (rootCompanionUnavailable) R.string.root_ubuntu_onboarding_unavailable
+                        else R.string.root_ubuntu_onboarding_description
+                    ),
+                    selected = false,
+                    selectable = false,
+                    onClick = {
+                        rootCompanionUnavailable = !RootChrootCompanion.openSetupFromSettings(context)
+                    }
+                )
             }
 
             Spacer(modifier = Modifier.height(AgclioDesign.spacing.lg))
@@ -352,6 +331,12 @@ fun FullScreenLocalToolsInstaller(
             stringResource(R.string.linux_guide_components)
         )
     }
+}
+
+internal fun onboardingLinuxChoices(preferred: LinuxTerminalRuntime): List<LinuxTerminalRuntime> {
+    val standard = listOf(LinuxTerminalRuntime.DEBIAN, LinuxTerminalRuntime.UBUNTU)
+    val others = LinuxTerminalRuntime.entries.filterNot { it in standard }
+    return if (preferred in standard) standard + others else listOf(preferred) + standard + (others - preferred)
 }
 
 @Composable
