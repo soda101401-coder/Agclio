@@ -13,7 +13,7 @@ import kotlinx.serialization.json.putJsonObject
 import java.util.Base64
 
 /**
- * Bridges Codex app-server experimental `thread/realtime/*` RPCs and notifications
+ * Bridges Codex app-server experimental `thread/realtime` RPCs and notifications
  * onto [CodexRealtimeTransport] using an existing [CodexBridgeClient].
  */
 class CodexRealtimeBridge(

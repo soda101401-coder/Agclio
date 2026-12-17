@@ -1,7 +1,7 @@
 package ai.antigem.core.voice
 
 /**
- * Transport-agnostic contract for Codex CLI experimental Thread Realtime (`thread/realtime/*`),
+ * Transport-agnostic contract for Codex CLI experimental Thread Realtime (`thread/realtime` RPCs),
  * keeping `:core-voice` decoupled from `:agent-providers`.
  */
 sealed interface CodexRealtimeEvent {
