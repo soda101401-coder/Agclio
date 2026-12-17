@@ -95,6 +95,17 @@ private fun PlazaUnifiedRow(
     }
 }
 
+internal class PlazaItemActionState(val configured: Boolean, busy: Boolean) {
+    val label = if (configured) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action
+    val loading = !configured && busy
+
+    fun onClick(onConfigure: () -> Unit, onInstall: () -> Unit): () -> Unit =
+        if (configured) onConfigure else onInstall
+}
+
+internal fun UnifiedPluginItem.plazaAction(busy: Boolean) =
+    PlazaItemActionState(installed || !canInstall, busy)
+
 @Composable
 private fun PlazaItemAction(
     configured: Boolean,
@@ -102,13 +113,17 @@ private fun PlazaItemAction(
     onInstall: () -> Unit,
     busy: Boolean = false
 ) {
-    val label = if (configured) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action
+    PlazaItemAction(PlazaItemActionState(configured, busy), onConfigure, onInstall)
+}
+
+@Composable
+private fun PlazaItemAction(state: PlazaItemActionState, onConfigure: () -> Unit, onInstall: () -> Unit) {
     DsButton(
-        text = stringResource(label),
-        onClick = if (configured) onConfigure else onInstall,
-        kind = if (configured) DsButtonKind.TEXT else DsButtonKind.SECONDARY,
+        text = stringResource(state.label),
+        onClick = state.onClick(onConfigure, onInstall),
+        kind = if (state.configured) DsButtonKind.TEXT else DsButtonKind.SECONDARY,
         size = DsButtonSize.COMPACT,
-        loading = !configured && busy
+        loading = state.loading
     )
 }
 
@@ -443,7 +458,7 @@ internal fun UnifiedNativePluginRow(
                     size = DsButtonSize.COMPACT
                 )
             } else {
-                PlazaItemAction(item.installed || !item.canInstall, onConfigure, onInstall, busy)
+                PlazaItemAction(item.plazaAction(busy), onConfigure, onInstall)
             }
         },
         onClick = onOpenDetail

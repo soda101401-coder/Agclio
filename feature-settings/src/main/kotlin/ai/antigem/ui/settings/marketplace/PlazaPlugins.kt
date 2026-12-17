@@ -120,7 +120,7 @@ internal fun PlazaPlugins(
                     onInstall = { installNativePlugin(item) },
                     onConfigure = { onOpenPlugins(item.targetAgent) },
                     onOpenDetail = {
-                        val configured = item.installed || !item.canInstall
+                        val action = item.plazaAction(busy)
                         showDetail(PlazaItemDetailSpec(
                             title = item.displayName.ifBlank { item.name },
                             subtitle = listOfNotNull(
@@ -140,12 +140,12 @@ internal fun PlazaPlugins(
                                     add(DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), item.installSpec, monospace = true))
                                 }
                             },
-                            primaryLabel = context.getString(if (configured) R.string.ext_plaza_installed_configure else R.string.ext_plaza_skills_install_action),
-                            primaryBusy = busy,
-                            onPrimaryClick = {
-                                showDetail(null)
-                                if (configured) onOpenPlugins(item.targetAgent) else installNativePlugin(item)
-                            }
+                            primaryLabel = context.getString(action.label),
+                            primaryBusy = action.loading,
+                            onPrimaryClick = action.onClick(
+                                onConfigure = { showDetail(null); onOpenPlugins(item.targetAgent) },
+                                onInstall = { showDetail(null); installNativePlugin(item) }
+                            )
                         ))
                     }
                 )
