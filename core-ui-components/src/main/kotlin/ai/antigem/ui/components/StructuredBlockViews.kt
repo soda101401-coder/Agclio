@@ -91,10 +91,16 @@ fun ArtifactDeliveryCard(
             onClick = { if (canOpen) onOpenUri?.invoke(block.uri) },
             enabled = canOpen,
             leading = {
+                val iconTarget = block.uri.ifBlank { block.name }
                 Icon(
                     imageVector = DsRoundedIcons.File,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = fileTypeIconColor(
+                        targetPath = iconTarget,
+                        isDir = isDirectoryReference(iconTarget),
+                        isDark = isAppInDarkTheme(),
+                        fallback = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
                     modifier = Modifier.size(AgclioDesign.iconSizes.sm)
                 )
             },

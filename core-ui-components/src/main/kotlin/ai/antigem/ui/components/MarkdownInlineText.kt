@@ -449,10 +449,15 @@ internal fun compactFileLabel(label: String, density: Density? = null): String {
     return if ('/' in singleLine && leaf.isNotEmpty()) "…/$leaf" else singleLine
 }
 
+private val LINE_COL_SUFFIX_REGEX = Regex(""":\d+(?::\d+)?$""")
+
 internal fun isDirectoryReference(path: String): Boolean {
-    val leaf = path.substringAfterLast('/')
+    if (path.isBlank()) return false
+    val withoutQueryOrFragment = path.substringBefore('#').substringBefore('?')
+    if (LINE_COL_SUFFIX_REGEX.containsMatchIn(withoutQueryOrFragment)) return false
+    val leaf = withoutQueryOrFragment.substringAfterLast('/')
     return leaf.isEmpty() || leaf in setOf(".git", ".cargo", ".github") ||
-        ('/' in path && '.' !in leaf && !PROJECT_REFERENCE.matches(leaf))
+        ('/' in withoutQueryOrFragment && '.' !in leaf && !PROJECT_REFERENCE.matches(leaf))
 }
 
 private fun estimateFilePillWidthSp(label: String, hasIcon: Boolean = true, density: Density? = null): Float {
@@ -471,19 +476,39 @@ private fun estimateFilePillWidthSp(label: String, hasIcon: Boolean = true, dens
     return (textSp + chromeDp).coerceIn(36f, 248f)
 }
 
-private fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolean, fallback: Color): Color {
+internal fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolean, fallback: Color): Color {
     if (isDir) return if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-    val clean = targetPath.substringBefore('#').substringBefore('?').trimEnd('/')
-    val ext = clean.substringAfterLast('.', "").lowercase()
+    val clean = targetPath
+        .substringBefore('#')
+        .substringBefore('?')
+        .replace(LINE_COL_SUFFIX_REGEX, "")
+        .trimEnd('/')
+    val leaf = clean.substringAfterLast('/')
+    val ext = when {
+        '.' in leaf -> leaf.substringAfterLast('.', "").lowercase()
+        leaf.equals("Dockerfile", ignoreCase = true) -> "dockerfile"
+        else -> ""
+    }
     return when (ext) {
         "kt", "kts" -> if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
-        "md", "markdown", "txt", "rst" -> if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
-        "html", "htm", "xml", "svg" -> if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+        "md", "markdown", "mdx", "txt", "rst", "docx", "doc" -> if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+        "pdf" -> if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+        "apk", "aab", "dex", "apks", "xapk" -> if (isDark) Color(0xFF3DDC84) else Color(0xFF15803D)
+        "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "jar" -> if (isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
+        "log", "diff", "patch" -> if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+        "html", "htm", "xml", "svg", "pptx", "ppt" -> if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
         "css", "scss", "sass", "less" -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
         "js", "mjs", "cjs", "jsx", "ts", "tsx" -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-        "json", "yaml", "yml", "toml", "gradle", "properties" -> if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
-        "py", "sh", "bash", "zsh", "rs", "go", "java", "c", "cpp", "h" -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
+        "json", "jsonl", "yaml", "yml", "toml", "gradle", "properties", "ini", "conf", "env", "cfg", "lock" ->
+            if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+        "csv", "tsv", "xlsx", "xls" -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+        "sql", "db", "sqlite" -> if (isDark) Color(0xFF22D3EE) else Color(0xFF0891B2)
+        "py", "sh", "bash", "zsh", "rs", "go", "java", "c", "cpp", "h",
+        "swift", "dart", "vue", "svelte", "rb", "php", "lua", "zig", "proto", "dockerfile" ->
+            if (isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
         "png", "jpg", "jpeg", "webp", "gif" -> if (isDark) Color(0xFFF472B6) else Color(0xFFDB2777)
+        "mp4", "mkv", "mov", "webm", "avi" -> if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
+        "mp3", "wav", "flac", "ogg", "m4a", "aac" -> if (isDark) Color(0xFFE879F9) else Color(0xFFC026D3)
         else -> fallback
     }
 }
