@@ -2,7 +2,6 @@ package ai.antigem.data.files
 
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.local.AgentPersistentStorage
-import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.domain.model.AgentKind
@@ -15,11 +14,11 @@ import java.nio.file.Files
  *
  * 1. Full Breakdown: Linux runtimes, shared CLI components, per-Agent persistent data,
  *    chat attachments, ACP transcripts, and all reclaimable caches/residuals.
- * 2. One-Click Safe Cleanup: Clears app/CLI caches, downloaded Linux rootfs image archives,
+ * 2. One-Click Safe Cleanup: Clears app/CLI caches,
  *    Linux/Termux package manager caches (apt/npm/pip/uv/yarn/pnpm/cargo/stale tmp),
  *    and install/staging residuals without touching credentials, logins, projects, or chat history.
  * 3. Redundant Tools & Unused Environments: Inactive CLI releases, CLI binaries belonging to
- *    currently disabled Agents, and non-selected Linux distro environments.
+ *    currently disabled Agents, and explicitly selected retired runtimes.
  * 4. History & Attachment Governance: Orphan attachments, time-based history pruning (30d/90d),
  *    and per-Agent history clearing that strictly targets whitelisted session/transcript subpaths
  *    and NEVER touches auth tokens, API keys, settings, or shared memory.
@@ -27,13 +26,11 @@ import java.nio.file.Files
 object AppStorageCleaner {
 
     private const val LINUX_TMP_GRACE_MS = 60L * 60 * 1000 // 1 hour
-    private const val ACTIVE_DOWNLOAD_GRACE_MS = 5L * 60 * 1000 // 5 minutes
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
     enum class RedundantToolKind {
         OLD_RELEASE,
         DISABLED_AGENT_TOOL,
-        UNUSED_LINUX_DISTRO,
         RETIRED_LOCAL_RUNTIME,
     }
 
@@ -66,7 +63,6 @@ object AppStorageCleaner {
         val previewCacheBytes: Long,
         val transferCacheBytes: Long,
         val agentCliCacheBytes: Long,
-        val linuxImageCacheBytes: Long,
         val linuxPackageCacheBytes: Long,
         val installStagingBytes: Long,
     ) {
@@ -74,7 +70,6 @@ object AppStorageCleaner {
             get() = previewCacheBytes +
                 transferCacheBytes +
                 agentCliCacheBytes +
-                linuxImageCacheBytes +
                 linuxPackageCacheBytes +
                 installStagingBytes
     }
@@ -125,7 +120,6 @@ object AppStorageCleaner {
         val acpHistoryBytes = safeDirSize(File(filesDir, "acp-transcripts")) +
             safeDirSize(File(filesDir, "acp-attachments"))
 
-        val linuxImageCacheBytes = scanLinuxImageCacheBytes(cacheDir, now)
         val linuxPackageCacheBytes = scanLinuxPackageCacheBytes(filesDir, now)
         val installStagingBytes = scanInstallStagingTargets(filesDir, cacheDir).sumOf { safeDirSize(it) }
 
@@ -133,7 +127,6 @@ object AppStorageCleaner {
             previewCacheBytes = baseBreakdown.previewCacheBytes,
             transferCacheBytes = baseBreakdown.transferCacheBytes,
             agentCliCacheBytes = baseBreakdown.agentCacheBytes,
-            linuxImageCacheBytes = linuxImageCacheBytes,
             linuxPackageCacheBytes = linuxPackageCacheBytes,
             installStagingBytes = installStagingBytes,
         )
@@ -166,7 +159,6 @@ object AppStorageCleaner {
     /**
      * Runs a comprehensive safe cleanup across:
      * - Preview, transfer, DSH attachment, loose temp/log/deb, and stale CLI caches (`CacheJanitor`)
-     * - Downloaded Linux rootfs image cache (`cacheDir/linux-image-cache-v1`)
      * - Linux & Termux internal package caches (apt/npm/pip/uv/yarn/pnpm/cargo/stale tmp)
      * - Install/staging/rollback residuals and component download caches
      *
@@ -185,47 +177,14 @@ object AppStorageCleaner {
             CacheJanitor.clearSafeCache(context, onClearRamCache = onClearRamCache)
         }.getOrDefault(0L)
 
-        // 2. Downloaded Linux rootfs image archives (cacheDir/linux-image-cache-v1)
-        reclaimed += clearLinuxImageCache(context.cacheDir, now)
-
-        // 3. Linux & Termux internal package caches (apt/npm/pip/uv/yarn/pnpm/cargo/stale tmp)
+        // 2. Termux package caches (apt/npm/pip/uv/yarn/pnpm/cargo/stale tmp)
         reclaimed += clearLinuxPackageCaches(context.filesDir, now)
 
-        // 4. Install/staging/rollback residuals & component download caches
+        // 3. Install/staging/rollback residuals & component download caches
         scanInstallStagingTargets(context.filesDir, context.cacheDir).forEach { target ->
             reclaimed += safeDeleteFileOrDir(target)
         }
 
-        return reclaimed
-    }
-
-    private fun scanLinuxImageCacheBytes(cacheDir: File, now: Long): Long {
-        val dir = File(cacheDir, "linux-image-cache-v1")
-        if (!dir.isDirectory) return 0L
-        var total = 0L
-        walkRegularFiles(dir) { file ->
-            if (!isActiveDownload(file, now)) total += file.length()
-        }
-        return total
-    }
-
-    private fun clearLinuxImageCache(cacheDir: File, now: Long): Long {
-        val dir = File(cacheDir, "linux-image-cache-v1")
-        if (!dir.isDirectory) return 0L
-        var reclaimed = 0L
-        dir.walkBottomUp()
-            .onEnter { sub -> !isSymlink(sub) }
-            .forEach { entry ->
-                if (entry == dir) return@forEach
-                if (isSymlink(entry)) {
-                    runCatching { Files.deleteIfExists(entry.toPath()) }
-                } else if (entry.isFile && !isActiveDownload(entry, now)) {
-                    val sz = entry.length()
-                    if (entry.delete()) reclaimed += sz
-                } else if (entry.isDirectory && entry.list().isNullOrEmpty()) {
-                    entry.delete()
-                }
-            }
         return reclaimed
     }
 
@@ -234,32 +193,6 @@ object AppStorageCleaner {
         // true  -> keep dir, only delete .deb / partial / stale > 1h non-lock files
         // false -> safe cache dir, delete all non-lock children while keeping dir intact
         val targets = mutableListOf<Pair<File, Boolean>>()
-
-        fun addRootfsCaches(rootfs: File) {
-            if (!rootfs.isDirectory || isSymlink(rootfs)) return
-            targets += File(rootfs, "var/cache/apt/archives") to true
-            targets += File(rootfs, "tmp") to true
-            val homeRoots = listOf(File(rootfs, "root")) +
-                File(rootfs, "home").listFiles().orEmpty().filter { it.isDirectory && !isSymlink(it) }
-            homeRoots.forEach { home ->
-                targets += File(home, ".npm/_cacache") to false
-                targets += File(home, ".cache/pip") to false
-                targets += File(home, ".cache/uv") to false
-                targets += File(home, ".cache/yarn") to false
-                targets += File(home, ".cache/pnpm") to false
-                targets += File(home, ".cargo/registry/cache") to false
-            }
-        }
-
-        // Independent Linux runtimes
-        val runtimesDir = File(filesDir, "linux-runtimes")
-        if (runtimesDir.isDirectory) {
-            runtimesDir.listFiles().orEmpty().forEach { distroDir ->
-                if (distroDir.isDirectory && !isSymlink(distroDir)) {
-                    addRootfsCaches(File(distroDir, "rootfs"))
-                }
-            }
-        }
 
         // Termux runtime under filesDir/usr & filesDir/home
         val usrDir = File(filesDir, "usr")
@@ -465,33 +398,7 @@ object AppStorageCleaner {
             }
         }
 
-        // 3. Unused / non-selected Linux distro environments under filesDir/linux-runtimes/
-        val currentRuntime = runCatching { RuntimeEnvironments.current(context) }.getOrNull()
-        val activeDistroContainer = currentRuntime?.let { RuntimeEnvironments.independentDistro(it)?.container }
-
-        val runtimesDir = File(filesDir, "linux-runtimes")
-        if (runtimesDir.isDirectory) {
-            runtimesDir.listFiles().orEmpty().forEach { distroDir ->
-                if (!distroDir.isDirectory || isSymlink(distroDir)) return@forEach
-                val containerName = distroDir.name
-                if (containerName == activeDistroContainer) return@forEach
-                val sz = safeDirSize(distroDir)
-                if (sz > 0L) {
-                    val distroTitle = LinuxTerminalRuntime.entries
-                        .firstOrNull { it.container == containerName }?.title ?: containerName
-                    found += RedundantToolItem(
-                        id = "unused-linux:$containerName",
-                        kind = RedundantToolKind.UNUSED_LINUX_DISTRO,
-                        title = "未使用的 Linux 环境：$distroTitle",
-                        subtitle = "非当前选中的 Linux 发行版（删除不影响 agent-data 持久数据与登录态）",
-                        bytes = sz,
-                        targets = listOf(distroDir),
-                    )
-                }
-            }
-        }
-
-        // 4. Legacy Termux filesDir/usr footprint when user is no longer running Termux
+        // 3. Legacy Termux filesDir/usr footprint when user is no longer running Termux
         if (currentRuntime?.identity?.type != RuntimeEnvironmentType.TERMUX) {
             val legacyUsr = File(filesDir, "usr")
             if (legacyUsr.isDirectory && !isSymlink(legacyUsr)) {
@@ -509,7 +416,7 @@ object AppStorageCleaner {
             }
         }
 
-        // 5. Legacy rooted Ubuntu chroot footprint (retired)
+        // 4. Legacy rooted Ubuntu chroot footprint (retired)
         val legacyChroot = File(filesDir, "chroot")
         if (legacyChroot.isDirectory && !isSymlink(legacyChroot)) {
             val sz = safeDirSize(legacyChroot)
@@ -711,10 +618,6 @@ object AppStorageCleaner {
     private fun isSymlink(file: File): Boolean =
         runCatching { Files.isSymbolicLink(file.toPath()) }.getOrDefault(false)
 
-    private fun isActiveDownload(file: File, now: Long): Boolean =
-        file.name.endsWith(".part") ||
-            file.name.endsWith(".tmp") ||
-            (now - file.lastModified()) in 0L until ACTIVE_DOWNLOAD_GRACE_MS
 
     private fun resolveActiveReleaseName(targetDir: File): String? = runCatching {
         val active = File(targetDir, "active")

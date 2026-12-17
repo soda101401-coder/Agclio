@@ -153,7 +153,7 @@ private fun emptyStorageReport(): AppStorageCleaner.FullStorageReport =
         agentPersistentBytes = 0L,
         chatAttachmentsBytes = 0L,
         acpHistoryBytes = 0L,
-        safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L, 0L),
+        safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L),
         orphanFilesCount = 0,
         orphanFilesBytes = 0L,
         redundantTools = emptyList(),
@@ -395,10 +395,9 @@ internal fun ManageSpaceScreen(
                                 )
                             }.getOrDefault(0L)
                             withContext(Dispatchers.Main) {
-                                val delta = if (reclaimed > 0L) reclaimed else safeCacheTotal
-                                totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
+                                totalDataBytes = (totalDataBytes - reclaimed).coerceAtLeast(0L)
                                 report = report.copy(
-                                    safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L, 0L)
+                                    safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L)
                                 )
                                 lastActionMessage = context.getString(R.string.storage_manage_cache_cleaned, Formatter.formatFileSize(context, reclaimed))
                                 isCleaning = false
@@ -411,7 +410,7 @@ internal fun ManageSpaceScreen(
                     loading = isCleaning,
                 )
             }
-            DsSettingsGroup(5) { index ->
+            DsSettingsGroup(4) { index ->
                 val sc = report.safeCache
                 when (index) {
                     0 -> DsSettingsRow(
@@ -427,12 +426,6 @@ internal fun ManageSpaceScreen(
                         trailingText = sizeText(sc.agentCliCacheBytes)
                     )
                     2 -> DsSettingsRow(
-                        title = stringResource(R.string.storage_manage_image_cache_title),
-                        subtitle = stringResource(R.string.storage_manage_image_cache_sub),
-                        icon = DsRoundedIcons.Download,
-                        trailingText = sizeText(sc.linuxImageCacheBytes)
-                    )
-                    3 -> DsSettingsRow(
                         title = stringResource(R.string.storage_manage_package_cache_title),
                         subtitle = stringResource(R.string.storage_manage_package_cache_sub),
                         icon = DsRoundedIcons.Storage,
