@@ -142,6 +142,7 @@ When the AI agent performs actions on your phone (terminal commands, file edits,
 When the app is set to ask before running commands, or when the agent asks for approval:
 - When the agent attempts an action that requires confirmation, execution pauses and an approval card appears.
 - Review the proposed command or file diff, then tap **Approve** to proceed or **Deny** to cancel.
+- From an Android live update, tap **Review** to open the conversation and see the current request. The notification does not approve or deny a tool for you.
 
 ### 4. Interactive Questionnaires (`ChoiceQuestionnaireCard`)
 When an agent invokes `ask_question`:

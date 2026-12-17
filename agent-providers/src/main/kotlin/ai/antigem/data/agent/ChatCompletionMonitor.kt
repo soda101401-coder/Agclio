@@ -89,13 +89,9 @@ object ChatCompletionMonitor {
     }
 
     internal fun handleNotificationAction(action: String, conversationId: String) {
-        if (conversationId.isBlank()) return
-        val obs = observation ?: return
-        when (action) {
-            AgentLiveUpdateNotification.ACTION_STOP -> obs.stopConversationFromNotification(conversationId)
-            AgentLiveUpdateNotification.ACTION_APPROVE_ONCE -> obs.respondApprovalFromNotification(conversationId, approve = true)
-            AgentLiveUpdateNotification.ACTION_REJECT -> obs.respondApprovalFromNotification(conversationId, approve = false)
-        }
+        // Reject older approval buttons as well: they never identified a particular request.
+        if (action != AgentLiveUpdateNotification.ACTION_STOP || conversationId.isBlank()) return
+        observation?.stopConversationFromNotification(conversationId)
     }
 
     @Synchronized
