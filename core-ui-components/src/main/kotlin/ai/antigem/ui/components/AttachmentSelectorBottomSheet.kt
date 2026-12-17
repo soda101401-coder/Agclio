@@ -61,6 +61,9 @@ fun AttachmentSelectorBottomSheet(
     onOpenSessionChanges: (() -> Unit)? = null,
     onOpenAgyHooksRules: (() -> Unit)? = null,
     onOpenAgyCliSettings: (() -> Unit)? = null,
+    onOpenClaudeMemory: (() -> Unit)? = null,
+    onOpenClaudeHooks: (() -> Unit)? = null,
+    onOpenClaudePlugins: (() -> Unit)? = null,
     onDelegatePaseoTask: (() -> Unit)? = null,
     onOpenDshSessionRef: (() -> Unit)? = null,
     onOpenDshTrajectory: (() -> Unit)? = null,
@@ -97,6 +100,7 @@ fun AttachmentSelectorBottomSheet(
                         onOpenSessionSettings != null || onOpenCodexGoal != null ||
                         onOpenBackgroundTerminals != null || onOpenSessionChanges != null ||
                         onOpenAgyHooksRules != null || onOpenAgyCliSettings != null ||
+                        onOpenClaudeMemory != null || onOpenClaudeHooks != null || onOpenClaudePlugins != null ||
                         onDelegatePaseoTask != null ||
                         onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null) {
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs))
@@ -125,6 +129,15 @@ fun AttachmentSelectorBottomSheet(
                     }
                     if (onOpenAgyCliSettings != null) {
                         AttachmentAction(stringResource(R.string.settings_section_agy_cli_settings_title), DsRoundedIcons.Settings, afterClose == null) { close { onOpenAgyCliSettings() } }
+                    }
+                    if (onOpenClaudeMemory != null) {
+                        AttachmentAction(stringResource(R.string.agent_settings_memory), DsRoundedIcons.Memory, afterClose == null) { close { onOpenClaudeMemory() } }
+                    }
+                    if (onOpenClaudeHooks != null) {
+                        AttachmentAction(stringResource(R.string.slash_hooks_label), DsRoundedIcons.Bolt, afterClose == null) { close { onOpenClaudeHooks() } }
+                    }
+                    if (onOpenClaudePlugins != null) {
+                        AttachmentAction(stringResource(R.string.android_dev_screen_plugins), DsRoundedIcons.Extensions, afterClose == null) { close { onOpenClaudePlugins() } }
                     }
                     if (onOpenNativeChildren != null) {
                         AttachmentAction(stringResource(R.string.slash_subagents_label), DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }

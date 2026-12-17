@@ -505,6 +505,15 @@ internal fun BoxScope.ChatScreenDialogsHost(
             (mode.isAgy || statuses.isAgyAcpChat)) {
             { commands.openAgyConfig(statuses.isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.AGY_CLI_SETTINGS) }
         } else null,
+        onOpenClaudeMemory = if (!isReadOnlyChat && !mode.isPaseo && mode.isClaude) {
+            { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Memory) }
+        } else null,
+        onOpenClaudeHooks = if (!isReadOnlyChat && !mode.isPaseo && mode.isClaude) {
+            { statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.HOOKS) }
+        } else null,
+        onOpenClaudePlugins = if (!isReadOnlyChat && !mode.isPaseo && mode.isClaude) {
+            { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins) }
+        } else null,
         onDelegatePaseoTask = currentConv?.id?.takeIf {
             mode.isPaseo && paseoConnected && !it.startsWith("paseo-draft:")
         }?.let { delegateId ->

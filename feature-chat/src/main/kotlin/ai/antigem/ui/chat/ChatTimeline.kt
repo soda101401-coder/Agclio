@@ -734,6 +734,10 @@ internal fun ChatTimeline(
                         callbacks = callbacks
                     )
                     TimelineMentionSuggestions(
+                        viewModel = viewModel,
+                        currentConv = currentConv,
+                        isDshChat = state.isDshChat,
+                        isReadOnlyChat = state.isReadOnlyChat,
                         inputState = inputState,
                         mention = state.mentionTrigger,
                         bottomOverlayPadding = bottomOverlayPadding,

@@ -218,11 +218,9 @@ internal fun UnifiedThreadReferenceDialog(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
+            // DsContentSheet already hosts a verticalScroll container; nesting weight(1f) + verticalScroll collapses to 0px.
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
                 if (dshCandidates.isNotEmpty()) {
@@ -565,7 +563,7 @@ internal fun UnifiedHistoryBrowserDialog(
 
 
 /** Drops hidden control markers (`<!-- tool_call:… -->`) and collapses whitespace for row previews. */
-private fun cleanThreadPreview(raw: String): String =
+internal fun cleanThreadPreview(raw: String): String =
     raw.replace(Regex("<!--[\\s\\S]*?-->"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()

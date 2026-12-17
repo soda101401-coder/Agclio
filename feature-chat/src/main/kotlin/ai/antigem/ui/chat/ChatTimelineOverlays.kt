@@ -40,7 +40,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ai.antigem.theme.*
 import java.io.File
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import ai.antigem.domain.model.Conversation
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.SlashCommandsCache
@@ -219,33 +222,61 @@ internal fun BoxScope.TimelineSlashSuggestions(
 
 @Composable
 internal fun BoxScope.TimelineMentionSuggestions(
+    viewModel: ChatViewModel,
+    currentConv: Conversation?,
+    isDshChat: Boolean,
+    isReadOnlyChat: Boolean,
     inputState: TextFieldState,
     mention: MentionTrigger?,
     bottomOverlayPadding: Dp,
     topOverlayPadding: Dp
 ) {
+    val scope = rememberCoroutineScope()
     val activeChatProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val mentionProjectPath = activeChatProject?.path
-    // Floating File Autocomplete Suggestions when user types @
+    // Floating Mention Suggestions when user types @ (sessions immediately, workspace files on query)
     val atIndex = mention?.index ?: -1
-    val isAtMentioning = mention != null
+    val isAtMentioning = mention != null && !isReadOnlyChat
     val atQuery = mention?.query ?: ""
 
-    // Nothing is loaded before an @mention: the bridge searches the project's files and folders by name
-    // (by path when the text has a "/") once something is typed. A new keystroke (or removing the @,
-    // sending, leaving) cancels the running search.
+    var dshCandidates by remember { mutableStateOf<List<ai.antigem.protocol.dsh.DshSessionRefCandidate>>(emptyList()) }
+    var threadSuggestions by remember { mutableStateOf<List<ai.antigem.data.history.UnifiedConversationStore.UnifiedThreadSummary>>(emptyList()) }
     var fileSuggestions by remember { mutableStateOf<List<ai.antigem.data.files.ExplorerEntry>>(emptyList()) }
-    LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath) {
-        if (!isAtMentioning || atQuery.isBlank() || mentionProjectPath.isNullOrBlank()) {
+    LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath, isDshChat, currentConv?.id) {
+        if (!isAtMentioning) {
+            dshCandidates = emptyList()
+            threadSuggestions = emptyList()
             fileSuggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(250) // wait for a pause in typing
-        fileSuggestions = ai.antigem.data.files.FileExplorerApi.searchFileNames(mentionProjectPath, atQuery, filesOnly = false)
+        val trimmed = atQuery.trim()
+        if (trimmed.isNotEmpty()) delay(200)
+        coroutineScope {
+            val dshJob = async {
+                if (isDshChat) viewModel.dshBackend.sessionRefCandidates(trimmed).getOrElse { emptyList() }
+                else emptyList()
+            }
+            val threadJob = async {
+                if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || isDshChat) {
+                    ai.antigem.data.history.UnifiedConversationStore.list(query = trimmed, limit = 12)
+                        .getOrElse { emptyList() }
+                        .filterNot { it.id == currentConv?.id }
+                } else emptyList()
+            }
+            val fileJob = async {
+                if (trimmed.isNotBlank() && !mentionProjectPath.isNullOrBlank()) {
+                    ai.antigem.data.files.FileExplorerApi.searchFileNames(mentionProjectPath, trimmed, filesOnly = false)
+                } else emptyList()
+            }
+            dshCandidates = dshJob.await()
+            threadSuggestions = threadJob.await()
+            fileSuggestions = fileJob.await()
+        }
     }
 
+    val hasAny = dshCandidates.isNotEmpty() || threadSuggestions.isNotEmpty() || fileSuggestions.isNotEmpty()
     DsExpandableContent(
-        expanded = fileSuggestions.isNotEmpty(),
+        expanded = isAtMentioning && hasAny,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(start = 14.dp, end = 14.dp, top = topOverlayPadding + 8.dp, bottom = bottomOverlayPadding + 6.dp)
@@ -254,20 +285,94 @@ internal fun BoxScope.TimelineMentionSuggestions(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(vertical = AgclioDesign.spacing.xs)
         ) {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
-                items(fileSuggestions, key = { file -> file.path }) { file ->
-                    ai.antigem.ui.designsystem.DsCompactRow(
-                        title = file.name, subtitle = file.path,
-                        leading = {
-                            Icon(if (file.isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
-                                null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(DsRoundedIcons.messageSize))
-                        },
-                        onClick = {
-                            val newText = inputState.text.substring(0, atIndex) + "@${file.path} "
-                            inputState.setTextAndPlaceCursorAtEnd(newText)
-                        }
-                    )
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
+                if (dshCandidates.isNotEmpty()) {
+                    item(key = "hdr_dsh_sessions") {
+                        Text(
+                            text = stringResource(R.string.thread_history_dsh_section),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
+                        )
+                    }
+                    items(dshCandidates, key = { "dsh:${it.mention}" }) { item ->
+                        ai.antigem.ui.designsystem.DsCompactRow(
+                            title = item.title,
+                            subtitle = item.mention +
+                                if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else "",
+                            leading = {
+                                Icon(DsRoundedIcons.Link, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(DsRoundedIcons.messageSize))
+                            },
+                            onClick = {
+                                val raw = inputState.text.toString()
+                                val prefix = if (atIndex in 0..raw.length) raw.substring(0, atIndex) else raw
+                                inputState.setTextAndPlaceCursorAtEnd("$prefix${item.mention} ")
+                            }
+                        )
+                    }
+                }
+                if (threadSuggestions.isNotEmpty()) {
+                    item(key = "hdr_saved_threads") {
+                        Text(
+                            text = stringResource(R.string.thread_history_saved_section),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
+                        )
+                    }
+                    items(threadSuggestions, key = { "thread:${it.id}" }) { thread ->
+                        val preview = cleanThreadPreview(thread.preview)
+                        val engine = unifiedEngineDisplayName(thread.primaryAgent)
+                        val sub = if (preview.isNotBlank()) "$engine · $preview" else engine
+                        ai.antigem.ui.designsystem.DsCompactRow(
+                            title = thread.title.ifBlank { stringResource(R.string.thread_history_untitled) },
+                            subtitle = sub,
+                            leading = {
+                                Icon(DsRoundedIcons.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(DsRoundedIcons.messageSize))
+                            },
+                            onClick = {
+                                val raw = inputState.text.toString()
+                                val before = if (atIndex in 0..raw.length) raw.substring(0, atIndex).trimEnd() else raw
+                                inputState.setTextAndPlaceCursorAtEnd(if (before.isEmpty()) "" else "$before ")
+                                scope.launch {
+                                    viewModel.attachThreadReference(
+                                        threadId = thread.id,
+                                        title = thread.title,
+                                        sourceAgent = thread.primaryAgent,
+                                    ).onSuccess {
+                                        ai.antigem.ui.components.AppToastHelper.showToast(
+                                            "已附加历史对话引用：${thread.title.ifBlank { "历史对话" }}",
+                                            ai.antigem.ui.components.ChatToastType.SUCCESS
+                                        )
+                                    }.onFailure { err ->
+                                        ai.antigem.ui.components.AppToastHelper.showToast(
+                                            err.message ?: "无法引用该历史对话。",
+                                            ai.antigem.ui.components.ChatToastType.ERROR
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+                if (fileSuggestions.isNotEmpty()) {
+                    items(fileSuggestions, key = { file -> "file:${file.path}" }) { file ->
+                        ai.antigem.ui.designsystem.DsCompactRow(
+                            title = file.name, subtitle = file.path,
+                            leading = {
+                                Icon(if (file.isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
+                                    null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(DsRoundedIcons.messageSize))
+                            },
+                            onClick = {
+                                val raw = inputState.text.toString()
+                                val prefix = if (atIndex in 0..raw.length) raw.substring(0, atIndex) else raw
+                                inputState.setTextAndPlaceCursorAtEnd("$prefix@${file.path} ")
+                            }
+                        )
+                    }
                 }
             }
         }
