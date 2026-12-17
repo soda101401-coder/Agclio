@@ -282,6 +282,8 @@ sealed class RuntimeEnvironment {
             }
             return selected
         }
+        internal val isRootExecutor: Boolean get() =
+            policy == LinuxExecPolicy.ROOT || preference == LinuxExecutorPreference.ROOT
         internal fun executorSelection(): LinuxExecutorSelection = choice
         private val actualPolicy: LinuxExecPolicy get() =
             LinuxExecutorSelector.policy(checkNotNull(choice.executor) { choice.reason })

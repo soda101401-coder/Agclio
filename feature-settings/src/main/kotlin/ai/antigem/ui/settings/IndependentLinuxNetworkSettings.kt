@@ -200,6 +200,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                 val backend = when (policy) {
                     LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                     LinuxExecPolicy.BURROW -> "Burrow"
+                    LinuxExecPolicy.ROOT -> "Root"
                     LinuxExecPolicy.DEFAULT -> "Crest"
                 }
                 DsSettingsRow(title = backend, icon = DsRoundedIcons.Search, enabled = !busy, onClick = {

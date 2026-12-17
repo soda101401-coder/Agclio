@@ -6,7 +6,8 @@ import java.io.File
 enum class LinuxExecutor(val id: String, val title: String) {
     PROOT("proot", "PRoot"),
     CREST("crest", "Crest-Chroot"),
-    BURROW("burrow", "Burrow")
+    BURROW("burrow", "Burrow"),
+    ROOT("root", "Root")
 }
 
 /**
@@ -62,6 +63,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
                     .joinToString(" ", transform = ::quoteShellArgument)
             )
             LinuxExecutor.BURROW -> error("Burrow is available only for independent Linux environments")
+            LinuxExecutor.ROOT -> error("Root Chroot is available only for independent Linux environments")
         }
         val preflight = if (executor == LinuxExecutor.CREST) crestPreflight(requireNotNull(crestExecutable)) else ""
         return listOf("set -e", preflight, prepare, command).filter(String::isNotEmpty).joinToString("\n")
@@ -103,6 +105,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
                 }
                 LinuxExecutor.CREST -> isExecutorPackaged(context, executor) && RustProcessRuntime.packaged(context)
                 LinuxExecutor.BURROW -> false
+                LinuxExecutor.ROOT -> false
             }
     }
 
@@ -135,5 +138,6 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
             "${'$'}rootfs" $commandArguments
     """.trimIndent()
 
-    private fun quoteShellArgument(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
 }
+
+internal fun quoteShellArgument(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"

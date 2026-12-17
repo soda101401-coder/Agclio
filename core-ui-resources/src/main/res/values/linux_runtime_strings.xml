@@ -130,6 +130,8 @@
     <string name="linux_executor_title">Linux executor</string>
     <string name="linux_executor_burrow_experimental">Burrow</string>
     <string name="linux_executor_burrow_limitations">AUTO can choose Burrow for an unclaimed environment with a neutral hardlink format. Existing PRoot hardlink metadata is not accepted.</string>
+    <string name="linux_executor_root_title">Root Chroot</string>
+    <string name="linux_executor_root_description">Full native kernel chroot via su in the global mount namespace (requires Root). Runs all Agents and terminals natively as root, mounts Android host paths under /mnt/android/, and provides android-root for direct Android host commands.</string>
     <string name="linux_executor_not_available">Not available in this installation</string>
     <string name="linux_executor_auto_description">Automatically select a compatible executor</string>
     <string name="linux_executor_explicit_description">Use this executor without automatic fallback</string>

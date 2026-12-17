@@ -190,6 +190,7 @@ class RuntimeHostService : Service() {
                 if (termuxPty) "Termux" else if (distro == null) "Android" else when (policy) {
                     LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                     LinuxExecPolicy.BURROW -> "Burrow"
+                    LinuxExecPolicy.ROOT -> "Root"
                     LinuxExecPolicy.DEFAULT -> "Crest"
                 },
                 android.os.Process.myPid(), RuntimeHostPhase.STARTING,

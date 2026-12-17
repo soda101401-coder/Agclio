@@ -2,6 +2,7 @@ import groovy.json.JsonSlurper
 import java.io.File
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
 import org.gradle.process.ExecOperations
 import javax.inject.Inject
 
@@ -361,11 +362,12 @@ val packagedAssets = tasks.register<PackagedAssetsTask>("packageSharedGeneratedA
 abstract class CompileRootUbuntuDriver : DefaultTask() {
     @get:InputFile abstract val driverSource: RegularFileProperty
     @get:InputFile abstract val compiler: RegularFileProperty
+    @get:Input abstract val outputName: Property<String>
     @get:OutputDirectory abstract val driverJni: DirectoryProperty
     @get:Inject abstract val execOperations: ExecOperations
 
     @TaskAction fun compile() {
-        val output = driverJni.file("arm64-v8a/libagclio_root_ubuntu.so").get().asFile
+        val output = driverJni.file("arm64-v8a/${outputName.get()}").get().asFile
         output.parentFile.mkdirs()
         execOperations.exec {
             executable(compiler.get().asFile)
@@ -392,9 +394,17 @@ androidComponents {
         val driver = tasks.register<CompileRootUbuntuDriver>("compile${target}RootUbuntuDriver") {
             driverSource.set(layout.projectDirectory.file("src/main/c/root_ubuntu.c"))
             compiler.set(arm64Clang)
+            outputName.set("libagclio_root_ubuntu.so")
             driverJni.set(layout.buildDirectory.dir("generated/rootUbuntuJni/${variant.name}"))
         }
         variant.sources.jniLibs?.addGeneratedSourceDirectory(driver, CompileRootUbuntuDriver::driverJni)
+        val chrootDriver = tasks.register<CompileRootUbuntuDriver>("compile${target}RootChrootDriver") {
+            driverSource.set(layout.projectDirectory.file("src/main/c/root_chroot.c"))
+            compiler.set(arm64Clang)
+            outputName.set("libagclio_root_chroot.so")
+            driverJni.set(layout.buildDirectory.dir("generated/rootChrootJni/${variant.name}"))
+        }
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(chrootDriver, CompileRootUbuntuDriver::driverJni)
 
 
         // Debug/preview builds install alongside the signed release.

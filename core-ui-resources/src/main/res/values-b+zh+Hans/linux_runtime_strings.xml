@@ -130,6 +130,8 @@
     <string name="linux_executor_title">Linux 执行器</string>
     <string name="linux_executor_burrow_experimental">Burrow</string>
     <string name="linux_executor_burrow_limitations">无执行器归属且硬链接格式中性时，自动模式可选择 Burrow；不读取已有的 PRoot 硬链接元数据。</string>
+    <string name="linux_executor_root_title">Root Chroot</string>
+    <string name="linux_executor_root_description">通过 su 在全局命名空间运行原生内核 chroot（需已 Root）。所有 Agent 和终端均以完整 root 权限原生运行，自动挂载宿主 Android 目录到 /mnt/android/，并内置 android-root 直接执行宿主系统命令。</string>
     <string name="linux_executor_not_available">当前安装包不支持</string>
     <string name="linux_executor_auto_description">自动选择兼容的执行器</string>
     <string name="linux_executor_explicit_description">固定使用此执行器，不自动回退</string>

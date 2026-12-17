@@ -73,6 +73,7 @@ internal fun LocalTerminalManager.hostedTab(
             checkNotNull(distro), policy = when {
                 record.executor.equals("proot", true) -> LinuxExecPolicy.KERNEL_EXEC
                 record.executor.equals("burrow", true) -> LinuxExecPolicy.BURROW
+                record.executor.equals("root", true) -> LinuxExecPolicy.ROOT
                 else -> LinuxExecPolicy.DEFAULT
             }
         ) to "${distro.title} · ${record.executor}"
@@ -298,11 +299,13 @@ internal suspend fun LocalTerminalManager.openHostTerminalNow(
             val suffix = when (target.policy) {
                 LinuxExecPolicy.KERNEL_EXEC -> "-proot"
                 LinuxExecPolicy.BURROW -> "-burrow"
+                LinuxExecPolicy.ROOT -> "-root"
                 LinuxExecPolicy.DEFAULT -> ""
             }
             val title = when (target.policy) {
                 LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                 LinuxExecPolicy.BURROW -> "Burrow"
+                LinuxExecPolicy.ROOT -> "Root"
                 LinuxExecPolicy.DEFAULT -> "Crest"
             }
             "standalone-linux-${target.distro.container}$suffix" to

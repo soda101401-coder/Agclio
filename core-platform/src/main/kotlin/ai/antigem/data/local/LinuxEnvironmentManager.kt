@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.OkHttpClient
 
 /** Requirements are bound before starting the requested command. */
-enum class LinuxExecPolicy { DEFAULT, KERNEL_EXEC, BURROW }
+enum class LinuxExecPolicy { DEFAULT, KERNEL_EXEC, BURROW, ROOT }
 
 enum class LinuxInstallPhase {
     DOWNLOADING, EXTRACTING, VERIFYING, MAINTAINING, READY, FAILED, CANCELLED;

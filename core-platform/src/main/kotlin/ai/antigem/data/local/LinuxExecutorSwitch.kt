@@ -40,6 +40,7 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
         LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
         LinuxExecutorPreference.PROOT -> LinuxExecutor.PROOT
         LinuxExecutorPreference.BURROW -> LinuxExecutor.BURROW
+        LinuxExecutorPreference.ROOT -> LinuxExecutor.ROOT
     }
     val root = rootfs(context, distro)
     fun publishPreference() = synchronized(lock) {

@@ -435,6 +435,7 @@ internal fun LocalTerminalFloatingTabPill(
                                         LinuxExecPolicy.DEFAULT -> LinuxExecutor.CREST.title
                                         LinuxExecPolicy.KERNEL_EXEC -> LinuxExecutor.PROOT.title
                                         LinuxExecPolicy.BURROW -> LinuxExecutor.BURROW.title
+                                        LinuxExecPolicy.ROOT -> LinuxExecutor.ROOT.title
                                     }
                                     DsActionItem(
                                         text = { Text("${distro.title} · $executorName") },

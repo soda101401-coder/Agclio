@@ -170,6 +170,7 @@ internal fun linuxExecutorShortLabel(choice: LinuxExecutorPreference): String = 
     LinuxExecutorPreference.CREST -> "Crest"
     LinuxExecutorPreference.PROOT -> "PRoot"
     LinuxExecutorPreference.BURROW -> "Burrow"
+    LinuxExecutorPreference.ROOT -> "Root"
 }
 
 /**
@@ -290,11 +291,13 @@ internal fun LinuxExecutorQuickSection(
                     when (openPolicy) {
                         LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                         LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                        LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
                         else -> "Crest"
                     }
                 )
             preference == LinuxExecutorPreference.AUTO -> stringResource(R.string.linux_executor_auto_description)
             preference == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
+            preference == LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_description)
             else -> stringResource(R.string.linux_executor_explicit_description)
         }
         DsGroupedCard(containerColor = cardBg) {
@@ -328,6 +331,7 @@ internal fun LinuxExecutorQuickSection(
                 LinuxExecutorPreference.CREST -> "Crest"
                 LinuxExecutorPreference.PROOT -> "PRoot"
                 LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_title)
             }
             DsSettingsRow(
                 title = title,
@@ -345,11 +349,13 @@ internal fun LinuxExecutorQuickSection(
                             when (resolvedAutoPolicy) {
                                 LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                                 LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                                LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
                                 LinuxExecPolicy.DEFAULT -> "Crest"
                             }
                         )
                     else stringResource(R.string.linux_executor_auto_description)
                     choice == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
+                    choice == LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_description)
                     else -> stringResource(R.string.linux_executor_explicit_description)
                 },
                 trailing = {
@@ -670,6 +676,7 @@ private fun IndependentLinuxDetail(
                     val backend = when (policy) {
                         LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                         LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                        LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
                         LinuxExecPolicy.DEFAULT -> "Crest"
                     }
                     DsSettingsRow(title = backend,
@@ -692,6 +699,7 @@ private fun IndependentLinuxDetail(
                     val backend = when (target.second) {
                         LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                         LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                        LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
                         LinuxExecPolicy.DEFAULT -> "Crest"
                     }
                     Text("${target.first.title} · $backend",

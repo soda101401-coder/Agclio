@@ -1,7 +1,7 @@
 package ai.antigem.data.local
 
-enum class LinuxExecutorPreference { AUTO, CREST, PROOT, BURROW }
-enum class LinuxExecutorMode { CREST_FILE_BACKED, CREST_NORMAL, PROOT_NORMAL, PROOT_COMPATIBLE, BURROW_NORMAL }
+enum class LinuxExecutorPreference { AUTO, CREST, PROOT, BURROW, ROOT }
+enum class LinuxExecutorMode { CREST_FILE_BACKED, CREST_NORMAL, PROOT_NORMAL, PROOT_COMPATIBLE, BURROW_NORMAL, ROOT_NORMAL }
 enum class LinuxExecutorFailure {
     ROOTFS_MISSING, ROOTFS_INCOMPATIBLE, HOST_ABI, SUPERVISOR_MISSING, EXECUTOR_MISSING,
     EXECUTOR_INCOMPATIBLE, HOST_PROBE_FAILED,
@@ -22,12 +22,14 @@ data class LinuxExecutorAvailability(
     val abi: String?, val api: Int, val kernel: String?, val pageSize: Long?,
     val image: String?, val libc: RuntimeLibc,
     val artifacts: Map<LinuxExecutor, List<LinuxExecutorArtifact>> = emptyMap(),
-    val executorOwner: LinuxExecutor? = null
+    val executorOwner: LinuxExecutor? = null,
+    val rootPackaged: Boolean = false
 ) {
     fun packaged(executor: LinuxExecutor) = when (executor) {
         LinuxExecutor.CREST -> crestPackaged
         LinuxExecutor.PROOT -> prootPackaged
         LinuxExecutor.BURROW -> burrowPackaged
+        LinuxExecutor.ROOT -> rootPackaged
     }
 }
 data class LinuxExecutorSelection(
@@ -49,11 +51,13 @@ internal object LinuxExecutorSelector {
         LinuxExecPolicy.DEFAULT -> LinuxExecutorPreference.CREST
         LinuxExecPolicy.KERNEL_EXEC -> LinuxExecutorPreference.PROOT
         LinuxExecPolicy.BURROW -> LinuxExecutorPreference.BURROW
+        LinuxExecPolicy.ROOT -> LinuxExecutorPreference.ROOT
     }
     fun policy(executor: LinuxExecutor) = when (executor) {
         LinuxExecutor.CREST -> LinuxExecPolicy.DEFAULT
         LinuxExecutor.PROOT -> LinuxExecPolicy.KERNEL_EXEC
         LinuxExecutor.BURROW -> LinuxExecPolicy.BURROW
+        LinuxExecutor.ROOT -> LinuxExecPolicy.ROOT
     }
 
     fun acceptsFormat(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean = when (executor) {
@@ -67,6 +71,7 @@ internal object LinuxExecutorSelector {
             ((owner == null || owner == executor) && metadata == "CREST")
         LinuxExecutor.PROOT -> metadata == "CLEAR" ||
             ((owner == null || owner == executor) && metadata == "PROOT")
+        LinuxExecutor.ROOT -> metadata == "CLEAR"
     }
 
     // Changing an existing owner requires the exclusive settings/maintenance
@@ -85,6 +90,7 @@ internal object LinuxExecutorSelector {
         preference == LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
         preference == LinuxExecutorPreference.PROOT -> listOf(LinuxExecutor.PROOT)
         preference == LinuxExecutorPreference.BURROW -> listOf(LinuxExecutor.BURROW)
+        preference == LinuxExecutorPreference.ROOT -> listOf(LinuxExecutor.ROOT)
         else -> error("Unsupported Linux executor preference: $preference")
     }
 

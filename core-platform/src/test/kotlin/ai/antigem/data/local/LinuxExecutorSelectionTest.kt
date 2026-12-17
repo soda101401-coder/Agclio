@@ -9,21 +9,24 @@ class LinuxExecutorSelectionTest {
     @get:Rule val temp = TemporaryFolder()
 
     private fun availability(crest: Boolean = true, proot: Boolean = true, burrow: Boolean = true,
-        metadata: String = "CLEAR", installed: Boolean = true, libc: RuntimeLibc = RuntimeLibc.GLIBC) =
+        metadata: String = "CLEAR", installed: Boolean = true, libc: RuntimeLibc = RuntimeLibc.GLIBC,
+        root: Boolean = true) =
         LinuxExecutorAvailability(installed, true, true, crest, proot, burrow, metadata,
-            "arm64-v8a", 37, "6.12", 16384L, "image", libc)
+            "arm64-v8a", 37, "6.12", 16384L, "image", libc, rootPackaged = root)
 
     private fun success(executor: LinuxExecutor) = LinuxExecutorAttempt(executor,
         when (executor) {
             LinuxExecutor.CREST -> LinuxExecutorMode.CREST_NORMAL
             LinuxExecutor.PROOT -> LinuxExecutorMode.PROOT_NORMAL
             LinuxExecutor.BURROW -> LinuxExecutorMode.BURROW_NORMAL
+            LinuxExecutor.ROOT -> LinuxExecutorMode.ROOT_NORMAL
         })
 
     @Test fun oldPoliciesAreStrict() {
         assertEquals(LinuxExecutorPreference.CREST, LinuxExecutorSelector.preference(LinuxExecPolicy.DEFAULT))
         assertEquals(LinuxExecutorPreference.PROOT, LinuxExecutorSelector.preference(LinuxExecPolicy.KERNEL_EXEC))
         assertEquals(LinuxExecutorPreference.BURROW, LinuxExecutorSelector.preference(LinuxExecPolicy.BURROW))
+        assertEquals(LinuxExecutorPreference.ROOT, LinuxExecutorSelector.preference(LinuxExecPolicy.ROOT))
         val explicit = LinuxExecutorSelector.select(availability(crest = false),
             LinuxExecutorPreference.CREST, LinuxExecutorRequirements()) { error("must not probe") }
         assertNull(explicit.executor)
@@ -243,6 +246,42 @@ class LinuxExecutorSelectionTest {
         assertEquals(LinuxExecutorMode.BURROW_NORMAL, auto.selected?.mode)
     }
 
+    @Test fun rootExecutorIsOptInAndSupportsReadOnlyAndNativeHardlinks() {
+        val auto = LinuxExecutorSelector.select(
+            availability(crest = false, proot = false, burrow = false, root = true),
+            LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(), ::success
+        )
+        assertNull(auto.executor)
+
+        val explicit = LinuxExecutorSelector.select(
+            availability(crest = false, proot = false, burrow = false, root = true),
+            LinuxExecutorPreference.ROOT,
+            LinuxExecutorRequirements(readOnlyMappings = true, nativeHardlinks = true),
+            ::success
+        )
+        assertEquals(LinuxExecutor.ROOT, explicit.executor)
+        assertEquals(LinuxExecutorMode.ROOT_NORMAL, explicit.selected?.mode)
+        assertEquals(LinuxExecPolicy.ROOT, LinuxExecutorSelector.policy(LinuxExecutor.ROOT))
+        assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", null, LinuxExecutor.ROOT))
+        assertFalse(LinuxExecutorSelector.acceptsFormat("PROOT", LinuxExecutor.PROOT, LinuxExecutor.ROOT))
+
+        val cmd = buildRootChrootShellCommand(
+            executablePath = "/data/app/libagclio_root_chroot.so",
+            rootPath = "/data/user/0/ai.antigcn/files/linux-runtimes/agclio-ubuntu-24-04/rootfs",
+            cwd = "/opt/agclio/projects",
+            environment = mapOf("HOME" to "/root", "MSG" to "a'b"),
+            binds = listOf("/host/projects:/opt/agclio/projects", "/host/node:/opt/agclio/tools/node:ro"),
+            optionalBinds = listOf("/data/adb:/mnt/android/data-adb", "/data:/mnt/android/data:norec"),
+            argv = listOf("/bin/sh", "-c", "echo 'hi'")
+        )
+        assertTrue(cmd.startsWith("exec '/data/app/libagclio_root_chroot.so'"))
+        assertTrue(cmd.contains("'--root' '/data/user/0/ai.antigcn/files/linux-runtimes/agclio-ubuntu-24-04/rootfs'"))
+        assertTrue(cmd.contains("'--bind' '/host/node:/opt/agclio/tools/node:ro'"))
+        assertTrue(cmd.contains("'--bind-optional' '/data/adb:/mnt/android/data-adb'"))
+        assertTrue(cmd.contains("'--bind-optional' '/data:/mnt/android/data:norec'"))
+        assertTrue(cmd.contains("'--env' 'MSG=a'\"'\"'b'"))
+    }
+
     @Test fun crestLimitGuardRejectsExcessBindsOrEnv() {
         validateCrestLimits(CREST_MAX_BINDS, CREST_MAX_ENV)
         try {
@@ -259,6 +298,7 @@ class LinuxExecutorSelectionTest {
         val mount = SharedTools.Binding(listOf(SharedTools.Mount("/host", "/guest")))
         assertFalse(mount.compatibleWith(LinuxExecPolicy.KERNEL_EXEC, RuntimeLibc.GLIBC))
         assertTrue(mount.compatibleWith(LinuxExecPolicy.BURROW, RuntimeLibc.GLIBC))
+        assertTrue(mount.compatibleWith(LinuxExecPolicy.ROOT, RuntimeLibc.GLIBC))
         assertFalse(mount.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.MUSL))
         assertTrue(mount.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.GLIBC))
         val empty = SharedTools.Binding(emptyList())
