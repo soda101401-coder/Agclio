@@ -113,6 +113,25 @@ class LinuxEnvironmentBackupTest {
         assertTrue(export.exists())
     }
 
+    @Test fun exportReadbackMustMatchBytesWrittenEvenIfSourceChangesLater() = isolated { app, dir ->
+        fixture(app)
+        val info = LinuxEnvironmentBackups.create(app, distro) {}
+        val source = archive(app, info.id)
+        val exported = File(dir, "export.agclio-linux")
+        val failure = runCatching {
+            LinuxEnvironmentBackups.export(app, info.id, Uri.fromFile(exported)) { progress ->
+                if (progress.phase == "EXPORTING" && progress.bytes == progress.total) {
+                    // Simulate same-length provider corruption after the final write. A
+                    // later snapshot of the source must not redefine what was sent.
+                    listOf(source, exported).forEach { file ->
+                        RandomAccessFile(file, "rw").use { it.write(0) }
+                    }
+                }
+            }
+        }.exceptionOrNull()
+        assertEquals("Export verification failed; provider may have left an incomplete document", failure?.message)
+    }
+
     @Test fun realHardlinkTopologySurvivesRestore() = isolated { app, _ ->
         val root = fixture(app)
         val first = File(root, "root/user")

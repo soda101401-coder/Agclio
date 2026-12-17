@@ -339,20 +339,20 @@ object LinuxEnvironmentBackups {
             val f = file(app, id)
             val m = parse(f, id)
             verify(f, m, check, progress)
+            val length = HEADER + m.info.archiveBytes
+            val writtenHash = sha()
             documentStream("export") { app.contentResolver.openOutputStream(uri, "wt") }.use { output ->
                 Files.newInputStream(f.toPath(), NOFOLLOW_LINKS).use { input ->
-                    require(copy(input, output, f.length(), check, { progress(Progress("EXPORTING", it, f.length())) }) == f.length())
+                    require(copy(input, output, length, check, { progress(Progress("EXPORTING", it, length)) }, writtenHash) == length)
                 }
                 output.flush()
             }
-            // SAF providers need not provide atomic rename or fsync. Read the
-            // actual exported document back and compare every byte by digest.
-            val localHash = sha()
-            Files.newInputStream(f.toPath(), NOFOLLOW_LINKS).use { copy(it, null, f.length(), check, {}, localHash) }
+            // Providers need not provide atomic rename or fsync. Compare readback
+            // with the bytes actually written, without rereading the source archive.
             val remoteHash = sha()
             documentStream("export readback") { app.contentResolver.openInputStream(uri) }.use {
-                val n = copy(it, null, f.length(), check, { progress(Progress("VERIFYING_EXPORT", it, f.length())) }, remoteHash)
-                require(n == f.length() && MessageDigest.isEqual(localHash.digest(), remoteHash.digest())) {
+                val n = copy(it, null, length, check, { progress(Progress("VERIFYING_EXPORT", it, length)) }, remoteHash)
+                require(n == length && MessageDigest.isEqual(writtenHash.digest(), remoteHash.digest())) {
                     "Export verification failed; provider may have left an incomplete document"
                 }
             }
