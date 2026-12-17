@@ -19,7 +19,6 @@
     <string name="explorer_dialogs_duplicate">"Duplicate"</string>
     <string name="explorer_dialogs_copy_path">"Copy path"</string>
     <string name="explorer_dialogs_details">"Details"</string>
-    <string name="explorer_dialogs_open_with">"Open with"</string>
     <string name="explorer_dialogs_recommended">"Recommended"</string>
     <string name="explorer_dialogs_always_open_files_this_way">"Always open .%1$s files this way"</string>
     <string name="explorer_dialogs_and_more">"and %1$s more"</string>
@@ -61,11 +60,8 @@
     <string name="file_explorer_copy_paths">"Copy paths"</string>
     <string name="file_explorer_turn_off_tabs">"Turn off tabs"</string>
     <string name="file_explorer_open_folders_in_tabs">"Open folders in tabs"</string>
-    <string name="file_explorer_list_view">"List view"</string>
-    <string name="file_explorer_grid_view">"Grid view"</string>
     <string name="file_explorer_new_folder">"New folder"</string>
     <string name="file_explorer_new_file">"New file"</string>
-    <string name="file_explorer_show_hidden_files">"Show hidden files"</string>
     <string name="file_explorer_sort_view">Sort &amp; view</string>
     <string name="file_explorer_open_this_folder_in_ide">"Open this folder in IDE"</string>
     <string name="file_explorer_copy_folder_path">Copy path</string>

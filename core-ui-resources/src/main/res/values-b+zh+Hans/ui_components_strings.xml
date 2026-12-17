@@ -56,7 +56,6 @@
     <string name="code_block_show_all_lines_more">"显示所有 %1$s 线（%2$s 更多）▼"</string>
     <string name="code_block_preview">"预览：%1$s"</string>
     <string name="code_block_interactive_artifact">"互动神器"</string>
-    <string name="code_block_lines_2">"%1$s 线"</string>
     <string name="connection_status_badge_pid">"PID：%1$s"</string>
     <string name="context_summary_card_context_memory">"上下文记忆"</string>
     <string name="context_summary_card_active_summary">"主动总结"</string>
@@ -79,12 +78,9 @@
     <string name="file_details_dialog_last_modified">"最后修改时间"</string>
     <string name="chat_file_choose_again">找不到文件或没有读取权限。请在系统文件选择器中重新选择要打开的文件。</string>
     <string name="chat_file_select_document">选择文件</string>
-    <string name="file_link_handler_file">"。%1$s 文件"</string>
     <string name="file_link_handler_loading_details">正在读取文件详情…</string>
     <string name="file_link_handler_metadata_load_failed">未能读取文件详情。</string>
     <string name="file_link_handler_metadata_unavailable">无法获取</string>
-    <string name="file_link_handler_file_reference">"文件参考"</string>
-    <string name="file_link_handler_full_path">"完整路径："</string>
     <string name="file_link_handler_lines">"线路"</string>
     <string name="file_link_handler_modified">"修改"</string>
     <string name="file_link_handler_copy_path">"复制路径"</string>

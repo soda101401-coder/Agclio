@@ -56,7 +56,6 @@
     <string name="code_block_show_all_lines_more">"Show all %1$s lines (%2$s more) ▼"</string>
     <string name="code_block_preview">"Preview: %1$s"</string>
     <string name="code_block_interactive_artifact">"Interactive Artifact"</string>
-    <string name="code_block_lines_2">"%1$s lines"</string>
     <string name="connection_status_badge_pid">"PID: %1$s"</string>
     <string name="context_summary_card_context_memory">"Context Memory"</string>
     <string name="context_summary_card_active_summary">"Active Summary"</string>
@@ -79,12 +78,9 @@
     <string name="file_details_dialog_last_modified">"Last Modified"</string>
     <string name="chat_file_choose_again">This file is missing or access has expired. Select the file on your device to open it.</string>
     <string name="chat_file_select_document">Select file</string>
-    <string name="file_link_handler_file">".%1$s file"</string>
     <string name="file_link_handler_loading_details">Reading file details…</string>
     <string name="file_link_handler_metadata_load_failed">Could not read file details.</string>
     <string name="file_link_handler_metadata_unavailable">Unavailable</string>
-    <string name="file_link_handler_file_reference">"File reference"</string>
-    <string name="file_link_handler_full_path">"Full Path:"</string>
     <string name="file_link_handler_lines">"Lines"</string>
     <string name="file_link_handler_modified">"Modified"</string>
     <string name="file_link_handler_copy_path">"Copy Path"</string>

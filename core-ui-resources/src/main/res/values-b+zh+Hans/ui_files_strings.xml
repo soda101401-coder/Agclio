@@ -19,7 +19,6 @@
     <string name="explorer_dialogs_duplicate">"创建副本"</string>
     <string name="explorer_dialogs_copy_path">"复制路径"</string>
     <string name="explorer_dialogs_details">"详情"</string>
-    <string name="explorer_dialogs_open_with">"打开方式"</string>
     <string name="explorer_dialogs_recommended">"推荐"</string>
     <string name="explorer_dialogs_always_open_files_this_way">"始终以此方式打开 .%1$s 文件"</string>
     <string name="explorer_dialogs_and_more">"还有 %1$s 更多"</string>
@@ -61,11 +60,8 @@
     <string name="file_explorer_copy_paths">"复制路径"</string>
     <string name="file_explorer_turn_off_tabs">"关闭标签页"</string>
     <string name="file_explorer_open_folders_in_tabs">"在标签页中打开文件夹"</string>
-    <string name="file_explorer_list_view">"列表视图"</string>
-    <string name="file_explorer_grid_view">"网格视图"</string>
     <string name="file_explorer_new_folder">"新建文件夹"</string>
     <string name="file_explorer_new_file">"新文件"</string>
-    <string name="file_explorer_show_hidden_files">"显示隐藏文件"</string>
     <string name="file_explorer_sort_view">排序与查看</string>
     <string name="file_explorer_open_this_folder_in_ide">"在 IDE 中打开该文件夹"</string>
     <string name="file_explorer_copy_folder_path">复制路径</string>

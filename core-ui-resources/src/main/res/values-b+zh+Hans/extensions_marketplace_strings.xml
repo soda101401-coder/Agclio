@@ -1,23 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ext_plaza_tab_title">发现广场</string>
-    <string name="ext_plaza_sub_mcp">MCP 广场</string>
-    <string name="ext_plaza_sub_skills">Skills 广场</string>
-    <string name="ext_plaza_sub_plugins">插件广场</string>
 
     <string name="ext_plaza_mcp_search_hint">搜索精选、官方目录或魔搭社区…</string>
     <string name="ext_plaza_filter_all">全部</string>
-    <string name="ext_plaza_filter_cn">国内精选</string>
     <string name="ext_plaza_filter_free">免密直连</string>
-    <string name="ext_plaza_filter_global">海外精选</string>
     <string name="ext_plaza_filter_registry">官方目录</string>
     <string name="ext_plaza_filter_modelscope">魔搭社区</string>
     <string name="ext_plaza_badge_no_key">免密即用</string>
     <string name="ext_plaza_badge_api_key">需密钥</string>
     <string name="ext_plaza_badge_oauth">OAuth 授权</string>
     <string name="ext_plaza_badge_hosted_personal">需魔搭个人链接</string>
-    <string name="ext_plaza_badge_added">已添加</string>
-    <string name="ext_plaza_action_add">添加</string>
     <string name="ext_plaza_action_open_docs">文档</string>
     <string name="ext_plaza_action_load_more">加载更多</string>
     <string name="ext_plaza_add_mcp_title">添加 %1$s</string>
@@ -37,7 +30,6 @@
     <string name="ext_plaza_skills_filter_trending">全网热门</string>
     <string name="ext_plaza_skills_scan_action">浏览安装</string>
     <string name="ext_plaza_skills_install_action">安装</string>
-    <string name="ext_plaza_skills_installed_badge">已安装</string>
     <string name="ext_plaza_skills_install_all">安装所选 (%1$d)</string>
     <string name="ext_plaza_skills_repo_skills_count">%1$d 个 Skill</string>
     <string name="ext_plaza_skills_installs_count">%1$s 次安装</string>

@@ -1,23 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ext_plaza_tab_title">Discover</string>
-    <string name="ext_plaza_sub_mcp">MCP Plaza</string>
-    <string name="ext_plaza_sub_skills">Skills Plaza</string>
-    <string name="ext_plaza_sub_plugins">Plugins Plaza</string>
 
     <string name="ext_plaza_mcp_search_hint">Search presets, official registry, or ModelScope…</string>
     <string name="ext_plaza_filter_all">All</string>
-    <string name="ext_plaza_filter_cn">China</string>
     <string name="ext_plaza_filter_free">No Key</string>
-    <string name="ext_plaza_filter_global">Global</string>
     <string name="ext_plaza_filter_registry">Official Registry</string>
     <string name="ext_plaza_filter_modelscope">ModelScope</string>
     <string name="ext_plaza_badge_no_key">No key</string>
     <string name="ext_plaza_badge_api_key">API Key</string>
     <string name="ext_plaza_badge_oauth">OAuth</string>
     <string name="ext_plaza_badge_hosted_personal">Personal URL</string>
-    <string name="ext_plaza_badge_added">Added</string>
-    <string name="ext_plaza_action_add">Add</string>
     <string name="ext_plaza_action_open_docs">Docs</string>
     <string name="ext_plaza_action_load_more">Load more</string>
     <string name="ext_plaza_add_mcp_title">Add %1$s</string>
@@ -37,7 +30,6 @@
     <string name="ext_plaza_skills_filter_trending">Trending</string>
     <string name="ext_plaza_skills_scan_action">Browse</string>
     <string name="ext_plaza_skills_install_action">Install</string>
-    <string name="ext_plaza_skills_installed_badge">Installed</string>
     <string name="ext_plaza_skills_install_all">Install selected (%1$d)</string>
     <string name="ext_plaza_skills_repo_skills_count">%1$d skills</string>
     <string name="ext_plaza_skills_installs_count">%1$s installs</string>
