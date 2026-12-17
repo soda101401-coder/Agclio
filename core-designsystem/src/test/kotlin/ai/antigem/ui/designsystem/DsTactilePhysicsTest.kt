@@ -17,7 +17,7 @@ class DsTactilePhysicsTest {
         assertEquals(DsTactilePreset.JELLY_CARD, jelly)
         assertEquals(DsTactilePreset.CARD.pressedScale, jelly.pressedScale, 0f)
         assertTrue(jelly.maxTranslationDp > DsTactilePreset.CARD.maxTranslationDp)
-        assertTrue(jelly.maxTranslationDp < 10f)
+        assertTrue(jelly.maxTranslationDp <= 48f)
     }
 
 
@@ -71,7 +71,7 @@ class DsTactilePhysicsTest {
     }
 
     @Test
-    fun shellPreservesAreaWhileContentRemainsStrictlyIsotropic() {
+    fun shellDeformsIndependentlyWhileContentRemainsStrictlyIsotropic() {
         val t = DsTactilePhysics.compute(
             preset = DsTactilePreset.BUTTON,
             pressProgress = 1f,
@@ -84,17 +84,30 @@ class DsTactilePhysicsTest {
             heightPx = 48f,
         )
         val baseScale = DsTactilePreset.BUTTON.pressedScale
-        // Horizontal pull widens X and compresses Y while preserving exact area.
+        // Horizontal pull widens X and gently compresses Y.
         assertTrue(t.shellScaleX > baseScale)
         assertTrue(t.shellScaleY < baseScale)
-        assertEquals(baseScale * baseScale, t.shellScaleX * t.shellScaleY, 1e-4f)
-
         // Content stays strictly isotropic (no squashed glyphs) with parallax travel.
         assertEquals(baseScale, t.contentScale, 1e-5f)
         assertEquals(12f * DsTactilePreset.BUTTON.contentParallax, t.contentTranslationX, 1e-4f)
         assertEquals(0f, t.contentTranslationY, 1e-4f)
-        // Touch near right edge biases pivot gently right of center.
-        assertTrue(t.pivotX > 0.5f && t.pivotX < 0.6f)
+        // Dragging right shifts pivot opposite (left of center) so the pulled side elongates.
+        assertTrue(t.pivotX < 0.5f && t.pivotX >= 0.15f)
+
+        // Diagonal 45-degree pull stretches both axes instead of collapsing to identity.
+        val diag = DsTactilePhysics.compute(
+            preset = DsTactilePreset.JELLY_CARD,
+            pressProgress = 1f,
+            offsetX = 20f,
+            offsetY = 20f,
+            maxTravelPx = 44f,
+            touchX = 100f,
+            touchY = 50f,
+            widthPx = 200f,
+            heightPx = 100f,
+        )
+        assertTrue(diag.shellScaleX > DsTactilePreset.JELLY_CARD.pressedScale)
+        assertTrue(diag.shellScaleY > DsTactilePreset.JELLY_CARD.pressedScale)
     }
 
     @Test

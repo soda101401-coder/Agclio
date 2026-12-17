@@ -58,48 +58,48 @@ enum class DsTactilePreset(
     val glowRadiusScale: Float,
 ) {
     BUTTON(
-        pressedScale = 0.976f,
-        maxTranslationDp = 5.5f,
-        dragResistanceDp = 52f,
-        maxStretch = 0.042f,
-        pivotInfluence = 0.14f,
+        pressedScale = 1.045f,
+        maxTranslationDp = 24f,
+        dragResistanceDp = 38f,
+        maxStretch = 0.095f,
+        pivotInfluence = 0.30f,
         contentParallax = 0.65f,
         glowAlphaDark = 0.18f,
         glowAlphaLight = 0.34f,
         glowRadiusScale = 1.25f,
     ),
     CAPSULE(
-        pressedScale = 1.032f,
-        maxTranslationDp = 6.5f,
-        dragResistanceDp = 56f,
-        maxStretch = 0.048f,
-        pivotInfluence = 0.16f,
+        pressedScale = 1.055f,
+        maxTranslationDp = 32f,
+        dragResistanceDp = 42f,
+        maxStretch = 0.115f,
+        pivotInfluence = 0.32f,
         contentParallax = 0.68f,
         glowAlphaDark = 0.20f,
         glowAlphaLight = 0.38f,
         glowRadiusScale = 1.30f,
     ),
     CARD(
-        pressedScale = 0.992f,
-        maxTranslationDp = 4f,
-        dragResistanceDp = 24f,
-        maxStretch = 0.020f,
-        pivotInfluence = 0.10f,
+        pressedScale = 1.012f,
+        maxTranslationDp = 14f,
+        dragResistanceDp = 30f,
+        maxStretch = 0.045f,
+        pivotInfluence = 0.22f,
         contentParallax = 0.65f,
         glowAlphaDark = 0.12f,
         glowAlphaLight = 0.22f,
         glowRadiusScale = 1.15f,
     ),
     JELLY_CARD(
-        pressedScale = 0.992f,
-        maxTranslationDp = 7f,
-        dragResistanceDp = 28f,
-        maxStretch = 0.045f,
-        pivotInfluence = 0.14f,
+        pressedScale = 1.012f,
+        maxTranslationDp = 44f,
+        dragResistanceDp = 52f,
+        maxStretch = 0.110f,
+        pivotInfluence = 0.34f,
         contentParallax = 0.65f,
-        glowAlphaDark = 0.12f,
-        glowAlphaLight = 0.22f,
-        glowRadiusScale = 1.15f,
+        glowAlphaDark = 0.14f,
+        glowAlphaLight = 0.24f,
+        glowRadiusScale = 1.18f,
     );
 
     internal val isCard: Boolean get() = this == CARD || this == JELLY_CARD
@@ -147,7 +147,9 @@ internal object DsTactilePhysics {
         }
         val distance = hypot(rawDeltaX.toDouble(), rawDeltaY.toDouble()).toFloat()
         if (distance <= EPSILON) return 0f to 0f
-        val magnitude = maxTravelPx * tanh((distance / resistancePx).toDouble()).toFloat()
+        // UIKit-style hyperbolic rubber band: responsive initial travel, asymptotic ceiling.
+        val denom = distance / resistancePx + 1f
+        val magnitude = maxTravelPx * (1f - 1f / denom)
         val factor = magnitude / distance
         return (rawDeltaX * factor) to (rawDeltaY * factor)
     }
@@ -174,26 +176,31 @@ internal object DsTactilePhysics {
         val baseScale = lerp(1f, preset.pressedScale, press)
 
         val travelDist = hypot(tx.toDouble(), ty.toDouble()).toFloat()
-        val stretchFactor = if (travelDist > EPSILON && maxTravelPx > EPSILON) {
-            val normalizedPull = (travelDist / maxTravelPx).coerceIn(0f, 1f)
-            val directionalBias = (abs(tx) - abs(ty)) / travelDist
-            1f + preset.maxStretch * normalizedPull * directionalBias
+        val (nx, ny) = if (travelDist > EPSILON && maxTravelPx > EPSILON) {
+            (tx / maxTravelPx).coerceIn(-1f, 1f) to (ty / maxTravelPx).coerceIn(-1f, 1f)
         } else {
-            1f
+            0f to 0f
         }
+        // Independent dual-axis stretch with gentle cross-axis squash so 45-degree diagonal pulls deform smoothly.
+        val ax = abs(nx) * preset.maxStretch
+        val ay = abs(ny) * preset.maxStretch * 1.15f
+        val shellScaleX = baseScale * (1f + ax - ay * 0.24f)
+        val shellScaleY = baseScale * (1f + ay - ax * 0.20f)
 
-        val shellScaleX = baseScale * stretchFactor
-        val shellScaleY = baseScale / stretchFactor
-
-        val pivotX = if (widthPx > EPSILON && touchX.isFinite()) {
+        // Anchor shifts opposite the drag direction so the pulled side visibly elongates toward the finger.
+        val pivotX = if (abs(nx) > EPSILON) {
+            (0.5f - nx * preset.pivotInfluence).coerceIn(0.15f, 0.85f)
+        } else if (widthPx > EPSILON && touchX.isFinite()) {
             val normX = (touchX / widthPx).coerceIn(0f, 1f)
-            0.5f + (normX - 0.5f) * preset.pivotInfluence * press
+            0.5f + (normX - 0.5f) * (preset.pivotInfluence * 0.45f) * press
         } else {
             0.5f
         }
-        val pivotY = if (heightPx > EPSILON && touchY.isFinite()) {
+        val pivotY = if (abs(ny) > EPSILON) {
+            (0.5f - ny * preset.pivotInfluence).coerceIn(0.15f, 0.85f)
+        } else if (heightPx > EPSILON && touchY.isFinite()) {
             val normY = (touchY / heightPx).coerceIn(0f, 1f)
-            0.5f + (normY - 0.5f) * preset.pivotInfluence * press
+            0.5f + (normY - 0.5f) * (preset.pivotInfluence * 0.45f) * press
         } else {
             0.5f
         }
@@ -239,11 +246,12 @@ internal object DsTactilePhysics {
             velocity * baseGain
         } else {
             val direction = displacement / distance
-            val magnitude = tanh((distance / resistancePx).toDouble()).toFloat()
+            val denom = distance / resistancePx + 1f
+            val ratio = 1f - 1f / denom
             val parallel = direction * (velocity.x * direction.x + velocity.y * direction.y)
             val perpendicular = velocity - parallel
-            parallel * (baseGain * (1f - magnitude * magnitude)) +
-                perpendicular * (maxTravelPx * magnitude / distance)
+            parallel * (baseGain / (denom * denom)) +
+                perpendicular * (maxTravelPx * ratio / distance)
         }
         return Offset(damped.x.coerceIn(-cap, cap), damped.y.coerceIn(-cap, cap))
     }
@@ -263,6 +271,11 @@ class DsTactileState internal constructor(
     private val animationScope: CoroutineScope,
 ) {
     private val pressInSpec = AppMotion.Springs.tactilePressIn()
+    private val dragTrackSpec = androidx.compose.animation.core.spring<Float>(
+        dampingRatio = 0.88f,
+        stiffness = 780f,
+        visibilityThreshold = 0.05f,
+    )
     private val releaseSpec = AppMotion.Springs.tactileRelease()
     private val releaseXSpec = if (preset == DsTactilePreset.JELLY_CARD) AppMotion.Springs.jellyCardReleaseX() else releaseSpec
     private val releaseYSpec = if (preset == DsTactilePreset.JELLY_CARD) AppMotion.Springs.jellyCardReleaseY() else releaseSpec
@@ -358,8 +371,8 @@ class DsTactileState internal constructor(
                     val (rx, ry) = DsTactilePhysics.rubberBand(delta.x, delta.y, resistancePx, maxTravelPx)
                     offsetXJob?.cancel()
                     offsetYJob?.cancel()
-                    offsetXJob = animationScope.launch { offsetXAnim.snapTo(rx) }
-                    offsetYJob = animationScope.launch { offsetYAnim.snapTo(ry) }
+                    offsetXJob = animationScope.launch { offsetXAnim.animateTo(rx, dragTrackSpec) }
+                    offsetYJob = animationScope.launch { offsetYAnim.animateTo(ry, dragTrackSpec) }
                 }
             }
         } finally {
@@ -373,7 +386,12 @@ class DsTactileState internal constructor(
         pressJob?.cancel()
         offsetXJob?.cancel()
         offsetYJob?.cancel()
-        val pJob = animationScope.launch { pressAnim.animateTo(0f, spec) }
+        val pJob = animationScope.launch {
+            if (!canceled && pressAnim.value < 0.88f) {
+                pressAnim.animateTo(1f, pressInSpec)
+            }
+            pressAnim.animateTo(0f, spec)
+        }
         val xSpec = if (canceled) scrollCancelSpec else releaseXSpec
         val xJob = animationScope.launch { offsetXAnim.animateTo(0f, xSpec, initialVelocity = initialVx) }
         val ySpec = if (canceled) scrollCancelSpec else releaseYSpec

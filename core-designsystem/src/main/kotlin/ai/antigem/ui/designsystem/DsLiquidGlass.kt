@@ -416,7 +416,13 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                         val resolvedLensAmount = (
                             lensAmount?.toPx() ?: (size.minDimension / 2f)
                         ).coerceAtLeast(1f)
-                        lens(resolvedLensHeight, resolvedLensAmount, false)
+                        val activeOptics = plusMode && press > 0.01f
+                        lens(
+                            refractionHeight = resolvedLensHeight,
+                            refractionAmount = resolvedLensAmount,
+                            depthEffect = activeOptics,
+                            chromaticAberration = activeOptics,
+                        )
                     }
                 }
             },

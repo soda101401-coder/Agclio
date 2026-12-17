@@ -4,9 +4,12 @@ import androidx.compose.animation.core.snap
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.CapsuleSelectorStyle
+import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.animateFloatAsState
@@ -334,9 +337,17 @@ fun <T> DsSlidingSelector(
     val rowPadding = if (extendTargets) PaddingValues(start = startInset, end = endInset) else contentPadding
     val hairlineWidth = AgclioDesign.borders.hairline
     val isDark = isAppInDarkTheme()
+    val useGlassLift = !reducedMotion && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val glassPlusMode = ThemeManager.liquidGlassPlus
+    val pillGeometry = remember { SlidingPillGeometry() }
+    val isGlassLifted by remember(useGlassLift) {
+        derivedStateOf { useGlassLift && pillGeometry.liftProgress > 0.25f }
+    }
+    val selectorBackdrop = if (useGlassLift) rememberLayerBackdrop() else null
     val outerInteraction = rememberDsGlassInteraction()
-    // 3-layer SimpMusic-style Q-弹 capsule:
-    // 1) clipped track with finger-following glow, 2) unclipped elastic blob that bulges on press,
+    // 3-layer Q-弹 capsule:
+    // 1) clipped track (captured by selectorBackdrop when liquid glass is active),
+    // 2) unclipped elastic blob that cross-fades from solid to live lens glass on press/drag,
     // 3) crisp icons/labels on top.
     Box(
         modifier = modifier
@@ -357,6 +368,7 @@ fun <T> DsSlidingSelector(
     ) {
         val track = Modifier.matchParentSize()
             .then(if (extendTargets) Modifier.padding(vertical = touchOutset) else Modifier)
+            .then(if (selectorBackdrop != null) Modifier.layerBackdrop(selectorBackdrop) else Modifier)
         if (floatingTrack) {
             DsTopBarCapsuleSurface(
                 color = dsMaterialCardColor(dsGroupedCardColor()),
@@ -367,6 +379,14 @@ fun <T> DsSlidingSelector(
         } else {
             Box(track.clip(shape).background(containerColor)
                 .then(if (border != null) Modifier.border(border, shape) else Modifier))
+        }
+        if (selectorBackdrop != null) {
+            DsSlidingPillGlassOverlay(
+                backdrop = selectorBackdrop,
+                geometry = pillGeometry,
+                isDark = isDark,
+                plusMode = glassPlusMode,
+            )
         }
         Row(
             modifier = Modifier
@@ -580,7 +600,7 @@ fun <T> DsSlidingSelector(
                         ((pillScaleY.value - 1f) / 0.18f).coerceIn(0f, 1f)
                     }
                     val maxTrackRight = (this@drawBehind.size.width - endInset.toPx()).coerceAtLeast(startInset.toPx())
-                    val bulgeMarginX = 3.dp.toPx() * liftProgress
+                    val bulgeMarginX = 5.dp.toPx() * liftProgress
                     val scaledW = (rect.width * dynScaleX)
                         .coerceAtMost((maxTrackRight - startInset.toPx()) + bulgeMarginX * 2f)
                     // Unclipped vertical bulge so the active blob breathes out of the capsule row on press.
@@ -592,53 +612,20 @@ fun <T> DsSlidingSelector(
                     val drawWidth = scaledW
                     val drawHeight = scaledH
                     val radiusPx = indicatorCornerRadius.toPx().coerceAtMost(drawHeight / 2f)
-                    val corner = CornerRadius(radiusPx, radiusPx)
-
-                    if (liftProgress > 0.01f) {
-                        val haloPad = 2.dp.toPx() * liftProgress
-                        drawRoundRect(
-                            color = Color.Black.copy(alpha = (if (isDark) 0.24f else 0.10f) * liftProgress),
-                            topLeft = Offset(rawLeft - haloPad * 0.5f, drawTop + 1.5.dp.toPx() * liftProgress),
-                            size = Size(drawWidth + haloPad, drawHeight + haloPad),
-                            cornerRadius = CornerRadius(radiusPx + haloPad * 0.5f, radiusPx + haloPad * 0.5f)
-                        )
-                    }
-                    drawRoundRect(
-                        color = indicatorColor,
-                        topLeft = Offset(rawLeft, drawTop),
-                        size = Size(drawWidth, drawHeight),
-                        cornerRadius = corner
+                    pillGeometry.update(rawLeft, drawTop, drawWidth, drawHeight, radiusPx, liftProgress)
+                    drawSlidingPillSurface(
+                        left = rawLeft,
+                        top = drawTop,
+                        width = drawWidth,
+                        height = drawHeight,
+                        radiusPx = radiusPx,
+                        liftProgress = liftProgress,
+                        isDark = isDark,
+                        indicatorColor = indicatorColor,
+                        indicatorBorderColor = indicatorBorderColor,
+                        hairlineWidthPx = hairlineWidth.toPx(),
+                        glassLiftEnabled = useGlassLift,
                     )
-                    if (liftProgress > 0.01f) {
-                        val primaryAlpha = (if (isDark) 0.72f else 0.90f) * liftProgress
-                        val secondaryAlpha = (if (isDark) 0.44f else 0.60f) * liftProgress
-                        val midAlpha = (if (isDark) 0.04f else 0.06f) * liftProgress
-                        val rimBrush = Brush.linearGradient(
-                            0.00f to Color.White.copy(alpha = primaryAlpha),
-                            0.24f to Color.White.copy(alpha = primaryAlpha * 0.22f),
-                            0.48f to Color.White.copy(alpha = midAlpha),
-                            0.54f to Color.White.copy(alpha = midAlpha),
-                            0.78f to Color.White.copy(alpha = secondaryAlpha * 0.26f),
-                            1.00f to Color.White.copy(alpha = secondaryAlpha),
-                            start = Offset(rawLeft, drawTop),
-                            end = Offset(rawLeft + drawWidth, drawTop + drawHeight),
-                        )
-                        drawRoundRect(
-                            brush = rimBrush,
-                            topLeft = Offset(rawLeft, drawTop),
-                            size = Size(drawWidth, drawHeight),
-                            cornerRadius = corner,
-                            style = Stroke(width = 1.15.dp.toPx())
-                        )
-                    } else if (indicatorBorderColor.alpha > 0f) {
-                        drawRoundRect(
-                            color = indicatorBorderColor,
-                            topLeft = Offset(rawLeft, drawTop),
-                            size = Size(drawWidth, drawHeight),
-                            cornerRadius = corner,
-                            style = Stroke(width = hairlineWidth.toPx())
-                        )
-                    }
                 }
             }
             .padding(rowPadding),
@@ -669,10 +656,14 @@ fun <T> DsSlidingSelector(
                 val trackFill = if (floatingTrack) dsGroupedCardColor() else if (containerColor.alpha < 1f) {
                     containerColor.compositeOver(MaterialTheme.colorScheme.surface)
                 } else containerColor
-                val itemFill = if (!isHighlighted) trackFill
+                val itemFill = if (!isHighlighted || isGlassLifted) trackFill
                     else if (indicatorColor.alpha < 1f) indicatorColor.compositeOver(trackFill)
                     else indicatorColor
-                val preferred = if (isHighlighted) selectedContentColor else unselectedContentColor
+                val preferred = when {
+                    isHighlighted && isGlassLifted -> MaterialTheme.colorScheme.primary
+                    isHighlighted -> selectedContentColor
+                    else -> unselectedContentColor
+                }
                 val resolvedColor = dsReadableForeground(
                     itemFill,
                     if (itemEnabled) preferred else preferred.copy(alpha = AgclioDesign.alpha.disabled),
