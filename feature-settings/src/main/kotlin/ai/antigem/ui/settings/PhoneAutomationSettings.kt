@@ -79,7 +79,7 @@ internal fun PhoneAutomationSettings(
     val canToggle = status.shell || ready || shizuku == ShizukuAutomation.Status.UNAUTHORIZED
     val discovered by PhoneAgentMcp.discovered.collectAsState()
     val localMode = !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode
-    DsSettingsGroup(if (status.shareWithLocalAgents) 2 else 4) { i ->
+    DsSettingsGroup(if (status.shareWithLocalAgents) 3 else 4) { i ->
         if (i == 0) {
             val enabled = status.shareWithLocalAgents
             DsSettingsRow(stringResource(R.string.phone_local_agents), icon = DsRoundedIcons.Mcp,
@@ -104,7 +104,7 @@ internal fun PhoneAutomationSettings(
                     else if (!ready) ShizukuAutomation.requestPermission()
                     else prompt = R.string.phone_system
                 })
-        } else if (i == 2) {
+        } else if (!status.shareWithLocalAgents && i == 2) {
             DsSettingsRow(
                 stringResource(if (count != null && count!! >= 0) R.string.phone_reconnect else R.string.phone_connect),
                 icon = DsRoundedIcons.Mcp,
