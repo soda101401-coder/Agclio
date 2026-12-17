@@ -22,8 +22,8 @@
     <string name="agclio_capsule_hud_telemetry">用量详情</string>
     <string name="agclio_capsule_hud_diagnostics">诊断</string>
     <string name="agclio_workspace_layout_mode">工作区与子任务布局</string>
-    <string name="agclio_workspace_layout_island">底栏双胶囊 + 顶栏灵动岛</string>
-    <string name="agclio_workspace_layout_top_card">右上工作区 + 输入框展开卡</string>
+    <string name="agclio_workspace_layout_island">底栏双胶囊（左工作区 + 右状态）</string>
+    <string name="agclio_workspace_layout_top_card">右上工作区 + 悬浮状态卡</string>
     <string name="agclio_subagent_waiting">待确认</string>
     <string name="agclio_subagent_done">已完成</string>
     <string name="agclio_subagent_sheet_title">子智能体</string>

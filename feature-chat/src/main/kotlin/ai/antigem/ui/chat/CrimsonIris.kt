@@ -58,17 +58,24 @@ internal fun CompanionAndPlan(
     hasWorkspace: Boolean,
     conversationId: String?,
     plan: StructuredBlock.PlanProgress?,
+    subagents: List<StructuredBlock.SubagentActivity> = emptyList(),
+    onOpenChild: ((String) -> Unit)? = null,
     pet: @Composable () -> Unit
 ) {
     BoxWithConstraints {
         val room = maxWidth - (if (hasWorkspace) 96.dp else 0.dp)
-        val hasPlan = conversationId != null && plan != null
-        val showPet = room >= PetSide + (if (hasPlan) 80.dp else 0.dp)
+        val hasStatus = conversationId != null && (plan != null || subagents.isNotEmpty())
+        val showPet = room >= PetSide + (if (hasStatus) 80.dp else 0.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (conversationId != null && plan != null) {
+            if (hasStatus) {
                 val limit = if (showPet) room - PetSide else room.coerceAtLeast(80.dp)
                 Box(Modifier.widthIn(max = limit)) {
-                    ChatComposerExecutionPlanSlot(conversationId, plan)
+                    ChatComposerExecutionPlanSlot(
+                        convId = conversationId!!,
+                        latestPlan = plan,
+                        subagents = subagents,
+                        onOpenChild = onOpenChild
+                    )
                 }
             }
             if (showPet) pet()

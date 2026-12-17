@@ -22,8 +22,8 @@
     <string name="agclio_capsule_hud_telemetry">Usage details</string>
     <string name="agclio_capsule_hud_diagnostics">Diagnostics</string>
     <string name="agclio_workspace_layout_mode">Workspace &amp; subagent layout</string>
-    <string name="agclio_workspace_layout_island">Bottom capsules + Top island</string>
-    <string name="agclio_workspace_layout_top_card">Top workspace + Composer card</string>
+    <string name="agclio_workspace_layout_island">Bottom twin capsules</string>
+    <string name="agclio_workspace_layout_top_card">Top workspace + Floating card</string>
     <string name="agclio_subagent_waiting">Needs approval</string>
     <string name="agclio_subagent_done">Done</string>
     <string name="agclio_subagent_sheet_title">Subagents</string>

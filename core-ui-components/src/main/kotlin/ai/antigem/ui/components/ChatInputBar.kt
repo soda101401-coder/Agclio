@@ -227,6 +227,9 @@ fun ChatInputBar(
                 label = "chat_composer_scroll_collapse"
             )
 
+            val showExpandedExecutionStatus = !composerCollapsed &&
+                composerCollapseProgress <= ComposerCollapsedCapsuleThreshold
+
             // Only the optional companion paints its feet over the composer edge.
             val statusLayer = (if (workspaceStatusOverhang) Modifier.zIndex(1f) else Modifier)
                 .composerUpperRowCollapse(progress = { composerCollapseProgress })
@@ -247,16 +250,26 @@ fun ChatInputBar(
                     ) {
                         workspaceAction()
                     }
-                    workspaceStatus?.let { status ->
+                    if (showExpandedExecutionStatus) workspaceStatus?.let { status ->
                         Spacer(Modifier.width(8.dp))
                         status()
                     }
                 }
-            } else if (workspaceStatus != null) {
+            } else if (workspaceStatus != null && showExpandedExecutionStatus) {
                 Box(
                     statusLayer.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) { workspaceStatus() }
+            }
+
+            if (attachedHeader != null && showExpandedExecutionStatus) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 4.dp, bottom = 8.dp)
+                ) {
+                    attachedHeader()
+                }
             }
 
             // Claude-style unified rounded input card (dynamic border glow active only while running)
@@ -314,9 +327,6 @@ fun ChatInputBar(
                             .fillMaxWidth()
                             .animateContentSize(animationSpec = AppMotion.Springs.snappy(AgclioDesign.reducedMotion))
                     ) {
-                    if (attachedHeader != null) {
-                        attachedHeader()
-                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

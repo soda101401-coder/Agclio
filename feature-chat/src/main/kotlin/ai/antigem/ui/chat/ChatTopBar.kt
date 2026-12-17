@@ -15,7 +15,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -104,13 +103,10 @@ internal fun ChatTopBar(
     onOpenAcpSettings: (() -> Unit)? = null,
     onCapsuleDragOffsetChange: (Float) -> Unit = {},
     contextHudState: TopBarContextHudState? = null,
-    workspaceLayoutMode: ai.antigem.data.preferences.ChatWorkspaceLayoutMode = ai.antigem.data.preferences.ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND,
-    activeSubagents: List<ai.antigem.domain.model.StructuredBlock.SubagentActivity> = emptyList(),
     showTopWorkspaceButton: Boolean = false,
     showLocalRuntime: Boolean = false,
     workspaceRuntimeId: String? = null,
     onOpenTerminal: () -> Unit = {},
-    onOpenSubagentChild: ((String) -> Unit)? = null,
     workspacePicker: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -134,39 +130,7 @@ internal fun ChatTopBar(
     var showAgentDropdown by remember { mutableStateOf(false) }
     var showWorkspaceDropdown by remember { mutableStateOf(false) }
     var centerCapsuleExpanded by remember { mutableStateOf(false) }
-    var islandExpanded by remember(currentConv?.id, workspaceLayoutMode) { mutableStateOf(false) }
-    val isCenterMenuExpanded = showAgentDropdown || showWorkspaceDropdown || centerCapsuleExpanded || islandExpanded
-    val isIslandLayout = workspaceLayoutMode == ai.antigem.data.preferences.ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND
-    val rawIslandPhase = remember(activeSubagents) { resolveSubagentIslandPhase(activeSubagents) }
-    var islandSawActive by remember(currentConv?.id) { mutableStateOf(false) }
-    var islandShowDone by remember(currentConv?.id) { mutableStateOf(false) }
-    LaunchedEffect(currentConv?.id, rawIslandPhase) {
-        when (rawIslandPhase) {
-            SubagentIslandPhase.RUNNING, SubagentIslandPhase.WAITING -> {
-                islandSawActive = true
-                islandShowDone = false
-            }
-            SubagentIslandPhase.DONE -> {
-                if (islandSawActive) {
-                    islandShowDone = true
-                    kotlinx.coroutines.delay(2_000L)
-                    islandShowDone = false
-                    islandSawActive = false
-                }
-            }
-            SubagentIslandPhase.IDLE -> {
-                islandSawActive = false
-                islandShowDone = false
-                islandExpanded = false
-            }
-        }
-    }
-    val showSubagentIsland = isIslandLayout && (
-        rawIslandPhase == SubagentIslandPhase.RUNNING ||
-            rawIslandPhase == SubagentIslandPhase.WAITING ||
-            islandShowDone ||
-            islandExpanded
-        )
+    val isCenterMenuExpanded = showAgentDropdown || showWorkspaceDropdown || centerCapsuleExpanded
     val menuSideAlpha by animateFloatAsState(
         targetValue = if (isCenterMenuExpanded) 0.54f else 1f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
@@ -328,34 +292,7 @@ internal fun ChatTopBar(
                 },
                 contentAlignment = Alignment.Center
             ) {
-                AnimatedContent(
-                    targetState = showSubagentIsland,
-                    transitionSpec = {
-                        (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
-                            scaleIn(initialScale = 0.90f, animationSpec = AppMotion.Springs.snappy(reducedMotion))) togetherWith
-                            (fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion)) +
-                                scaleOut(targetScale = 0.92f, animationSpec = AppMotion.Springs.snappy(reducedMotion))) using
-                            SizeTransform(clip = false) { _, _ -> AppMotion.Springs.snappy(reducedMotion) }
-                    },
-                    contentAlignment = Alignment.Center,
-                    label = "topbar_center_island_morph"
-                ) { isIslandActive ->
-                    if (isIslandActive) {
-                        androidx.compose.runtime.key(currentConv?.id) {
-                            ChatTopBarSubagentIsland(
-                                agentLabel = activeAgentLabel,
-                                projectName = displayedProjectName,
-                                subagents = activeSubagents,
-                                topControlBase = topControlBase,
-                                topControlFill = topControlFill,
-                                topControlBorder = topControlBorder,
-                                topControlShadow = topControlShadow,
-                                onOpenChild = onOpenSubagentChild,
-                                onExpandedChange = { islandExpanded = it },
-                            )
-                        }
-                    } else {
-                        ChatTopBarGestureSwipeCapsule(
+                ChatTopBarGestureSwipeCapsule(
                             currentConv = currentConv,
                             isPaseoChat = isPaseoChat,
                             isDark = isDark,
@@ -387,9 +324,7 @@ internal fun ChatTopBar(
                                 showAgentDropdown = false
                                 showWorkspaceDropdown = false
                             },
-                        )
-                    }
-                }
+                )
                 val requestCompact: () -> Unit = {
                     if (compact?.enabled == true) viewModel.requestContextCompact(compact)
                 }

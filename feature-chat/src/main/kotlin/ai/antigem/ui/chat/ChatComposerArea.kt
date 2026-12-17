@@ -452,20 +452,28 @@ internal fun ChatComposerArea(
         collapsedStatusNeedsAttention = collapsedNeedsAttention,
         onExpandComposer = onExpandComposer,
         workspaceStatusOverhang = petEnabled,
-        workspaceStatus = if (petEnabled || (!isTopWorkspaceCard && latestPlan != null)) {
+        workspaceStatus = if (petEnabled || (!isTopWorkspaceCard && (latestPlan != null || activeSubagents.isNotEmpty()))) {
             {
+                val onOpenSubagentChild: (String) -> Unit = { childId -> viewModel.selectConversation(childId) }
                 if (petEnabled) {
                     CompanionAndPlan(
-                        showBottomWorkspace,
-                        currentConv?.id,
-                        if (isTopWorkspaceCard) null else latestPlan
+                        hasWorkspace = showBottomWorkspace,
+                        conversationId = currentConv?.id,
+                        plan = if (isTopWorkspaceCard) null else latestPlan,
+                        subagents = if (isTopWorkspaceCard) emptyList() else activeSubagents,
+                        onOpenChild = onOpenSubagentChild
                     ) {
                         key(activeConversationKey) {
                             CrimsonIris(visibleRunSnapshot?.phase ?: AgentRunPhase.IDLE, petVisible)
                         }
                     }
-                } else if (!isTopWorkspaceCard && currentConv != null && latestPlan != null) {
-                    ChatComposerExecutionPlanSlot(currentConv.id, latestPlan)
+                } else if (!isTopWorkspaceCard && currentConv != null && (latestPlan != null || activeSubagents.isNotEmpty())) {
+                    ChatComposerExecutionPlanSlot(
+                        convId = currentConv.id,
+                        latestPlan = latestPlan,
+                        subagents = activeSubagents,
+                        onOpenChild = onOpenSubagentChild
+                    )
                 }
             }
         } else null,

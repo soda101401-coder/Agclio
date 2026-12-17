@@ -235,13 +235,10 @@ internal fun ChatScreenScaffold(
                                 onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
                                 onCapsuleDragOffsetChange = { topCapsuleDragPx = it },
                                 contextHudState = contextHudState,
-                                workspaceLayoutMode = workspaceLayoutMode,
-                                activeSubagents = activeSubagents,
                                 showTopWorkspaceButton = isTopWorkspaceCard,
                                 showLocalRuntime = topBarShowLocalRuntime,
                                 workspaceRuntimeId = topBarWorkspaceRuntimeId,
                                 onOpenTerminal = composerCallbacks.onOpenTerminal,
-                                onOpenSubagentChild = { childId -> viewModel.selectConversation(childId) },
                                 workspacePicker = if (isTopWorkspaceCard) {
                                     { close ->
                                         ChatWorkspacePicker(

@@ -42,11 +42,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -73,8 +71,11 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ChatComposerExecutionPlanSlot(
     convId: String,
-    latestPlan: StructuredBlock.PlanProgress,
+    latestPlan: StructuredBlock.PlanProgress?,
+    subagents: List<StructuredBlock.SubagentActivity> = emptyList(),
+    onOpenChild: ((String) -> Unit)? = null,
 ) {
+    if (latestPlan == null && subagents.isEmpty()) return
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var processAnchor by remember { mutableStateOf<IntRect?>(null) }
@@ -85,6 +86,7 @@ internal fun ChatComposerExecutionPlanSlot(
     Box {
         ExecutionPlanCapsule(
             plan = latestPlan,
+            subagents = subagents,
             expanded = processExpanded,
             modifier = Modifier
                 .dsReportButtonAnchor { processAnchor = it }
@@ -106,24 +108,22 @@ internal fun ChatComposerExecutionPlanSlot(
                     ai.antigem.ui.designsystem.DsFloatingPopover(
                         modifier = Modifier
                             .widthIn(min = 280.dp, max = 356.dp)
-                            .heightIn(max = 420.dp),
-                        contentPadding = PaddingValues(AgclioDesign.spacing.sm),
+                            .heightIn(max = 360.dp),
+                        contentPadding = PaddingValues(12.dp),
                         cornerRadius = AgclioDesign.radii.popover,
                         backdrop = true
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            ai.antigem.ui.components.PlanProgressCard(
-                                block = latestPlan,
-                                initiallyExpanded = true,
-                                showStatusCounts = false,
-                                embedded = true
-                            )
-                        }
+                        UnifiedExecutionStatusBody(
+                            convId = convId,
+                            latestPlan = latestPlan,
+                            subagents = subagents,
+                            onOpenChild = onOpenChild?.let { callback ->
+                                { childId ->
+                                    processExpanded = false
+                                    callback(childId)
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -369,38 +369,51 @@ internal fun ChatComposerWorkspaceControl(
 
 @Composable
 private fun ExecutionPlanCapsule(
-    plan: StructuredBlock.PlanProgress,
+    plan: StructuredBlock.PlanProgress?,
+    subagents: List<StructuredBlock.SubagentActivity> = emptyList(),
     expanded: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val total = plan.steps.size
-    val completed = plan.completedCount
-    val stopped = plan.status in setOf(
+    val total = plan?.steps?.size ?: 0
+    val completed = plan?.completedCount ?: 0
+    val stopped = plan != null && plan.status in setOf(
         ExecutionState.FAILED,
         ExecutionState.REJECTED,
         ExecutionState.TERMINATED,
         ExecutionState.CANCELED
     )
-    val runningStep = plan.steps.firstOrNull { it.executionState == ExecutionState.RUNNING }
+    val runningStep = plan?.steps?.firstOrNull { it.executionState == ExecutionState.RUNNING }
         ?.takeUnless { stopped }
-    val active = !stopped && (runningStep != null || (plan.status.isActive && (total == 0 || completed < total)))
-    val allDone = (total > 0 && completed == total) || (total == 0 && plan.status == ExecutionState.SUCCESS)
-    val failed = plan.status == ExecutionState.FAILED ||
-        plan.steps.any { it.executionState == ExecutionState.FAILED }
+    val waitingCount = subagents.count {
+        it.status == ExecutionState.WAITING_APPROVAL || it.status == ExecutionState.WAITING_INPUT
+    }
+    val runningSubCount = subagents.count {
+        it.status.isActive && it.status != ExecutionState.WAITING_APPROVAL && it.status != ExecutionState.WAITING_INPUT
+    }
+    val planActive = plan != null && !stopped && (runningStep != null || (plan.status.isActive && (total == 0 || completed < total)))
+    val active = waitingCount > 0 || runningSubCount > 0 || planActive
+    val failed = (plan != null && (plan.status == ExecutionState.FAILED || plan.steps.any { it.executionState == ExecutionState.FAILED })) ||
+        subagents.any { it.status == ExecutionState.FAILED }
+    val allDone = !active && !failed
     val statusTone = when {
-        failed -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
+        waitingCount > 0 || failed -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
         allDone -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
         else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
     }
-    val activeStepText = runningStep?.text?.trim().orEmpty()
     val summary = when {
-        total > 0 && activeStepText.isNotEmpty() -> "$completed/$total · $activeStepText"
-        total > 0 -> stringResource(R.string.agclio_execution_plan_progress, completed, total)
-        else -> displayExecutionPlanTitle(plan.title)
+        waitingCount > 0 -> stringResource(R.string.agclio_status_waiting_count, waitingCount)
+        plan != null && total > 0 && runningSubCount > 0 -> "$completed/$total · +$runningSubCount"
+        plan != null && total > 0 -> "$completed/$total"
+        plan != null -> displayExecutionPlanTitle(plan.title)
+        runningSubCount > 0 -> stringResource(R.string.agclio_subagent_count_fmt, runningSubCount)
+        else -> stringResource(R.string.agclio_subagent_count_fmt, subagents.size)
     }
-    val iconTint = if (active) MaterialTheme.colorScheme.primary
-        else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
+    val iconTint = when {
+        waitingCount > 0 -> ai.antigem.theme.AppColors.warning
+        active -> MaterialTheme.colorScheme.primary
+        else -> ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
+    }
     val isDark = ai.antigem.theme.isAppInDarkTheme()
     val interactionSource = remember { MutableInteractionSource() }
     val pillShape = CircleShape
@@ -448,7 +461,7 @@ private fun ExecutionPlanCapsule(
                 modifier = Modifier.weight(1f, fill = false)
             )
             Icon(
-                imageVector = if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                imageVector = if (expanded) DsRoundedIcons.Down else DsRoundedIcons.Up,
                 contentDescription = null,
                 modifier = Modifier.size(12.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant

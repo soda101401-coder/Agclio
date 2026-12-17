@@ -38,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+internal const val ComposerCollapsedCapsuleThreshold = 0.04f
+
 @Composable
 internal fun ChatInputCollapsedCapsule(
     composerCollapseProgress: Float,
@@ -50,7 +52,7 @@ internal fun ChatInputCollapsedCapsule(
     onExpandComposer: (() -> Unit)?,
     onStopStreaming: () -> Unit,
 ) {
-    if (composerCollapseProgress > 0.04f) {
+    if (composerCollapseProgress > ComposerCollapsedCapsuleThreshold) {
         val pillAlpha = ((composerCollapseProgress - 0.14f) / 0.86f).coerceIn(0f, 1f)
         val pillGlass = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
         val pillBase = ai.antigem.ui.designsystem.dsGroupedCardColor()
