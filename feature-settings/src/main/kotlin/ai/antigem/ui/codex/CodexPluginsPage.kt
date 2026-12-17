@@ -157,9 +157,8 @@ private fun CodexPluginsContent(
     val errorsByTab = remember { mutableStateMapOf<Int, String>() }
     val loadingByTab = remember { mutableStateMapOf<Int, Boolean>() }
     var tab by remember { mutableIntStateOf(when (entry) {
-        CodexPluginEntry.Discover -> 1
         is CodexPluginEntry.Source -> 2
-        null -> 0
+        else -> 1
     }) }
     val data = dataByTab[tab]
     val error = errorsByTab[tab]
@@ -242,7 +241,13 @@ private fun CodexPluginsContent(
                                 friendly(it, oldCodexMessage, noResponse),
                             )
                         },
-                        showStandard = { if (revision == inventoryRevision) dataByTab[index] = it },
+                        standardError = {
+                            context.getString(
+                                R.string.agclio_codex_plugins_standard_failed,
+                                friendly(it, oldCodexMessage, noResponse),
+                            )
+                        },
+                        showPartial = { if (revision == inventoryRevision) dataByTab[index] = it },
                     )
                     else -> parseCatalog(pluginRpc("plugin/list", localCatalogParams(), 90_000))
                 }
@@ -291,10 +296,7 @@ private fun CodexPluginsContent(
         }
     }
 
-    fun install(p: CxPlugin) = run(p.id, "install", "plugin/install", buildJsonObject {
-        put("pluginName", p.name)
-        if (p.marketplacePath != null) put("marketplacePath", p.marketplacePath) else put("remoteMarketplaceName", p.marketplace)
-    }) { res ->
+    fun install(p: CxPlugin) = run(p.id, "install", "plugin/install", p.targetParams()) { res ->
         val apps = (res as? JsonObject)?.a("appsNeedingAuth").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
         val title = catalogText.name(p.title)
         if (apps.isNotEmpty()) context.getString(R.string.agclio_codex_plugins_installed_auth, title, apps.joinToString())
@@ -304,11 +306,7 @@ private fun CodexPluginsContent(
     fun showDetail(p: CxPlugin) {
         ops[p.id] = "read"
         scope.launch {
-            pluginRpc("plugin/read", buildJsonObject {
-                put("pluginName", p.name)
-                if (p.marketplacePath != null) put("marketplacePath", p.marketplacePath)
-                else put("remoteMarketplaceName", p.marketplace)
-            }, 90_000).onSuccess { result ->
+            pluginRpc("plugin/read", p.targetParams(), 90_000).onSuccess { result ->
                 val plugin = (result as? JsonObject).o("plugin")
                 if (plugin == null) {
                     toast(context.getString(R.string.agclio_codex_plugins_detail_missing), ok = false)
@@ -383,9 +381,8 @@ private fun CodexPluginsContent(
         }
         val d = data ?: CxPluginData(emptyList(), emptyList())
         val installed = d.all.filter { it.installed }
-        val available = d.all.filter { !it.installed }
         val q = query.trim().lowercase()
-        val results = if (q.isEmpty()) available else available.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${catalogText.name(it.title)}\n${catalogText.description(it.description)}\n${catalogText.name(it.category.orEmpty())}\n${it.marketplace}".lowercase().contains(q) }
+        val results = if (q.isEmpty()) d.all else d.all.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${catalogText.name(it.title)}\n${catalogText.description(it.description)}\n${catalogText.name(it.category.orEmpty())}\n${it.marketplace}".lowercase().contains(q) }
         val listState = rememberLazyListState()
         LaunchedEffect(scrollToMarket, d) {
             val name = scrollToMarket ?: return@LaunchedEffect
@@ -471,7 +468,7 @@ private fun CodexPluginsContent(
                         DsSearchField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = stringResource(R.string.claude_settings_screen_search_plugins, available.size.toString()),
+                            placeholder = stringResource(R.string.claude_settings_screen_search_plugins, d.all.size.toString()),
                             clearDescription = stringResource(R.string.accounts_ui_close),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -501,11 +498,16 @@ private fun CodexPluginsContent(
                     items(results.size, key = { "a_${results[it].id}_$it" }) { i ->
                         val p = results[i]
                         PluginCard(p, ops[p.id]) {
-                            DsButton(
+                            if (!p.installed) DsButton(
                                 text = stringResource(R.string.claude_settings_screen_install),
                                 onClick = { install(p) },
                                 kind = DsButtonKind.SECONDARY,
                                 enabled = ops[p.id] == null && p.canInstall
+                            )
+                            DsIconButton(
+                                icon = DsRoundedIcons.About,
+                                label = stringResource(R.string.agclio_codex_plugins_show_capabilities),
+                                onClick = { showDetail(p) },
                             )
                         }
                     }

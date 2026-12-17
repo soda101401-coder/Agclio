@@ -40,12 +40,22 @@ class CodexPluginCatalogTest {
         assertEquals(listOf("Curated: sign-in required"), result.loadErrors)
     }
 
-    @Test fun defaultFailureIsNotAnEmptyCatalog() = runBlocking {
+    @Test fun defaultFailureKeepsCuratedCatalogAndShowsFailure() = runBlocking {
         val result = loadCodexPluginMarket(
             requestCatalog = { request ->
-                if ("marketplaceKinds" in request) Result.success(catalog("unused"))
+                if ("marketplaceKinds" in request) Result.success(catalog("openai-curated-remote"))
                 else Result.failure(IllegalStateException("native backend unavailable"))
             },
+            curatedError = { "Curated unavailable" },
+        ).getOrThrow()
+
+        assertEquals(listOf("openai-curated-remote"), result.marketplaces.map { it.name })
+        assertEquals(listOf("native backend unavailable"), result.loadErrors)
+    }
+
+    @Test fun bothRequestsFailRatherThanReturningEmptyCatalog() = runBlocking {
+        val result = loadCodexPluginMarket(
+            requestCatalog = { Result.failure(IllegalStateException("native backend unavailable")) },
             curatedError = { "Curated unavailable" },
         )
         assertTrue(result.isFailure)
@@ -68,7 +78,7 @@ class CodexPluginCatalogTest {
                     Result.success(if ("marketplaceKinds" in request) curatedResponse.await() else catalog("local"))
                 },
                 curatedError = { "Curated unavailable" },
-                showStandard = { visible.complete(it) },
+                showPartial = { visible.complete(it) },
             ).getOrThrow()
         }
         // Run the request continuations; the curated response remains intentionally blocked.
@@ -77,6 +87,26 @@ class CodexPluginCatalogTest {
         assertFalse(running.isCompleted)
         assertEquals(listOf("local"), visible.await().marketplaces.map { it.name })
         curatedResponse.complete(catalog("openai-curated-remote"))
+        assertEquals(listOf("local", "openai-curated-remote"), running.await().marketplaces.map { it.name })
+    }
+
+    @Test fun curatedRowsCanAppearWhileDefaultCatalogIsLoading() = runBlocking {
+        val visible = CompletableDeferred<CxPluginData>()
+        val defaultResponse = CompletableDeferred<CxPluginData>()
+        val running = async {
+            loadCodexPluginMarket(
+                requestCatalog = { request ->
+                    Result.success(if ("marketplaceKinds" in request) catalog("openai-curated-remote") else defaultResponse.await())
+                },
+                curatedError = { "Curated unavailable" },
+                showPartial = { visible.complete(it) },
+            ).getOrThrow()
+        }
+        repeat(10) { yield() }
+        assertTrue(visible.isCompleted)
+        assertFalse(running.isCompleted)
+        assertEquals(listOf("openai-curated-remote"), visible.await().marketplaces.map { it.name })
+        defaultResponse.complete(catalog("local"))
         assertEquals(listOf("local", "openai-curated-remote"), running.await().marketplaces.map { it.name })
     }
 
@@ -90,6 +120,28 @@ class CodexPluginCatalogTest {
         assertTrue(remote.matches("linux-1", true, "https://agent.example"))
         assertFalse(remote.matches("linux-1", true, "https://different.example"))
         assertFalse(remote.matches("linux-1", false, "https://agent.example"))
+    }
+
+    @Test fun nativePluginOperationsUseCatalogIdentityForTheirOwnSource() {
+        val result = parsePluginList(
+            Json.parseToJsonElement(
+                """{"marketplaces":[
+                    {"name":"openai-curated-remote","plugins":[{"name":"docs","remotePluginId":"plugin_42"},{"name":"old"}]},
+                    {"name":"local","path":"/plugins/marketplace.json","plugins":[{"name":"docs"}]}
+                ]}""",
+            ),
+            "Invalid response",
+            "Missing marketplaces",
+        )
+
+        assertEquals(
+            listOf(
+                """{"pluginName":"plugin_42","remoteMarketplaceName":"openai-curated-remote"}""",
+                """{"pluginName":"old","remoteMarketplaceName":"openai-curated-remote"}""",
+                """{"pluginName":"docs","marketplacePath":"/plugins/marketplace.json"}""",
+            ),
+            result.all.map { it.targetParams().toString() },
+        )
     }
 
     private fun catalog(name: String): CxPluginData = parsePluginList(

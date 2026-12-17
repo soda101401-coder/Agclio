@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agclio_codex_plugins_catalog_empty">Codex 暂无其他可发现的插件</string>
-    <string name="agclio_codex_plugins_curated_loading">正在加载 OpenAI 精选插件…</string>
+    <string name="agclio_codex_plugins_catalog_empty">Codex 未返回任何插件</string>
+    <string name="agclio_codex_plugins_curated_loading">正在加载插件目录…</string>
+    <string name="agclio_codex_plugins_standard_failed">无法加载 Codex 默认目录：%1$s</string>
     <string name="agclio_codex_plugins_curated_failed">无法加载 OpenAI 精选目录：%1$s</string>
     <string name="agclio_codex_native_plugins_title">Codex 原生插件市场</string>
     <string name="agclio_codex_plugins_no_response">Codex 没有响应。</string>

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agclio_codex_plugins_catalog_empty">No additional plugins from Codex</string>
-    <string name="agclio_codex_plugins_curated_loading">Loading OpenAI curated plugins…</string>
+    <string name="agclio_codex_plugins_catalog_empty">No plugins returned by Codex</string>
+    <string name="agclio_codex_plugins_curated_loading">Loading plugin catalogs…</string>
+    <string name="agclio_codex_plugins_standard_failed">Could not load the default Codex catalog: %1$s</string>
     <string name="agclio_codex_plugins_curated_failed">Could not load the OpenAI curated catalog: %1$s</string>
     <string name="agclio_codex_native_plugins_title">Codex plugin marketplace</string>
     <string name="agclio_codex_plugins_no_response">No response from Codex.</string>

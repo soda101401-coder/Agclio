@@ -6,6 +6,7 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -37,6 +38,7 @@ internal data class CxPlugin(
     val eligiblePlanTypes: List<String>,
     val marketplace: String,
     val marketplacePath: String?,
+    val remotePluginId: String?,
     val logoUrl: String? = null,
     val logoUrlDark: String? = null,
     val composerIconUrl: String? = null,
@@ -45,6 +47,12 @@ internal data class CxPlugin(
     val brandColor: String? = null,
 ) {
     val canInstall: Boolean get() = installPolicy != "NOT_AVAILABLE" && availability != "DISABLED_BY_ADMIN"
+
+    fun targetParams(): JsonObject = buildJsonObject {
+        put("pluginName", JsonPrimitive(if (marketplacePath == null) remotePluginId ?: name else name))
+        if (marketplacePath != null) put("marketplacePath", JsonPrimitive(marketplacePath))
+        else put("remoteMarketplaceName", JsonPrimitive(marketplace))
+    }
 }
 
 internal data class CxMarketplace(val name: String, val title: String, val path: String?, val plugins: List<CxPlugin>)
@@ -79,6 +87,7 @@ internal fun parsePluginList(result: JsonElement, invalidCatalog: String, missin
                 eligiblePlanTypes = po.a("eligiblePlanTypes").orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content },
                 marketplace = name,
                 marketplacePath = path,
+                remotePluginId = po.str("remotePluginId")?.takeIf { it.isNotBlank() },
                 logoUrl = ui.str("logoUrl"),
                 logoUrlDark = ui.str("logoUrlDark"),
                 composerIconUrl = ui.str("composerIconUrl"),
@@ -96,35 +105,34 @@ internal fun parsePluginList(result: JsonElement, invalidCatalog: String, missin
 internal suspend fun loadCodexPluginMarket(
     requestCatalog: suspend (JsonObject) -> Result<CxPluginData>,
     curatedError: (Throwable) -> String,
-    showStandard: (CxPluginData) -> Unit = {},
+    standardError: (Throwable) -> String = { it.message ?: it.toString() },
+    showPartial: (CxPluginData) -> Unit = {},
 ): Result<CxPluginData> = coroutineScope {
     val standard = async { requestCatalog(buildJsonObject { }) }
-    // Matching the Codex CLI: a separate request retains default local/global catalog semantics.
+    // A separate curated request preserves the default local/global catalog semantics.
     val curated = async {
         requestCatalog(buildJsonObject {
             put("marketplaceKinds", JsonArray(listOf(JsonPrimitive("vertical"))))
         })
     }
+    val first = select<Result<CxPluginData>> {
+        standard.onAwait { it }
+        curated.onAwait { it }
+    }
+    first.onSuccess(showPartial)
     val base = standard.await()
-    if (base.isFailure) {
-        curated.cancel()
-        return@coroutineScope base
-    }
-    base.onSuccess(showStandard)
     val additional = curated.await()
-    base.map { result ->
-        additional.fold(
-            onSuccess = { extra ->
-                CxPluginData(
-                    marketplaces = (result.marketplaces + extra.marketplaces)
-                        .groupBy { it.name to it.path }
-                        .values.map { entries ->
-                            entries.first().copy(plugins = entries.flatMap { it.plugins }.distinctBy { it.id })
-                        },
-                    loadErrors = (result.loadErrors + extra.loadErrors).distinct(),
-                )
+    if (base.isFailure && additional.isFailure) return@coroutineScope base
+
+    val catalogs = listOfNotNull(base.getOrNull(), additional.getOrNull())
+    Result.success(CxPluginData(
+        marketplaces = catalogs.flatMap { it.marketplaces }
+            .groupBy { it.name to it.path }
+            .values.map { entries ->
+                entries.first().copy(plugins = entries.flatMap { it.plugins }.distinctBy { it.id })
             },
-            onFailure = { error -> result.copy(loadErrors = (result.loadErrors + curatedError(error)).distinct()) }
-        )
-    }
+        loadErrors = (catalogs.flatMap { it.loadErrors } +
+            listOfNotNull(base.exceptionOrNull()?.let(standardError), additional.exceptionOrNull()?.let(curatedError)))
+            .distinct(),
+    ))
 }
