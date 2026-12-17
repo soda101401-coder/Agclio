@@ -94,7 +94,7 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     USAGE(R.string.codex_settings_screen_usage_limits, R.string.agent_settings_how_much_of_your_plan_s_limits_is_used_and_when_they_reset),
     PERMISSIONS(R.string.app_permissions_dialog_permissions, R.string.agent_settings_what_codex_asks_before_acting_in_new_chats),
     MCP(R.string.agent_settings_mcp_servers, R.string.agent_settings_tools_codex_can_call_presets_and_your_own_servers),
-    PLUGINS(R.string.android_dev_screen_plugins, R.string.agent_settings_install_plugins_from_codex_catalog_or_any_github_marketplace),
+    PLUGINS(R.string.agclio_codex_native_plugins_title, R.string.agent_settings_install_plugins_from_codex_catalog_or_any_github_marketplace),
     SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
     HOOKS(R.string.codex_hooks_title, R.string.codex_hooks_subtitle),
     FEATURES(R.string.codex_features_title, R.string.codex_features_subtitle),
@@ -170,7 +170,8 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, header: (@Compo
 fun CodexSettingsScreen(
     backend: CodexChatBackend,
     page: CodexSettingsPage = CodexSettingsPage.ACCOUNT,
-    mcpThreadId: String? = null
+    mcpThreadId: String? = null,
+    pluginEntry: CodexPluginEntry? = null,
 ) {
     if (page == CodexSettingsPage.REMOTE_CONTROL) {
         CodexRemoteControlPage(backend)
@@ -181,7 +182,7 @@ fun CodexSettingsScreen(
         return
     }
     if (page == CodexSettingsPage.PLUGINS) {
-        CodexPluginsPage(backend)
+        CodexPluginsPage(backend, pluginEntry)
         return
     }
     if (page == CodexSettingsPage.RULES) {

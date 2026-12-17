@@ -333,6 +333,7 @@ internal fun ExtensionsMenuScreen(
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
     dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     onOpenPlugins: (ai.antigem.domain.model.AgentKind) -> Unit,
+    onOpenCodexSource: (ai.antigem.ui.codex.CodexPluginEntry.Source) -> Unit,
     openInstalled: Boolean = false
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -344,6 +345,12 @@ internal fun ExtensionsMenuScreen(
         .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl
         .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val hubUrl by auth.agyHubUrl
+        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
+    val codexRemote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint(remote, endpoint, hubUrl)
+    val openCodexSource = { source: String ->
+        onOpenCodexSource(ai.antigem.ui.codex.CodexPluginEntry.Source(source, runtime.id, codexRemote, endpoint))
+    }
     val skillsTarget = remember(runtime.id, remote, endpoint) {
         ai.antigem.data.skills.AgentSkillsClient.Target(
             runtimeId = if (remote) null else runtime.id,
@@ -374,8 +381,9 @@ internal fun ExtensionsMenuScreen(
                 skillsTarget = skillsTarget,
                 mcpManager = sharedMcpManager,
                 claude = claude,
-                codex = codex,
+                codexAvailable = codex != null,
                 enabledAgents = enabledAgents,
+                onOpenCodexSource = openCodexSource,
                 onDismiss = { addCardOpen = false },
                 onMcpAdded = { selectedTab = 1 },
                 onInspectSkillRepo = { title, repo ->
@@ -405,13 +413,14 @@ internal fun ExtensionsMenuScreen(
                         ai.antigem.ui.settings.marketplace.UnifiedExtensionsPlaza(
                             mcpManager = sharedMcpManager,
                             claude = claude,
-                            codex = codex,
+                            codexAvailable = codex != null,
                             openCode = openCode,
                             enabledAgents = enabledAgents,
                             dsh = dsh,
                             skillsTarget = skillsTarget,
                             onInspectSkillRepo = { skillInstallSheet = it },
                             onOpenPlugins = onOpenPlugins,
+                            onOpenCodexSource = openCodexSource,
                             onNavigateToInstalled = { selectedTab = 1 }
                         )
                     } else {

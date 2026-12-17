@@ -2,7 +2,6 @@ package ai.antigem.ui.settings.marketplace
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeConfigManager
-import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.extensions.SharedMcpDefinition
 import ai.antigem.data.agent.extensions.SharedMcpManager
 import ai.antigem.data.agent.extensions.marketplace.McpPlazaCatalog
@@ -69,8 +68,9 @@ internal fun ExternalExtensionAddCard(
     skillsTarget: ai.antigem.data.skills.AgentSkillsClient.Target,
     mcpManager: SharedMcpManager,
     claude: ClaudeConfigManager?,
-    codex: CodexChatBackend?,
+    codexAvailable: Boolean,
     enabledAgents: Set<AgentKind>,
+    onOpenCodexSource: (String) -> Unit,
     onDismiss: () -> Unit,
     onMcpAdded: () -> Unit,
     onInspectSkillRepo: (title: String, repo: String) -> Unit
@@ -185,7 +185,7 @@ internal fun ExternalExtensionAddCard(
                         if (index == 0) {
                             Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                                 enabledAgents.filter {
-                                    (it == AgentKind.CLAUDE && claude != null) || (it == AgentKind.CODEX && codex != null)
+                                    (it == AgentKind.CLAUDE && claude != null) || (it == AgentKind.CODEX && codexAvailable)
                                 }.forEach { agent ->
                                     DsPresetChip(plazaAgentLabel(agent), selectedAgent == agent, {
                                         if (!submitting) selectedAgent = agent
@@ -217,7 +217,11 @@ internal fun ExternalExtensionAddCard(
 
         DsActionPair(
             secondaryLabel = stringResource(R.string.ext_plaza_cancel),
-            primaryLabel = stringResource(R.string.ext_plaza_add_to_library),
+            primaryLabel = stringResource(when {
+                addType == 2 && selectedAgent == AgentKind.CODEX -> R.string.ext_plaza_open_in_codex
+                addType == 2 -> R.string.ext_plaza_plugins_add_source
+                else -> R.string.ext_plaza_add_to_library
+            }),
             onSecondary = onDismiss,
             secondaryEnabled = !submitting,
             primaryEnabled = canSubmit,
@@ -266,11 +270,15 @@ internal fun ExternalExtensionAddCard(
                         onInspectSkillRepo(display, targetTrimmed)
                     }
                     else -> {
+                        if (selectedAgent == AgentKind.CODEX) {
+                            onDismiss()
+                            onOpenCodexSource(targetTrimmed)
+                            return@submit
+                        }
                         submitting = true
                         scope.launch {
                             try {
-                                addPlazaSource(context, skillsTarget, checkNotNull(selectedAgent),
-                                    targetTrimmed, claude, codex)
+                                addClaudePlazaSource(context, skillsTarget, targetTrimmed, claude)
                                 plazaToast(
                                     context.getString(R.string.ext_plaza_plugins_source_added_toast, targetTrimmed),
                                     ok = true

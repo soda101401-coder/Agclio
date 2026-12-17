@@ -8,7 +8,7 @@
     <string name="codex_mcp_page_environment_one_per_line_key_value">"Environment (one per line, KEY=value)"</string>
     <string name="codex_mcp_page_it_runs_on_the_server_in_codex">"It runs on the server, in Codex's environment."</string>
     <string name="codex_plugins_page_loading_plugins">"Loading plugins…"</string>
-    <string name="codex_plugins_page_no_plugins_installed_find_some_in_discover">"No plugins installed. Find some in Discover, or add a marketplace from GitHub."</string>
+    <string name="codex_plugins_page_no_plugins_installed_find_some_in_discover">No plugins installed. Open Marketplace to browse, or Sources to add a repository.</string>
     <string name="codex_plugins_page_a_marketplace_is_a_git_repository_with">"A marketplace is a git repository with a plugin catalog. Codex reads its own catalogs and Claude Code's (.claude-plugin/marketplace.json). Tap one to see its plugins and install them here; Discover lists the plugins of every marketplace."</string>
     <string name="codex_plugins_page_github_owner_repo_owner_repo_branch_or">"GitHub owner/repo, owner/repo@branch, or a git URL"</string>
     <string name="codex_plugins_page_update_catalog">"Update catalog"</string>

@@ -43,8 +43,8 @@
     <string name="ext_plaza_skills_installs_count">%1$s 次安装</string>
     <string name="ext_plaza_skills_installed_toast">已安装 %1$d 个 Skill 到共享目录</string>
 
-    <string name="ext_plaza_plugins_search_hint">搜索已启用 Agent 的官方插件…</string>
-    <string name="ext_plaza_plugins_section_sources">精选开源市场源（一键订阅）</string>
+    <string name="ext_plaza_plugins_search_hint">搜索推荐来源或当前目录…</string>
+    <string name="ext_plaza_plugins_section_sources">Agclio 推荐的插件来源</string>
     <string name="ext_plaza_plugins_section_catalog">可安装插件</string>
     <string name="ext_plaza_plugins_section_opencode_npm">OpenCode 社区插件（npm）</string>
     <string name="ext_plaza_plugins_add_source">添加市场</string>
@@ -58,7 +58,7 @@
 
     <string name="ext_plaza_installed_tab_title">已安装 · 设置</string>
     <string name="ext_plaza_add_external_title">添加外部扩展</string>
-    <string name="ext_plaza_add_external_desc">手动导入外部远程 MCP、GitHub Skill 仓库或插件市场源，安装后自动进入「已安装」供各模型挂载。</string>
+    <string name="ext_plaza_add_external_desc">导入共享 MCP 或技能。插件来源归所选模型，不进入共享库。</string>
     <string name="ext_plaza_add_type_mcp">远程 MCP</string>
     <string name="ext_plaza_add_type_skill">GitHub Skill</string>
     <string name="ext_plaza_add_type_plugin">插件市场源</string>
@@ -69,7 +69,10 @@
     <string name="ext_plaza_type_plugin">插件</string>
     <string name="ext_plaza_collapse">收起</string>
     <string name="ext_plaza_assignment_hint">登记 MCP 或安装技能后，在下方选择接入的 Agent。不支持热刷时，请开启新会话。</string>
-    <string name="ext_plaza_plugin_hint">启用不等于已加载。点下方对应的 Agent 管理插件和授权，必要时开启新会话。</string>
+    <string name="ext_plaza_native_plugin_pages">各模型的原生插件管理</string>
+    <string name="ext_plaza_native_plugin_catalog">%1$s 原生插件</string>
+    <string name="ext_plaza_open_in_codex">在 Codex 中打开</string>
+    <string name="ext_plaza_plugin_hint">Agclio 提供来源推荐。原生插件清单、设置和授权由各模型独立管理。</string>
     <string name="ext_plaza_unavailable">插件列表读取失败：%1$s</string>
     <string name="ext_plaza_unconfirmed">暂未确认安装结果，请到原生插件页核实。</string>
     <string name="ext_plaza_needs_auth">还需要在 Codex 中完成授权。</string>
@@ -85,7 +88,7 @@
     <string name="ext_plaza_category_all">全部场景</string>
     <string name="ext_plaza_attr_all">全部属性</string>
     <string name="ext_plaza_agent_section">适配智能体</string>
-    <string name="ext_plaza_agent_all">全部智能体</string>
+    <string name="ext_plaza_agent_all">来源推荐</string>
     <string name="ext_plaza_skills_filter_official">官方精选</string>
     <string name="ext_plaza_region_cn">国内</string>
     <string name="ext_plaza_region_global">海外</string>

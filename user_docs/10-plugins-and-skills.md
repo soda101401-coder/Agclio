@@ -14,6 +14,12 @@ Agclio provides an extensible customization system that lets you equip AI agents
 
 In **Plugins → Claude catalog**, the app fetches the [official index](https://github.com/anthropics/claude-plugins-official) on demand. Search by name, category or description on this device, then use **Load more** to browse further. If you have not enabled Claude Code, the catalog is read-only. When prompted, select **Add source** to register the official marketplace with Claude, not to install all plugins. Refresh the native inventory, review the selected plugin and confirm installation. Entries not offered by Claude or requiring a command-based source are browse-only here. The directory includes third-party entries; fees, permissions, licenses and Linux ARM64 support vary.
 
+### Keep shared extensions and native plugins separate
+
+**Extensions → Installed** contains Agclio's shared MCP servers and skills. The **Plugins** browse tab keeps Agclio's source recommendations separate from each agent's native inventory. Select an agent explicitly to see its catalog; opening the general list does not load native catalogs.
+
+For **Codex**, open **Settings → Codex → Codex plugin marketplace**, or use the Codex shortcut in Extensions. **Marketplace** reads the active Codex instance's plugin catalog, including OpenAI curated results when that instance provides them. **Installed** is the Codex inventory, and **Sources** manages its repositories. Choosing a suggested Codex source only opens and prefills **Sources**; tap **Add** there to register it. A catalog error does not remove previously installed plugins or affect shared MCP servers or skills.
+
 Installing or assigning an extension is not proof of use. Check the selected agent’s native status and open a new chat if needed. Only a skill or tool discovered in that session is available there.
 
 ### Attach shared skill text to one chat message

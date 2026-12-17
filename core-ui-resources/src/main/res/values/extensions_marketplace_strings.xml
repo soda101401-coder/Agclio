@@ -43,8 +43,8 @@
     <string name="ext_plaza_skills_installs_count">%1$s installs</string>
     <string name="ext_plaza_skills_installed_toast">Installed %1$d skill(s) to shared catalog</string>
 
-    <string name="ext_plaza_plugins_search_hint">Search plugins across enabled agents…</string>
-    <string name="ext_plaza_plugins_section_sources">Curated Marketplace Sources</string>
+    <string name="ext_plaza_plugins_search_hint">Search sources or the selected catalog…</string>
+    <string name="ext_plaza_plugins_section_sources">Sources recommended by Agclio</string>
     <string name="ext_plaza_plugins_section_catalog">Available Plugins</string>
     <string name="ext_plaza_plugins_section_opencode_npm">OpenCode npm Plugins</string>
     <string name="ext_plaza_plugins_add_source">Add source</string>
@@ -58,7 +58,7 @@
 
     <string name="ext_plaza_installed_tab_title">Installed · Settings</string>
     <string name="ext_plaza_add_external_title">Add External Extension</string>
-    <string name="ext_plaza_add_external_desc">Import a remote MCP server, GitHub Skill repository, or plugin marketplace directly into your shared library.</string>
+    <string name="ext_plaza_add_external_desc">Import shared MCP servers or Skills. A plugin source is added to the selected agent, not the shared library.</string>
     <string name="ext_plaza_add_type_mcp">Remote MCP</string>
     <string name="ext_plaza_add_type_skill">GitHub Skill</string>
     <string name="ext_plaza_add_type_plugin">Plugin Source</string>
@@ -69,7 +69,10 @@
     <string name="ext_plaza_type_plugin">Plugins</string>
     <string name="ext_plaza_collapse">Collapse</string>
     <string name="ext_plaza_assignment_hint">Registering MCP or installing a skill does not assign it. Select agents below. If live refresh is unavailable, start a new session.</string>
-    <string name="ext_plaza_plugin_hint">Enabled does not mean loaded. Check authorization and manage plugins in the native pages below. Start a new session if needed.</string>
+    <string name="ext_plaza_native_plugin_pages">Agent-native plugin management</string>
+    <string name="ext_plaza_native_plugin_catalog">%1$s native plugins</string>
+    <string name="ext_plaza_open_in_codex">Open in Codex</string>
+    <string name="ext_plaza_plugin_hint">Agclio recommends sources. Original inventories, settings and permissions belong to each agent.</string>
     <string name="ext_plaza_unavailable">Cannot read plugin list: %1$s</string>
     <string name="ext_plaza_unconfirmed">Install not confirmed. Check the native plugin page.</string>
     <string name="ext_plaza_needs_auth">Plugin requires further authorization in Codex.</string>
@@ -85,7 +88,7 @@
     <string name="ext_plaza_category_all">All Categories</string>
     <string name="ext_plaza_attr_all">All</string>
     <string name="ext_plaza_agent_section">Target Agent</string>
-    <string name="ext_plaza_agent_all">All Agents</string>
+    <string name="ext_plaza_agent_all">Source recommendations</string>
     <string name="ext_plaza_skills_filter_official">Official</string>
     <string name="ext_plaza_region_cn">China</string>
     <string name="ext_plaza_region_global">Global</string>

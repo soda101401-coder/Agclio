@@ -205,6 +205,7 @@ fun SettingsDialog(
     var claudePage by rememberSaveable { mutableStateOf(initialClaudePage ?: ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
     var openCodePage by rememberSaveable { mutableStateOf(initialOpenCodePage ?: ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER) }
     var codexPage by rememberSaveable { mutableStateOf(initialCodexPage ?: ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT) }
+    var codexPluginEntry by remember { mutableStateOf<ai.antigem.ui.codex.CodexPluginEntry?>(null) }
     var dshPage by rememberSaveable { mutableStateOf(initialDshPage ?: ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT) }
     val entryKey = listOf(entrySection.name, initialClaudePage?.name, initialOpenCodePage?.name, initialCodexPage?.name, initialDshPage?.name)
         .joinToString(separator = "|") { it.orEmpty() }
@@ -215,6 +216,7 @@ fun SettingsDialog(
             appliedEntry = entryKey
             shortcutSources = emptyList()
             currentSection = entrySection
+            codexPluginEntry = null
             initialClaudePage?.let { claudePage = it }
             initialOpenCodePage?.let { openCodePage = it }
             initialCodexPage?.let { codexPage = it }
@@ -398,11 +400,17 @@ fun SettingsDialog(
                             enabledAgents = enabledAgents,
                             dsh = dsh,
                             openInstalled = SettingsSection.ANDROID_AUTOMATION in shortcutSources,
+                            onOpenCodexSource = { entry ->
+                                codexPage = ai.antigem.ui.codex.CodexSettingsPage.PLUGINS
+                                codexPluginEntry = entry
+                                openShortcut(section, SettingsSection.CODEX_PAGE)
+                            },
                             onOpenPlugins = { agent ->
                                 val target = when (agent) {
                                     ai.antigem.domain.model.AgentKind.AGY -> SettingsSection.SKILLS_PLUGINS
                                     ai.antigem.domain.model.AgentKind.CODEX -> {
                                         codexPage = ai.antigem.ui.codex.CodexSettingsPage.PLUGINS
+                                        codexPluginEntry = ai.antigem.ui.codex.CodexPluginEntry.Discover
                                         SettingsSection.CODEX_PAGE
                                     }
                                     ai.antigem.domain.model.AgentKind.CLAUDE -> {
@@ -631,6 +639,7 @@ fun SettingsDialog(
                                 }
                             ) { page ->
                                 codexPage = page
+                                codexPluginEntry = null
                                 currentSection = SettingsSection.CODEX_PAGE
                             }
                         } else {
@@ -645,7 +654,10 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.CODEX_PAGE -> if (codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
-                            ai.antigem.ui.codex.CodexSettingsScreen(codex, codexPage, mcpThreadId = codexMcpThreadId)
+                            ai.antigem.ui.codex.CodexSettingsScreen(
+                                codex, codexPage, mcpThreadId = codexMcpThreadId,
+                                pluginEntry = codexPluginEntry,
+                            )
                         } else {
                             SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(

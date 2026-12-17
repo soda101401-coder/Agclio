@@ -5,7 +5,6 @@ import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyPluginMarketplace
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudePluginAction
-import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.extensions.SharedMcpManager
 import ai.antigem.data.agent.extensions.SharedMcpSnapshot
@@ -81,8 +80,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 private enum class PlazaExtensionType { MCP, SKILLS, PLUGINS }
 private enum class McpPlazaSource { CURATED, REGISTRY, MODELSCOPE }
@@ -100,13 +97,14 @@ internal enum class SkillsRegionFilter { ALL, CN, OFFICIAL }
 internal fun UnifiedExtensionsPlaza(
     mcpManager: SharedMcpManager,
     claude: ClaudeConfigManager?,
-    codex: CodexChatBackend?,
+    codexAvailable: Boolean,
     openCode: OpenCodeChatBackend?,
     enabledAgents: Set<AgentKind>,
     dsh: DshChatBackend? = null,
     skillsTarget: AgentSkillsClient.Target,
     onInspectSkillRepo: (SkillsInstallSheetRequest) -> Unit,
     onOpenPlugins: (AgentKind) -> Unit,
+    onOpenCodexSource: (String) -> Unit,
     onNavigateToInstalled: () -> Unit
 ) {
     val context = LocalContext.current
@@ -125,6 +123,7 @@ internal fun UnifiedExtensionsPlaza(
     val pluginAgent = remember(pluginAgentName) {
         pluginAgentName?.let { name -> AgentKind.entries.firstOrNull { it.name == name } }
     }
+    val catalogAgent = if (officialDirectory) AgentKind.CLAUDE else pluginAgent
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var activeDetail by remember { mutableStateOf<PlazaItemDetailSpec?>(null) }
 
@@ -153,22 +152,22 @@ internal fun UnifiedExtensionsPlaza(
     var trendingError by remember { mutableStateOf<String?>(null) }
     var trendingLoadedOnce by remember { mutableStateOf(false) }
 
-    // Aggregated native plugins & OpenCode npm
-    var pluginItems by remember(skillsTarget, enabledAgents) { mutableStateOf<List<UnifiedPluginItem>>(emptyList()) }
-    var pluginsLoading by remember { mutableStateOf(false) }
+    // Native results are scoped to the explicitly selected provider.
+    var pluginItems by remember(skillsTarget, enabledAgents, catalogAgent) { mutableStateOf<List<UnifiedPluginItem>>(emptyList()) }
+    var pluginsLoading by remember(skillsTarget, catalogAgent) { mutableStateOf(false) }
     var npmItems by remember { mutableStateOf<List<OpenCodeNpmPluginItem>>(emptyList()) }
     var pendingNpm by remember { mutableStateOf<String?>(null) }
-    val unavailable = remember { mutableStateMapOf<AgentKind, Boolean>() }
+    val unavailable = remember(skillsTarget, catalogAgent) { mutableStateMapOf<AgentKind, Boolean>() }
     var npmLoading by remember { mutableStateOf(false) }
 
     val availableMcpCategories = remember {
         McpPlazaCatalog.allPresets.map { it.category }.filter { it.isNotBlank() }.distinct()
     }
-    val activePluginAgents = remember(enabledAgents, skillsTarget.remoteUrl, codex, claude, openCode, dsh) {
+    val activePluginAgents = remember(enabledAgents, skillsTarget.remoteUrl, codexAvailable, claude, openCode, dsh) {
         enabledAgents.filter {
             when (it) {
                 AgentKind.AGY -> skillsTarget.remoteUrl == null
-                AgentKind.CODEX -> codex != null
+                AgentKind.CODEX -> codexAvailable
                 AgentKind.CLAUDE -> claude != null
                 AgentKind.OPENCODE -> openCode != null
                 AgentKind.DSH -> dsh != null
@@ -252,13 +251,14 @@ internal fun UnifiedExtensionsPlaza(
     }
 
     suspend fun loadPlugins() {
-        if (pluginsLoading) return
+        val agent = catalogAgent ?: return
+        if (pluginsLoading || agent !in activePluginAgents || agent == AgentKind.CODEX || agent == AgentKind.OPENCODE) return
         pluginsLoading = true
         try {
             runCatching {
                 unavailable.clear()
-                PluginsPlazaAggregator.loadAll(agyNative.takeIf { skillsTarget.remoteUrl == null }, claude, codex, dsh, enabledAgents) {
-                    unavailable[it] = true
+                PluginsPlazaAggregator.loadProviderCatalog(agent, agyNative, claude, dsh) {
+                    unavailable[agent] = true
                 }
             }.onSuccess { pluginItems = it }.onFailure {
                 if (it is CancellationException) throw it
@@ -285,7 +285,7 @@ internal fun UnifiedExtensionsPlaza(
         }
     }
 
-    LaunchedEffect(activeType, skillsTarget, enabledAgents) {
+    LaunchedEffect(activeType, skillsTarget, enabledAgents, catalogAgent) {
         if (activeType == PlazaExtensionType.PLUGINS) loadPlugins()
     }
     LaunchedEffect(activeType, mcpSource, skillsSource, query, officialDirectory, pluginAgent) {
@@ -305,7 +305,7 @@ internal fun UnifiedExtensionsPlaza(
                 if (!trendingLoadedOnce || query.isNotBlank()) loadTrendingSkills()
             }
             activeType == PlazaExtensionType.PLUGINS -> {
-                if (!officialDirectory && (pluginAgent == null || pluginAgent == AgentKind.OPENCODE) &&
+                if (!officialDirectory && pluginAgent == AgentKind.OPENCODE &&
                     AgentKind.OPENCODE in enabledAgents && openCode != null) {
                     if (query.isNotBlank()) delay(350)
                     loadNpm()
@@ -374,13 +374,17 @@ internal fun UnifiedExtensionsPlaza(
     }
 
     fun addPluginSource(preset: PluginMarketplaceSourcePreset, target: AgentKind) {
+        if (target == AgentKind.CODEX) {
+            onOpenCodexSource(preset.repo)
+            return
+        }
         val opKey = "src:${preset.id}:${target.name}"
         if (busyKeys[opKey] == true) return
         busyKeys[opKey] = true
         scope.launch {
             try {
                 check(target in enabledAgents)
-                addPlazaSource(context, skillsTarget, target, preset.repo, claude, codex)
+                addClaudePlazaSource(context, skillsTarget, preset.repo, claude)
                 loadPlugins()
                 plazaToast(context.getString(R.string.ext_plaza_plugins_source_added_toast, preset.name), ok = true)
             } catch (cancelled: CancellationException) {
@@ -401,7 +405,6 @@ internal fun UnifiedExtensionsPlaza(
             try {
                 check(item.canInstall && item.targetAgent in enabledAgents && !item.installed)
                 checkPlazaOrigin(context, skillsTarget)
-                var needsAuth = false
                 when (item.targetAgent) {
                     AgentKind.AGY -> {
                         val runtimeId = checkNotNull(skillsTarget.runtimeId)
@@ -415,19 +418,7 @@ internal fun UnifiedExtensionsPlaza(
                         val mgr = claude ?: error("Claude Code 未启用")
                         mgr.installFromPlaza(ClaudePluginAction(plugin = item.installSpec, scope = "user"))
                     }
-                    AgentKind.CODEX -> {
-                        val backend = codex ?: error("Codex 未启用")
-                        val binding = backend.client.captureLocalBinding()
-                        check(binding?.runtime?.id?.let { it == skillsTarget.runtimeId } != false)
-                        val reply = backend.client.rpc("plugin/install", buildJsonObject {
-                            put("pluginName", item.name)
-                            if (item.codexMarketplacePath != null) put("marketplacePath", item.codexMarketplacePath)
-                            else if (item.codexRemoteMarketplaceName != null) put("remoteMarketplaceName", item.codexRemoteMarketplaceName)
-                        }, timeoutMs = 180_000L, binding = binding).getOrThrow()
-                        val auth = (reply as? kotlinx.serialization.json.JsonObject)?.get("appsNeedingAuth")
-                        needsAuth = (auth as? kotlinx.serialization.json.JsonArray)?.isNotEmpty() == true
-                        backend.refreshSkills()
-                    }
+                    AgentKind.CODEX -> error(context.getString(R.string.ext_plaza_open_in_codex))
                     AgentKind.DSH -> {
                         val backend = dsh ?: error("DeepSeek DSH 未启用")
                         check(backend.listPluginBundles().getOrThrow().none { it.installed && it.name == item.name })
@@ -445,10 +436,6 @@ internal fun UnifiedExtensionsPlaza(
                 loadPlugins()
                 val installed = pluginItems.any { it.id == item.id && it.installed }
                 when {
-                    needsAuth -> {
-                        plazaToast(context.getString(R.string.ext_plaza_needs_auth), ok = false)
-                        onOpenPlugins(item.targetAgent)
-                    }
                     !installed -> plazaToast(context.getString(R.string.ext_plaza_unconfirmed), ok = false)
                     else -> plazaToast(context.getString(R.string.ext_plaza_plugins_installed_toast, item.displayName), ok = true)
                 }
@@ -532,7 +519,7 @@ internal fun UnifiedExtensionsPlaza(
                         activeType == PlazaExtensionType.MCP && mcpSource == McpPlazaSource.REGISTRY -> loadRegistry(reset = true)
                         activeType == PlazaExtensionType.MCP && mcpSource == McpPlazaSource.MODELSCOPE -> loadModelScope()
                         activeType == PlazaExtensionType.SKILLS && skillsSource == SkillsPlazaSource.TRENDING -> loadTrendingSkills()
-                        activeType == PlazaExtensionType.PLUGINS && openCode != null && AgentKind.OPENCODE in enabledAgents -> loadNpm()
+                        activeType == PlazaExtensionType.PLUGINS && pluginAgent == AgentKind.OPENCODE && openCode != null -> loadNpm()
                     }
                 }
             }
@@ -714,7 +701,7 @@ internal fun UnifiedExtensionsPlaza(
                                 pluginAgentName = null
                                 sourceMenuOpen = false
                             }
-                            activePluginAgents.forEach { agent ->
+                            activePluginAgents.filterNot { it == AgentKind.CODEX }.forEach { agent ->
                                 PlazaPopupCheckItem(plazaAgentLabel(agent), pluginAgent == agent) {
                                     officialDirectory = false
                                     pluginAgentName = agent.name

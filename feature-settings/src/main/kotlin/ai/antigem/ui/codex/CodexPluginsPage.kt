@@ -107,78 +107,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 private fun toast(msg: String, ok: Boolean = true) =
     AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
 
-/** One plugin of a marketplace, from Codex' `plugin/list`. */
-private data class CxPlugin(
-    val id: String,
-    val name: String,
-    val title: String,
-    val description: String,
-    val category: String?,
-    val version: String?,
-    val installed: Boolean,
-    val enabled: Boolean?,
-    val installPolicy: String?,
-    val availability: String?,
-    val disabledReason: String?,
-    val eligiblePlanTypes: List<String>,
-    val marketplace: String,
-    val marketplacePath: String?,
-    val logoUrl: String? = null,
-    val logoUrlDark: String? = null,
-    val composerIconUrl: String? = null,
-    val logoPath: String? = null,
-    val logoPathDark: String? = null,
-    val brandColor: String? = null,
-) {
-    val canInstall: Boolean get() = installPolicy != "NOT_AVAILABLE" && availability != "DISABLED_BY_ADMIN"
-}
-
-private data class CxMarketplace(val name: String, val title: String, val path: String?, val plugins: List<CxPlugin>)
-
-private data class CxPluginData(val marketplaces: List<CxMarketplace>, val loadErrors: List<String>) {
-    val all: List<CxPlugin> = marketplaces.flatMap { it.plugins }
-}
-
-private fun parsePluginList(result: JsonElement, invalidCatalog: String, missingMarkets: String): CxPluginData {
-    val o = result as? JsonObject ?: error(invalidCatalog)
-    val entries = o.a("marketplaces") ?: error(missingMarkets)
-    val markets = entries.mapNotNull { m ->
-        val mo = m as? JsonObject ?: return@mapNotNull null
-        val name = mo.str("name") ?: return@mapNotNull null
-        val path = mo.str("path")
-        val plugins = mo.a("plugins").orEmpty().mapNotNull { p ->
-            val po = p as? JsonObject ?: return@mapNotNull null
-            val ui = po.o("interface")
-            val pName = po.str("name") ?: return@mapNotNull null
-            CxPlugin(
-                id = po.str("id") ?: "$pName@$name",
-                name = pName,
-                title = ui.str("displayName") ?: pName,
-                description = ui.str("shortDescription") ?: ui.str("longDescription") ?: "",
-                category = ui.str("category"),
-                version = po.str("localVersion") ?: po.str("version"),
-                installed = po.bool("installed") == true,
-                enabled = po.bool("enabled"),
-                installPolicy = po.str("installPolicy"),
-                availability = po.str("availability"),
-                disabledReason = po.str("disabledReason"),
-                eligiblePlanTypes = po.a("eligiblePlanTypes").orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content },
-                marketplace = name,
-                marketplacePath = path,
-                logoUrl = ui.str("logoUrl"),
-                logoUrlDark = ui.str("logoUrlDark"),
-                composerIconUrl = ui.str("composerIconUrl"),
-                logoPath = ui.str("logo"),
-                logoPathDark = ui.str("logoDark"),
-                brandColor = ui.str("brandColor"),
-            )
-        }
-        CxMarketplace(name, mo.o("interface").str("displayName") ?: name, path, plugins)
-    }
-    val errors = o.a("marketplaceLoadErrors").orEmpty().mapNotNull { (it as? JsonObject)?.str("message") }
-    return CxPluginData(markets, errors)
-}
-
 /** Fall back only when the CLI explicitly does not implement the requested method. */
 private fun missingMethod(e: Throwable): Boolean =
     e is CodexRpcException && (e.code == -32601 ||
@@ -198,20 +126,28 @@ private fun localCatalogParams() = buildJsonObject {
  * repository with a plugin catalog: Codex reads its own format and Claude Code's.
  */
 @Composable
-fun CodexPluginsPage(backend: CodexChatBackend) {
+fun CodexPluginsPage(backend: CodexChatBackend, entry: CodexPluginEntry? = null) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
     val auth = remember(context) { AuthPreferences.getInstance(context) }
-    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
+    val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
-    key(backend, runtime.id, remote, endpoint) {
-        CodexPluginsContent(backend, runtime.id, remote, endpoint)
+    val hubUrl by auth.agyHubUrl.collectAsState(initial = AuthPreferences.currentHubUrl)
+    val remote = AuthPreferences.isRemoteEndpoint(remoteMode, endpoint, hubUrl)
+    val validEntry = when (entry) {
+        is CodexPluginEntry.Source -> entry.takeIf { it.matches(runtime.id, remote, endpoint) }
+        else -> entry
+    }
+    key(backend, runtime.id, remote, endpoint, validEntry) {
+        CodexPluginsContent(backend, runtime.id, remote, endpoint, validEntry)
     }
 }
 
 @Composable
-private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, remote: Boolean, endpoint: String) {
+private fun CodexPluginsContent(
+    backend: CodexChatBackend, runtimeId: String, remote: Boolean, endpoint: String, entry: CodexPluginEntry?,
+) {
     val catalogText = AgentCatalogText.current()
     val context = LocalContext.current
     val oldCodexMessage = stringResource(R.string.upgrade_201_controls_codex_too_old_to_manage_plugins)
@@ -220,18 +156,21 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
     val dataByTab = remember { mutableStateMapOf<Int, CxPluginData>() }
     val errorsByTab = remember { mutableStateMapOf<Int, String>() }
     val loadingByTab = remember { mutableStateMapOf<Int, Boolean>() }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(when (entry) {
+        CodexPluginEntry.Discover -> 1
+        is CodexPluginEntry.Source -> 2
+        null -> 0
+    }) }
     val data = dataByTab[tab]
     val error = errorsByTab[tab]
     val loading = loadingByTab[tab] == true
-    var onlineRequested by remember { mutableStateOf(false) }
     var inventoryRevision by remember { mutableIntStateOf(0) }
     val targetLock = remember { Mutex() }
     var targetReady by remember { mutableStateOf(false) }
     var targetBinding by remember { mutableStateOf<RustCodexRuntime.Binding?>(null) }
     var targetRemoteUrl by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
-    var marketSource by remember { mutableStateOf("") }
+    var marketSource by remember { mutableStateOf((entry as? CodexPluginEntry.Source)?.repo.orEmpty()) }
     var addingMarket by remember { mutableStateOf(false) }
     val ops = remember { mutableStateMapOf<String, String>() } // plugin id / marketplace name → running action
     // Marketplaces tab: the marketplace whose plugins are shown under it, and the filter of that list
@@ -273,7 +212,15 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             backend.client.rpc(method, scopedParams, timeoutMs = timeoutMs, binding = binding).getOrThrow()
         }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun reload(index: Int = tab, online: Boolean = index == 1 && onlineRequested) {
+    fun parseCatalog(response: Result<JsonElement>): Result<CxPluginData> = response.mapCatching {
+        parsePluginList(
+            it,
+            context.getString(R.string.agclio_codex_plugins_catalog_invalid),
+            context.getString(R.string.agclio_codex_plugins_catalog_missing),
+        )
+    }
+
+    suspend fun reload(index: Int = tab) {
         if (loadingByTab[index] == true) return
         loadingByTab[index] = true
         errorsByTab.remove(index)
@@ -283,19 +230,25 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                 val response = when (index) {
                     0 -> {
                         val installed = pluginRpc("plugin/installed", buildJsonObject { }, 90_000)
-                        if (installed.exceptionOrNull()?.let(::missingMethod) == true)
+                        parseCatalog(if (installed.exceptionOrNull()?.let(::missingMethod) == true)
                             pluginRpc("plugin/list", localCatalogParams(), 90_000)
-                        else installed
+                        else installed)
                     }
-                    1 -> pluginRpc("plugin/list", if (online) buildJsonObject { } else localCatalogParams(), 90_000)
-                    else -> pluginRpc("plugin/list", localCatalogParams(), 90_000)
+                    1 -> loadCodexPluginMarket(
+                        requestCatalog = { parseCatalog(pluginRpc("plugin/list", it, 90_000)) },
+                        curatedError = {
+                            context.getString(
+                                R.string.agclio_codex_plugins_curated_failed,
+                                friendly(it, oldCodexMessage, noResponse),
+                            )
+                        },
+                        showStandard = { if (revision == inventoryRevision) dataByTab[index] = it },
+                    )
+                    else -> parseCatalog(pluginRpc("plugin/list", localCatalogParams(), 90_000))
                 }
                 // Do not let a read started before installation overwrite the new inventory.
                 if (revision == inventoryRevision) {
-                    response.mapCatching {
-                        parsePluginList(it, context.getString(R.string.agclio_codex_plugins_catalog_invalid), context.getString(R.string.agclio_codex_plugins_catalog_missing))
-                    }
-                        .onSuccess { dataByTab[index] = it }
+                    response.onSuccess { dataByTab[index] = it }
                         .onFailure { errorsByTab[index] = friendly(it, oldCodexMessage, noResponse) }
                     break
                 }
@@ -306,7 +259,6 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
     }
     // 进入标签即加载；在线目录首次进入时直接请求网络，不再让用户先点「加载」。
     LaunchedEffect(tab) {
-        if (tab == 1) onlineRequested = true
         if (dataByTab[tab] == null) {
             val index = tab
             scope.launch { reload(index) }
@@ -409,8 +361,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                 fontWeight = FontWeight.SemiBold,
             ),
         )
-        val d = data
-        if (d == null) {
+        if (data == null && tab != 2) {
             Column(Modifier.padding(SettingsDesign.PageGutter)) {
                 if (error != null) {
                     DsHintBanner(text = error, tone = DsStatusTone.DANGER)
@@ -418,10 +369,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     if (tab == 1) {
                         DsButton(
                             text = stringResource(R.string.chat_screen_retry),
-                            onClick = {
-                                onlineRequested = true
-                                scope.launch { reload(1, online = true) }
-                            },
+                            onClick = { scope.launch { reload(1) } },
                             kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
                             enabled = !loading
@@ -433,6 +381,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             }
             return@Column
         }
+        val d = data ?: CxPluginData(emptyList(), emptyList())
         val installed = d.all.filter { it.installed }
         val available = d.all.filter { !it.installed }
         val q = query.trim().lowercase()
@@ -442,7 +391,10 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             val name = scrollToMarket ?: return@LaunchedEffect
             val i = d.marketplaces.indexOfFirst { it.name == name }
             // before the marketplaces: the error lines and "add"; only the opened one has rows under it
-            if (tab == 2 && i >= 0) listState.animateScrollToItem((if (error != null) 1 else 0) + d.loadErrors.size + 1 + i)
+            if (tab == 2 && i >= 0) {
+                val retryRows = if (error != null || d.loadErrors.isNotEmpty()) 1 else 0
+                listState.animateScrollToItem((if (error != null) 1 else 0) + d.loadErrors.size + 1 + retryRows + i)
+            }
             scrollToMarket = null
         }
         DsSegmentedContent(
@@ -524,8 +476,29 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    item(key = "count") { Hint(stringResource(R.string.claude_settings_screen_plugin_s, results.size.toString())) }
-                    items(results.size, key = { "a_" + results[it].id }) { i ->
+                    if (loading) item(key = "market_loading") {
+                        DsLoadingRow(stringResource(R.string.agclio_codex_plugins_curated_loading))
+                    }
+                    if (error != null || d.loadErrors.isNotEmpty()) item(key = "retry") {
+                        DsButton(
+                            text = stringResource(R.string.chat_screen_retry),
+                            onClick = { scope.launch { reload(1) } },
+                            kind = DsButtonKind.SECONDARY,
+                            enabled = !loading,
+                        )
+                    }
+                    if (results.isEmpty() && error == null && d.loadErrors.isEmpty() && !loading) item(key = "empty") {
+                        DsEmptyState(
+                            icon = DsRoundedIcons.Extensions,
+                            title = stringResource(
+                                if (q.isEmpty()) R.string.agclio_codex_plugins_catalog_empty
+                                else R.string.ext_plaza_empty_results
+                            ),
+                        )
+                    } else if (results.isNotEmpty()) item(key = "count") {
+                        Hint(stringResource(R.string.claude_settings_screen_plugin_s, results.size.toString()))
+                    }
+                    items(results.size, key = { "a_${results[it].id}_$it" }) { i ->
                         val p = results[i]
                         PluginCard(p, ops[p.id]) {
                             DsButton(
@@ -608,6 +581,16 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                             }
                         }
                         }
+                    }
+                    if (error != null || d.loadErrors.isNotEmpty()) item(key = "source_retry") {
+                        DsButton(
+                            text = stringResource(R.string.chat_screen_retry),
+                            onClick = { scope.launch { reload(2) } },
+                            kind = DsButtonKind.SECONDARY,
+                            enabled = !loading,
+                        )
+                    } else if (data == null && loading) item(key = "sources_loading") {
+                        DsLoadingRow(stringResource(R.string.codex_plugins_page_loading_plugins))
                     }
                     d.marketplaces.forEach { m ->
                         val open = expandedMarket == m.name

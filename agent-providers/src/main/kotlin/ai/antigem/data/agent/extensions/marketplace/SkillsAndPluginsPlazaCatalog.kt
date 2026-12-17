@@ -4,15 +4,12 @@ import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyPluginMarketplace
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudePluginsResponse
-import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.domain.model.AgentKind
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -22,7 +19,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -385,33 +381,21 @@ object PluginsPlazaClient {
 object PluginsPlazaAggregator {
 
     private const val CLAUDE_LOAD_TIMEOUT_MS = 4_000L
-    private const val CODEX_RPC_TIMEOUT_MS = 15_000L
 
-    suspend fun loadAll(
+    suspend fun loadProviderCatalog(
+        agent: AgentKind,
         agyNative: AgyNativePluginManager?,
         claude: ClaudeConfigManager?,
-        codex: CodexChatBackend?,
         dsh: DshChatBackend?,
-        enabledAgents: Set<AgentKind>,
-        onUnavailable: (AgentKind) -> Unit = {}
-    ): List<UnifiedPluginItem> = coroutineScope {
-        val agyDeferred = async {
-            if (AgentKind.AGY !in enabledAgents || agyNative == null) emptyList()
-            else safeLoad({ onUnavailable(AgentKind.AGY) }) { loadAgyPlugins(agyNative) }
+        onUnavailable: () -> Unit = {},
+    ): List<UnifiedPluginItem> = safeLoad(onUnavailable) {
+        when (agent) {
+            AgentKind.AGY -> agyNative?.let { loadAgyPlugins(it) }.orEmpty()
+            AgentKind.CLAUDE -> claude?.let { loadClaudePlugins(it) }.orEmpty()
+            AgentKind.DSH -> dsh?.takeIf { it.connected.value }?.let { loadDshPlugins(it) }.orEmpty()
+            // Codex owns its marketplace page; OpenCode's npm search is a separate public directory.
+            AgentKind.CODEX, AgentKind.OPENCODE -> emptyList()
         }
-        val claudeDeferred = async {
-            if (AgentKind.CLAUDE !in enabledAgents || claude == null) emptyList()
-            else safeLoad({ onUnavailable(AgentKind.CLAUDE) }) { loadClaudePlugins(claude) }
-        }
-        val codexDeferred = async {
-            if (AgentKind.CODEX !in enabledAgents || codex == null) emptyList()
-            else safeLoad({ onUnavailable(AgentKind.CODEX) }) { loadCodexPlugins(codex) }
-        }
-        val dshDeferred = async {
-            if (AgentKind.DSH !in enabledAgents || dsh == null || !dsh.connected.value) emptyList()
-            else safeLoad({ onUnavailable(AgentKind.DSH) }) { loadDshPlugins(dsh) }
-        }
-        agyDeferred.await() + claudeDeferred.await() + codexDeferred.await() + dshDeferred.await()
     }
 
     private suspend inline fun safeLoad(unavailable: () -> Unit, block: () -> List<UnifiedPluginItem>): List<UnifiedPluginItem> =
@@ -532,60 +516,6 @@ object PluginsPlazaAggregator {
         return items
     }
 
-    private suspend fun loadCodexPlugins(backend: CodexChatBackend): List<UnifiedPluginItem> {
-        val binding = backend.client.captureLocalBinding()
-        val params = buildJsonObject {
-            backend.nativePluginSettingsCwd(binding)?.let { cwd ->
-                put("cwds", JsonArray(listOf(JsonPrimitive(cwd))))
-            }
-        }
-        val result = backend.client.rpc(
-            method = "plugin/list",
-            params = params,
-            timeoutMs = CODEX_RPC_TIMEOUT_MS,
-            binding = binding
-        ).getOrThrow()
-
-        val root = result as? JsonObject ?: error("Invalid Codex inventory")
-        val marketplaces = root["marketplaces"] as? JsonArray ?: error("Missing Codex marketplaces")
-        val items = mutableListOf<UnifiedPluginItem>()
-        val seenIds = LinkedHashSet<String>()
-
-        for (marketEl in marketplaces) {
-            val marketObj = marketEl as? JsonObject ?: continue
-            val marketName = marketObj.str("name") ?: continue
-            val marketPath = marketObj.str("path")
-            val marketDisplay = (marketObj["interface"] as? JsonObject)?.str("displayName") ?: marketName
-            val pluginsArray = marketObj["plugins"] as? JsonArray ?: continue
-
-            for (pluginEl in pluginsArray) {
-                val pluginObj = pluginEl as? JsonObject ?: continue
-                val pName = pluginObj.str("name") ?: continue
-                val pluginId = pluginObj.str("id") ?: "$pName@$marketName"
-                if (!seenIds.add(pluginId)) continue
-                val ui = pluginObj["interface"] as? JsonObject
-                items += UnifiedPluginItem(
-                    id = "codex:$pluginId",
-                    name = pName,
-                    displayName = ui?.str("displayName") ?: pName,
-                    description = ui?.str("shortDescription") ?: ui?.str("longDescription") ?: "",
-                    category = ui?.str("category").orEmpty(),
-                    logoUrl = ui?.str("logoUrl"),
-                    targetAgent = AgentKind.CODEX,
-                    sourceLabel = marketDisplay,
-                    installSpec = pluginId,
-                    installed = pluginObj.bool("installed") == true,
-                    enabled = pluginObj.bool("enabled"),
-                    canInstall = pluginObj.str("installPolicy") != "NOT_AVAILABLE" &&
-                        pluginObj.str("availability") != "DISABLED_BY_ADMIN",
-                    codexMarketplacePath = marketPath,
-                    codexRemoteMarketplaceName = if (marketPath == null) marketName else null
-                )
-            }
-        }
-        return items
-    }
-
     private suspend fun loadDshPlugins(backend: DshChatBackend): List<UnifiedPluginItem> {
         val installedBundles = backend.listPluginBundles().getOrThrow().filter { it.installed }
         val installedByName = installedBundles.associateBy { it.name }
@@ -638,10 +568,4 @@ object PluginsPlazaAggregator {
         }
         return items
     }
-
-    private fun JsonObject.str(key: String): String? =
-        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-
-    private fun JsonObject.bool(key: String): Boolean? =
-        (this[key] as? JsonPrimitive)?.booleanOrNull
 }

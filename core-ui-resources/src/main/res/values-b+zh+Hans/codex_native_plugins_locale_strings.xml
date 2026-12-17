@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="agclio_codex_plugins_catalog_empty">Codex 暂无其他可发现的插件</string>
+    <string name="agclio_codex_plugins_curated_loading">正在加载 OpenAI 精选插件…</string>
+    <string name="agclio_codex_plugins_curated_failed">无法加载 OpenAI 精选目录：%1$s</string>
+    <string name="agclio_codex_native_plugins_title">Codex 原生插件市场</string>
     <string name="agclio_codex_plugins_no_response">Codex 没有响应。</string>
     <string name="agclio_codex_plugins_catalog_invalid">Codex 返回的插件目录格式无效。</string>
     <string name="agclio_codex_plugins_catalog_missing">Codex 未返回市场清单。</string>
@@ -16,8 +20,8 @@
     <string name="agclio_codex_plugins_more">更多操作</string>
     <string name="agclio_codex_plugins_show_capabilities">查看能力</string>
     <string name="agclio_codex_plugins_installed">已安装</string>
-    <string name="agclio_codex_plugins_discover">发现</string>
-    <string name="agclio_codex_plugins_markets">市场</string>
+    <string name="agclio_codex_plugins_discover">市场</string>
+    <string name="agclio_codex_plugins_markets">来源</string>
     <string name="agclio_codex_plugins_market_exists">已添加过 %1$s。</string>
     <string name="agclio_codex_plugins_market_added">已添加 %1$s。</string>
     <string name="agclio_codex_plugins_built_in">Codex 内置</string>

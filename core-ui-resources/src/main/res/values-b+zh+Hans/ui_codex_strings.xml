@@ -8,7 +8,7 @@
     <string name="codex_mcp_page_environment_one_per_line_key_value">"环境（每行一个，KEY=值）"</string>
     <string name="codex_mcp_page_it_runs_on_the_server_in_codex">"它在 Codex 环境中的服务器上运行。"</string>
     <string name="codex_plugins_page_loading_plugins">"正在加载插件…"</string>
-    <string name="codex_plugins_page_no_plugins_installed_find_some_in_discover">"没有安装插件。在 Discover 中查找一些，或从 GitHub 添加市场。"</string>
+    <string name="codex_plugins_page_no_plugins_installed_find_some_in_discover">尚未安装插件。可到「市场」浏览，或到「来源」添加仓库。</string>
     <string name="codex_plugins_page_a_marketplace_is_a_git_repository_with">市场是带有插件目录的 git 仓库。Codex 会读取自己的目录以及 Claude Code 的目录（.claude-plugin/marketplace.json）。点按某个市场即可查看其插件并在此处安装；“发现”页会列出所有市场的插件。</string>
     <string name="codex_plugins_page_github_owner_repo_owner_repo_branch_or">"GitHub 所有者/仓库、所有者/repo@branch 或 git URL"</string>
     <string name="codex_plugins_page_update_catalog">"更新目录"</string>

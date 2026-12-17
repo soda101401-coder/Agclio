@@ -365,7 +365,9 @@ internal fun UnifiedPluginSourceRow(
                     1 -> {
                         val target = availableTargets.single()
                         DsButton(
-                            text = stringResource(R.string.ext_plaza_skills_install_action),
+                            text = stringResource(
+                                if (target == AgentKind.CODEX) R.string.ext_plaza_open_in_codex else R.string.ext_plaza_plugins_add_source
+                            ),
                             onClick = { onAddSource(target) },
                             kind = DsButtonKind.SECONDARY,
                             size = DsButtonSize.COMPACT,
@@ -374,7 +376,7 @@ internal fun UnifiedPluginSourceRow(
                     }
                     else -> {
                         DsButton(
-                            text = stringResource(R.string.ext_plaza_skills_install_action),
+                            text = stringResource(R.string.ext_plaza_plugins_add_source),
                             onClick = { pickerOpen = true },
                             kind = DsButtonKind.SECONDARY,
                             size = DsButtonSize.COMPACT,
@@ -387,7 +389,9 @@ internal fun UnifiedPluginSourceRow(
                         ) {
                             availableTargets.forEach { target ->
                                 DsActionItem(
-                                    text = { Text(plazaAgentLabel(target)) },
+                                    text = {
+                                        Text(if (target == AgentKind.CODEX) stringResource(R.string.ext_plaza_open_in_codex) else plazaAgentLabel(target))
+                                    },
                                     enabled = !isBusy(target),
                                     onClick = {
                                         pickerOpen = false

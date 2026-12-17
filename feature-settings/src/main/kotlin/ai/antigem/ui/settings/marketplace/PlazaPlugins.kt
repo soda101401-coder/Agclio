@@ -20,6 +20,7 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.settings.SettingsSectionFooter
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -54,17 +55,21 @@ internal fun PlazaPlugins(
     onOpenPlugins: (AgentKind) -> Unit
 ) {
     val context = LocalContext.current
-    DsHintBanner(stringResource(R.string.ext_plaza_plugin_hint), tone = DsStatusTone.NEUTRAL)
     if (activePluginAgents.isNotEmpty() || pluginAgent == null) {
+        DsSectionHeader(title = stringResource(R.string.ext_plaza_native_plugin_pages))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             if (pluginAgent == null || pluginAgent == AgentKind.CLAUDE) {
                 DsButton(stringResource(R.string.ext_plaza_claude_library), browseOfficial, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT)
             }
             activePluginAgents.forEach { agent ->
-                DsButton(plazaAgentLabel(agent), { onOpenPlugins(agent) }, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT)
+                DsButton(
+                    if (agent == AgentKind.CODEX) stringResource(R.string.agclio_codex_native_plugins_title) else plazaAgentLabel(agent),
+                    { onOpenPlugins(agent) }, kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT
+                )
             }
         }
     }
+    SettingsSectionFooter(stringResource(R.string.ext_plaza_plugin_hint))
     if (unavailable.isNotEmpty()) {
         DsHintBanner(
             stringResource(R.string.ext_plaza_unavailable, unavailable.keys.joinToString { plazaAgentLabel(it) }),
@@ -96,13 +101,15 @@ internal fun PlazaPlugins(
         val queryOk = q.isEmpty() || p.name.lowercase().contains(q) || p.displayName.lowercase().contains(q) || p.description.lowercase().contains(q)
         agentOk && queryOk
     }.sortedByDescending(PlazaPicks::isPick)
-    val showNpm = (pluginAgent == null || pluginAgent == AgentKind.OPENCODE) &&
+    val showNpm = pluginAgent == AgentKind.OPENCODE &&
         AgentKind.OPENCODE in activePluginAgents
 
     if (pluginsLoading && matchedNativePlugins.isEmpty()) {
         DsLoadingRow(stringResource(R.string.ext_plaza_plugins_section_catalog))
     } else if (matchedNativePlugins.isNotEmpty()) {
-        DsSectionHeader(title = stringResource(R.string.ext_plaza_plugins_section_catalog))
+        pluginAgent?.let {
+            DsSectionHeader(title = stringResource(R.string.ext_plaza_native_plugin_catalog, plazaAgentLabel(it)))
+        }
         DsGroupedCard(Modifier.fillMaxWidth()) {
             matchedNativePlugins.forEachIndexed { i, item ->
                 if (i > 0) DsHairlineDivider()
@@ -174,7 +181,11 @@ internal fun PlazaPlugins(
                                 DsKeyValueItem(context.getString(R.string.ext_plaza_detail_repo), src.repo, monospace = true)
                             ),
                             docsUrl = "https://github.com/${src.repo}",
-                            primaryLabel = context.getString(if (firstTarget != null) R.string.ext_plaza_plugins_add_source else R.string.ext_plaza_detail_open_docs),
+                            primaryLabel = context.getString(when (firstTarget) {
+                                AgentKind.CODEX -> R.string.ext_plaza_open_in_codex
+                                null -> R.string.ext_plaza_detail_open_docs
+                                else -> R.string.ext_plaza_plugins_add_source
+                            }),
                             onPrimaryClick = {
                                 showDetail(null)
                                 if (firstTarget != null) addPluginSource(src, firstTarget)

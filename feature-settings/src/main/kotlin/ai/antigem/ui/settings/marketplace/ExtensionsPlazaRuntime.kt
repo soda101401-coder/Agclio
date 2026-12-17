@@ -3,11 +3,9 @@ package ai.antigem.ui.settings.marketplace
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudePluginAction
-import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.skills.AgentSkillsClient
-import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,8 +17,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -34,22 +30,11 @@ internal fun checkPlazaOrigin(context: Context, target: AgentSkillsClient.Target
     check(same) { context.getString(R.string.agclio_codex_plugins_runtime_changed) }
 }
 
-internal suspend fun addPlazaSource(
-    context: Context, target: AgentSkillsClient.Target, agent: AgentKind, repo: String,
-    claude: ClaudeConfigManager?, codex: CodexChatBackend?
+internal suspend fun addClaudePlazaSource(
+    context: Context, target: AgentSkillsClient.Target, repo: String, claude: ClaudeConfigManager?
 ) {
     checkPlazaOrigin(context, target)
-    when (agent) {
-        AgentKind.CLAUDE -> checkNotNull(claude).installFromPlaza(ClaudePluginAction(source = repo))
-        AgentKind.CODEX -> {
-            val backend = checkNotNull(codex)
-            val binding = backend.client.captureLocalBinding()
-            check(binding?.runtime?.id?.let { it == target.runtimeId } != false)
-            backend.client.rpc("marketplace/add", buildJsonObject { put("source", repo) },
-                timeoutMs = 300_000L, binding = binding).getOrThrow()
-        }
-        else -> error(context.getString(R.string.ext_plaza_action_failed))
-    }
+    checkNotNull(claude).installFromPlaza(ClaudePluginAction(source = repo))
     checkPlazaOrigin(context, target)
 }
 

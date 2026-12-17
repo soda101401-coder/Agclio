@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="agclio_codex_plugins_catalog_empty">No additional plugins from Codex</string>
+    <string name="agclio_codex_plugins_curated_loading">Loading OpenAI curated plugins…</string>
+    <string name="agclio_codex_plugins_curated_failed">Could not load the OpenAI curated catalog: %1$s</string>
+    <string name="agclio_codex_native_plugins_title">Codex plugin marketplace</string>
     <string name="agclio_codex_plugins_no_response">No response from Codex.</string>
     <string name="agclio_codex_plugins_catalog_invalid">Codex returned an invalid plugin catalog.</string>
     <string name="agclio_codex_plugins_catalog_missing">Codex did not include a marketplace list.</string>
@@ -16,8 +20,8 @@
     <string name="agclio_codex_plugins_more">More actions</string>
     <string name="agclio_codex_plugins_show_capabilities">View capabilities</string>
     <string name="agclio_codex_plugins_installed">Installed</string>
-    <string name="agclio_codex_plugins_discover">Discover</string>
-    <string name="agclio_codex_plugins_markets">Markets</string>
+    <string name="agclio_codex_plugins_discover">Marketplace</string>
+    <string name="agclio_codex_plugins_markets">Sources</string>
     <string name="agclio_codex_plugins_market_exists">%1$s is already added.</string>
     <string name="agclio_codex_plugins_market_added">Added %1$s.</string>
     <string name="agclio_codex_plugins_built_in">Built into Codex</string>

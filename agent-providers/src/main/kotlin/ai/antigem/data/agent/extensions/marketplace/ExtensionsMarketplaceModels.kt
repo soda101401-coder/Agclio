@@ -98,8 +98,6 @@ data class UnifiedPluginItem(
     val installed: Boolean = false,
     val enabled: Boolean? = null,
     val agyMarketplace: String? = null,
-    val codexMarketplacePath: String? = null,
-    val codexRemoteMarketplaceName: String? = null,
     val dshRegistry: String? = null,
     val canInstall: Boolean = true,
     val nativeVersion: String? = null
