@@ -21,6 +21,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.settings.AgyPluginLogo
 import ai.antigem.ui.settings.CatalogLogoResolver
@@ -123,7 +124,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
         searching = false
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalPageHeaderHeight.current)) {
         ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
             options = remember {
                 listOf(
