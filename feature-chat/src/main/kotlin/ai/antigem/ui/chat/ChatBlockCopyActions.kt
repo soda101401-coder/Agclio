@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.LocalFileLinkHandler
 import ai.antigem.ui.components.MarkdownBlock
 import ai.antigem.ui.components.SelectTextSheet
 import ai.antigem.ui.components.copyPlainTextToClipboard
@@ -37,6 +38,14 @@ internal fun ChatBlockCopyActions(
     onForkFromHere: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
+    val parentLinks = LocalFileLinkHandler.current
+    val messageLinks = remember(parentLinks, item.messageId) {
+        parentLinks.forMessage?.invoke(item.messageId)
+    }
+    val scopedContent: @Composable () -> Unit = {
+        if (messageLinks == null) content()
+        else CompositionLocalProvider(LocalFileLinkHandler provides messageLinks) { content() }
+    }
     val markdown = when (val block = item.block) {
         is MarkdownBlock.Paragraph -> block.text
         is MarkdownBlock.Header -> block.text
@@ -48,7 +57,7 @@ internal fun ChatBlockCopyActions(
         else -> null
     }
     if (markdown.isNullOrBlank()) {
-        if (item.block is MarkdownBlock.Table) SelectionContainer { content() } else content()
+        if (item.block is MarkdownBlock.Table) SelectionContainer { scopedContent() } else scopedContent()
         return
     }
     val context = LocalContext.current
@@ -64,7 +73,7 @@ internal fun ChatBlockCopyActions(
                 onLongClick = { showMenu = true }
             )
         ) {
-            content()
+            scopedContent()
             DsAnchoredPopup(expanded = showMenu, onDismissRequest = { showMenu = false }, fitContent = true) {
                 BlockAction(stringResource(R.string.copy_text), DsRoundedIcons.Copy) {
                     copyReadingMarkdownToClipboard(context, markdown, label = "Paragraph")

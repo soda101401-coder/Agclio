@@ -69,6 +69,13 @@ internal fun executionRecordRenderer(
         nativeChildren
     ) {
         @Composable { record, tab ->
+        val messageId = when (record) {
+            is ChatFeedItem.AssistantBlock -> record.messageId
+            is ChatFeedItem.Structured -> record.messageId
+            else -> null
+        }
+        val recordLinks = messageId?.let { fileLinkHandler.forMessage?.invoke(it) } ?: fileLinkHandler
+        CompositionLocalProvider(LocalFileLinkHandler provides recordLinks) {
         when (record) {
             is ChatFeedItem.AssistantThinking -> ThinkingAccordion(
                 thoughtText = record.thoughtText, durationMs = record.durationMs, isStreaming = record.isStreaming
@@ -146,7 +153,7 @@ internal fun executionRecordRenderer(
                     is ai.antigem.domain.model.StructuredBlock.ArtifactDelivery ->
                         ai.antigem.ui.components.ArtifactDeliveryCard(
                             block = sb,
-                            onOpenUri = { fileLinkHandler.onOpenFile(it) }
+                            onOpenUri = { recordLinks.onOpenFile(it) }
                         )
                     is ai.antigem.domain.model.StructuredBlock.CompactionEvent ->
                         ai.antigem.ui.components.CompactionEventBanner(sb)
@@ -158,6 +165,7 @@ internal fun executionRecordRenderer(
                 }
             }
             else -> Unit
+        }
         }
         }
     }

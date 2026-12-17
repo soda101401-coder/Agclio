@@ -597,6 +597,9 @@ class DshChatBackend(
 
     fun nativeRuntimeId(conversationId: String): String? = service.nativeRuntimeId()
 
+    fun fileLinkOrigin(conversationId: String, messageId: String): DshFileLinkOrigin? =
+        service.activeTranscript?.takeIf { it.conversationId == conversationId }?.fileLinks?.forMessage(messageId)
+
     fun canChangeWorkspace(conversationId: String): Boolean = conversationId.isBlank()
 
     fun setWorkspaceOfNewChat(path: String) {

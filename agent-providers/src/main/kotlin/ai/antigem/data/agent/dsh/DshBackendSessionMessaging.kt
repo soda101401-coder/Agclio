@@ -406,15 +406,20 @@ internal suspend fun DshBackendService.sendMessageImpl(
         val queue = pendingLocalSentImages.getOrPut(sessionId) { ArrayDeque() }
         synchronized(queue) { queue.addLast(images) }
     }
+    val requestId = java.util.UUID.randomUUID().toString()
+    val origins = activeTranscript?.takeIf { it.conversationId == sessionId }?.fileLinks
+    fileLinkRuntimeId(client)?.let { origins?.sent(requestId, it, client) }
     val reqId = try {
         client.prompt(
             sessionId = sessionId,
             text = text,
             mode = mode,
             images = images,
-            fileReceiptIds = fileReceiptIds
+            fileReceiptIds = fileReceiptIds,
+            requestId = requestId,
         )
     } catch (e: Exception) {
+        origins?.rejected(requestId)
         if (images.isNotEmpty()) {
             pendingLocalSentImages[sessionId]?.let { q -> synchronized(q) { if (q.isNotEmpty()) q.removeLast() } }
         }

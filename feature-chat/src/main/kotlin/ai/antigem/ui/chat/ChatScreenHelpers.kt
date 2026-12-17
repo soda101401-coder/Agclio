@@ -421,16 +421,32 @@ internal fun rememberChatLinkHandlers(
         if (owner != currentOwner || fileConnection != ai.antigem.data.local.RustPublicServices.editorConnectionScope())
             throw java.io.IOException(context.getString(R.string.chat_reference_owner_changed))
     }
-    suspend fun resolveFileReference(reference: ChatSourceReference, directoryHint: String? = null): String =
+    val isNativeDshLink = currentConv?.agent == ai.antigem.domain.model.AgentKind.DSH &&
+        currentConv.acpProvider == null && !currentConv.isCloud && !currentConv.paseo
+
+    suspend fun resolveFileReference(
+        reference: ChatSourceReference,
+        directoryHint: String? = null,
+        clicked: Boolean = false,
+        messageId: String? = null,
+    ): String =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             validateOwner()
             if (!localFileLinks && (!remoteFiles || currentConv?.isCloud == true || currentConv?.paseo == true))
                 throw java.io.IOException(context.getString(R.string.chat_reference_different_host))
-            val runtime = if (localFileLinks) linkRuntimeId?.let {
+            if (clicked && isNativeDshLink && viewModel.dshBackend.remoteBaseUrl.value.isNotBlank())
+                throw java.io.IOException(context.getString(R.string.chat_reference_different_host))
+            val dshClick = localFileLinks && clicked && isNativeDshLink
+            val origin = if (dshClick && messageId != null && currentConv != null) {
+                viewModel.dshBackend.fileLinkOrigin(currentConv.id, messageId)
+            } else null
+            val fileRuntimeId = if (dshClick) origin?.runtimeId else linkRuntimeId
+            val runtime = if (localFileLinks) fileRuntimeId?.let {
                 ai.antigem.data.local.RuntimeEnvironments.byId(context, it)
             } else null
             val home = runtime?.homePath
-            val directory = chatBaseDirectory(linkWorkspace) ?: home
+            val directory = if (dshClick && origin != null) chatBaseDirectory(origin.directory)
+                else chatBaseDirectory(linkWorkspace) ?: home
             // ACP binds /workspace only for an untranslated host directory. Match its saved
             // session identity and runtime, not a generic project or a newly selected IDE tab.
             val binding by lazy {
@@ -446,7 +462,7 @@ internal fun rememberChatLinkHandlers(
             fun route(path: String): String {
                 if (!localFileLinks) return path
                 return ai.antigem.data.local.RustPublicServices.chatFilePath(
-                    context, if (path == "/workspace" || path.startsWith("/workspace/")) mapChatWorkspace(path, binding) else path, linkRuntimeId
+                    context, if (path == "/workspace" || path.startsWith("/workspace/")) mapChatWorkspace(path, binding) else path, fileRuntimeId
                 )
             }
             val raw = reference.path
@@ -483,11 +499,16 @@ internal fun rememberChatLinkHandlers(
             uniqueChatMatch(root, query, paths)?.let(::route) ?: direct
         }
 
-    fun withChatFile(rawUrl: String, directoryHint: String? = null, action: (String, ChatSourceReference) -> Unit) {
+    fun withChatFile(
+        rawUrl: String,
+        directoryHint: String? = null,
+        messageId: String? = null,
+        action: (String, ChatSourceReference) -> Unit,
+    ) {
         scope.launch {
             try {
                 val reference = parseChatSourceReference(rawUrl)
-                val path = resolveFileReference(reference, directoryHint)
+                val path = resolveFileReference(reference, directoryHint, clicked = true, messageId = messageId)
                 validateOwner()
                 if (path.isNotBlank()) action(path, reference)
             } catch (e: ai.antigem.data.local.ChatDocumentRequired) {
@@ -546,9 +567,24 @@ internal fun rememberChatLinkHandlers(
     val fileLinkHandler = remember(
         scope, viewModel, fileLinkOpener, fileConnection, owner, currentConv?.acpProvider,
         currentConv?.isCloud, currentConv?.paseo, localFileLinks, remoteFiles, commitWorkspace,
-        cloudCommitBaseUrl, gitLinkScope, drawerState,
+        cloudCommitBaseUrl, gitLinkScope, drawerState, isNativeDshLink,
     ) {
-        FileLinkHandler(
+        fun openFile(rawUrl: String, messageId: String? = null) {
+            try {
+                if (rawUrl.startsWith("content://", true)) {
+                    openDocument(Uri.parse(rawUrl), "")
+                } else if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true)) {
+                    latestUriHandler.openUri(rawUrl)
+                } else {
+                    withChatFile(rawUrl, messageId = messageId) { path, reference ->
+                        fileLinkOpener.open(path, reference.line, reference.column)
+                    }
+                }
+            } catch (e: Exception) {
+                AppToastHelper.showToast(context.getString(R.string.chat_reference_open), ChatToastType.ERROR)
+            }
+        }
+        val handler = FileLinkHandler(
             previewWorkspace = if (localFileLinks) linkWorkspace else null,
             resolveMediaPath = if (localFileLinks) { raw -> resolveFileReference(parseChatSourceReference(raw)) } else null,
             onOpenCommit = when {
@@ -566,24 +602,6 @@ internal fun rememberChatLinkHandlers(
                 }
                 else -> null
             },
-            onOpenFile = { rawUrl ->
-                try {
-                    if (rawUrl.startsWith("content://", true)) {
-                        openDocument(Uri.parse(rawUrl), "")
-                    } else if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true)) {
-                        latestUriHandler.openUri(rawUrl)
-                    } else {
-                        withChatFile(rawUrl) { path, reference -> fileLinkOpener.open(path, reference.line, reference.column) }
-                    }
-                } catch (e: Exception) {
-                    AppToastHelper.showToast(context.getString(R.string.chat_reference_open), ChatToastType.ERROR)
-                }
-            },
-            onOpenFileInDirectory = { rawUrl, directory ->
-                withChatFile(rawUrl, directory) { path, ref -> fileLinkOpener.open(path, ref.line, ref.column) }
-            },
-            onOpenWith = { rawUrl -> withChatFile(rawUrl) { path, _ -> fileLinkOpener.openWith(path) } },
-            onShowDetails = { rawUrl -> withChatFile(rawUrl) { path, _ -> latestOnShowFileDetails(path) } },
             onOpenAgentDiff = { eventId, entry ->
                 if (entry.diffPreview.isNotBlank()) {
                     scope.launch {
@@ -614,6 +632,23 @@ internal fun rememberChatLinkHandlers(
                 }
             }
         )
+        fun atMessage(messageId: String?) = handler.copy(
+            onOpenFile = { openFile(it, messageId) },
+            onOpenFileInDirectory = { raw, directory ->
+                withChatFile(raw, directory, messageId) { path, ref ->
+                    fileLinkOpener.open(path, ref.line, ref.column)
+                }
+            },
+            onOpenWith = { raw ->
+                withChatFile(raw, messageId = messageId) { path, _ -> fileLinkOpener.openWith(path) }
+            },
+            onShowDetails = { raw ->
+                withChatFile(raw, messageId = messageId) { path, _ -> latestOnShowFileDetails(path) }
+            },
+        )
+        val unscoped = atMessage(null)
+        if (localFileLinks && isNativeDshLink) unscoped.copy(forMessage = { atMessage(it) })
+        else unscoped
     }
     LaunchedEffect(fileLinkHandler) {
         ai.antigem.ui.components.ActiveFileLinkHandlerHolder.current = fileLinkHandler

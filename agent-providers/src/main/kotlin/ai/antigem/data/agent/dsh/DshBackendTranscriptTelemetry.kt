@@ -99,6 +99,7 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
         try {
             while (true) {
                 val client = rpc ?: break
+                val linkRuntimeId = fileLinkRuntimeId(client)
                 var receivedFrame = false
                 try {
                     val handle = client.openSessionFollow(sessionId)
@@ -109,7 +110,7 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
                         val frameType = (frame as? JsonObject)
                             ?.get("type")
                             ?.let { (it as? JsonPrimitive)?.contentOrNull }
-                        transcript.applyFollowFrame(frame)
+                        transcript.applyLocalFollowFrame(frame, linkRuntimeId, client)
                         if (frameType == "snapshot" && activeTranscript === transcript) {
                             agentPresetLock.value = transcript.agentPresetLock
                         }

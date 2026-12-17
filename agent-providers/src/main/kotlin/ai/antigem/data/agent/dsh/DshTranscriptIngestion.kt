@@ -17,11 +17,17 @@ import kotlinx.serialization.json.contentOrNull
 
 // Follow-frame ingestion, snapshots, durable events, assistant streaming, run state, and inbox projection.
 
-internal fun DshTranscript.applyFollowFrameImpl(frame: JsonElement) {
+internal fun DshTranscript.applyFollowFrameImpl(frame: JsonElement, runtimeId: String?, client: DshRpcClient?) {
     val obj = frame as? JsonObject ?: return
     when (obj.str("type")) {
         "snapshot" -> applySnapshot(obj)
-        "event" -> recordDurableEvent((obj["event"] as? JsonObject) ?: obj)
+        "event" -> {
+            val event = (obj["event"] as? JsonObject) ?: obj
+            event.int("seq")?.takeIf { it > cursorSeq && it !in durableEvents }?.let {
+                fileLinks.observe(it, event, runtimeId, client)
+            }
+            recordDurableEvent(event)
+        }
         "assistant-stream" -> applyAssistantStream(obj)
     }
 }
@@ -58,6 +64,10 @@ private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
         val eventObj = (recObj["event"] as? JsonObject) ?: recObj
         recordDurableEvent(eventObj, fromSnapshot = true)
     }
+    val currentDirectory = durableEvents.values.lastOrNull { it.str("type") == "working-directory/change" }
+        ?.let { (it["data"] as? JsonObject ?: it).str("cwd") }
+        ?.takeIf { it.startsWith("/") }
+    fileLinks.snapshot(durableEvents, currentDirectory)
     steering.restore(durableEvents, inbox["next-step"].orEmpty())
     val activeAttempt = (snapshot["assistantStream"] as? JsonObject)?.get("activeAttempt") as? JsonObject
     if (activeAttempt != null) {

@@ -31,6 +31,7 @@ class DshTranscript(
 ) {
     internal var liveFailures: ai.antigem.data.agent.RuntimeFailureJournal? = null
     internal val steering = DshSteeringClaims()
+    internal val fileLinks = DshFileLinkOrigins(sessionCwd)
     internal val durableEvents = TreeMap<Int, JsonObject>()
     internal var cursorSeq: Int = -1
     internal var draftAttemptId: String? = null
@@ -116,7 +117,10 @@ class DshTranscript(
     val currentAgentTeam: DshAgentTeamState? get() = agentTeamState
 
     /** Applies one JSON frame emitted by `session/follow`. */
-    fun applyFollowFrame(frame: JsonElement) = applyFollowFrameImpl(frame)
+    fun applyFollowFrame(frame: JsonElement) = applyFollowFrameImpl(frame, null, null)
+
+    internal fun applyLocalFollowFrame(frame: JsonElement, runtimeId: String?, client: DshRpcClient) =
+        applyFollowFrameImpl(frame, runtimeId, client)
 
     fun markInterrupted() = markInterruptedImpl()
 
