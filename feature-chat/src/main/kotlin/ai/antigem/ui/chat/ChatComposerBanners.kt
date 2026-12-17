@@ -159,10 +159,7 @@ internal fun ChatComposerAgentBanners(
     // Only surface ACP connection/install strip above composer when disconnected or connecting;
     // reasoning tiers & execution permissions live in the clean Level-1 ComposerModelCardPopover.
     if (hasBackendControls && !isReadOnlyChat && setup == null) {
-        val waitingForFirstAcpMessage = currentConv?.acpProvider != null &&
-            currentConv.sessionId.isBlank() && acpError == null
-        activeControls?.takeIf { it.connection != AgentConnection.READY &&
-            (!waitingForFirstAcpMessage || it.connection == AgentConnection.CONNECTING) }?.let { controls ->
+        activeControls?.takeIf { it.connection != AgentConnection.READY }?.let { controls ->
             val isCustomAcp = currentConv?.acpProvider?.let {
                 it.isNotBlank() && it !in setOf("agy", "codex", "claude", "opencode")
             } == true

@@ -163,7 +163,6 @@ internal fun AcpChatBackend.sendImpl(
         }
     ) { executor, client, retained ->
     val current = state(id).transcript
-    val awaitingFirstPrompt = current.awaitingFirstPrompt
     val wireText = if (compactClient == null && current.provider.id == "agy") agyWirePrompt(id, text) else text
     val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
     val allowEmbeddedBlobs = allowsAgyEmbeddedBlobs(id, client)
@@ -357,25 +356,16 @@ internal fun AcpChatBackend.sendImpl(
             Unit
         }
         val pendingPrompt = firstPrompt?.takeUnless { firstWritten }
-        if (pendingPrompt == null && (firstPrompt != null || !awaitingFirstPrompt || firstWritten)) {
-            return client.prompt(current.conversation.sessionId, content, dispatched)
-        }
-        // Use the ordered write receipt for new drafts as well: cancellation after
-        // a successful write must not return the same prompt to the composer.
+            ?: return client.prompt(current.conversation.sessionId, content, dispatched)
         return client.guardedFirstPrompt(current.conversation.sessionId, content,
             beforeWrite = {
-                if (pendingPrompt != null) {
-                    if (!pendingPrompt.ownsConnection() || !pendingPrompt.beginWire()) {
-                        throw CancellationException("ACP first send was cancelled before dispatch")
-                    }
-                    // Queued sends do not have an optimistic assistant yet.
-                    change(id) { state -> state.copy(transcript = state.transcript.copy(
-                        messages = state.transcript.messages + optimisticAssistant
-                    )) }
-                } else if (executors[id] !== executor || executor.client !== client ||
-                    stateOrNull(id)?.transcript?.conversation?.sessionId != current.conversation.sessionId) {
-                    throw CancellationException("ACP first send target changed before dispatch")
+                if (!pendingPrompt.ownsConnection() || !pendingPrompt.beginWire()) {
+                    throw CancellationException("ACP first send was cancelled before dispatch")
                 }
+                // Queued sends do not have an optimistic assistant yet.
+                change(id) { state -> state.copy(transcript = state.transcript.copy(
+                    messages = state.transcript.messages + optimisticAssistant
+                )) }
             },
             onDispatched = {
                 firstWritten = true
@@ -390,7 +380,7 @@ internal fun AcpChatBackend.sendImpl(
             },
         )
     }
-    if (firstPrompt == null && !awaitingFirstPrompt) retainSubmittedUser()
+    if (firstPrompt == null) retainSubmittedUser()
     val promptStartedAt = android.os.SystemClock.elapsedRealtime()
     val result = if (current.provider.id == "agy" && client.supportsAgyPromptSteering) coroutineScope {
         val chain = AgyAcpPromptChain(
@@ -424,7 +414,7 @@ internal fun AcpChatBackend.sendImpl(
         change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
         if (showDeliveryFeedback) observePromptDelivery(
             id, current.conversation.sessionId, executor, checkpointUser.id, optimisticAssistant.id,
-            userRetained = { (firstPrompt == null && !awaitingFirstPrompt) || firstWritten },
+            userRetained = { firstPrompt == null || firstWritten },
         ) { submitNative(blocks) } else submitNative(blocks)
     }
     // ACP v1 ends the foreground turn when session/prompt returns.

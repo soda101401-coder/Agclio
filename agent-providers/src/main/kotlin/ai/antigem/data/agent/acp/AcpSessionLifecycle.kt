@@ -101,8 +101,7 @@ internal fun AcpChatBackend.connectImpl(conversationId: String) {
 
 internal fun AcpChatBackend.ensureConnectedImpl(id: String) {
     val session = stateOrNull(id) ?: return
-    if (session.connected || session.connecting || session.busy ||
-        session.transcript.conversation.sessionId.isBlank()) return
+    if (session.connected || session.connecting || session.busy) return
     val err = session.error.orEmpty()
     if (err.contains("Executable not found", ignoreCase = true) || err.contains("Executable not accessible", ignoreCase = true)) return
     val runtime = runtimeForSession(id) ?: return
@@ -293,11 +292,9 @@ internal fun AcpChatBackend.changeWorkingDirectoryImpl(id: String, selection: St
             ))
         }
     }
-    if (session.transcript.conversation.sessionId.isNotBlank()) {
-        open(id)
-    } else if (session.transcript.provider.id == "agy") {
+    if (session.transcript.provider.id == "agy" && session.transcript.conversation.sessionId.isBlank()) {
         warmAgyTransport(runtime, selection)
-    }
+    } else open(id)
     return null
 }
 
@@ -441,7 +438,7 @@ internal fun AcpChatBackend.run(
     id: String,
     connecting: Boolean = false,
     generating: Boolean = false,
-    allowCreateSession: Boolean = generating,
+    allowCreateSession: Boolean = connecting || generating,
     onNotSent: ((String) -> Unit)? = null,
     onStarted: (() -> Unit)? = null,
     onRollback: (() -> Unit)? = null,
