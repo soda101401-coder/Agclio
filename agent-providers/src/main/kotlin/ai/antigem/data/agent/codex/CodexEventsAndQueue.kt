@@ -674,7 +674,7 @@ internal suspend fun CodexChatBackend.handleNotification(method: String, p: Json
         backendScope.launch(worker) {
             delay(500) // Native storage can settle after the completion notification.
             if (attachedId != id || transcript.isTurnActive || turnStartedAt != started ||
-                !reload(id, completedTurnId = finishedTurn))
+                !reload(id, completedTurnId = finishedTurn).catalogUpdated)
                 scheduleHistoryRefresh(binding)
         }
         return

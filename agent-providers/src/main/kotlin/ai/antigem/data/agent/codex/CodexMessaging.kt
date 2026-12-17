@@ -207,20 +207,20 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
     backendScope.launch(worker) {
         // another chat was opened meanwhile: this one's load is no longer wanted
         if (wantedId != id) return@launch
-        // a chat left in the middle of a reply comes back with what was streamed meanwhile
-        switchTo(id)
+        // Rereading the attached thread must not replace its live transcript with an empty one.
+        if (attachedId != id) switchTo(id)
         if (id.startsWith("codex-new-")) {
             client.pinDraftRuntime(id)
             emitNow()
         } else {
             created.add(id)
             loadingHistory = true
-            try {
+            val result = try {
                 reload(id, restoreChoices = true)
             } finally {
                 loadingHistory = false
             }
-            emitNow()
+            if (result.shouldPublish(keepVisibleHistory)) emitNow()
         }
         if (wantedId == id) {
             _isLoadingConversation.value = false
@@ -231,7 +231,7 @@ internal fun CodexChatBackend.selectConversationImpl(id: String) {
 }
 
 /** Loads the chat's turns (without loading the thread in Codex: reading needs no subscription). On [worker]. */
-internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean = false, completedTurnId: String? = null) : Boolean {
+internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean = false, completedTurnId: String? = null): CodexHistoryReload {
     val effortRevisionAtStart = effortSelectionRevision.get()
     val modelRevisionAtStart = modelSelectionRevision.get()
     val planRevisionAtStart = planSelectionRevision.get()
@@ -243,43 +243,30 @@ internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean
         throw cancelled
     } catch (failure: Exception) {
         if (attachedId == id) _conversationError.value = "无法连接此会话的 Codex 实例：${failure.message}"
-        return false
+        return CodexHistoryReload.NOT_APPLIED
     }
-    val readResponse = client.rpc("thread/read", buildJsonObject { put("threadId", id) }, binding = binding).getOrElse { e ->
-        if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
-        return false
-    }.obj()
-    val read = readResponse.o("thread")
-    val turns = mutableListOf<JsonObject>()
-    var cursor: String? = null
-    var pages = 0
-    do {
-        val page = client.rpc("thread/turns/list", buildJsonObject {
-            put("threadId", id); put("limit", if (completedTurnId == null) 30 else 1); put("itemsView", "full"); put("sortDirection", "desc")
-            cursor?.let { put("cursor", it) }
-        }, binding = binding).getOrElse { e ->
-            if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
-            return false
-        }.obj()
-        turns.addAll(page.a("data").orEmpty().mapNotNull { it.obj() })
-        cursor = page.str("nextCursor")
-    } while (completedTurnId == null && cursor != null && ++pages < 4)
-    if (attachedId != id) return false
+    val (readResponse, read, turns) = readCodexHistorySnapshot(id, completedTurnOnly = completedTurnId != null) { method, params ->
+        client.rpc(method, params, binding = binding)
+    }.getOrElse { error ->
+        if (attachedId == id && wantedId == id) _conversationError.value = "无法加载此聊天：${error.message}"
+        return CodexHistoryReload.NOT_APPLIED
+    }
+    if (attachedId != id) return CodexHistoryReload.NOT_APPLIED
     val active = read.o("status").str("type") == "active"
-    if (completedTurnId != null && (active || transcript.isTurnActive || turnStartedAt > reloadStartedAt)) return false
+    if (completedTurnId != null && (active || transcript.isTurnActive || turnStartedAt > reloadStartedAt)) return CodexHistoryReload.NOT_APPLIED
     // a turn started while this was loading: the snapshot is older than what is on screen, its end reloads again
-    if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return false
+    if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return CodexHistoryReload.NOT_APPLIED
     // each turn's model and token use: Codex's record on disk (history has neither)
     val meta = client.turnsMeta(id, binding).getOrNull()
-    if (attachedId != id || wantedId != id) return false
+    if (attachedId != id || wantedId != id) return CodexHistoryReload.NOT_APPLIED
     if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) {
         _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
-        return false
+        return CodexHistoryReload.NOT_APPLIED
     }
-    recordEffectivePermission(id, JsonObject(read.orEmpty() + readResponse.orEmpty()), fromSettings = false, binding = binding)
-    if (attachedId != id || wantedId != id) return false
+    recordEffectivePermission(id, JsonObject(read + readResponse), fromSettings = false, binding = binding)
+    if (attachedId != id || wantedId != id) return CodexHistoryReload.NOT_APPLIED
     if (completedTurnId != null) {
-        if (transcript.isTurnActive || turnStartedAt > reloadStartedAt) return false
+        if (transcript.isTurnActive || turnStartedAt > reloadStartedAt) return CodexHistoryReload.NOT_APPLIED
         val completed = turns.singleOrNull()?.takeIf { it.str("id") == completedTurnId }
         if (completed == null || !transcript.mergeCompletedTurn(completed)) {
             return reload(id)
@@ -319,7 +306,7 @@ internal suspend fun CodexChatBackend.reload(id: String, restoreChoices: Boolean
     if (completedTurnId == null) backendScope.launch(worker) {
         if (attachedId == id && wantedId == id && !_goalBusy.value) readGoal(id)
     }
-    return catalogUpdated
+    return if (catalogUpdated) CodexHistoryReload.TRANSCRIPT_AND_CATALOG else CodexHistoryReload.TRANSCRIPT_ONLY
 }
 
 internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit,
