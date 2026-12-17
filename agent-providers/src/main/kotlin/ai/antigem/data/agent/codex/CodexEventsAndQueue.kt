@@ -15,11 +15,13 @@ import ai.antigem.domain.model.SupplementDelivery
 import ai.antigem.domain.model.ToolCall
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -54,7 +56,11 @@ internal suspend fun CodexChatBackend.followEvents(stream: EventStream) {
                 }
             }
         }
-        delay(if (off) 60_000 else backoff)
+        // A foreground return wakes only a retry, never a live socket or app-server.
+        if (off) delay(60_000) else {
+            val waitingAt = foregroundReconnectRevision.value
+            withTimeoutOrNull(backoff) { foregroundReconnectRevision.first { it != waitingAt } }
+        }
         backoff = (backoff * 2).coerceAtMost(15_000L)
     }
 }

@@ -268,6 +268,7 @@ class CodexChatBackend(
     override fun retryConnections() = retryConnectionsImpl()
 
     override fun onAppForegrounded() = onAppForegroundedImpl()
+    fun resumeEventFeedAfterBackground() { foregroundReconnectRevision.value += 1 }
 
     /**
      * Asks the bridge whether Codex is there and signed in. An unreachable bridge right after the app starts keeps

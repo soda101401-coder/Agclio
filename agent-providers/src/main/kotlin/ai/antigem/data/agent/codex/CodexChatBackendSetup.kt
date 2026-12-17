@@ -145,32 +145,14 @@ internal fun CodexChatBackend.startImpl() {
             val jobs = mutableMapOf<RustCodexRuntime.Binding?, Job>()
             val auth = AuthPreferences.getInstance(application)
             var remoteScope: String? = null
-            var handledReconnectRev = foregroundReconnectRevision.value
             val trigger = combine(
                 RustCodexRuntime.bindingRevision,
                 LocalServerManager.rustHostStatus,
                 auth.observeRemoteMode(), auth.agyBridgeHttpUrl,
                 RuntimeEnvironments.observeCurrent(application)
             ) { _, _, _, _, _ -> Unit }
-            combine(trigger, foregroundReconnectRevision) { _, reconnectRev -> reconnectRev }.collect { reconnectRev ->
+            trigger.collect {
                 localTeam.onBindingsChanged()
-                val forceReconnect = reconnectRev != handledReconnectRev
-                if (forceReconnect) {
-                    handledReconnectRev = reconnectRev
-                    // Preserve healthy, connected WebSockets on foreground resume; only tear down stale or unhealthy ones.
-                    for (binding in jobs.keys.toList()) {
-                        val jobActive = jobs[binding]?.isActive == true
-                        val bindingValid = binding == null || RustCodexRuntime.isActiveBinding(application, binding)
-                        val defaultReady = !controlsDefault(binding) || _state.value == CodexState.READY
-                        val healthy = jobActive && bindingValid && defaultReady &&
-                            kotlinx.coroutines.withTimeoutOrNull(5_000L) {
-                                client.pendingRequests(binding).isSuccess
-                            } == true
-                        if (!healthy) {
-                            jobs.remove(binding)?.cancel()
-                        }
-                    }
-                }
                 val selectedRemote = defaultAccountScope().takeIf { AuthPreferences.isRemoteEndpoint() }
                 if (remoteScope != selectedRemote) {
                     jobs.remove(null)?.cancel()
@@ -293,7 +275,6 @@ internal fun CodexChatBackend.onAppForegroundedImpl() {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             client.evictIdleConnections()
         }
-        foregroundReconnectRevision.value += 1
         val focused = isFocusedNativeChat()
         val shouldCheckStatus = !client.usesRustRuntime() ||
             isFocusedDefaultChat() ||

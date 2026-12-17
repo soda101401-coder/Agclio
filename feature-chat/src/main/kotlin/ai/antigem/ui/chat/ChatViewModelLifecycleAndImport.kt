@@ -144,6 +144,7 @@ internal fun ChatViewModel.onAppReturnedFromBackgroundImpl(awayMs: Long) {
     isAppInBackground = false
     val networkInterrupted = networkInterruptedWhileBackgrounded || !isNetworkConnectedState.value
     networkInterruptedWhileBackgrounded = false
+    if (isCodexEnabled) codexBackend.resumeEventFeedAfterBackground()
     if (awayMs < FOREGROUND_RECONCILE_MIN_AWAY_MS && !networkInterrupted) return
     onAppForegroundedImpl(forceReconnect = networkInterrupted)
 }
@@ -170,10 +171,10 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
         if (!openCodeHealthyLiveStream) openCodeBackend.onAppForegrounded()
     }
     if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) {
-        val codexHealthyLiveStream = !forceReconnect &&
+        val preserveCodexLiveProjection = !forceReconnect &&
             codexBackend.state.value == ai.antigem.data.agent.codex.CodexState.READY &&
             (codexBackend.isCurrentChatActivelyRunning.value || codexBackend.conversations.value.any { it.isRunning })
-        if (!codexHealthyLiveStream) codexBackend.onAppForegrounded()
+        if (!preserveCodexLiveProjection) codexBackend.onAppForegrounded()
     }
     if (isDshEnabled && shouldRestore(AgentKind.DSH)) dshBackend.onAppForegrounded()
     // Normal returns are handled by observeAgentResidency; a network change may not change focus.

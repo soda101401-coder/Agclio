@@ -336,7 +336,7 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
         var healthy = false
         if (host.isAlive) {
             for (attempt in 1..3) {
-                if (!host.isAlive) break
+                if (!isCurrentRustHost(host)) break
                 val ok = withContext(Dispatchers.IO) {
                     runCatching { host.healthyVersion() != null }.getOrDefault(false)
                 }
@@ -350,11 +350,16 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
                 }
             }
         }
-        if (!healthy) {
-            Log.w(TAG, "[ServerManager] Rust host unresponsive after foreground probes (alive=${host.isAlive}); restarting")
-            startRustHost(app, restart = true)
+        if (!healthy || host.processExited) {
+            // A failed HTTP probe is not evidence that the app-server or its turns have stopped.
+            if (rustHost === host && host.processExited && !rustHostPaused) {
+                startServerImpl(app, automaticStart = true)
+            } else if (isCurrentRustHost(host)) {
+                Log.w(TAG, "[ServerManager] Rust host health unavailable; retaining the live process")
+            }
             return@launch
         }
+        if (!isCurrentRustHost(host)) return@launch
         val currentNet = LocalNetworkSignature.capture(app)
         val netChanged = synchronized(networkObserverLock) {
             val prev = lastNetworkSignature
@@ -488,16 +493,12 @@ private fun LocalServerManager.refreshLocalServicesForNetworkChange(app: Context
     RustLocalBridge.evictIdleConnections()
     RuntimeBridgeHooks.evictHttpConnections()
     val host = activeRustHost()
-    if (host == null) {
-        Log.i(TAG, "[ServerManager] Network environment changed and Rust host is not running; starting host")
+    if (host == null || host.processExited) {
+        Log.i(TAG, "[ServerManager] Network environment changed; ensuring the local host")
         startServerImpl(app, automaticStart = true)
         return
     }
-    if (!host.isAlive) {
-        Log.w(TAG, "[ServerManager] Network environment changed and Rust host exited; restarting")
-        startRustHost(app, restart = true)
-        return
-    }
+    if (!isCurrentRustHost(host)) return
     reconcileDeadLocalDaemons(app)
 }
 
