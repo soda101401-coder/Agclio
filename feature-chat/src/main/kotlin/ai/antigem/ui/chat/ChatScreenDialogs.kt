@@ -289,6 +289,8 @@ internal fun BoxScope.ChatScreenDialogsHost(
     paseoConnected: Boolean,
     onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit,
     canOpenCodexSessionActions: Boolean,
+    onOpenNativeReview: (() -> Unit)? = null,
+    onOpenNativeTerminals: (() -> Unit)? = null,
     cloudEnabled: Boolean,
     cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
     usedProjects: List<ProjectItem>,
@@ -487,8 +489,21 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onOpenCodexGoal = if (canOpenCodexSessionActions) {
             { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL) }
         } else null,
-        onOpenCodexBackgroundTerminals = if (canOpenCodexSessionActions) {
-            { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
+        onOpenBackgroundTerminals = when {
+            canOpenCodexSessionActions -> {
+                { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
+            }
+            onOpenNativeTerminals != null -> onOpenNativeTerminals
+            else -> null
+        },
+        onOpenSessionChanges = onOpenNativeReview,
+        onOpenAgyHooksRules = if (!isReadOnlyChat && !mode.isPaseo && !AuthPreferences.currentRemoteMode &&
+            (mode.isAgy || statuses.isAgyAcpChat)) {
+            { commands.openAgyConfig(statuses.isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.AGY_HOOKS_RULES) }
+        } else null,
+        onOpenAgyCliSettings = if (!isReadOnlyChat && !mode.isPaseo && !AuthPreferences.currentRemoteMode &&
+            (mode.isAgy || statuses.isAgyAcpChat)) {
+            { commands.openAgyConfig(statuses.isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.AGY_CLI_SETTINGS) }
         } else null,
         onDelegatePaseoTask = currentConv?.id?.takeIf {
             mode.isPaseo && paseoConnected && !it.startsWith("paseo-draft:")

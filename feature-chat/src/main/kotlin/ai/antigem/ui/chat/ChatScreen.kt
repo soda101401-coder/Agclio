@@ -684,6 +684,8 @@ fun ChatScreen(
                 paseoConnected = paseoConnected,
                 onOpenAcpSessionSettings = { acpSessionSettingsTarget = it },
                 canOpenCodexSessionActions = canOpenCodexSessionActions,
+                onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },
+                onOpenNativeTerminals = remember(reviewConversationId) { reviewConversationId?.let { { nativeTerminalsOpen = true } } },
                 cloudEnabled = cloudEnabled,
                 cloudProjects = cloudProjects,
                 usedProjects = usedProjects,

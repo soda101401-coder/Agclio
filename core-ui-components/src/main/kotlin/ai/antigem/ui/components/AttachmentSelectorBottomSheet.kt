@@ -57,7 +57,10 @@ fun AttachmentSelectorBottomSheet(
     showCamera: Boolean = true,
     showWorkspace: Boolean = true,
     onOpenCodexGoal: (() -> Unit)? = null,
-    onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
+    onOpenBackgroundTerminals: (() -> Unit)? = null,
+    onOpenSessionChanges: (() -> Unit)? = null,
+    onOpenAgyHooksRules: (() -> Unit)? = null,
+    onOpenAgyCliSettings: (() -> Unit)? = null,
     onDelegatePaseoTask: (() -> Unit)? = null,
     onOpenDshSessionRef: (() -> Unit)? = null,
     onOpenDshTrajectory: (() -> Unit)? = null,
@@ -92,7 +95,9 @@ fun AttachmentSelectorBottomSheet(
                     if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
                     if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
                         onOpenSessionSettings != null || onOpenCodexGoal != null ||
-                        onOpenCodexBackgroundTerminals != null || onDelegatePaseoTask != null ||
+                        onOpenBackgroundTerminals != null || onOpenSessionChanges != null ||
+                        onOpenAgyHooksRules != null || onOpenAgyCliSettings != null ||
+                        onDelegatePaseoTask != null ||
                         onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null) {
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs))
                     }
@@ -109,8 +114,17 @@ fun AttachmentSelectorBottomSheet(
                     if (onOpenCodexGoal != null) {
                         AttachmentAction(stringResource(R.string.slash_goal_label), DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }
                     }
-                    if (onOpenCodexBackgroundTerminals != null) {
-                        AttachmentAction(stringResource(R.string.slash_ps_label), DsRoundedIcons.Terminal, afterClose == null) { close { onOpenCodexBackgroundTerminals() } }
+                    if (onOpenSessionChanges != null) {
+                        AttachmentAction(stringResource(R.string.agclio_chat_shell_native_session_changes), DsRoundedIcons.Diff, afterClose == null) { close { onOpenSessionChanges() } }
+                    }
+                    if (onOpenBackgroundTerminals != null) {
+                        AttachmentAction(stringResource(R.string.slash_ps_label), DsRoundedIcons.Terminal, afterClose == null) { close { onOpenBackgroundTerminals() } }
+                    }
+                    if (onOpenAgyHooksRules != null) {
+                        AttachmentAction(stringResource(R.string.settings_section_agy_hooks_rules_title), DsRoundedIcons.Extensions, afterClose == null) { close { onOpenAgyHooksRules() } }
+                    }
+                    if (onOpenAgyCliSettings != null) {
+                        AttachmentAction(stringResource(R.string.settings_section_agy_cli_settings_title), DsRoundedIcons.Settings, afterClose == null) { close { onOpenAgyCliSettings() } }
                     }
                     if (onOpenNativeChildren != null) {
                         AttachmentAction(stringResource(R.string.slash_subagents_label), DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
