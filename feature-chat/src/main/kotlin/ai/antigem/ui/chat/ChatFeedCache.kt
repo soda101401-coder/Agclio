@@ -38,8 +38,12 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val block: MarkdownBlock,
         val isFirst: Boolean,
         val isLast: Boolean,
-        val isIntermediate: Boolean = false
-    ) : ChatFeedItem("block_${messageId}_$blockIndex", block.javaClass.simpleName)
+        val isIntermediate: Boolean = false,
+        val nativeToolKey: String? = null,
+    ) : ChatFeedItem(
+        nativeToolKey?.let { "native_tool_$it" } ?: "block_${messageId}_$blockIndex",
+        block.javaClass.simpleName,
+    )
     @Immutable
     data class Structured(
         val messageId: String,
@@ -272,6 +276,12 @@ object ChatFeedCache {
                     }
                 }
                 is StructuredBlock.ToolExecution -> {
+                    val nativeToolKey = sb.nativeEventId?.takeIf(String::isNotBlank)?.let { eventId ->
+                        val turnId = msg.nativeTurnId?.takeIf(String::isNotBlank) ?: msg.id
+                        val trajectory = sb.toolCall.trajectoryId.orEmpty()
+                        "${msg.conversationId.length}:${msg.conversationId}${turnId.length}:$turnId" +
+                            "${trajectory.length}:$trajectory${eventId.length}:$eventId${sb.toolCallId}"
+                    }
                     out.add(
                         ChatFeedItem.AssistantBlock(
                             messageId = msg.id,
@@ -280,7 +290,8 @@ object ChatFeedCache {
                                 inputRaw = sb.toolCall.inputRaw ?: sb.argumentsRaw
                             )),
                             isFirst = blockIdx == 1,
-                            isLast = false
+                            isLast = false,
+                            nativeToolKey = nativeToolKey
                         )
                     )
                 }

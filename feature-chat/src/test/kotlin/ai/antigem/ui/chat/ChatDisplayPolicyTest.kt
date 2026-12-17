@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatDisplayMode
 import ai.antigem.domain.model.ChatDisplayPolicy
 import ai.antigem.domain.model.ChatMessage
@@ -28,6 +29,72 @@ class ChatDisplayPolicyTest {
     private fun display(items: List<ChatFeedItem>, mode: ChatDisplayMode,
                         expanded: Set<String> = emptySet(), policy: ChatDisplayPolicy = ChatDisplayPolicy.forMode(mode)) =
         applyDisplayPolicyAndFolding(items, policy, expanded)
+
+    @Test
+    fun nativeToolRowsKeepTheirKeysAcrossProgressAndParallelResults() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "chat", role = MessageRole.USER, content = "go"))
+        val a = tool(0, status = "RUNNING").copy(nativeToolKey = "item_A")
+        val b = tool(1, status = "RUNNING").copy(nativeToolKey = "item_B")
+        val before = display(listOf(prompt, a, b), ChatDisplayMode.STANDARD)
+        val group = before.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        val phase = AgentRunPhase.RUNNING_COMMAND
+        assertEquals(LiveToolSummary(group.key, 2), liveToolSummary(before, phase))
+
+        val aBlock = a.block as MarkdownBlock.AgentTool
+        val finishedA = a.copy(blockIndex = 1, block = aBlock.copy(
+            toolCall = aBlock.toolCall.copy(status = "SUCCESS", output = "done")
+        ))
+        assertEquals(a.key, finishedA.key)
+        val expanded = setOf(group.firstBlockKey)
+        val partial = display(listOf(prompt, finishedA, b), ChatDisplayMode.STANDARD, expanded)
+        assertEquals(LiveToolSummary(group.key, 1), liveToolSummary(partial, phase))
+
+        val bBlock = b.block as MarkdownBlock.AgentTool
+        val failedB = b.copy(block = bBlock.copy(
+            toolCall = bBlock.toolCall.copy(status = "FAILED")
+        ))
+        val complete = display(listOf(prompt, finishedA, failedB), ChatDisplayMode.STANDARD, expanded)
+        val after = complete.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(group.key, after.key)
+        assertTrue(after.expanded)
+        assertEquals(1, after.failureCount)
+        assertTrue(failedB in after.records)
+        assertNull(liveToolSummary(complete, phase))
+    }
+
+    @Test
+    fun nativeToolRowsAreScopedToTheOwningConversationTurnAndTrajectory() {
+        fun row(conversation: String, message: String, turn: String, trajectory: String): ChatFeedItem {
+            val tool = ToolCall(id = "step-5", command = "read", trajectoryId = trajectory)
+            val block = StructuredBlock.ToolExecution(id = "tool-5", nativeEventId = "5", toolCallId = tool.id, toolCall = tool)
+            return ChatFeedCache.getOrParse(ChatMessage(
+                id = message, conversationId = conversation, nativeTurnId = turn, role = MessageRole.ASSISTANT,
+                content = "", structuredBlocks = listOf(block), isStreaming = true,
+            )).single()
+        }
+        val key = row("chat", "reply-in-progress", "turn", "trajectory").key
+        assertEquals(key, row("chat", "saved-reply", "turn", "trajectory").key)
+        assertNotEquals(key, row("chat", "saved-reply", "next-turn", "trajectory").key)
+        assertNotEquals(key, row("chat", "saved-reply", "turn", "subagent-trajectory").key)
+        assertNotEquals(key, row("different-chat", "saved-reply", "turn", "trajectory").key)
+    }
+
+    @Test
+    fun onlyCurrentNativeToolsMayOwnTheLiveSummary() {
+        val user = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "chat", role = MessageRole.USER, content = "go"))
+        val unknown = tool(0, status = "RUNNING")
+        val native = unknown.copy(nativeToolKey = "task")
+        val standard = ChatDisplayMode.STANDARD
+        val phase = AgentRunPhase.RUNNING_COMMAND
+        val live = display(listOf(user, native), standard)
+        assertNull(liveToolSummary(display(listOf(user, unknown), standard), phase))
+        assertNull(liveToolSummary(display(listOf(user, native), ChatDisplayMode.DETAILED), phase))
+        assertNull(liveToolSummary(live, null))
+        assertNull(liveToolSummary(live, AgentRunPhase.WAITING_APPROVAL))
+        assertNull(liveToolSummary(live, AgentRunPhase.WAITING_INPUT))
+        assertNull(liveToolSummary(live, AgentRunPhase.SEARCHING))
+        assertNull(liveToolSummary(live + user.copy(message = user.message.copy(id = "next")), phase))
+    }
 
     @Test
     fun currentPlanDoesNotLeakAcrossTurnsOrIgnoreEmptyUpdates() {

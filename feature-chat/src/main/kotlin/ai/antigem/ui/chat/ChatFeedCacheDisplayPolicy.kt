@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatDisplayMode
 import ai.antigem.domain.model.ChatDisplayPolicy
 import ai.antigem.domain.model.ChatMessage
@@ -285,6 +286,30 @@ private fun ChatFeedItem.isThinkingStep(): Boolean =
 private fun ChatFeedItem.isSystemNotice(): Boolean {
     val tool = ((this as? ChatFeedItem.AssistantBlock)?.block as? MarkdownBlock.AgentTool)?.toolCall ?: return false
     return tool.toolType == ToolType.SYSTEM_NOTIFICATION || tool.name == "system_notice"
+}
+
+internal data class LiveToolSummary(val groupKey: String, val runningCount: Int)
+
+/** Only an active provider tool can take the current turn's regular working label. */
+internal fun liveToolSummary(items: List<ChatFeedItem>, phase: AgentRunPhase?): LiveToolSummary? {
+    when (phase) {
+        AgentRunPhase.READING, AgentRunPhase.SEARCHING, AgentRunPhase.EDITING,
+        AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.CALLING_MCP, AgentRunPhase.TESTING_BUILDING -> Unit
+        else -> return null
+    }
+    for (item in items.asReversed()) {
+        if (item is ChatFeedItem.User && !item.message.isSupplement) break
+        if (item !is ChatFeedItem.CompletedTools || !item.isRunning) continue
+        val activeTools = item.records.mapNotNull { record ->
+            val row = record as? ChatFeedItem.AssistantBlock ?: return@mapNotNull null
+            val tool = (row.block as? MarkdownBlock.AgentTool)?.toolCall ?: return@mapNotNull null
+            if (row.nativeToolKey != null && ExecutionState.fromLegacyStatus(tool.status) == ExecutionState.RUNNING) tool else null
+        }
+        if (activeTools.any { AgentRunPhase.fromToolCategory(it.toolType.toSemanticCategory(it.name, it.command)) == phase }) {
+            return LiveToolSummary(item.key, activeTools.size)
+        }
+    }
+    return null
 }
 
 /** Ignore previous turns: only visible active records in the current turn own its running indicator. */
