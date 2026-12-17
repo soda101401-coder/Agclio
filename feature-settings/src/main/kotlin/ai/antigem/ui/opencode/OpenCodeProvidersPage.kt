@@ -10,6 +10,15 @@ import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSheet
 import ai.antigem.ui.settings.SettingsSubPage
+import ai.antigem.ui.settings.SettingsTopBarActions
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.data.agent.opencode.OpenCodeCustomModel
+import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
 import androidx.compose.ui.window.DialogProperties
 
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -161,7 +170,7 @@ private fun ProviderIconTile(providerId: String, providerName: String) {
 /** Settings → OpenCode → Providers: connected accounts, quick connect list, model visibility, and signing in. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
+fun OpenCodeProvidersPage(backend: OpenCodeChatBackend, onCustomProviderSaved: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
@@ -176,6 +185,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     var loading by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf<OpenCodeAuth.Integration?>(null) }
     var showAll by remember { mutableStateOf(false) }
+    var showAddCard by remember { mutableStateOf(false) }
 
     suspend fun reload(target: OpenCodeBridgeClient.McpLocation? = null) {
         loading = true
@@ -208,6 +218,26 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
         }
     }
     val byId = integrations.associateBy { it.id }
+
+    SettingsTopBarActions {
+        DsTopBarExpandButton(
+            expanded = showAddCard,
+            onToggle = { showAddCard = !showAddCard },
+            contentDescription = stringResource(R.string.open_code_custom_provider_add_title)
+        )
+    }
+
+    OpenCodeCustomProviderExpandCard(
+        expanded = showAddCard,
+        backend = backend,
+        onDismiss = { showAddCard = false },
+        onSaved = {
+            showAddCard = false
+            backend.refreshModels()
+            onCustomProviderSaved()
+            scope.launch { reload() }
+        }
+    )
 
     var menuCredId by remember { mutableStateOf<String?>(null) }
     var pendingDisconnect by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -441,6 +471,140 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 scope.launch { reload(location) }
             }
         }
+    }
+}
+
+@Composable
+private fun OpenCodeCustomProviderExpandCard(
+    expanded: Boolean,
+    backend: OpenCodeChatBackend,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var name by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("openai") }
+    var baseUrl by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf("") }
+    var modelInput by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(expanded) {
+        if (expanded) saveError = null
+    }
+
+    val parsedModels = remember(modelInput) {
+        modelInput.split(',', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .map { OpenCodeCustomModel(it) }
+    }
+    val canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && parsedModels.isNotEmpty()
+
+    DsTopBarExpandCard(
+        expanded = expanded,
+        title = stringResource(R.string.open_code_custom_provider_add_title),
+        label = "opencode_add_custom_provider_card"
+    ) {
+        DsAdaptiveSlidingSelector(
+            options = listOf(
+                DsSegmentOption("openai", stringResource(R.string.open_code_custom_provider_openai_compatible)),
+                DsSegmentOption("anthropic", "Anthropic")
+            ),
+            selected = kind,
+            onSelect = { if (!saving) kind = it },
+            style = DsSlidingSelectorStyle.HighContrast,
+            enabled = !saving,
+            modifier = Modifier.fillMaxWidth()
+        )
+        DsSettingsGroup(4) { index ->
+            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                when (index) {
+                    0 -> DsTextField(
+                        value = name,
+                        onValueChange = { name = it; saveError = null },
+                        label = stringResource(R.string.open_code_custom_provider_name),
+                        placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
+                        singleLine = true,
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    1 -> DsTextField(
+                        value = baseUrl,
+                        onValueChange = { baseUrl = it; saveError = null },
+                        label = stringResource(R.string.claude_providers_page_base_url),
+                        placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        singleLine = true,
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    2 -> DsPasswordField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it; saveError = null },
+                        label = stringResource(R.string.open_code_custom_provider_api_key),
+                        supportingText = stringResource(R.string.open_code_custom_provider_local_key_hint),
+                        showDescription = stringResource(R.string.open_code_custom_provider_show_key),
+                        hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    else -> DsTextField(
+                        value = modelInput,
+                        onValueChange = { modelInput = it; saveError = null },
+                        label = stringResource(R.string.open_code_custom_provider_model_id),
+                        placeholder = stringResource(R.string.open_code_custom_provider_model_example),
+                        singleLine = true,
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+        saveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+            primaryLabel = stringResource(R.string.browser_screen_add),
+            onSecondary = { if (!saving) onDismiss() },
+            secondaryEnabled = !saving,
+            primaryEnabled = canSave,
+            primaryLoading = saving,
+            onPrimary = {
+                if (!canSave) return@DsActionPair
+                saving = true
+                saveError = null
+                scope.launch {
+                    try {
+                        backend.client.saveCustomProvider(
+                            OpenCodeCustomProvider(
+                                name = name.trim(),
+                                kind = kind,
+                                base_url = baseUrl.trim(),
+                                api_key = apiKey.trim().ifBlank { null },
+                                models = parsedModels
+                            )
+                        ).onSuccess { saved ->
+                            showOpenCodeProviderToast(context.getString(R.string.open_code_custom_provider_saved, saved.name))
+                            name = ""
+                            baseUrl = ""
+                            apiKey = ""
+                            modelInput = ""
+                            onSaved()
+                        }.onFailure { failure ->
+                            saveError = failure.message?.takeIf(String::isNotBlank)
+                                ?: context.getString(R.string.open_code_custom_provider_save_failed)
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } finally {
+                        saving = false
+                    }
+                }
+            }
+        )
     }
 }
 

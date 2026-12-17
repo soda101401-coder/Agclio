@@ -5,7 +5,6 @@
 
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.AppStoragePermissionManager
 import ai.antigem.data.local.LocalServerManager
@@ -13,13 +12,18 @@ import ai.antigem.theme.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
+import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import android.net.Uri
@@ -70,14 +74,21 @@ internal fun BackupsSettingsScreen(
     var showServerRunningAlert by remember { mutableStateOf<String?>(null) }
     var showStopServerDialog by remember { mutableStateOf(false) }
 
-    var showBackupChatsPasswordDialog by remember { mutableStateOf(false) }
+    var expandBackupChats by remember { mutableStateOf(false) }
     var backupChatsPassword by remember { mutableStateOf("") }
 
-    var showRestoreChatsDialog by remember { mutableStateOf(false) }
+    var expandRestoreChats by remember { mutableStateOf(false) }
     var restoreFilePath by remember { mutableStateOf("") }
     var restorePassword by remember { mutableStateOf("") }
 
     var showProjectsBackupRestoreDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isAnyServerRunning) {
+        if (isAnyServerRunning) {
+            expandBackupChats = false
+            expandRestoreChats = false
+        }
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -94,12 +105,12 @@ internal fun BackupsSettingsScreen(
                             destFile.absolutePath
                         }
                     }
-                    if (showRestoreChatsDialog) restoreFilePath = path
+                    if (expandRestoreChats) restoreFilePath = path
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
                     Log.e("BackupsSubScreen", "Failed copying selected backup file", failure)
-                    if (showRestoreChatsDialog) {
+                    if (expandRestoreChats) {
                         AppToastHelper.showToast(
                             context.getString(R.string.agclio_ui_backup_archive_read_failed),
                             ChatToastType.ERROR
@@ -147,30 +158,163 @@ internal fun BackupsSettingsScreen(
 
         DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow(
-                    title = stringResource(R.string.agclio_ui_backup_chats_title),
-                    icon = DsRoundedIcons.Chat,
-                    showChevron = true,
-                    onClick = {
-                        if (isAnyServerRunning) {
-                            showServerRunningAlert = context.getString(R.string.settings_backup_chats_action)
-                        } else {
-                            showBackupChatsPasswordDialog = true
+                0 -> {
+                    val backupPasswordSummary = if (backupChatsPassword.isNotBlank()) "••••••" else null
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_ui_backup_chats_title),
+                            trailingText = backupPasswordSummary,
+                            icon = DsRoundedIcons.Chat,
+                            expanded = expandBackupChats,
+                            onClick = {
+                                if (isAnyServerRunning) {
+                                    showServerRunningAlert = context.getString(R.string.settings_backup_chats_action)
+                                } else {
+                                    expandBackupChats = !expandBackupChats
+                                    if (expandBackupChats) expandRestoreChats = false
+                                }
+                            }
+                        )
+                        DsExpandableContent(expanded = expandBackupChats && !isAnyServerRunning) {
+                            DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                            DsSpacedColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = AgclioDesign.spacing.lg,
+                                        end = AgclioDesign.spacing.lg,
+                                        top = AgclioDesign.spacing.md,
+                                        bottom = AgclioDesign.spacing.lg
+                                    ),
+                                verticalSpacing = AgclioDesign.spacing.md
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.agclio_ui_backup_agy_summary),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                BackupNote(stringResource(R.string.agclio_ui_backup_credential_warning))
+                                DsPasswordField(
+                                    value = backupChatsPassword,
+                                    onValueChange = { backupChatsPassword = it },
+                                    label = stringResource(R.string.settings_dialog_encryption_password_optional),
+                                    showDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
+                                    hideDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                DsActionPair(
+                                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                                    primaryLabel = stringResource(R.string.settings_dialog_start_backup),
+                                    onSecondary = {
+                                        expandBackupChats = false
+                                        backupChatsPassword = ""
+                                    },
+                                    onPrimary = {
+                                        val pass = backupChatsPassword.trim()
+                                        expandBackupChats = false
+                                        backupChatsPassword = ""
+                                        requestStoragePermission {
+                                            activeScriptExecution = ScriptExecutionInfo(
+                                                title = context.getString(R.string.settings_agy_backup_script),
+                                                scriptName = "backup_chats",
+                                                args = if (pass.isNotEmpty()) listOf("", pass) else emptyList()
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
-                )
-                1 -> DsSettingsRow(
-                    title = stringResource(R.string.agclio_ui_backup_restore_chats_title),
-                    icon = DsRoundedIcons.BackupRestore,
-                    showChevron = true,
-                    onClick = {
-                        if (isAnyServerRunning) {
-                            showServerRunningAlert = context.getString(R.string.settings_restore_chats_action)
-                        } else {
-                            showRestoreChatsDialog = true
+                }
+                1 -> {
+                    val restorePathSummary = restoreFilePath.trim()
+                        .takeIf { it.isNotEmpty() }
+                        ?.substringAfterLast('/')
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_ui_backup_restore_chats_title),
+                            subtitle = restorePathSummary,
+                            icon = DsRoundedIcons.BackupRestore,
+                            expanded = expandRestoreChats,
+                            onClick = {
+                                if (isAnyServerRunning) {
+                                    showServerRunningAlert = context.getString(R.string.settings_restore_chats_action)
+                                } else {
+                                    expandRestoreChats = !expandRestoreChats
+                                    if (expandRestoreChats) expandBackupChats = false
+                                }
+                            }
+                        )
+                        DsExpandableContent(expanded = expandRestoreChats && !isAnyServerRunning) {
+                            DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                            DsSpacedColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = AgclioDesign.spacing.lg,
+                                        end = AgclioDesign.spacing.lg,
+                                        top = AgclioDesign.spacing.md,
+                                        bottom = AgclioDesign.spacing.lg
+                                    ),
+                                verticalSpacing = AgclioDesign.spacing.md
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.agclio_ui_backup_restore_summary),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                DsTextField(
+                                    value = restoreFilePath,
+                                    onValueChange = { restoreFilePath = it },
+                                    label = stringResource(R.string.settings_dialog_backup_archive_path),
+                                    singleLine = true,
+                                    trailingIcon = {
+                                        DsIconButton(
+                                            icon = DsRoundedIcons.FolderOpen,
+                                            label = stringResource(R.string.settings_dialog_choose_file),
+                                            onClick = { filePickerLauncher.launch("*/*") }
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    placeholder = "/sdcard/Download/backup.tar.gz"
+                                )
+                                DsPasswordField(
+                                    value = restorePassword,
+                                    onValueChange = { restorePassword = it },
+                                    label = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
+                                    showDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
+                                    hideDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                DsActionPair(
+                                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                                    primaryLabel = stringResource(R.string.settings_dialog_start_restore),
+                                    onSecondary = {
+                                        expandRestoreChats = false
+                                        restoreFilePath = ""
+                                        restorePassword = ""
+                                    },
+                                    onPrimary = {
+                                        val path = restoreFilePath.trim()
+                                        val pass = restorePassword.trim()
+                                        expandRestoreChats = false
+                                        restoreFilePath = ""
+                                        restorePassword = ""
+                                        activeScriptExecution = ScriptExecutionInfo(
+                                            title = context.getString(R.string.settings_agy_restore_script),
+                                            scriptName = "restore_chats",
+                                            args = if (pass.isNotEmpty()) listOf(path, pass) else listOf(path)
+                                        )
+                                    },
+                                    primaryEnabled = restoreFilePath.isNotBlank(),
+                                    destructive = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
-                )
+                }
             }
         }
 
@@ -214,96 +358,7 @@ internal fun BackupsSettingsScreen(
         )
     }
 
-    // 2. Backup Chats Password Dialog
-    if (showBackupChatsPasswordDialog) {
-        DsConfirmDialog(
-            title = stringResource(R.string.agclio_ui_backup_chats_title),
-            message = stringResource(R.string.agclio_ui_backup_agy_summary),
-            confirmLabel = stringResource(R.string.settings_dialog_start_backup),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = {
-                val pass = backupChatsPassword.trim()
-                showBackupChatsPasswordDialog = false
-                backupChatsPassword = ""
-                requestStoragePermission {
-                    activeScriptExecution = ScriptExecutionInfo(
-                        title = context.getString(R.string.settings_agy_backup_script),
-                        scriptName = "backup_chats",
-                        args = if (pass.isNotEmpty()) listOf("", pass) else emptyList()
-                    )
-                }
-            },
-            onDismiss = {
-                showBackupChatsPasswordDialog = false
-                backupChatsPassword = ""
-            }
-        ) {
-            BackupNote(stringResource(R.string.agclio_ui_backup_credential_warning))
-            DsPasswordField(
-                value = backupChatsPassword,
-                onValueChange = { backupChatsPassword = it },
-                label = stringResource(R.string.settings_dialog_encryption_password_optional),
-                showDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
-                hideDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-
-    // 3. Restore Chats Dialog
-    if (showRestoreChatsDialog) {
-        DsConfirmDialog(
-            title = stringResource(R.string.agclio_ui_backup_restore_chats_title),
-            message = stringResource(R.string.agclio_ui_backup_restore_summary),
-            confirmLabel = stringResource(R.string.settings_dialog_start_restore),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = {
-                val path = restoreFilePath.trim()
-                val pass = restorePassword.trim()
-                showRestoreChatsDialog = false
-                restoreFilePath = ""
-                restorePassword = ""
-                activeScriptExecution = ScriptExecutionInfo(
-                    title = context.getString(R.string.settings_agy_restore_script),
-                    scriptName = "restore_chats",
-                    args = if (pass.isNotEmpty()) listOf(path, pass) else listOf(path)
-                )
-            },
-            onDismiss = {
-                showRestoreChatsDialog = false
-                restoreFilePath = ""
-                restorePassword = ""
-            },
-            destructive = true,
-            confirmEnabled = restoreFilePath.isNotBlank()
-        ) {
-            DsTextField(
-                value = restoreFilePath,
-                onValueChange = { restoreFilePath = it },
-                label = stringResource(R.string.settings_dialog_backup_archive_path),
-                singleLine = true,
-                trailingIcon = {
-                    DsIconButton(
-                        icon = DsRoundedIcons.FolderOpen,
-                        label = stringResource(R.string.settings_dialog_choose_file),
-                        onClick = { filePickerLauncher.launch("*/*") }
-                    )
-                },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "/sdcard/Download/backup.tar.gz"
-            )
-            DsPasswordField(
-                value = restorePassword,
-                onValueChange = { restorePassword = it },
-                label = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
-                showDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
-                hideDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-
-    // 4. Live Script Execution Dialog
+    // 2. Live Script Execution Dialog
     activeScriptExecution?.let { executionInfo ->
         ScriptExecutionDialog(
             info = executionInfo,
@@ -311,7 +366,7 @@ internal fun BackupsSettingsScreen(
         )
     }
 
-    // 5. Projects Backup & Restore Dialog
+    // 3. Projects Backup & Restore Dialog
     if (showProjectsBackupRestoreDialog) {
         ProjectsBackupRestorePage(
             onDismiss = { showProjectsBackupRestoreDialog = false },

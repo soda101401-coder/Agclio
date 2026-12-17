@@ -1,42 +1,36 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.DsDangerRow
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsIconButton
-
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSettingsSubPage
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.theme.AgclioDesign
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Add
-
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import ai.antigem.data.remote.CustomSlashCommand
 import ai.antigem.data.remote.CustomSlashCommands
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDangerRow
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun CustomSlashCommandsScreen() {
@@ -46,21 +40,35 @@ fun CustomSlashCommandsScreen() {
     var creating by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
 
-    DsSettingsSubPage {
+    SettingsTopBarActions {
+        DsTopBarExpandButton(
+            expanded = creating,
+            onToggle = {
+                creating = !creating
+                if (creating) editing = null
+            },
+            contentDescription = stringResource(R.string.custom_slash_commands_screen_add_command)
+        )
+    }
+
+    SettingsPageBody {
+        CustomSlashCommandCreateCard(
+            expanded = creating,
+            onDismiss = { creating = false }
+        )
+
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(
-                title = stringResource(R.string.agclio_chat_commands),
-                trailingAction = {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Add,
-                        label = stringResource(R.string.custom_slash_commands_screen_add_command),
-                        onClick = { creating = true },
-                    )
-                }
-            )
+            DsSectionHeader(title = stringResource(R.string.agclio_chat_commands))
             if (CustomSlashCommands.commands.isEmpty()) {
-                DsEmptyState(icon = DsRoundedIcons.Command,
-                    title = stringResource(R.string.custom_slash_commands_screen_no_custom_commands_yet))
+                DsEmptyState(
+                    icon = DsRoundedIcons.Command,
+                    title = stringResource(R.string.custom_slash_commands_screen_no_custom_commands_yet),
+                    actionLabel = stringResource(R.string.custom_slash_commands_screen_add_command),
+                    onAction = {
+                        editing = null
+                        creating = true
+                    }
+                )
             } else {
                 DsSettingsGroup(CustomSlashCommands.commands.size) { index ->
                     val command = CustomSlashCommands.commands[index]
@@ -71,7 +79,10 @@ fun CustomSlashCommandsScreen() {
                         trailingText = if (CustomSlashCommands.isDefault(command.name))
                             stringResource(R.string.custom_slash_commands_screen_built_in) else null,
                         showChevron = true,
-                        onClick = { editing = command }
+                        onClick = {
+                            creating = false
+                            editing = command
+                        }
                     )
                 }
             }
@@ -79,16 +90,19 @@ fun CustomSlashCommandsScreen() {
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
-                icon = DsRoundedIcons.Refresh, showChevron = true,
+                icon = DsRoundedIcons.Refresh,
+                showChevron = true,
                 onClick = { confirmRestore = true }
             )
         }
     }
 
-    if (creating || editing != null) CustomSlashCommandEditor(
-        initial = editing,
-        onDismiss = { creating = false; editing = null }
-    )
+    editing?.let { target ->
+        CustomSlashCommandEditor(
+            initial = target,
+            onDismiss = { editing = null }
+        )
+    }
     if (confirmRestore) {
         DsConfirmDialog(
             title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
@@ -97,6 +111,107 @@ fun CustomSlashCommandsScreen() {
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = { CustomSlashCommands.restoreDefaults(); confirmRestore = false },
             onDismiss = { confirmRestore = false }
+        )
+    }
+}
+
+@Composable
+private fun CustomSlashCommandCreateCard(
+    expanded: Boolean,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var expansion by remember { mutableStateOf("") }
+    var pluginId by remember { mutableStateOf("") }
+    var skill by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            name = ""
+            description = ""
+            expansion = ""
+            pluginId = ""
+            skill = ""
+            error = null
+        }
+    }
+
+    DsTopBarExpandCard(
+        expanded = expanded,
+        title = stringResource(R.string.custom_slash_commands_screen_new_slash_command),
+        label = "custom_slash_command_create_card"
+    ) {
+        DsTextField(
+            value = name,
+            onValueChange = {
+                name = it.removePrefix("/").trim()
+                error = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.browser_screen_name),
+            leadingIcon = { Text("/", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            singleLine = true,
+            placeholder = "例如 review"
+        )
+        DsTextField(
+            value = description,
+            onValueChange = { description = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
+            singleLine = true,
+            placeholder = "简短说明该命令的用途（可选）"
+        )
+        DsTextField(
+            value = expansion,
+            onValueChange = {
+                expansion = it
+                error = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.custom_slash_commands_screen_expands_to),
+            placeholder = stringResource(R.string.custom_slash_commands_screen_e_g_review_arguments_for_bugs_and),
+            singleLine = false,
+            minLines = 3,
+            maxLines = 8
+        )
+        DsTextField(
+            value = pluginId,
+            onValueChange = {
+                pluginId = it
+                error = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = "插件 ID（可选）",
+            placeholder = "plugin-name@marketplace",
+            singleLine = true
+        )
+        DsTextField(
+            value = skill,
+            onValueChange = {
+                skill = it
+                error = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = "Skill 名称或原生路径（可选）",
+            placeholder = "/path/to/SKILL.md",
+            singleLine = true
+        )
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+            primaryLabel = stringResource(R.string.claude_providers_page_save),
+            primaryEnabled = name.isNotBlank() && (expansion.isNotBlank() || pluginId.isNotBlank() || skill.isNotBlank()),
+            onSecondary = onDismiss,
+            onPrimary = {
+                runCatching {
+                    CustomSlashCommands.save(
+                        CustomSlashCommand(name, description.trim(), expansion.trim(), pluginId.trim(), skill.trim()),
+                        null
+                    )
+                }.onSuccess { onDismiss() }.onFailure { error = it.message }
+            }
         )
     }
 }

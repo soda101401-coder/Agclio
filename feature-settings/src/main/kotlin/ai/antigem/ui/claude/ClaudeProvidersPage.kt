@@ -16,18 +16,27 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsTopBarActions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +51,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -111,6 +122,8 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     val providers by backend.providers.collectAsState()
     val settingsEndpoint by backend.settingsEndpoint.collectAsState()
     val conflicts by backend.settingsConflicts.collectAsState()
+    var showAddCard by remember { mutableStateOf(false) }
+    var selectedPreset by remember { mutableStateOf<Preset?>(null) }
     var editing by remember { mutableStateOf<ClaudeProvider?>(null) }
     var toDelete by remember { mutableStateOf<ClaudeProvider?>(null) }
     var importing by remember { mutableStateOf(false) }
@@ -120,6 +133,45 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     val results = remember { mutableStateMapOf<String, ClaudeProviderTestResult>() }
     LaunchedEffect(Unit) { backend.refreshProviders() }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val availablePresets = remember(providers) {
+        PRESETS.filter { it.label != "OpenRouter" || providers.none { p -> p.openrouter } }
+    }
+
+    if (editing == null) {
+        SettingsTopBarActions {
+            DsTopBarExpandButton(
+                expanded = showAddCard,
+                onToggle = {
+                    if (showAddCard) {
+                        showAddCard = false
+                    } else {
+                        if (selectedPreset == null || selectedPreset !in availablePresets) {
+                            selectedPreset = availablePresets.firstOrNull()
+                        }
+                        showAddCard = true
+                    }
+                },
+                contentDescription = stringResource(R.string.claude_providers_page_add_a_provider)
+            )
+        }
+    }
+
+    ClaudeAddProviderExpandCard(
+        expanded = showAddCard,
+        presets = availablePresets,
+        selectedPreset = selectedPreset?.takeIf { it in availablePresets } ?: availablePresets.firstOrNull(),
+        onSelectPreset = { selectedPreset = it },
+        onDismiss = { showAddCard = false },
+        onSave = { provider, done ->
+            backend.saveProvider(provider) { err ->
+                done(err)
+                if (err == null) {
+                    showAddCard = false
+                    if (provider.id.isNotBlank()) savedProvider = provider
+                }
+            }
+        }
+    )
 
     settingsEndpoint?.let { endpoint ->
         DsGroupedCard {
@@ -153,25 +205,58 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     // 1. Primary user task: Configured providers in a unified DsSettingsGroup
     if (providers.isEmpty()) {
         SettingsContentCard {
-            Column(
-                Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-            ) {
-                Text(
-                    stringResource(R.string.claude_providers_page_no_custom_providers_yet),
-                    style = AgclioDesign.typography.rowTitle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    stringResource(R.string.claude_providers_page_pick_a_preset_or_add_your_own),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+            DsEmptyState(
+                icon = DsRoundedIcons.Cloud,
+                title = stringResource(R.string.claude_providers_page_no_custom_providers_yet),
+                subtitle = stringResource(R.string.claude_providers_page_pick_a_preset_or_add_your_own),
+                actionLabel = stringResource(R.string.claude_providers_page_add_a_provider),
+                onAction = {
+                    if (selectedPreset == null || selectedPreset !in availablePresets) {
+                        selectedPreset = availablePresets.firstOrNull()
+                    }
+                    showAddCard = true
+                },
+                kind = DsEmptyStateKind.INLINE
+            )
+        }
+
+        // Quick-start presets when no providers are configured yet
+        SettingsSection(
+            title = stringResource(R.string.claude_providers_page_add_a_provider),
+            footer = stringResource(R.string.agclio_claude_provider_guide),
+        ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                availablePresets.forEach { preset ->
+                    val providerMark = remember(preset.label) {
+                        ai.antigem.ui.components.BrandMarks.forProvider(preset.label, preset.label)
+                    }
+                    if (providerMark == null) {
+                        DsButton(
+                            text = if (preset.label == "Custom") stringResource(R.string.claude_providers_page_custom) else "+ ${preset.label}",
+                            onClick = {
+                                selectedPreset = preset
+                                showAddCard = true
+                            },
+                            kind = DsButtonKind.SECONDARY
+                        )
+                    } else {
+                        DsButton(
+                            text = "+ ${preset.label}",
+                            onClick = {
+                                selectedPreset = preset
+                                showAddCard = true
+                            },
+                            kind = DsButtonKind.SECONDARY,
+                            leadingContent = {
+                                ai.antigem.ui.components.BrandLogo(
+                                    spec = providerMark,
+                                    size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
+                                    tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+                                )
+                            }
+                        )
+                    }
+                }
             }
         }
     } else {
@@ -179,7 +264,9 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
             title = stringResource(R.string.agent_settings_custom_providers),
             footer = if (conflicts.isNotEmpty()) {
                 stringResource(R.string.claude_providers_page_settings_json_sets_provider_chats_override_these, conflicts.joinToString(", "))
-            } else null
+            } else {
+                stringResource(R.string.agclio_claude_provider_guide)
+            }
         ) {
             DsSettingsGroup(providers.size) { index ->
                 val p = providers[index]
@@ -187,7 +274,10 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                     p = p,
                     testing = testing[p.id] == true,
                     result = results[p.id],
-                    onEdit = { editing = p },
+                    onEdit = {
+                        showAddCard = false
+                        editing = p
+                    },
                     onDelete = { toDelete = p },
                     onTest = {
                         testing[p.id] = true
@@ -198,40 +288,6 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                         }
                     }
                 )
-            }
-        }
-    }
-
-    // 2. Quick-start presets
-    SettingsSection(
-        title = stringResource(R.string.claude_providers_page_add_a_provider),
-        footer = stringResource(R.string.agclio_claude_provider_guide),
-    ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            PRESETS.filter { it.label != "OpenRouter" || providers.none { p -> p.openrouter } }.forEach { preset ->
-                val providerMark = remember(preset.label) {
-                    ai.antigem.ui.components.BrandMarks.forProvider(preset.label, preset.label)
-                }
-                if (providerMark == null) {
-                    DsButton(
-                        text = if (preset.label == "Custom") stringResource(R.string.claude_providers_page_custom) else "+ ${preset.label}",
-                        onClick = { editing = preset.provider },
-                        kind = DsButtonKind.SECONDARY
-                    )
-                } else {
-                    DsButton(
-                        text = "+ ${preset.label}",
-                        onClick = { editing = preset.provider },
-                        kind = DsButtonKind.SECONDARY,
-                        leadingContent = {
-                            ai.antigem.ui.components.BrandLogo(
-                                spec = providerMark,
-                                size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
-                                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
-                            )
-                        }
-                    )
-                }
             }
         }
     }
@@ -282,6 +338,147 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
             destructive = true,
             onConfirm = { backend.deleteProvider(p.id); toDelete = null },
             onDismiss = { toDelete = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClaudeAddProviderExpandCard(
+    expanded: Boolean,
+    presets: List<Preset>,
+    selectedPreset: Preset?,
+    onSelectPreset: (Preset) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (ClaudeProvider, (String?) -> Unit) -> Unit
+) {
+    val scrollToTop = LocalDsScrollToTop.current
+    var lastPresetLabel by remember { mutableStateOf<String?>(null) }
+    var name by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(expanded, selectedPreset?.label) {
+        if (!expanded) return@LaunchedEffect
+        val switchedWhileOpen = lastPresetLabel != null && lastPresetLabel != selectedPreset?.label
+        lastPresetLabel = selectedPreset?.label
+        val template = selectedPreset?.provider ?: ClaudeProvider()
+        name = template.name
+        baseUrl = template.base_url
+        error = null
+        if (switchedWhileOpen) scrollToTop?.invoke()
+    }
+
+    DsTopBarExpandCard(
+        expanded = expanded,
+        title = stringResource(R.string.claude_providers_page_add_provider),
+        subtitle = selectedPreset?.let { stringResource(it.noteRes) },
+        label = "claude_provider_add_card"
+    ) {
+        if (presets.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                presets.forEach { preset ->
+                    DsPresetChip(
+                        label = if (preset.label == "Custom") stringResource(R.string.claude_providers_page_custom) else preset.label,
+                        selected = selectedPreset?.label == preset.label,
+                        onClick = {
+                            if (!saving) {
+                                onSelectPreset(preset)
+                                name = preset.provider.name
+                                baseUrl = preset.provider.base_url
+                                error = null
+                            }
+                        },
+                        enabled = !saving
+                    )
+                }
+            }
+        }
+
+        error?.let { err ->
+            DsHintBanner(text = err, tone = DsStatusTone.DANGER)
+        }
+
+        DsSettingsGroup(3) { index ->
+            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                when (index) {
+                    0 -> DsTextField(
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            error = null
+                        },
+                        label = stringResource(R.string.browser_screen_name),
+                        placeholder = "OpenRouter / DeepSeek",
+                        singleLine = true,
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    1 -> DsTextField(
+                        value = baseUrl,
+                        onValueChange = {
+                            baseUrl = it
+                            error = null
+                        },
+                        label = "Base URL",
+                        placeholder = "https://api.example.com/anthropic",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        singleLine = true,
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    else -> DsPasswordField(
+                        value = apiKey,
+                        onValueChange = {
+                            apiKey = it
+                            error = null
+                        },
+                        label = "API Key",
+                        showDescription = stringResource(R.string.agclio_dsh_models_show_key),
+                        hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        val canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && apiKey.isNotBlank()
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+            primaryLabel = stringResource(R.string.claude_providers_page_save),
+            onSecondary = { if (!saving) onDismiss() },
+            secondaryEnabled = !saving,
+            primaryEnabled = canSave,
+            primaryLoading = saving,
+            onPrimary = submit@{
+                if (!canSave) return@submit
+                val template = selectedPreset?.provider ?: ClaudeProvider()
+                val trimmedUrl = baseUrl.trim()
+                val isOpenRouter = trimmedUrl.contains("openrouter.ai")
+                val draft = template.copy(
+                    name = name.trim(),
+                    base_url = trimmedUrl,
+                    api_key = apiKey.trim(),
+                    models_url = if (isOpenRouter) "" else template.models_url
+                )
+                saving = true
+                error = null
+                onSave(draft) { err ->
+                    saving = false
+                    if (err != null) {
+                        error = err
+                    } else {
+                        apiKey = ""
+                    }
+                }
+            }
         )
     }
 }

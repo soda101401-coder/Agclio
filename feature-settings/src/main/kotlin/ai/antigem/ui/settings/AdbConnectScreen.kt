@@ -1,47 +1,47 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.ui.designsystem.DsExpandableSettingsRow
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.ui.text.input.ImeAction
-import ai.antigem.ui.designsystem.DsLogPanel
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
 import ai.antigem.core.resources.R
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.AdbConnectManager.Pairing
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsLogPanel
 import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsSubPage
-import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -50,13 +50,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import ai.antigem.ui.designsystem.DsFullScreenDialog
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.delay
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsSpacedColumn
 
 internal val Amber: Color get() = AppColors.warning
 
@@ -89,7 +87,12 @@ fun AdbConnectScreen(cardBg: Color) {
     var page by remember { mutableStateOf<String?>(null) }
     val auth = remember(context) { AuthPreferences.getInstance(context) }
     val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
-    var showManualConnect by remember(remoteMode) { mutableStateOf(false) }
+    var showConnectCard by remember(remoteMode) { mutableStateOf(false) }
+    var showManualPairingCard by remember { mutableStateOf(false) }
+
+    LaunchedEffect(connected != null) {
+        if (connected != null) showConnectCard = false
+    }
 
     DsSettingsSubPage {
         StatusCard(state, cardBg)
@@ -114,44 +117,62 @@ fun AdbConnectScreen(cardBg: Color) {
             DevToolEntry("设备配对", DsRoundedIcons.Link, if (state.pairedOnce) "已配对" else "未配对", state.pairedOnce) { page = "设备配对" }
         ), cardBg)
 
-        // Connection actions are separate from optional inputs and persistent preferences.
-        StepCard(
-            stringResource(R.string.agy_cloud_ui_connect),
-            if (connected != null) stringResource(R.string.connection_status_connected) else null,
-            cardBg
-        ) {
-            when {
-                state.busy != null -> {
-                    DsLoadingRow(state.busy.orEmpty())
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_cancel),
-                        onClick = AdbConnectManager::cancelConnect,
-                        kind = DsButtonKind.SECONDARY
+        // Connection actions stay focused on active status; manual IP/port inputs expand from the section '+' button.
+        val manualConnectTitle = stringResource(
+            if (remoteMode) R.string.settings_form_adb_server_port else R.string.settings_form_adb_connect_other
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(
+                title = stringResource(R.string.agy_cloud_ui_connect),
+                trailingAction = {
+                    DsTopBarExpandButton(
+                        expanded = showConnectCard,
+                        onToggle = { showConnectCard = !showConnectCard },
+                        contentDescription = manualConnectTitle,
+                        enabled = installed && state.busy == null
                     )
                 }
-                connected != null -> DsButton(
-                    text = stringResource(R.string.agy_cloud_ui_disconnect),
-                    onClick = AdbConnectManager::disconnectAll,
-                    kind = DsButtonKind.SECONDARY
-                )
-                else -> DsButton(
-                    text = stringResource(if (remoteMode) R.string.settings_form_adb_connect_server else R.string.settings_form_adb_connect_phone),
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = installed,
-                    onClick = { AdbConnectManager.connect(null) }
+            )
+            DsTopBarExpandCard(
+                expanded = showConnectCard,
+                title = manualConnectTitle,
+                autoScrollToTop = false
+            ) {
+                AdbManualConnectForm(
+                    manualHost = state.host.takeUnless { it == AdbConnectManager.DEFAULT_HOST }.orEmpty(),
+                    serverMode = remoteMode,
+                    busy = state.busy != null,
+                    expanded = showConnectCard,
+                    onCollapse = { showConnectCard = false }
                 )
             }
-        }
-        DsSettingsGroup(1, containerColor = cardBg) {
-            AdbManualConnectExpandableRow(
-                manualHost = state.host.takeUnless { it == AdbConnectManager.DEFAULT_HOST }.orEmpty(),
-                serverMode = remoteMode,
-                enabled = installed && state.busy == null,
-                busy = state.busy != null,
-                expanded = showManualConnect,
-                onToggle = { showManualConnect = !showManualConnect },
-                onCollapse = { showManualConnect = false }
-            )
+            StepCard(
+                stringResource(R.string.agy_cloud_ui_connect),
+                if (connected != null) stringResource(R.string.connection_status_connected) else null,
+                cardBg
+            ) {
+                when {
+                    state.busy != null -> {
+                        DsLoadingRow(state.busy.orEmpty())
+                        DsButton(
+                            text = stringResource(R.string.accounts_ui_cancel),
+                            onClick = AdbConnectManager::cancelConnect,
+                            kind = DsButtonKind.SECONDARY
+                        )
+                    }
+                    connected != null -> DsButton(
+                        text = stringResource(R.string.agy_cloud_ui_disconnect),
+                        onClick = AdbConnectManager::disconnectAll,
+                        kind = DsButtonKind.SECONDARY
+                    )
+                    else -> DsButton(
+                        text = stringResource(if (remoteMode) R.string.settings_form_adb_connect_server else R.string.settings_form_adb_connect_phone),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = installed,
+                        onClick = { AdbConnectManager.connect(null) }
+                    )
+                }
+            }
         }
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
@@ -287,8 +308,30 @@ fun AdbConnectScreen(cardBg: Color) {
             }
             if (!installed || !wirelessReady) Hint(stringResource(R.string.adb_connect_screen_finish_the_steps_above_first))
         }
-        DsSettingsGroup(1, containerColor = cardBg) {
-            ManualPairing(enabled = installed && state.pairing !is Pairing.InProgress)
+        val manualPairEnabled = installed && state.pairing !is Pairing.InProgress
+        val manualPairTitle = stringResource(R.string.adb_connect_screen_pair_manually_instead)
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(
+                title = manualPairTitle,
+                trailingAction = {
+                    DsTopBarExpandButton(
+                        expanded = showManualPairingCard,
+                        onToggle = { showManualPairingCard = !showManualPairingCard },
+                        contentDescription = manualPairTitle,
+                        enabled = manualPairEnabled
+                    )
+                }
+            )
+            DsTopBarExpandCard(
+                expanded = showManualPairingCard,
+                title = manualPairTitle,
+                autoScrollToTop = false
+            ) {
+                ManualPairingForm(
+                    enabled = manualPairEnabled,
+                    onCollapse = { showManualPairingCard = false }
+                )
+            }
         }
 
 
@@ -372,13 +415,11 @@ private fun PairingStatus(pairing: Pairing) {
 }
 
 @Composable
-private fun AdbManualConnectExpandableRow(
+private fun AdbManualConnectForm(
     manualHost: String,
     serverMode: Boolean,
-    enabled: Boolean,
     busy: Boolean,
     expanded: Boolean,
-    onToggle: () -> Unit,
     onCollapse: () -> Unit
 ) {
     var host by remember(manualHost) { mutableStateOf(manualHost) }
@@ -398,56 +439,50 @@ private fun AdbManualConnectExpandableRow(
             onCollapse()
         }
     }
-    DsExpandableSettingsRow(
-        title = stringResource(if (serverMode) R.string.settings_form_adb_server_port else R.string.settings_form_adb_connect_other),
-        icon = DsRoundedIcons.Network,
-        enabled = enabled,
-        expanded = expanded,
-        onToggle = onToggle
-    ) {
-        if (!serverMode) {
-            DsTextField(
-                value = host,
-                onValueChange = { host = it.trim() },
-                label = stringResource(R.string.settings_form_adb_host),
-                placeholder = "192.168.1.20",
-                supportingText = stringResource(R.string.settings_form_adb_host_error).takeIf { attempted && !hostValid },
-                isError = attempted && !hostValid,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        DsFormGroup {
-            DsFormFieldRow(
-                label = stringResource(R.string.settings_form_adb_connect_port),
-                value = port,
-                onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
-                supportingText = stringResource(
-                    if (attempted && validPort == null) R.string.settings_form_adb_port_error
-                    else R.string.settings_form_adb_connect_port_hint
-                ),
-                isError = attempted && validPort == null,
-                showDivider = false,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() })
-            )
-        }
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(R.string.agy_cloud_ui_connect),
-            onSecondary = onCollapse,
-            onPrimary = submit,
-            primaryEnabled = !busy,
+    if (!serverMode) {
+        DsTextField(
+            value = host,
+            onValueChange = { host = it.trim() },
+            label = stringResource(R.string.settings_form_adb_host),
+            placeholder = "192.168.1.20",
+            supportingText = stringResource(R.string.settings_form_adb_host_error).takeIf { attempted && !hostValid },
+            isError = attempted && !hostValid,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth()
         )
     }
+    DsFormGroup {
+        DsFormFieldRow(
+            label = stringResource(R.string.settings_form_adb_connect_port),
+            value = port,
+            onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
+            supportingText = stringResource(
+                if (attempted && validPort == null) R.string.settings_form_adb_port_error
+                else R.string.settings_form_adb_connect_port_hint
+            ),
+            isError = attempted && validPort == null,
+            showDivider = false,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() })
+        )
+    }
+    DsActionPair(
+        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+        primaryLabel = stringResource(R.string.agy_cloud_ui_connect),
+        onSecondary = onCollapse,
+        onPrimary = submit,
+        primaryEnabled = !busy,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
-private fun ManualPairing(enabled: Boolean) {
+private fun ManualPairingForm(
+    enabled: Boolean,
+    onCollapse: () -> Unit
+) {
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
     var port by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     val validPort = AdbConnectManager.parsePort(port)
@@ -457,44 +492,36 @@ private fun ManualPairing(enabled: Boolean) {
             AdbConnectManager.pairManually(context, validPort, code)
             port = ""
             code = ""
-            expanded = false
+            onCollapse()
         }
     }
-    DsExpandableSettingsRow(
-        title = stringResource(R.string.adb_connect_screen_pair_manually_instead),
-        icon = DsRoundedIcons.Link,
-        enabled = enabled,
-        expanded = expanded,
-        onToggle = { expanded = !expanded }
-    ) {
-        Hint(stringResource(R.string.adb_connect_screen_use_this_on_a_split_screen_or))
-        DsFormGroup {
-            DsFormFieldRow(
-                label = stringResource(R.string.settings_form_adb_pair_port),
-                value = port,
-                onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
-                supportingText = stringResource(R.string.settings_form_adb_port_error).takeIf { port.isNotEmpty() && validPort == null },
-                isError = port.isNotEmpty() && validPort == null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
-            )
-            DsFormFieldRow(
-                label = stringResource(R.string.settings_form_adb_pair_code),
-                value = code,
-                onValueChange = { code = it.filter { c -> c in '0'..'9' }.take(6) },
-                showDivider = false,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() })
-            )
-        }
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(R.string.adb_connect_screen_pair),
-            onSecondary = { expanded = false },
-            onPrimary = submit,
-            primaryEnabled = canPair,
-            modifier = Modifier.fillMaxWidth()
+    Hint(stringResource(R.string.adb_connect_screen_use_this_on_a_split_screen_or))
+    DsFormGroup {
+        DsFormFieldRow(
+            label = stringResource(R.string.settings_form_adb_pair_port),
+            value = port,
+            onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
+            supportingText = stringResource(R.string.settings_form_adb_port_error).takeIf { port.isNotEmpty() && validPort == null },
+            isError = port.isNotEmpty() && validPort == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
+        )
+        DsFormFieldRow(
+            label = stringResource(R.string.settings_form_adb_pair_code),
+            value = code,
+            onValueChange = { code = it.filter { c -> c in '0'..'9' }.take(6) },
+            showDivider = false,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() })
         )
     }
+    DsActionPair(
+        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+        primaryLabel = stringResource(R.string.adb_connect_screen_pair),
+        onSecondary = onCollapse,
+        onPrimary = submit,
+        primaryEnabled = canPair,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable

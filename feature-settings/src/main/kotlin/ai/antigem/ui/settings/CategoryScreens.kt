@@ -17,6 +17,8 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 
 import ai.antigem.core.resources.R
@@ -107,6 +109,25 @@ internal fun ChatSettingsScreen(
     val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsStateWithLifecycle(initialValue = 0)
     val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsStateWithLifecycle(initialValue = false)
 
+    var expandedSelector by rememberSaveable { mutableStateOf<String?>(null) }
+    fun toggleSelector(id: String) {
+        expandedSelector = if (expandedSelector == id) null else id
+    }
+
+    val quotaWindowOptions = listOf(
+        DsSegmentOption(QuotaPillWindow.FIVE_HOUR, stringResource(R.string.agclio_chat_quota_5h)),
+        DsSegmentOption(QuotaPillWindow.WEEKLY, stringResource(R.string.agclio_chat_quota_7d))
+    )
+    val contextPositionOptions = listOf(
+        DsSegmentOption(ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE, stringResource(R.string.agclio_context_position_capsule)),
+        DsSegmentOption(ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP, stringResource(R.string.agclio_context_position_upper)),
+        DsSegmentOption(ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM, stringResource(R.string.agclio_context_position_bottom))
+    )
+    val capsuleLongPressOptions = listOf(
+        DsSegmentOption(ai.antigem.data.preferences.CapsuleLongPressAction.CONTEXT, stringResource(R.string.agclio_capsule_action_context)),
+        DsSegmentOption(ai.antigem.data.preferences.CapsuleLongPressAction.MODEL, stringResource(R.string.agclio_capsule_action_model))
+    )
+
     SettingsPageBody {
         SettingsSection(title = stringResource(R.string.agclio_chat_display)) {
             Column(
@@ -115,82 +136,76 @@ internal fun ChatSettingsScreen(
             ) {
                 ChatMessageDisplaySettings(cardBg)
                 DsSettingsGroup(if (showModelQuota) 4 else 3, containerColor = cardBg) { index ->
-            val item = if (!showModelQuota && index > 0) index + 1 else index
-            when (item) {
-                0 -> DsSettingsRow(
-                    title = stringResource(R.string.agclio_chat_show_quota),
-                    trailing = { DsSwitch(showModelQuota, { enabled ->
-                        settingsWriteScope.launch { authPrefs.saveShowModelQuota(enabled) }
-                    }) }
-                )
-                1 -> DsSettingsRow(
-                    title = stringResource(R.string.agclio_chat_quota_window),
-                    trailing = {
-                        Box(Modifier.width(148.dp)) {
-                            DsAdaptiveSlidingSelector(
-                                options = listOf(
-                                    DsSegmentOption(QuotaPillWindow.FIVE_HOUR, stringResource(R.string.agclio_chat_quota_5h)),
-                                    DsSegmentOption(QuotaPillWindow.WEEKLY, stringResource(R.string.agclio_chat_quota_7d))
-                                ),
-                                selected = pillWindow,
-                                onSelect = { win ->
-                                    ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, win)
-                                    ModelGroupPrefs.setPillWindow(QuotaAgent.CLAUDE, win)
-                                },
-                                style = DsSlidingSelectorStyle.HighContrast
+                    val item = if (!showModelQuota && index > 0) index + 1 else index
+                    when (item) {
+                        0 -> DsSettingsRow(
+                            title = stringResource(R.string.agclio_chat_show_quota),
+                            trailing = {
+                                DsSwitch(showModelQuota, { enabled ->
+                                    settingsWriteScope.launch { authPrefs.saveShowModelQuota(enabled) }
+                                })
+                            }
+                        )
+                        1 -> ChatExpandableSelectorRow(
+                            title = stringResource(R.string.agclio_chat_quota_window),
+                            options = quotaWindowOptions,
+                            selected = pillWindow,
+                            expanded = expandedSelector == "quotaWindow",
+                            onToggle = { toggleSelector("quotaWindow") },
+                            onSelect = { win ->
+                                ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, win)
+                                ModelGroupPrefs.setPillWindow(QuotaAgent.CLAUDE, win)
+                            }
+                        )
+                        2 -> DsSettingsRow(
+                            title = stringResource(R.string.agclio_chat_show_context_usage),
+                            trailing = {
+                                DsSwitch(showContextUsage, { enabled ->
+                                    settingsWriteScope.launch { authPrefs.saveShowContextUsage(enabled) }
+                                })
+                            }
+                        )
+                        else -> DsAnchoredChoiceRow(
+                            title = stringResource(R.string.agclio_ui_fold_tool_steps),
+                            options = (listOf(0) + (2..10)).map {
+                                DsSegmentOption(
+                                    it,
+                                    if (it == 0) stringResource(R.string.agclio_ui_off)
+                                    else stringResource(R.string.agclio_ui_fold_from_steps, it)
+                                )
+                            },
+                            selected = completedToolFoldMinimum,
+                            onSelect = { min -> settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(min) } }
+                        )
+                    }
+                }
+
+                DsSettingsGroup(2, containerColor = cardBg) { index ->
+                    when (index) {
+                        0 -> ChatExpandableSelectorRow(
+                            title = stringResource(R.string.agclio_context_position),
+                            options = contextPositionOptions,
+                            selected = contextPosition,
+                            expanded = expandedSelector == "contextPosition",
+                            onToggle = { toggleSelector("contextPosition") },
+                            onSelect = { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(context, it) }
+                        )
+                        else -> {
+                            val showDoubleTapHint =
+                                capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL &&
+                                    contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE
+                            ChatExpandableSelectorRow(
+                                title = stringResource(R.string.agclio_capsule_long_press),
+                                subtitle = if (showDoubleTapHint) stringResource(R.string.agclio_capsule_double_tap_hint) else null,
+                                options = capsuleLongPressOptions,
+                                selected = capsuleLongPress,
+                                expanded = expandedSelector == "capsuleLongPress",
+                                onToggle = { toggleSelector("capsuleLongPress") },
+                                onSelect = { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(context, it) }
                             )
                         }
                     }
-                )
-                2 -> DsSettingsRow(
-                    title = stringResource(R.string.agclio_chat_show_context_usage),
-                    trailing = { DsSwitch(showContextUsage, { enabled ->
-                        settingsWriteScope.launch { authPrefs.saveShowContextUsage(enabled) }
-                    }) }
-                )
-                else -> DsAnchoredChoiceRow(
-                    title = stringResource(R.string.agclio_ui_fold_tool_steps),
-                    options = (listOf(0) + (2..10)).map {
-                        DsSegmentOption(it, if (it == 0) stringResource(R.string.agclio_ui_off)
-                            else stringResource(R.string.agclio_ui_fold_from_steps, it))
-                    },
-                    selected = completedToolFoldMinimum,
-                    onSelect = { min -> settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(min) } }
-                )
-            }
-        }
-
-        DsSettingsGroup(1, containerColor = cardBg) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                Text(stringResource(R.string.agclio_context_position), style = AgclioDesign.typography.rowTitle)
-                val positions = listOf(
-                    ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE to stringResource(R.string.agclio_context_position_capsule),
-                    ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP to stringResource(R.string.agclio_context_position_upper),
-                    ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM to stringResource(R.string.agclio_context_position_bottom)
-                )
-                SettingsSegments(positions, contextPosition, { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(context, it) })
-                Text(stringResource(R.string.agclio_capsule_long_press), style = AgclioDesign.typography.rowTitle)
-                SettingsSegments(
-                    listOf(
-                        ai.antigem.data.preferences.CapsuleLongPressAction.CONTEXT to stringResource(R.string.agclio_capsule_action_context),
-                        ai.antigem.data.preferences.CapsuleLongPressAction.MODEL to stringResource(R.string.agclio_capsule_action_model)
-                    ),
-                    capsuleLongPress,
-                    { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(context, it) }
-                )
-                if (capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE) {
-                    Text(
-                        stringResource(R.string.agclio_capsule_double_tap_hint),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-            }
-        }
-
             }
         }
 
@@ -198,15 +213,61 @@ internal fun ChatSettingsScreen(
             DsSettingsGroup(1, containerColor = cardBg) {
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_chat_group_workspace),
-                    trailing = { DsSwitch(groupChatsByWorkspace, { enabled ->
-                        settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
-                    }) }
+                    trailing = {
+                        DsSwitch(groupChatsByWorkspace, { enabled ->
+                            settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
+                        })
+                    }
                 )
             }
         }
 
         SettingsSection(title = stringResource(R.string.settings_section_notifications_title)) {
             NotificationsSettingsGroup(cardBg)
+        }
+    }
+}
+
+@Composable
+private fun <T> ChatExpandableSelectorRow(
+    title: String,
+    options: List<DsSegmentOption<T>>,
+    selected: T,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onSelect: (T) -> Unit,
+    subtitle: String? = null
+) {
+    val selectedLabel = options.firstOrNull { it.value == selected }?.label.orEmpty()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        DsSettingsRow(
+            title = title,
+            subtitle = subtitle,
+            trailingText = selectedLabel,
+            expanded = expanded,
+            onClick = onToggle
+        )
+        DsExpandableContent(expanded = expanded) {
+            DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = AgclioDesign.spacing.lg,
+                        end = AgclioDesign.spacing.lg,
+                        top = AgclioDesign.spacing.md,
+                        bottom = AgclioDesign.spacing.lg
+                    ),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                DsAdaptiveSlidingSelector(
+                    options = options,
+                    selected = selected,
+                    onSelect = onSelect,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = DsSlidingSelectorStyle.HighContrast
+                )
+            }
         }
     }
 }

@@ -80,120 +80,149 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
         pageOperation.run { reload() }
     }
     SettingsSection(
-        title = resources.getString(R.string.agclio_opencode_native_plugin_title),
         footer = resources.getString(R.string.agclio_opencode_native_plugin_scope)
     ) {
+        DsSectionHeader(
+            title = resources.getString(R.string.agclio_opencode_native_plugin_title),
+            trailingAction = if (canInstall) {
+                {
+                    DsTopBarExpandButton(
+                        expanded = showAddPlugin,
+                        onToggle = {
+                            if (showAddPlugin) {
+                                showAddPlugin = false
+                            } else {
+                                pluginSpec = ""
+                                showAddPlugin = true
+                            }
+                        },
+                        contentDescription = resources.getString(R.string.agclio_opencode_native_plugin_add),
+                        enabled = !busy && inventory != null
+                    )
+                }
+            } else null
+        )
+        if (canInstall) {
+            val trimmed = pluginSpec.trim()
+            val validSpec = trimmed.length in 1..214 &&
+                trimmed.matches(Regex("^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*(@[A-Za-z0-9._^~-]+)?$"))
+            DsTopBarExpandCard(
+                expanded = showAddPlugin,
+                title = resources.getString(R.string.agclio_opencode_native_plugin_add_title),
+                subtitle = resources.getString(R.string.agclio_opencode_native_plugin_add_warning),
+                autoScrollToTop = false,
+                label = "opencode_add_native_plugin_card"
+            ) {
+                DsSettingsGroup(1) {
+                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                        DsTextField(
+                            value = pluginSpec,
+                            onValueChange = { pluginSpec = it },
+                            label = resources.getString(R.string.agclio_opencode_native_plugin_npm_name),
+                            placeholder = resources.getString(R.string.agclio_opencode_native_plugin_npm_example),
+                            singleLine = true,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                DsActionPair(
+                    secondaryLabel = resources.getString(R.string.accounts_ui_cancel),
+                    primaryLabel = resources.getString(R.string.agclio_opencode_native_plugin_install),
+                    onSecondary = { showAddPlugin = false },
+                    secondaryEnabled = !busy,
+                    primaryEnabled = !busy && validSpec && inventory != null,
+                    primaryLoading = busy,
+                    onPrimary = {
+                        val before = inventory ?: return@DsActionPair
+                        val spec = trimmed
+                        showAddPlugin = false
+                        scope.launch {
+                            pageOperation.run {
+                                backend.installNativePlugin(before, spec)
+                                    .onSuccess {
+                                        AppToastHelper.showToast(resources.getString(R.string.agclio_opencode_native_plugin_added), ChatToastType.INFO)
+                                    }
+                                    .onFailure { e ->
+                                        AppToastHelper.showToast(e.message ?: resources.getString(R.string.agclio_opencode_native_plugin_install_failed), ChatToastType.ERROR)
+                                    }
+                                reload()
+                            }
+                        }
+                    }
+                )
+            }
+        }
         val actionRows = buildList {
-            if (canInstall) add(Triple(resources.getString(R.string.agclio_opencode_native_plugin_add), DsRoundedIcons.Add, { pluginSpec = ""; showAddPlugin = true }))
             if (inventory?.canCheck == true) add(Triple(resources.getString(R.string.agclio_opencode_native_plugin_check_updates), DsRoundedIcons.Download, { scope.launch { pageOperation.run { reload(checkUpdates = true) } }; Unit }))
             add(Triple(resources.getString(R.string.agclio_opencode_native_plugin_browse), DsRoundedIcons.External, { uriHandler.openUri("https://github.com/awesome-opencode/awesome-opencode") }))
         }
-        DsSettingsGroup(actionRows.size) { idx ->
-            val (label, icon, click) = actionRows[idx]
-            DsSettingsRow(
-                title = label,
-                subtitle = if (icon == DsRoundedIcons.External) resources.getString(R.string.agclio_opencode_native_plugin_browse_subtitle) else null,
-                icon = icon,
-                showChevron = true,
-                enabled = icon == DsRoundedIcons.External || (!busy && (icon != DsRoundedIcons.Add || inventory != null)),
-                onClick = click,
-            )
+        if (actionRows.isNotEmpty()) {
+            DsSettingsGroup(actionRows.size) { idx ->
+                val (label, icon, click) = actionRows[idx]
+                DsSettingsRow(
+                    title = label,
+                    subtitle = if (icon == DsRoundedIcons.External) resources.getString(R.string.agclio_opencode_native_plugin_browse_subtitle) else null,
+                    icon = icon,
+                    showChevron = true,
+                    enabled = icon == DsRoundedIcons.External || !busy,
+                    onClick = click,
+                )
+            }
         }
         SettingsContentCard {
             inventory?.directory?.takeIf { it.isNotBlank() }?.let { dir ->
                 Text(dir, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        if (busy) DsLoadingRow(label = resources.getString(R.string.agclio_opencode_native_plugin_loading))
-        val items = inventory?.entries
-        if (!busy && items?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Extensions,
-            title = resources.getString(R.string.agclio_opencode_native_plugin_empty), kind = DsEmptyStateKind.INLINE)
-        items.orEmpty().forEachIndexed { index, plugin ->
-            if (index > 0) DsHairlineDivider()
-            val pluginTitle = plugin.id ?: plugin.target ?: plugin.path ?: plugin.sourceType
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                PluginMonogramBadge(name = pluginTitle, seed = pluginTitle)
-                Column(Modifier.weight(1f)) {
-                    Text(pluginTitle,
-                        style = AgclioDesign.typography.rowTitle)
-                    val source = when (plugin.sourceType) {
-                        "package" -> resources.getString(R.string.agclio_opencode_native_plugin_package)
-                        "builtin" -> resources.getString(R.string.agclio_opencode_native_plugin_builtin)
-                        "local" -> resources.getString(R.string.agclio_opencode_native_plugin_local)
-                        "sdk" -> "SDK"
-                        else -> plugin.sourceType
-                    }
-                    val updates = when {
-                        plugin.updating -> resources.getString(R.string.agclio_opencode_native_plugin_updating)
-                        plugin.outdated -> resources.getString(R.string.agclio_opencode_native_plugin_update_available)
-                        else -> null
-                    }
-                    Text(listOfNotNull(source, plugin.version, updates).joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
-                    val (label, tone) = when (openCodePluginLoadStatus(plugin.state)) {
-                        OpenCodePluginLoadStatus.LOADED -> resources.getString(R.string.agclio_opencode_native_plugin_loaded) to DsStatusTone.SUCCESS
-                        OpenCodePluginLoadStatus.FAILED -> resources.getString(R.string.agclio_opencode_native_plugin_load_failed) to DsStatusTone.DANGER
-                        OpenCodePluginLoadStatus.UNCONFIRMED -> resources.getString(R.string.agclio_opencode_native_plugin_load_unknown) to DsStatusTone.NEUTRAL
-                    }
-                    DsStatusPill(label = label, tone = tone)
-                    if (plugin.features.isNotEmpty()) Text(plugin.features.joinToString(" · "),
-                        style = AgclioDesign.typography.rowSubtitle)
-                    plugin.failure?.let {
-                        DsHintBanner(text = it, tone = DsStatusTone.DANGER)
-                    }
-                }
-                if (inventory?.canUpdate == true && plugin.sourceType == "package" && plugin.outdated && !plugin.updating) {
-                    DsButton(text = resources.getString(R.string.agclio_opencode_native_plugin_update), kind = DsButtonKind.TEXT, enabled = !busy,
-                        onClick = { confirm = plugin })
-                }
-            }
-        }
-        }
-    }
-    if (canInstall && showAddPlugin) {
-        val trimmed = pluginSpec.trim()
-        val validSpec = trimmed.length in 1..214 &&
-            trimmed.matches(Regex("^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*(@[A-Za-z0-9._^~-]+)?$"))
-        DsConfirmDialog(
-            title = resources.getString(R.string.agclio_opencode_native_plugin_add_title),
-            message = resources.getString(R.string.agclio_opencode_native_plugin_add_warning),
-            confirmLabel = resources.getString(R.string.agclio_opencode_native_plugin_install),
-            dismissLabel = resources.getString(R.string.accounts_ui_cancel),
-            confirmEnabled = !busy && validSpec,
-            onDismiss = { showAddPlugin = false },
-            onConfirm = {
-                val before = inventory
-                val spec = trimmed
-                showAddPlugin = false
-                if (before != null) {
-                    scope.launch {
-                        pageOperation.run {
-                            backend.installNativePlugin(before, spec)
-                                .onSuccess {
-                                    AppToastHelper.showToast(resources.getString(R.string.agclio_opencode_native_plugin_added), ChatToastType.INFO)
-                                }
-                                .onFailure { e ->
-                                    AppToastHelper.showToast(e.message ?: resources.getString(R.string.agclio_opencode_native_plugin_install_failed), ChatToastType.ERROR)
-                                }
-                            reload()
+            failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            if (busy) DsLoadingRow(label = resources.getString(R.string.agclio_opencode_native_plugin_loading))
+            val items = inventory?.entries
+            if (!busy && items?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Extensions,
+                title = resources.getString(R.string.agclio_opencode_native_plugin_empty), kind = DsEmptyStateKind.INLINE)
+            items.orEmpty().forEachIndexed { index, plugin ->
+                if (index > 0) DsHairlineDivider()
+                val pluginTitle = plugin.id ?: plugin.target ?: plugin.path ?: plugin.sourceType
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PluginMonogramBadge(name = pluginTitle, seed = pluginTitle)
+                    Column(Modifier.weight(1f)) {
+                        Text(pluginTitle,
+                            style = AgclioDesign.typography.rowTitle)
+                        val source = when (plugin.sourceType) {
+                            "package" -> resources.getString(R.string.agclio_opencode_native_plugin_package)
+                            "builtin" -> resources.getString(R.string.agclio_opencode_native_plugin_builtin)
+                            "local" -> resources.getString(R.string.agclio_opencode_native_plugin_local)
+                            "sdk" -> "SDK"
+                            else -> plugin.sourceType
+                        }
+                        val updates = when {
+                            plugin.updating -> resources.getString(R.string.agclio_opencode_native_plugin_updating)
+                            plugin.outdated -> resources.getString(R.string.agclio_opencode_native_plugin_update_available)
+                            else -> null
+                        }
+                        Text(listOfNotNull(source, plugin.version, updates).joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
+                        val (label, tone) = when (openCodePluginLoadStatus(plugin.state)) {
+                            OpenCodePluginLoadStatus.LOADED -> resources.getString(R.string.agclio_opencode_native_plugin_loaded) to DsStatusTone.SUCCESS
+                            OpenCodePluginLoadStatus.FAILED -> resources.getString(R.string.agclio_opencode_native_plugin_load_failed) to DsStatusTone.DANGER
+                            OpenCodePluginLoadStatus.UNCONFIRMED -> resources.getString(R.string.agclio_opencode_native_plugin_load_unknown) to DsStatusTone.NEUTRAL
+                        }
+                        DsStatusPill(label = label, tone = tone)
+                        if (plugin.features.isNotEmpty()) Text(plugin.features.joinToString(" · "),
+                            style = AgclioDesign.typography.rowSubtitle)
+                        plugin.failure?.let {
+                            DsHintBanner(text = it, tone = DsStatusTone.DANGER)
                         }
                     }
+                    if (inventory?.canUpdate == true && plugin.sourceType == "package" && plugin.outdated && !plugin.updating) {
+                        DsButton(text = resources.getString(R.string.agclio_opencode_native_plugin_update), kind = DsButtonKind.TEXT, enabled = !busy,
+                            onClick = { confirm = plugin })
+                    }
                 }
-            },
-            content = {
-                DsTextField(
-                    value = pluginSpec,
-                    onValueChange = { pluginSpec = it },
-                    label = resources.getString(R.string.agclio_opencode_native_plugin_npm_name),
-                    placeholder = resources.getString(R.string.agclio_opencode_native_plugin_npm_example),
-                    singleLine = true,
-                    colors = dsTextFieldColors(dsGroupedCardColor())
-                )
             }
-        )
+        }
     }
 
     confirm?.let { plugin ->

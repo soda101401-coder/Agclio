@@ -3,19 +3,27 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -23,7 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class DnsAction { AUTO, MANUAL, ANDROID, TAKEOVER, RESTORE }
+private enum class DnsAction { AUTO, ANDROID, TAKEOVER, RESTORE }
 
 @Composable
 internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTerminalRuntime) {
@@ -34,7 +42,8 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
     val busy by pageOperation.busy
     var error by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf<DnsAction?>(null) }
-    var manual by remember { mutableStateOf("") }
+    var manualExpanded by remember(selected) { mutableStateOf(false) }
+    var manual by remember(selected) { mutableStateOf("") }
     var report by remember { mutableStateOf<Pair<String, LinuxNetworkReport>?>(null) }
     LaunchedEffect(selected) {
         try { withContext(Dispatchers.IO) { LinuxEnvironmentManager.refreshDns(context, selected) } }
@@ -101,18 +110,88 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                 3 -> s.mode == LinuxDnsMode.ANDROID
                 else -> false
             }
-            DsSettingsRow(title = title, icon = DsRoundedIcons.Ethernet,
-                enabled = !busy && (index != 5 || s.originalSaved), showChevron = false,
-                trailing = if (selectedMode) ({ DsSelectionCheck(enabled = !busy) }) else null, onClick = {
-                    when (index) {
-                        0 -> action = DnsAction.AUTO
-                        1 -> { manual = s.requestedServers.joinToString(", "); action = DnsAction.MANUAL }
-                        2 -> apply { withContext(Dispatchers.IO) { LinuxEnvironmentManager.useGuestDns(context, target) } }
-                        3 -> action = DnsAction.ANDROID
-                        4 -> action = DnsAction.TAKEOVER
-                        5 -> action = DnsAction.RESTORE
+            if (index == 1) {
+                val requiresTakeover = s.mode in setOf(LinuxDnsMode.GUEST, LinuxDnsMode.ANDROID)
+                val activeManualSummary = s.requestedServers.joinToString(", ")
+                    .ifBlank { s.servers.joinToString(", ").takeIf { s.mode == LinuxDnsMode.MANUAL }.orEmpty() }
+                    .ifBlank { null }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DsSettingsRow(
+                        title = title,
+                        subtitle = activeManualSummary,
+                        icon = DsRoundedIcons.Ethernet,
+                        enabled = !busy,
+                        expanded = manualExpanded,
+                        trailing = if (selectedMode) ({ DsSelectionCheck(enabled = !busy) }) else null,
+                        onClick = {
+                            if (!manualExpanded) {
+                                manual = s.requestedServers.joinToString(", ")
+                            }
+                            manualExpanded = !manualExpanded
+                        }
+                    )
+                    DsExpandableContent(expanded = manualExpanded) {
+                        DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                        DsSpacedColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = AgclioDesign.spacing.lg,
+                                    end = AgclioDesign.spacing.lg,
+                                    top = AgclioDesign.spacing.md,
+                                    bottom = AgclioDesign.spacing.lg
+                                ),
+                            verticalSpacing = AgclioDesign.spacing.md
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (requiresTakeover) R.string.linux_dns_takeover_hint
+                                    else R.string.linux_dns_change_hint
+                                ),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            DsTextField(
+                                value = manual,
+                                onValueChange = { manual = it },
+                                label = stringResource(R.string.linux_dns_manual_input),
+                                placeholder = "例如 1.1.1.1, 8.8.8.8",
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            DsActionPair(
+                                secondaryLabel = stringResource(R.string.linux_dns_cancel),
+                                primaryLabel = stringResource(R.string.linux_dns_confirm),
+                                onSecondary = { manualExpanded = false },
+                                onPrimary = {
+                                    val servers = manual.split(Regex("[,\\s]+")).filter(String::isNotBlank)
+                                    manualExpanded = false
+                                    apply {
+                                        withContext(Dispatchers.IO) {
+                                            if (requiresTakeover) LinuxEnvironmentManager.takeOverDns(context, target, servers)
+                                            else LinuxEnvironmentManager.setDnsServers(context, target, servers)
+                                        }
+                                    }
+                                },
+                                primaryEnabled = !busy && manual.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
-                })
+                }
+            } else {
+                DsSettingsRow(title = title, icon = DsRoundedIcons.Ethernet,
+                    enabled = !busy && (index != 5 || s.originalSaved), showChevron = false,
+                    trailing = if (selectedMode) ({ DsSelectionCheck(enabled = !busy) }) else null, onClick = {
+                        when (index) {
+                            0 -> action = DnsAction.AUTO
+                            2 -> apply { withContext(Dispatchers.IO) { LinuxEnvironmentManager.useGuestDns(context, target) } }
+                            3 -> action = DnsAction.ANDROID
+                            4 -> action = DnsAction.TAKEOVER
+                            5 -> action = DnsAction.RESTORE
+                        }
+                    })
+            }
         }
         if (policies.isNotEmpty()) {
             DsSectionHeader(stringResource(R.string.linux_dns_inspect))
@@ -154,7 +233,6 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             state?.mode in setOf(LinuxDnsMode.GUEST, LinuxDnsMode.ANDROID)
         val title = stringResource(when (selectedAction) {
             DnsAction.AUTO -> R.string.linux_dns_auto
-            DnsAction.MANUAL -> R.string.linux_dns_manual
             DnsAction.ANDROID -> R.string.linux_dns_android_https
             DnsAction.TAKEOVER -> R.string.linux_dns_takeover
             DnsAction.RESTORE -> R.string.linux_dns_restore
@@ -167,26 +245,18 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                 requiresTakeover -> R.string.linux_dns_takeover_hint
                 else -> R.string.linux_dns_change_hint
             }), onDismiss = { action = null },
-            confirmEnabled = selectedAction != DnsAction.MANUAL || manual.isNotBlank(),
             onConfirm = {
-                val servers = if (selectedAction == DnsAction.MANUAL)
-                    manual.split(Regex("[,\\s]+")).filter(String::isNotBlank) else null
                 action = null
                 apply {
                     withContext(Dispatchers.IO) {
                         when {
                             selectedAction == DnsAction.RESTORE -> LinuxEnvironmentManager.restoreDns(context, target)
                             selectedAction == DnsAction.ANDROID -> LinuxEnvironmentManager.useAndroidHttps(context, target)
-                            requiresTakeover -> LinuxEnvironmentManager.takeOverDns(context, target, servers)
-                            else -> LinuxEnvironmentManager.setDnsServers(context, target, servers)
+                            requiresTakeover -> LinuxEnvironmentManager.takeOverDns(context, target, null)
+                            else -> LinuxEnvironmentManager.setDnsServers(context, target, null)
                         }
                     }
                 }
-            }, content = if (selectedAction == DnsAction.MANUAL) {
-                { DsTextField(value = manual, onValueChange = { manual = it },
-                    label = stringResource(R.string.linux_dns_manual_input),
-                        placeholder = "例如 1.1.1.1, 8.8.8.8",
-                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())) }
-            } else null)
+            })
     }
 }

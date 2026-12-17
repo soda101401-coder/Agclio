@@ -10,25 +10,29 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.AgentCliPath
-import ai.antigem.ui.settings.AgentMcpHeader
 import ai.antigem.ui.settings.AgentMcpPresetUi
 import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgyPluginLogo
@@ -36,6 +40,7 @@ import ai.antigem.ui.settings.CatalogLogoResolver
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsTopBarActions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +50,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -105,6 +109,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     val ops = if (current) cachedOps else emptyMap()
     val addError = cachedAddError.takeIf { current }
     val mcpError = cachedMcpError.takeIf { current }
+    var showAddCard by remember(target) { mutableStateOf(false) }
     var addDraft by remember(target) { mutableStateOf<ClaudeMcpAddRequest?>(null) }
     var toDelete by remember(target) { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
     var expandedServers by remember(target) { mutableStateOf(setOf<String>()) }
@@ -116,10 +121,50 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     }
     LaunchedEffect(target) { deps.config.loadMcp(cwd, targetRuntimeId) }
 
-    AgentMcpHeader(
-        count = servers.size,
-        subtitle = listOfNotNull(targetRuntimeId ?: "远程 CLI", cwd ?: "默认工作区").joinToString(" · "),
-    ) { addDraft = ClaudeMcpAddRequest(name = "") }
+    SettingsTopBarActions {
+        DsTopBarExpandButton(
+            expanded = showAddCard,
+            onToggle = {
+                if (showAddCard) {
+                    showAddCard = false
+                    addDraft = null
+                } else {
+                    addDraft = ClaudeMcpAddRequest(name = "")
+                    showAddCard = true
+                }
+            },
+            contentDescription = stringResource(R.string.claude_settings_screen_add_mcp_server)
+        )
+    }
+
+    ClaudeAddMcpExpandCard(
+        expanded = showAddCard,
+        initial = addDraft ?: ClaudeMcpAddRequest(name = ""),
+        cwd = cwd,
+        error = addError?.takeIf { it.first == addDraft?.name }?.second,
+        onDismiss = {
+            showAddCard = false
+            addDraft = null
+        },
+        onAdd = { req ->
+            deps.config.addMcp(req, cwd, targetRuntimeId)
+            showAddCard = false
+            addDraft = null
+        }
+    )
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            stringResource(R.string.codex_mcp_page_servers, servers.size.toString()),
+            style = AgclioDesign.typography.rowTitle
+        )
+        Text(
+            listOfNotNull(targetRuntimeId ?: "远程 CLI", cwd ?: "默认工作区").joinToString(" · "),
+            style = AgclioDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
     // quick presets, like the Antigravity MCP screen
     val deviceId = remember(context) {
         runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
@@ -159,7 +204,12 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
             DsEmptyState(
                 icon = DsRoundedIcons.Mcp,
                 title = stringResource(R.string.claude_settings_screen_no_mcp_servers_yet),
-                subtitle = null
+                subtitle = null,
+                actionLabel = stringResource(R.string.claude_settings_screen_add_mcp_server),
+                onAction = {
+                    addDraft = ClaudeMcpAddRequest(name = "")
+                    showAddCard = true
+                }
             )
         }
     }
@@ -321,21 +371,13 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
         val added = req != null && servers.any { it.name == req.name }
         val busy = req != null && req.name in ops
         AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, req != null && !added && !busy) {
-            if (req != null) addDraft = req
+            if (req != null) {
+                addDraft = req
+                showAddCard = true
+            }
         }
     })
 
-    addDraft?.let { draft ->
-        AddMcpDialog(
-            initial = draft,
-            cwd = cwd,
-            error = addError?.takeIf { it.first == draft.name }?.second,
-            onDismiss = { addDraft = null }
-        ) { req ->
-            deps.config.addMcp(req, cwd, targetRuntimeId)
-            addDraft = null
-        }
-    }
     toDelete?.let { srv ->
         DsConfirmDialog(
             title = stringResource(R.string.claude_providers_page_remove, srv.name.toString()),
@@ -352,15 +394,17 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddMcpDialog(
+private fun ClaudeAddMcpExpandCard(
+    expanded: Boolean,
     initial: ClaudeMcpAddRequest,
     cwd: String?,
     error: String?,
     onDismiss: () -> Unit,
     onAdd: (ClaudeMcpAddRequest) -> Unit
 ) {
+    val scrollToTop = LocalDsScrollToTop.current
+    var lastInitial by remember { mutableStateOf(initial) }
     var name by remember { mutableStateOf(initial.name) }
     var transport by remember { mutableStateOf(initial.transport) }
     var scope by remember { mutableStateOf(initial.scope) }
@@ -372,96 +416,159 @@ private fun AddMcpDialog(
             else initial.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
         )
     }
-    ai.antigem.ui.settings.SettingsEditor(
-        title = if (initial.name.isBlank()) stringResource(R.string.claude_settings_screen_add_mcp_server) else stringResource(R.string.claude_providers_page_add, initial.name.toString()),
-        canSave = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank()),
-        onBack = onDismiss,
-        onSave = {
-            val parts = command.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-            val sep = if (transport == "stdio") "=" else ":"
-            val map = pairs.lines().mapNotNull { line ->
-                val i = line.indexOf(sep)
-                if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
-            }.toMap()
-            onAdd(
-                ClaudeMcpAddRequest(
-                    name = name, scope = scope, transport = transport,
-                    command = parts.firstOrNull().orEmpty(), args = parts.drop(1),
-                    env = if (transport == "stdio") map else emptyMap(),
-                    url = url, headers = if (transport != "stdio") map else emptyMap(),
-                    cwd = cwd.orEmpty()
-                )
+
+    LaunchedEffect(expanded, initial) {
+        if (!expanded) return@LaunchedEffect
+        val switchedWhileOpen = lastInitial != initial
+        lastInitial = initial
+        name = initial.name
+        transport = initial.transport
+        scope = initial.scope
+        command = (listOf(initial.command) + initial.args).filter { it.isNotBlank() }.joinToString(" ")
+        url = initial.url
+        pairs = if (initial.transport == "stdio") {
+            initial.env.entries.joinToString("\n") { "${it.key}=${it.value}" }
+        } else {
+            initial.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
+        }
+        if (switchedWhileOpen) scrollToTop?.invoke()
+    }
+
+    val displayInitial = if (expanded) initial else lastInitial
+    val scopeOptions = remember(cwd) {
+        listOf(
+            DsSegmentOption("user", "所有项目"),
+            DsSegmentOption("local", "本项目（仅我）"),
+            DsSegmentOption("project", "本项目（.mcp.json）")
+        ).filter { it.value == "user" || cwd != null }
+    }
+    val canSave = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank())
+
+    DsTopBarExpandCard(
+        expanded = expanded,
+        title = if (displayInitial.name.isBlank()) {
+            stringResource(R.string.claude_settings_screen_add_mcp_server)
+        } else {
+            stringResource(R.string.claude_providers_page_add, displayInitial.name)
+        },
+        label = "claude_mcp_add_card"
+    ) {
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+
+        DsAdaptiveSlidingSelector(
+            options = listOf(
+                DsSegmentOption("stdio", "Stdio"),
+                DsSegmentOption("http", "HTTP"),
+                DsSegmentOption("sse", "SSE")
+            ),
+            selected = transport,
+            onSelect = { transport = it },
+            style = DsSlidingSelectorStyle.HighContrast,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (scopeOptions.size > 1) {
+            DsAdaptiveSlidingSelector(
+                options = scopeOptions,
+                selected = scope,
+                onSelect = { scope = it },
+                style = DsSlidingSelectorStyle.Soft,
+                modifier = Modifier.fillMaxWidth()
             )
         }
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            DsGroupedCard(contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)) {
-                DsTextField(
-                    value = name,
-                    onValueChange = { name = it.trim() },
-                    label = stringResource(R.string.browser_screen_name),
-                    placeholder = "例如 filesystem 或 github",
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Text(stringResource(R.string.claude_settings_screen_transport), style = AgclioDesign.typography.rowTitle)
-            ai.antigem.ui.settings.SettingsSegments(listOf("stdio" to "Stdio", "http" to "HTTP", "sse" to "SSE"), transport, { transport = it })
-            Text(stringResource(R.string.claude_settings_screen_available_in), style = AgclioDesign.typography.rowTitle)
-            ai.antigem.ui.settings.SettingsSegments(
-                listOf("user" to "所有项目", "local" to "本项目（仅我）", "project" to "本项目（.mcp.json）")
-                    .filter { it.first == "user" || cwd != null }, scope, { scope = it })
-            DsSegmentedContent(
-                selected = transport,
-                indexOf = { when (it) { "stdio" -> 0; "http" -> 1; else -> 2 } },
-                contentKey = { it == "stdio" },
-                modifier = Modifier.fillMaxWidth(),
-                label = "claude_mcp_transport"
-            ) { selectedTransport ->
-                DsGroupedCard(
-                    contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-                ) {
-                    if (selectedTransport == "stdio") {
-                        DsTextField(
-                            value = command,
-                            onValueChange = { command = it },
-                            label = stringResource(R.string.claude_settings_screen_command_and_arguments),
-                            placeholder = "npx -y @modelcontextprotocol/server-filesystem /sdcard",
-                            singleLine = false,
+
+        DsSegmentedContent(
+            selected = transport,
+            indexOf = { when (it) { "stdio" -> 0; "http" -> 1; else -> 2 } },
+            contentKey = { it == "stdio" },
+            modifier = Modifier.fillMaxWidth(),
+            label = "claude_mcp_transport"
+        ) { selectedTransport ->
+            DsSettingsGroup(3) { index ->
+                Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                    when (index) {
+                        0 -> DsTextField(
+                            value = name,
+                            onValueChange = { name = it.trim() },
+                            label = stringResource(R.string.browser_screen_name),
+                            placeholder = "例如 filesystem 或 github",
+                            singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        DsTextField(
-                            value = pairs,
-                            onValueChange = { pairs = it },
-                            label = stringResource(R.string.claude_settings_screen_environment_key_value_per_line),
-                            singleLine = false,
-                            minLines = 2,
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = "API_KEY=your_value"
-                        )
-                    } else {
-                        DsTextField(
-                            value = url,
-                            onValueChange = { url = it.trim() },
-                            label = "URL",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = "https://example.com/mcp"
-                        )
-                        DsTextField(
-                            value = pairs,
-                            onValueChange = { pairs = it },
-                            label = stringResource(R.string.claude_settings_screen_headers_name_value_per_line),
-                            singleLine = false,
-                            minLines = 2,
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = "Authorization: Bearer ..."
-                        )
+                        1 -> if (selectedTransport == "stdio") {
+                            DsTextField(
+                                value = command,
+                                onValueChange = { command = it },
+                                label = stringResource(R.string.claude_settings_screen_command_and_arguments),
+                                placeholder = "npx -y @modelcontextprotocol/server-filesystem /sdcard",
+                                singleLine = false,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            DsTextField(
+                                value = url,
+                                onValueChange = { url = it.trim() },
+                                label = "URL",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "https://example.com/mcp"
+                            )
+                        }
+                        else -> if (selectedTransport == "stdio") {
+                            DsTextField(
+                                value = pairs,
+                                onValueChange = { pairs = it },
+                                label = stringResource(R.string.claude_settings_screen_environment_key_value_per_line),
+                                singleLine = false,
+                                minLines = 2,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "API_KEY=your_value"
+                            )
+                        } else {
+                            DsTextField(
+                                value = pairs,
+                                onValueChange = { pairs = it },
+                                label = stringResource(R.string.claude_settings_screen_headers_name_value_per_line),
+                                singleLine = false,
+                                minLines = 2,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "Authorization: Bearer ..."
+                            )
+                        }
                     }
                 }
             }
         }
+
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+            primaryLabel = stringResource(R.string.browser_screen_add),
+            onSecondary = onDismiss,
+            primaryEnabled = canSave,
+            onPrimary = submit@{
+                if (!canSave) return@submit
+                val parts = command.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                val sep = if (transport == "stdio") "=" else ":"
+                val map = pairs.lines().mapNotNull { line ->
+                    val i = line.indexOf(sep)
+                    if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
+                }.toMap()
+                onAdd(
+                    ClaudeMcpAddRequest(
+                        name = name,
+                        scope = scope,
+                        transport = transport,
+                        command = parts.firstOrNull().orEmpty(),
+                        args = parts.drop(1),
+                        env = if (transport == "stdio") map else emptyMap(),
+                        url = url,
+                        headers = if (transport != "stdio") map else emptyMap(),
+                        cwd = cwd.orEmpty()
+                    )
+                )
+            }
+        )
     }
 }
 

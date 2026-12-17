@@ -1,17 +1,18 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -20,13 +21,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,12 +34,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import ai.antigem.ui.designsystem.DsExpandableContent
 
 /**
  * Settings → Terminal: self-contained vertical slice backed directly by [AuthPreferences].
@@ -81,6 +77,7 @@ internal fun TerminalSettingsScreen(
     var cursorStyleState by remember { mutableStateOf(persistedCursorStyle ?: "BAR") }
     var bufferSizeState by remember { mutableIntStateOf(persistedBufferSize ?: 5000) }
     var themeState by remember { mutableStateOf(persistedTheme ?: "DEFAULT") }
+    var expandedAppearanceRow by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(persistedFontSize) {
         val value = persistedFontSize
@@ -100,6 +97,10 @@ internal fun TerminalSettingsScreen(
         settingsWriteScope.launch {
             authPrefs.saveTerminalPreferences(fontSize, cursorStyle, bufferSize, theme)
         }
+    }
+
+    fun toggleAppearanceRow(id: String) {
+        expandedAppearanceRow = if (expandedAppearanceRow == id) null else id
     }
 
     DsSettingsSubPage {
@@ -202,42 +203,115 @@ internal fun TerminalSettingsScreen(
                         lineHeight = (fontSizeState + 6).sp
                     )
                 }
-                Spacer(Modifier.height(AgclioDesign.spacing.lg))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.settings_dialog_font_size), Modifier.weight(1f), style = AgclioDesign.typography.rowTitle)
-                    Text("${fontSizeState} sp", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                DsSlider(
-                    value = fontSizeState.toFloat().coerceIn(10f, 24f),
-                    onValueChange = {
-                        isDraggingFontSlider = true
-                        fontSizeState = kotlin.math.round(it).toInt()
-                    },
-                    onValueChangeFinished = {
-                        saveTerminalPreferences(fontSizeState, cursorStyleState, bufferSizeState, themeState)
-                        isDraggingFontSlider = false
-                    },
-                    valueRange = 10f..24f
-                )
-                DsHairlineDivider()
-                Spacer(Modifier.height(AgclioDesign.spacing.md))
-                Text(stringResource(R.string.settings_dialog_cursor_style), style = AgclioDesign.typography.rowTitle)
-                SettingsSegments(
-                    listOf("BLOCK" to stringResource(R.string.settings_terminal_cursor_block), "UNDERLINE" to stringResource(R.string.settings_terminal_cursor_underline), "BAR" to stringResource(R.string.settings_terminal_cursor_bar)),
-                    cursorStyleState
-                ) { style ->
-                    cursorStyleState = style
-                    saveTerminalPreferences(fontSizeState, style, bufferSizeState, themeState)
-                }
-                DsHairlineDivider()
-                Spacer(Modifier.height(AgclioDesign.spacing.md))
-                Text(stringResource(R.string.settings_dialog_scrollback_buffer), style = AgclioDesign.typography.rowTitle)
-                SettingsSegments(
-                    listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "∞"),
-                    bufferSizeState.coerceAtMost(100000)
-                ) { size ->
-                    bufferSizeState = size
-                    saveTerminalPreferences(fontSizeState, cursorStyleState, size, themeState)
+            }
+            val cursorOptions = listOf(
+                "BLOCK" to stringResource(R.string.settings_terminal_cursor_block),
+                "UNDERLINE" to stringResource(R.string.settings_terminal_cursor_underline),
+                "BAR" to stringResource(R.string.settings_terminal_cursor_bar)
+            )
+            val cursorLabel = cursorOptions.firstOrNull { it.first == cursorStyleState }?.second ?: cursorOptions.last().second
+            val bufferOptions = listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "∞")
+            val clampedBuffer = bufferSizeState.coerceAtMost(100000)
+            val bufferLabel = bufferOptions.firstOrNull { it.first == clampedBuffer }?.second ?: "$clampedBuffer"
+
+            DsSettingsGroup(3) { index ->
+                when (index) {
+                    0 -> {
+                        val expanded = expandedAppearanceRow == "fontSize"
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            DsSettingsRow(
+                                title = stringResource(R.string.settings_dialog_font_size),
+                                trailingText = "${fontSizeState} sp",
+                                expanded = expanded,
+                                onClick = { toggleAppearanceRow("fontSize") }
+                            )
+                            DsExpandableContent(expanded = expanded) {
+                                DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = AgclioDesign.spacing.lg,
+                                            end = AgclioDesign.spacing.lg,
+                                            top = AgclioDesign.spacing.sm,
+                                            bottom = AgclioDesign.spacing.md
+                                        )
+                                ) {
+                                    DsSlider(
+                                        value = fontSizeState.toFloat().coerceIn(10f, 24f),
+                                        onValueChange = {
+                                            isDraggingFontSlider = true
+                                            fontSizeState = kotlin.math.round(it).toInt()
+                                        },
+                                        onValueChangeFinished = {
+                                            saveTerminalPreferences(fontSizeState, cursorStyleState, bufferSizeState, themeState)
+                                            isDraggingFontSlider = false
+                                        },
+                                        valueRange = 10f..24f,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    1 -> {
+                        val expanded = expandedAppearanceRow == "cursorStyle"
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            DsSettingsRow(
+                                title = stringResource(R.string.settings_dialog_cursor_style),
+                                trailingText = cursorLabel,
+                                expanded = expanded,
+                                onClick = { toggleAppearanceRow("cursorStyle") }
+                            )
+                            DsExpandableContent(expanded = expanded) {
+                                DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = AgclioDesign.spacing.lg,
+                                            end = AgclioDesign.spacing.lg,
+                                            top = AgclioDesign.spacing.md,
+                                            bottom = AgclioDesign.spacing.lg
+                                        )
+                                ) {
+                                    SettingsSegments(cursorOptions, cursorStyleState) { style ->
+                                        cursorStyleState = style
+                                        saveTerminalPreferences(fontSizeState, style, bufferSizeState, themeState)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        val expanded = expandedAppearanceRow == "bufferSize"
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            DsSettingsRow(
+                                title = stringResource(R.string.settings_dialog_scrollback_buffer),
+                                trailingText = bufferLabel,
+                                expanded = expanded,
+                                onClick = { toggleAppearanceRow("bufferSize") }
+                            )
+                            DsExpandableContent(expanded = expanded) {
+                                DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = AgclioDesign.spacing.lg,
+                                            end = AgclioDesign.spacing.lg,
+                                            top = AgclioDesign.spacing.md,
+                                            bottom = AgclioDesign.spacing.lg
+                                        )
+                                ) {
+                                    SettingsSegments(bufferOptions, clampedBuffer) { size ->
+                                        bufferSizeState = size
+                                        saveTerminalPreferences(fontSizeState, cursorStyleState, size, themeState)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

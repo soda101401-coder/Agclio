@@ -1,12 +1,12 @@
 package ai.antigem.ui.dsh
 
 import ai.antigem.core.resources.R
-import androidx.compose.ui.platform.LocalResources
-
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshMcpProbeResult
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -15,16 +15,23 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPageBody
+import ai.antigem.ui.settings.SettingsTopBarActions
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -49,7 +57,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import ai.antigem.ui.designsystem.DsSegmentedContent
 
 @Composable
 internal fun DshMcpPageContent(backend: DshChatBackend) {
@@ -63,7 +70,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
     var busyServer by remember { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var probeResults by remember { mutableStateOf<Map<String, DshMcpProbeResult>>(emptyMap()) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddCard by remember { mutableStateOf(false) }
     var editServer by remember { mutableStateOf<Pair<String, JsonObject>?>(null) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
 
@@ -82,24 +89,78 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
         if (connected) reload()
     }
 
+    val editorExpanded = showAddCard || editServer != null
+
+    if (connected) {
+        SettingsTopBarActions {
+            DsTopBarExpandButton(
+                expanded = editorExpanded,
+                onToggle = {
+                    if (editorExpanded) {
+                        showAddCard = false
+                        editServer = null
+                    } else {
+                        showAddCard = true
+                    }
+                },
+                contentDescription = resources.getString(R.string.agclio_dsh_mcp_add_action),
+                enabled = busyServer == null
+            )
+        }
+    }
+
     SettingsPageBody {
         if (!connected) {
             DshNotConnectedCard(backend)
             return@SettingsPageBody
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            DsButton(
-                text = resources.getString(R.string.agclio_dsh_mcp_add_action),
-                leadingIcon = DsRoundedIcons.Add,
-                onClick = { showAddDialog = true },
-                modifier = Modifier.weight(1f)
-            )
-
-        }
+        DshMcpEditorExpandCard(
+            expanded = editorExpanded,
+            initialName = editServer?.first,
+            initialConfig = editServer?.second,
+            busy = busyServer != null,
+            onDismiss = {
+                showAddCard = false
+                editServer = null
+            },
+            onSave = { name, config ->
+                val editingTarget = editServer?.first
+                showAddCard = false
+                editServer = null
+                scope.launch {
+                    if (editingTarget == null) {
+                        busyServer = name
+                        backend.upsertMcpServer(name, config)
+                            .onSuccess {
+                                feedback = resources.getString(R.string.agclio_dsh_mcp_saved_named, name) to true
+                                reload()
+                            }
+                            .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_save_failed)) to false }
+                        busyServer = null
+                    } else {
+                        busyServer = editingTarget
+                        backend.upsertMcpServer(name, config)
+                            .onSuccess {
+                                var removeError: String? = null
+                                if (name != editingTarget) {
+                                    backend.removeMcpServer(editingTarget)
+                                        .onFailure { removeError = it.message ?: resources.getString(R.string.agclio_dsh_mcp_rename_remove_failed) }
+                                }
+                                probeResults = probeResults - editingTarget - name
+                                feedback = if (removeError != null) {
+                                    removeError!! to false
+                                } else {
+                                    resources.getString(R.string.agclio_dsh_mcp_updated_named, name) to true
+                                }
+                                reload()
+                            }
+                            .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_update_failed)) to false }
+                        busyServer = null
+                    }
+                }
+            }
+        )
 
         feedback?.let { (msg, ok) ->
             DsHintBanner(
@@ -164,7 +225,10 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                 title = resources.getString(R.string.agclio_dsh_mcp_empty),
                 subtitle = resources.getString(R.string.agclio_dsh_mcp_empty_help),
                 actionLabel = resources.getString(R.string.agclio_dsh_mcp_add_action),
-                onAction = { showAddDialog = true }
+                onAction = {
+                    editServer = null
+                    showAddCard = true
+                }
             )
         } else {
             allNames.forEach { name ->
@@ -246,7 +310,10 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                                 text = { Text(resources.getString(R.string.agclio_dsh_mcp_edit)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
                                 enabled = !isBusy,
-                                onClick = { cfg?.let { editServer = name to it } },
+                                onClick = {
+                                    showAddCard = false
+                                    cfg?.let { editServer = name to it }
+                                },
                             )
                             ai.antigem.ui.designsystem.DsActionItem(
                                 text = { Text(resources.getString(R.string.agclio_dsh_mcp_remove_action)) },
@@ -285,56 +352,6 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
         }
     }
 
-    if (showAddDialog) {
-        DshAddMcpDialog(
-            onDismiss = { showAddDialog = false },
-            onSave = { name, config ->
-                showAddDialog = false
-                scope.launch {
-                    busyServer = name
-                    backend.upsertMcpServer(name, config)
-                        .onSuccess {
-                            feedback = resources.getString(R.string.agclio_dsh_mcp_saved_named, name) to true
-                            reload()
-                        }
-                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_save_failed)) to false }
-                    busyServer = null
-                }
-            }
-        )
-    }
-
-    editServer?.let { (originalName, config) ->
-        DshAddMcpDialog(
-            onDismiss = { editServer = null },
-            initialName = originalName,
-            initialConfig = config,
-            onSave = { name, newConfig ->
-                editServer = null
-                scope.launch {
-                    busyServer = originalName
-                    backend.upsertMcpServer(name, newConfig)
-                        .onSuccess {
-                            var removeError: String? = null
-                            if (name != originalName) {
-                                backend.removeMcpServer(originalName)
-                                    .onFailure { removeError = it.message ?: resources.getString(R.string.agclio_dsh_mcp_rename_remove_failed) }
-                            }
-                            probeResults = probeResults - originalName - name
-                            feedback = if (removeError != null) {
-                                removeError!! to false
-                            } else {
-                                resources.getString(R.string.agclio_dsh_mcp_updated_named, name) to true
-                            }
-                            reload()
-                        }
-                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_mcp_update_failed)) to false }
-                    busyServer = null
-                }
-            }
-        )
-    }
-
     confirmDelete?.let { target ->
         DsConfirmDialog(
             title = resources.getString(R.string.agclio_dsh_mcp_remove_title),
@@ -361,154 +378,216 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
 }
 
 @Composable
-private fun DshAddMcpDialog(
+private fun DshMcpEditorExpandCard(
+    expanded: Boolean,
+    initialName: String?,
+    initialConfig: JsonObject?,
+    busy: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, JsonObject) -> Unit,
-    initialName: String? = null,
-    initialConfig: JsonObject? = null
+    onSave: (String, JsonObject) -> Unit
 ) {
     val resources = LocalResources.current
-    val initialStdio = initialConfig?.let { cfg ->
-        cfg["transport"]?.toString()?.contains("stdio") == true || cfg["command"] != null
-    } ?: false
-    val initialEnabled = initialConfig?.get("enabled")?.let { (it as? JsonPrimitive)?.booleanOrNull } ?: true
-    var transportTab by remember { mutableIntStateOf(if (initialStdio) 1 else 0) } // 0: streamable-http, 1: stdio
-    var name by remember { mutableStateOf(initialName.orEmpty()) }
-    var url by remember { mutableStateOf(initialConfig?.get("url")?.let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()) }
-    var headersText by remember {
-        mutableStateOf(initialConfig?.get("headers")?.let { jsonObjectLines(it, ':') }.orEmpty())
-    }
-    var command by remember { mutableStateOf(initialConfig?.get("command")?.let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()) }
-    var argsText by remember {
-        mutableStateOf(
-            (initialConfig?.get("args") as? JsonArray)
-                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                ?.joinToString("\n")
-                .orEmpty()
-        )
-    }
-    var envText by remember {
-        mutableStateOf(initialConfig?.get("env")?.let { jsonObjectLines(it, '=') }.orEmpty())
-    }
-    var validationError by remember { mutableStateOf<String?>(null) }
-    val editing = initialConfig != null
+    val scrollToTop = LocalDsScrollToTop.current
+    var lastInitialName by remember { mutableStateOf(initialName) }
+    var lastInitialConfig by remember { mutableStateOf(initialConfig) }
 
-    DsConfirmDialog(
+    var transportTab by remember { mutableIntStateOf(0) } // 0: streamable-http, 1: stdio
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var headersText by remember { mutableStateOf("") }
+    var command by remember { mutableStateOf("") }
+    var argsText by remember { mutableStateOf("") }
+    var envText by remember { mutableStateOf("") }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(expanded, initialName, initialConfig) {
+        if (!expanded) return@LaunchedEffect
+        val switchedWhileOpen = lastInitialName != initialName && initialConfig != null
+        lastInitialName = initialName
+        lastInitialConfig = initialConfig
+        val initialStdio = initialConfig?.let { cfg ->
+            cfg["transport"]?.toString()?.contains("stdio") == true || cfg["command"] != null
+        } ?: false
+        transportTab = if (initialStdio) 1 else 0
+        name = initialName.orEmpty()
+        url = initialConfig?.get("url")?.let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        headersText = initialConfig?.get("headers")?.let { jsonObjectLines(it, ':') }.orEmpty()
+        command = initialConfig?.get("command")?.let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        argsText = (initialConfig?.get("args") as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?.joinToString("\n")
+            .orEmpty()
+        envText = initialConfig?.get("env")?.let { jsonObjectLines(it, '=') }.orEmpty()
+        validationError = null
+        if (switchedWhileOpen) scrollToTop?.invoke()
+    }
+
+    val displayConfig = if (expanded) initialConfig else lastInitialConfig
+    val editing = displayConfig != null
+    val initialEnabled = displayConfig?.get("enabled")?.let { (it as? JsonPrimitive)?.booleanOrNull } ?: true
+
+    DsTopBarExpandCard(
+        expanded = expanded,
         title = if (editing) resources.getString(R.string.agclio_dsh_mcp_edit_title) else resources.getString(R.string.agclio_dsh_mcp_add_title),
-        confirmLabel = if (editing) resources.getString(R.string.agclio_dsh_mcp_save) else resources.getString(R.string.agclio_dsh_mcp_save_enable),
-        dismissLabel = resources.getString(R.string.accounts_ui_cancel),
-        onConfirm = {
-            val trimmedName = name.trim()
-            if (!trimmedName.matches(Regex("^[A-Za-z0-9_-]{1,32}$"))) {
-                validationError = resources.getString(R.string.agclio_dsh_mcp_name_validation)
-                return@DsConfirmDialog
-            }
-            if (transportTab == 0) {
-                val trimmedUrl = url.trim()
-                if (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://")) {
-                    validationError = resources.getString(R.string.agclio_dsh_mcp_url_validation)
-                    return@DsConfirmDialog
-                }
-                val headers = parseKeyValueLines(headersText, ':')
-                val cfg = buildJsonObject {
-                    put("transport", JsonPrimitive("streamable-http"))
-                    put("url", JsonPrimitive(trimmedUrl))
-                    put("enabled", JsonPrimitive(initialEnabled))
-                    if (headers.isNotEmpty()) {
-                        put("headers", buildJsonObject { headers.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
-                    }
-                }
-                onSave(trimmedName, cfg)
-            } else {
-                val trimmedCmd = command.trim()
-                if (trimmedCmd.isBlank()) {
-                    validationError = resources.getString(R.string.agclio_dsh_mcp_command_validation)
-                    return@DsConfirmDialog
-                }
-                val args = argsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-                val env = parseKeyValueLines(envText, '=')
-                val cfg = buildJsonObject {
-                    put("transport", JsonPrimitive("stdio"))
-                    put("command", JsonPrimitive(trimmedCmd))
-                    put("enabled", JsonPrimitive(initialEnabled))
-                    if (args.isNotEmpty()) {
-                        put("args", buildJsonArray { args.forEach { add(JsonPrimitive(it)) } })
-                    }
-                    if (env.isNotEmpty()) {
-                        put("env", buildJsonObject { env.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
-                    }
-                }
-                onSave(trimmedName, cfg)
-            }
-        },
-        onDismiss = onDismiss
+        label = "dsh_mcp_add_card"
     ) {
-                DsAdaptiveSlidingSelector(
-                    options = listOf(
-                        DsSegmentOption(0, resources.getString(R.string.agclio_dsh_mcp_transport_http)),
-                        DsSegmentOption(1, resources.getString(R.string.agclio_dsh_mcp_transport_local))
-                    ),
-                    selected = transportTab,
-                    onSelect = { transportTab = it },
-                    style = DsSlidingSelectorStyle.HighContrast
-                )
-                DsTextField(
-                    value = name,
-                    onValueChange = { name = it; validationError = null },
-                    label = resources.getString(R.string.agclio_dsh_mcp_name),
-                    placeholder = resources.getString(R.string.agclio_dsh_mcp_name_hint)
-                )
-                DsSegmentedContent(
-                    selected = transportTab,
-                    indexOf = { it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "dsh_mcp_transport"
-                ) { tab ->
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (tab == 0) {
-                            DsTextField(
+        DsAdaptiveSlidingSelector(
+            options = listOf(
+                DsSegmentOption(0, resources.getString(R.string.agclio_dsh_mcp_transport_http)),
+                DsSegmentOption(1, resources.getString(R.string.agclio_dsh_mcp_transport_local))
+            ),
+            selected = transportTab,
+            onSelect = {
+                transportTab = it
+                validationError = null
+            },
+            style = DsSlidingSelectorStyle.HighContrast,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        DsSegmentedContent(
+            selected = transportTab,
+            indexOf = { it },
+            modifier = Modifier.fillMaxWidth(),
+            label = "dsh_mcp_transport"
+        ) { tab ->
+            if (tab == 0) {
+                DsSettingsGroup(3) { index ->
+                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                        when (index) {
+                            0 -> DsTextField(
+                                value = name,
+                                onValueChange = { name = it; validationError = null },
+                                label = resources.getString(R.string.agclio_dsh_mcp_name),
+                                placeholder = resources.getString(R.string.agclio_dsh_mcp_name_hint),
+                                singleLine = true,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            1 -> DsTextField(
                                 value = url,
                                 onValueChange = { url = it; validationError = null },
                                 label = resources.getString(R.string.agclio_dsh_mcp_server_url),
-                                placeholder = "https://example.com/mcp"
+                                placeholder = "https://example.com/mcp",
+                                singleLine = true,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            DsTextField(
+                            else -> DsTextField(
                                 value = headersText,
                                 onValueChange = { headersText = it },
                                 label = resources.getString(R.string.agclio_dsh_mcp_headers),
                                 placeholder = "Authorization: Bearer \${credential:TOKEN}",
-                                singleLine = false
-                            )
-                        } else {
-                            DsTextField(
-                                value = command,
-                                onValueChange = { command = it; validationError = null },
-                                label = resources.getString(R.string.agclio_dsh_mcp_command),
-                                placeholder = resources.getString(R.string.agclio_dsh_mcp_command_hint)
-                            )
-                            DsTextField(
-                                value = argsText,
-                                onValueChange = { argsText = it },
-                                label = resources.getString(R.string.agclio_dsh_mcp_arguments),
-                                placeholder = "-y\n@modelcontextprotocol/server-github",
-                                singleLine = false
-                            )
-                            DsTextField(
-                                value = envText,
-                                onValueChange = { envText = it },
-                                label = resources.getString(R.string.agclio_dsh_mcp_env),
-                                placeholder = "GITHUB_TOKEN=\${credential:GITHUB_TOKEN}",
-                                singleLine = false
+                                singleLine = false,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
                 }
-                validationError?.let {
-                    Text(it, style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)
+            } else {
+                DsSettingsGroup(4) { index ->
+                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                        when (index) {
+                            0 -> DsTextField(
+                                value = name,
+                                onValueChange = { name = it; validationError = null },
+                                label = resources.getString(R.string.agclio_dsh_mcp_name),
+                                placeholder = resources.getString(R.string.agclio_dsh_mcp_name_hint),
+                                singleLine = true,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            1 -> DsTextField(
+                                value = command,
+                                onValueChange = { command = it; validationError = null },
+                                label = resources.getString(R.string.agclio_dsh_mcp_command),
+                                placeholder = resources.getString(R.string.agclio_dsh_mcp_command_hint),
+                                singleLine = true,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            2 -> DsTextField(
+                                value = argsText,
+                                onValueChange = { argsText = it },
+                                label = resources.getString(R.string.agclio_dsh_mcp_arguments),
+                                placeholder = "-y\n@modelcontextprotocol/server-github",
+                                singleLine = false,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            else -> DsTextField(
+                                value = envText,
+                                onValueChange = { envText = it },
+                                label = resources.getString(R.string.agclio_dsh_mcp_env),
+                                placeholder = "GITHUB_TOKEN=\${credential:GITHUB_TOKEN}",
+                                singleLine = false,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
+            }
+        }
+
+        validationError?.let {
+            Text(it, style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)
+        }
+
+        DsActionPair(
+            secondaryLabel = resources.getString(R.string.accounts_ui_cancel),
+            primaryLabel = if (editing) resources.getString(R.string.agclio_dsh_mcp_save) else resources.getString(R.string.agclio_dsh_mcp_save_enable),
+            onSecondary = onDismiss,
+            secondaryEnabled = !busy,
+            primaryEnabled = !busy,
+            primaryLoading = busy,
+            onPrimary = submit@{
+                val trimmedName = name.trim()
+                if (!trimmedName.matches(Regex("^[A-Za-z0-9_-]{1,32}$"))) {
+                    validationError = resources.getString(R.string.agclio_dsh_mcp_name_validation)
+                    return@submit
+                }
+                if (transportTab == 0) {
+                    val trimmedUrl = url.trim()
+                    if (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://")) {
+                        validationError = resources.getString(R.string.agclio_dsh_mcp_url_validation)
+                        return@submit
+                    }
+                    val headers = parseKeyValueLines(headersText, ':')
+                    val cfg = buildJsonObject {
+                        put("transport", JsonPrimitive("streamable-http"))
+                        put("url", JsonPrimitive(trimmedUrl))
+                        put("enabled", JsonPrimitive(initialEnabled))
+                        if (headers.isNotEmpty()) {
+                            put("headers", buildJsonObject { headers.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
+                        }
+                    }
+                    onSave(trimmedName, cfg)
+                } else {
+                    val trimmedCmd = command.trim()
+                    if (trimmedCmd.isBlank()) {
+                        validationError = resources.getString(R.string.agclio_dsh_mcp_command_validation)
+                        return@submit
+                    }
+                    val args = argsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                    val env = parseKeyValueLines(envText, '=')
+                    val cfg = buildJsonObject {
+                        put("transport", JsonPrimitive("stdio"))
+                        put("command", JsonPrimitive(trimmedCmd))
+                        put("enabled", JsonPrimitive(initialEnabled))
+                        if (args.isNotEmpty()) {
+                            put("args", buildJsonArray { args.forEach { add(JsonPrimitive(it)) } })
+                        }
+                        if (env.isNotEmpty()) {
+                            put("env", buildJsonObject { env.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
+                        }
+                    }
+                    onSave(trimmedName, cfg)
+                }
+            }
+        )
     }
 }
 

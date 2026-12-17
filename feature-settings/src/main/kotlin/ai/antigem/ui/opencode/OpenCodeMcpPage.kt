@@ -1,57 +1,57 @@
 package ai.antigem.ui.opencode
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.settings.McpDraft
-import ai.antigem.ui.settings.splitMcpCommand
-import ai.antigem.ui.settings.AgentMcpServerEditor
-
-import ai.antigem.ui.settings.AgentMcpHeader
-import ai.antigem.ui.settings.AgentMcpPresets
-import ai.antigem.ui.settings.AgentMcpPresetUi
-import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.LocalDsScrollToTop
+import ai.antigem.ui.settings.AgentMcpPresetUi
+import ai.antigem.ui.settings.AgentMcpPresets
+import ai.antigem.ui.settings.McpDraft
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.SettingsTopBarActions
+import ai.antigem.ui.settings.splitMcpCommand
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -62,13 +62,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeAuth
+import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.bool
@@ -76,13 +74,10 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsAnchoredPopup
-import androidx.compose.foundation.layout.Box
 
 private class OpenCodeMcpPreset(val name: String, val subtitle: String, val icon: ImageVector, val draft: McpDraft?)
 
@@ -134,6 +129,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
     var signingIn by remember(directory) {
         mutableStateOf<Pair<OpenCodeAuth.Integration, OpenCodeBridgeClient.McpLocation>?>(null)
     }
+    val showAddCard = draft != null && location != null
 
     suspend fun reload() {
         loading = true
@@ -222,14 +218,51 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
     )
 
-    val targetLabel = if (remote) endpoint else location?.runtimeId ?: conversation?.id?.let(backend::nativeRuntimeId) ?: selectedRuntimeId
-    AgentMcpHeader(
-        count = servers.size,
-        subtitle = listOf(targetLabel, directory ?: stringResource(R.string.open_code_registered_skills_default_workspace)).joinToString(" · "),
-    ) {
-        if (location != null && !loading) draft = McpDraft()
-        else AppToastHelper.showToast("请先读取目标环境的 MCP 配置。", ChatToastType.INFO)
+    SettingsTopBarActions {
+        DsTopBarExpandButton(
+            expanded = showAddCard,
+            onToggle = {
+                if (showAddCard) {
+                    draft = null
+                } else if (location != null && !loading) {
+                    draft = McpDraft()
+                } else {
+                    AppToastHelper.showToast("请先读取目标环境的 MCP 配置。", ChatToastType.INFO)
+                }
+            },
+            contentDescription = stringResource(R.string.codex_mcp_page_add_an_mcp_server)
+        )
     }
+
+    OpenCodeMcpExpandCard(
+        expanded = showAddCard,
+        initial = draft,
+        serverHint = stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode),
+        onDismiss = { draft = null },
+        onSave = { saved, done ->
+            val target = location
+            if (target == null) {
+                done()
+                return@OpenCodeMcpExpandCard
+            }
+            scope.launch {
+                val r = if (saved.remote) backend.client.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), target, disabled = saved.disabled)
+                else backend.client.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), target, disabled = saved.disabled)
+                r.onSuccess {
+                    AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
+                    draft = null
+                    reload()
+                }.onFailure { AppToastHelper.showToast("无法保存：${it.message}", ChatToastType.ERROR) }
+                done()
+            }
+        }
+    )
+
+    val targetLabel = if (remote) endpoint else location?.runtimeId ?: conversation?.id?.let(backend::nativeRuntimeId) ?: selectedRuntimeId
+    DsSectionHeader(
+        title = stringResource(R.string.codex_mcp_page_servers, servers.size.toString()),
+        subtitle = listOf(targetLabel, directory ?: stringResource(R.string.open_code_registered_skills_default_workspace)).joinToString(" · ")
+    )
     DsGroupedCard {
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
         when {
@@ -429,19 +462,169 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
             }
         )
     }
-    draft?.let { d ->
-        val target = location
-        if (target != null) AgentMcpServerEditor(d.copy(disabled = d.disabled ?: false), serverHint = stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode), onDismiss = { draft = null }) { saved, done ->
-            scope.launch {
-                val r = if (saved.remote) backend.client.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), target, disabled = saved.disabled)
-                else backend.client.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), target, disabled = saved.disabled)
-                r.onSuccess {
-                    AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
-                    draft = null
-                    reload()
-                }.onFailure { AppToastHelper.showToast("无法保存：${it.message}", ChatToastType.ERROR) }
-                done()
+}
+
+@Composable
+private fun OpenCodeMcpExpandCard(
+    expanded: Boolean,
+    initial: McpDraft?,
+    serverHint: String,
+    onDismiss: () -> Unit,
+    onSave: (McpDraft, () -> Unit) -> Unit
+) {
+    var lastInitial by remember { mutableStateOf(initial ?: McpDraft()) }
+    var d by remember { mutableStateOf((initial ?: McpDraft()).copy(disabled = initial?.disabled ?: false)) }
+    var saving by remember { mutableStateOf(false) }
+    val scrollToTop = LocalDsScrollToTop.current
+
+    LaunchedEffect(expanded, initial) {
+        if (!expanded || initial == null) return@LaunchedEffect
+        val switchedWhileOpen = lastInitial != initial
+        lastInitial = initial
+        d = initial.copy(disabled = initial.disabled ?: false)
+        saving = false
+        if (switchedWhileOpen) scrollToTop?.invoke()
+    }
+
+    val displayInitial = if (expanded && initial != null) initial else lastInitial
+    val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
+    val candidate = if (d.remote) {
+        d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
+    } else {
+        d.takeIf { nameOk && splitMcpCommand(it.command).isNotEmpty() }
+    }
+
+    DsTopBarExpandCard(
+        expanded = expanded,
+        title = if (displayInitial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server)
+        else stringResource(R.string.claude_providers_page_edit, displayInitial.name),
+        label = "opencode_mcp_expand_card"
+    ) {
+        DsAdaptiveSlidingSelector(
+            style = DsSlidingSelectorStyle.HighContrast,
+            options = listOf(
+                DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
+                DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
+            ),
+            selected = d.remote,
+            onSelect = { next -> if (!saving) d = d.copy(remote = next) },
+            enabled = !saving,
+            modifier = Modifier.fillMaxWidth()
+        )
+        DsSettingsGroup(2) { index ->
+            if (index == 0) {
+                Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                    DsTextField(
+                        value = d.name,
+                        onValueChange = { d = d.copy(name = it) },
+                        label = stringResource(R.string.browser_screen_name),
+                        enabled = displayInitial.isNew && !saving,
+                        isError = d.name.isNotBlank() && !nameOk,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "例如 filesystem 或 github"
+                    )
+                }
+            } else {
+                val disabled = d.disabled ?: false
+                DsSettingsRow(
+                    title = "配置中启用",
+                    subtitle = "与当前连接状态独立，重启后仍生效",
+                    trailing = {
+                        DsSwitch(
+                            checked = !disabled,
+                            enabled = !saving,
+                            onCheckedChange = { d = d.copy(disabled = !it) }
+                        )
+                    }
+                )
             }
         }
+        DsSegmentedContent(
+            selected = d.remote,
+            indexOf = { if (it) 0 else 1 },
+            modifier = Modifier.fillMaxWidth(),
+            label = "opencode_mcp_transport"
+        ) { isRemote ->
+            if (isRemote) {
+                DsSettingsGroup(2) { index ->
+                    Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                        if (index == 0) {
+                            DsTextField(
+                                value = d.url,
+                                onValueChange = { d = d.copy(url = it) },
+                                label = "URL",
+                                placeholder = "https://example.com/mcp",
+                                singleLine = true,
+                                enabled = !saving,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            DsTextField(
+                                value = d.headers,
+                                onValueChange = { d = d.copy(headers = it) },
+                                label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
+                                singleLine = false,
+                                minLines = 2,
+                                enabled = !saving,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "Authorization: Bearer ..."
+                            )
+                        }
+                    }
+                }
+            } else {
+                DsSettingsGroup(2) { index ->
+                    if (index == 0) {
+                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                            DsTextField(
+                                value = d.command,
+                                onValueChange = { d = d.copy(command = it) },
+                                label = stringResource(R.string.agy_cloud_ui_command),
+                                placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
+                                singleLine = true,
+                                enabled = !saving,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                        ) {
+                            DsTextField(
+                                value = d.env,
+                                onValueChange = { d = d.copy(env = it) },
+                                label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
+                                singleLine = false,
+                                minLines = 2,
+                                enabled = !saving,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "API_KEY=your_value"
+                            )
+                            Text(
+                                text = serverHint,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+            primaryLabel = stringResource(if (displayInitial.isNew) R.string.browser_screen_add else R.string.claude_hooks_dialog_confirm),
+            onSecondary = { if (!saving) onDismiss() },
+            secondaryEnabled = !saving,
+            primaryEnabled = candidate != null && !saving,
+            primaryLoading = saving,
+            onPrimary = {
+                if (candidate != null && !saving) {
+                    saving = true
+                    onSave(candidate) { saving = false }
+                }
+            }
+        )
     }
 }

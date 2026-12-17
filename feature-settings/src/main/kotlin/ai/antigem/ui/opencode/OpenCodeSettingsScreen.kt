@@ -349,7 +349,9 @@ fun OpenCodeSettingsScreen(
         }
 
         // ---- built-in providers: accounts and signing in
-        if (page == OpenCodeSettingsPage.PROVIDERS) OpenCodeProvidersPage(backend)
+        if (page == OpenCodeSettingsPage.PROVIDERS) {
+            OpenCodeProvidersPage(backend, onCustomProviderSaved = { scope.launch { reload() } })
+        }
 
         // ---- custom endpoints
         // ---- manual: any OpenAI- / Anthropic-compatible API by its address (on the same page as the providers)
