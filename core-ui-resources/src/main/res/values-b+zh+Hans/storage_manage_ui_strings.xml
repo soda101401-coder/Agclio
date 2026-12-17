@@ -9,13 +9,13 @@
     <string name="storage_manage_overview">存储占用总览</string>
     <string name="storage_manage_app_storage_sub">应用、Linux、工具、Agent 数据及缓存</string>
     <string name="storage_manage_linux_title">Linux 环境</string>
-    <string name="storage_manage_linux_sub">已安装的发行版和用户主目录</string>
+    <string name="storage_manage_linux_sub">发行版和用户主目录。在「设置 → Linux 环境」管理发行版。</string>
     <string name="storage_manage_tools_title">共享组件与 CLI 工具</string>
     <string name="storage_manage_tools_sub">Agent CLI、本地引擎、渲染包和 ACP 工具</string>
     <string name="storage_manage_attachments_title">附件和 ACP 历史</string>
     <string name="storage_manage_attachments_sub">去重附件和 ACP 记录</string>
     <string name="storage_manage_safe_cache_title">可清理缓存</string>
-    <string name="storage_manage_safe_cache_sub">应用、Linux 下载、软件包缓存及安装残留</string>
+    <string name="storage_manage_safe_cache_sub">应用与 CLI 缓存、Termux 软件包缓存及安装残留</string>
     <string name="storage_manage_safe_section">安全清理</string>
     <string name="storage_manage_cleaning_cache">正在清理缓存…</string>
     <string name="storage_manage_preview_title">预览图与传输缓存</string>
@@ -24,7 +24,7 @@
     <string name="storage_manage_cli_cache_sub">XDG、Node 和代码缓存；保留活跃锁文件。</string>
     <string name="storage_manage_image_cache_title">Linux 镜像下载</string>
     <string name="storage_manage_image_cache_sub">清理 rootfs 安装包，保留已安装的 Linux。</string>
-    <string name="storage_manage_package_cache_title">Linux 软件包缓存</string>
+    <string name="storage_manage_package_cache_title">Termux 软件包缓存</string>
     <string name="storage_manage_package_cache_sub">包管理器缓存和过期临时文件</string>
     <string name="storage_manage_installer_cache_title">安装及下载残留</string>
     <string name="storage_manage_installer_cache_sub">中断的安装包、usr.rollback 和下载缓存</string>

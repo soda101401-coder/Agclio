@@ -9,13 +9,13 @@
     <string name="storage_manage_overview">Storage overview</string>
     <string name="storage_manage_app_storage_sub">App, Linux, tools, Agent data, and caches</string>
     <string name="storage_manage_linux_title">Linux environments</string>
-    <string name="storage_manage_linux_sub">Installed distributions and home folders</string>
+    <string name="storage_manage_linux_sub">Distributions and home folders. Manage in Settings → Linux environments.</string>
     <string name="storage_manage_tools_title">Shared components and CLI tools</string>
     <string name="storage_manage_tools_sub">Agent CLIs, local engines, render bundles, and ACP tools</string>
     <string name="storage_manage_attachments_title">Attachments and ACP history</string>
     <string name="storage_manage_attachments_sub">Deduplicated attachments and ACP records</string>
     <string name="storage_manage_safe_cache_title">Cleanable caches</string>
-    <string name="storage_manage_safe_cache_sub">App, Linux downloads, package caches, and setup leftovers</string>
+    <string name="storage_manage_safe_cache_sub">App and CLI caches, Termux package caches, and installation leftovers</string>
     <string name="storage_manage_safe_section">Safe cleanup</string>
     <string name="storage_manage_cleaning_cache">Cleaning caches…</string>
     <string name="storage_manage_preview_title">Previews and transfers</string>
@@ -24,7 +24,7 @@
     <string name="storage_manage_cli_cache_sub">XDG, Node, and code caches. Active locks stay.</string>
     <string name="storage_manage_image_cache_title">Linux image downloads</string>
     <string name="storage_manage_image_cache_sub">Downloaded rootfs archives. Installed Linux stays.</string>
-    <string name="storage_manage_package_cache_title">Linux package caches</string>
+    <string name="storage_manage_package_cache_title">Termux package caches</string>
     <string name="storage_manage_package_cache_sub">Package manager caches and expired temporary files</string>
     <string name="storage_manage_installer_cache_title">Installation leftovers</string>
     <string name="storage_manage_installer_cache_sub">Partial installers, usr.rollback, and cached downloads</string>
