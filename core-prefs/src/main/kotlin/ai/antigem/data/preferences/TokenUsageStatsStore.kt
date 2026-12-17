@@ -642,23 +642,22 @@ object TokenUsageStatsStore {
         val endKey = endDate.toString()
 
         val slotAcc = Array(slotCount) { MutableAcc() }
+        val slotByDay = if (period == TokenStatsPeriod.DAY) null else HashMap<String, Int>(slotCount)
         val totalAcc = MutableAcc()
         val byModel = LinkedHashMap<String, MutableBreakdown>()
         val byEngine = LinkedHashMap<String, MutableBreakdown>()
 
         for (b in buckets) {
             if (b.dayKey < startKey || b.dayKey > endKey) continue
-            val slotIndex = when (period) {
-                TokenStatsPeriod.DAY -> b.hour.coerceIn(0, 23)
-                TokenStatsPeriod.WEEK -> {
-                    val d = runCatching { LocalDate.parse(b.dayKey) }.getOrNull() ?: continue
-                    (d.toEpochDay() - startDate.toEpochDay()).toInt().coerceIn(0, 6)
-                }
-                TokenStatsPeriod.MONTH -> {
-                    val d = runCatching { LocalDate.parse(b.dayKey) }.getOrNull() ?: continue
-                    (d.dayOfMonth - 1).coerceIn(0, slotCount - 1)
+            val slotIndex = if (slotByDay == null) b.hour.coerceIn(0, 23) else {
+                slotByDay.getOrPut(b.dayKey) {
+                    val day = runCatching { LocalDate.parse(b.dayKey) }.getOrNull() ?: return@getOrPut -1
+                    if (period == TokenStatsPeriod.WEEK) {
+                        (day.toEpochDay() - startDate.toEpochDay()).toInt().coerceIn(0, 6)
+                    } else (day.dayOfMonth - 1).coerceIn(0, slotCount - 1)
                 }
             }
+            if (slotIndex < 0) continue
 
             slotAcc[slotIndex].add(b)
             totalAcc.add(b)
