@@ -4,7 +4,10 @@ import java.io.File
 import java.io.IOException
 
 /** A denied phone link can be retried with the user's own selection; never send it to Linux. */
-class ChatDocumentRequired(val displayName: String) : IOException("无法直接读取该文件，请在系统文件选择器中重新选择。")
+class ChatDocumentRequired internal constructor(val displayName: String, internal val phonePath: String?) :
+    IOException("无法直接读取该文件，请在系统文件选择器中重新选择。") {
+    constructor(displayName: String) : this(displayName, null)
+}
 
 /** Private application storage is not itself a share root. Accept only leaf documents in user-facing stores. */
 internal fun isChatDirectFile(file: File, files: File, cache: File): Boolean {
@@ -27,7 +30,8 @@ internal fun chatPhoneFile(file: File, storage: File = File("/storage"), sdcard:
     val path = file.toPath()
     val root = listOf(storage, sdcard).firstOrNull { path.startsWith(it.toPath()) } ?: return null
     val expected = root.canonicalFile.toPath().resolve(root.toPath().relativize(path)).toFile()
-    if (path != path.normalize() || expected.canonicalFile != expected || !expected.canRead() ||
-        (!expected.isFile && !expected.isDirectory)) throw ChatDocumentRequired(file.name)
+    if (path != path.normalize() || expected.canonicalFile != expected) throw ChatDocumentRequired(file.name)
+    if (!expected.canRead() || (!expected.isFile && !expected.isDirectory))
+        throw ChatDocumentRequired(file.name, expected.path)
     return expected.path
 }

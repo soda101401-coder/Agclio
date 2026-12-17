@@ -79,7 +79,8 @@ internal fun OpenWithSheet(
     onDismiss: () -> Unit,
     contentIsText: Boolean? = null,
     allowPreview: Boolean = true,
-    nativeDocumentPreview: Boolean = false
+    nativeDocumentPreview: Boolean = false,
+    onAttach: (() -> Unit)? = null,
 ) {
     val options = openOptionsFor(entry, ideAvailable, contentIsText, allowPreview, nativeDocumentPreview)
     val ext = FileKinds.extOf(entry.name)
@@ -109,7 +110,15 @@ internal fun OpenWithSheet(
                     onClick = { expanded = !expanded; if (!expanded) rememberIt = false }
                 )
             }
-            DsSettingsGroup(visible.size) { index ->
+            DsSettingsGroup(visible.size + if (onAttach == null) 0 else 1) { index ->
+                if (index == visible.size) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agclio_attachment_add_to_chat),
+                        icon = DsRoundedIcons.Attachment,
+                        onClick = { onAttach?.invoke() },
+                    )
+                    return@DsSettingsGroup
+                }
                 val o = visible[index]
                 DsSettingsRow(
                     title = o.title,

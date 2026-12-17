@@ -67,7 +67,9 @@ class FileLinkOpener internal constructor(private val context: Context, private 
     internal var document by mutableStateOf<NativeArtifactPreview?>(null)
     private var job: Job? = null
 
-    internal data class SheetRequest(val file: FileProbe.Result.Found, val ide: Boolean = true)
+    internal data class SheetRequest(
+        val file: FileProbe.Result.Found, val ide: Boolean = true, val onAttach: (() -> Unit)? = null,
+    )
 
     /** A tapped path: text opens in the editor, anything else asks how to open it. */
     fun open(path: String, line: Int? = null, column: Int = 1) = start(path, alwaysAsk = false, line = line, column = column)
@@ -75,7 +77,12 @@ class FileLinkOpener internal constructor(private val context: Context, private 
     /** Always shows the choices, text files included ("Open with…"). */
     fun openWith(path: String) = start(path, alwaysAsk = true)
 
-    private fun start(path: String, alwaysAsk: Boolean, line: Int? = null, column: Int = 1) {
+    fun openWith(path: String, onAttach: () -> Unit) =
+        start(path, alwaysAsk = true, onAttach = onAttach)
+
+    private fun start(
+        path: String, alwaysAsk: Boolean, line: Int? = null, column: Int = 1, onAttach: (() -> Unit)? = null,
+    ) {
         if (job?.isActive == true) return
         val name = path.trimEnd('/').substringAfterLast('/').ifBlank { path }
         job = scope.launch {
@@ -88,7 +95,7 @@ class FileLinkOpener internal constructor(private val context: Context, private 
                 is FileProbe.Result.Found -> {
                     val remembered = ExplorerPrefs.rememberedChoice(FileKinds.extOf(r.name))
                     when {
-                        alwaysAsk || FileKinds.of(r.name) == FileKind.APK -> sheet = SheetRequest(r)
+                        alwaysAsk || FileKinds.of(r.name) == FileKind.APK -> sheet = SheetRequest(r, onAttach = onAttach)
                         FileKinds.of(r.name) == FileKind.MARKDOWN && r.textual && line == null -> onPreviewMarkdown(r.path)
                         r.textual -> openInIde(r, force = false, line = line, column = column)
                         remembered != null && (remembered != OpenChoice.PREVIEW || canPreview(r)) -> performNow(r, remembered)
@@ -241,6 +248,7 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
             contentIsText = f.textual,
             allowPreview = opener.canPreview(f),
             nativeDocumentPreview = true,
+            onAttach = req.onAttach?.let { attach -> { opener.sheet = null; attach() } },
             onChoose = { choice, rememberIt ->
                 opener.sheet = null
                 val ext = FileKinds.extOf(f.name)

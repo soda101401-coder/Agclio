@@ -35,10 +35,14 @@ class ChatReadableFilesTest {
             assertEquals(file.path, chatPhoneFile(file, storage, alias))
             assertEquals(file.path, chatPhoneFile(alias.resolve("A B.txt"), storage, alias))
             assertNull(chatPhoneFile(temp.resolve("storage-copy/A B.txt"), storage, alias))
-            assertThrows(ChatDocumentRequired::class.java) { chatPhoneFile(storage.resolve("gone.pdf"), storage, alias) }
+            val unavailable = assertThrows(ChatDocumentRequired::class.java) {
+                chatPhoneFile(storage.resolve("gone.pdf"), storage, alias)
+            }
+            assertEquals(storage.resolve("gone.pdf").path, unavailable.phonePath)
             val link = storage.resolve("redirect")
             Files.createSymbolicLink(link.toPath(), temp.toPath())
-            assertThrows(ChatDocumentRequired::class.java) { chatPhoneFile(link, storage, alias) }
+            val redirected = assertThrows(ChatDocumentRequired::class.java) { chatPhoneFile(link, storage, alias) }
+            assertNull(redirected.phonePath)
         } finally { temp.deleteRecursively() }
     }
 }

@@ -81,5 +81,6 @@
 # Shizuku instantiates this user service by name.
 -keep class ai.antigem.data.adb.ShizukuAutomationService { <init>(android.content.Context); }
 -keep class ai.antigem.data.adb.ShizukuShellService { <init>(android.content.Context); }
+-keep class ai.antigem.data.adb.ShizukuDocumentService { <init>(android.content.Context); }
 -keep class ai.antigem.data.adb.ShizukuXmsfFirewallService { <init>(android.content.Context); }
 -dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
