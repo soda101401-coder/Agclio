@@ -18,11 +18,14 @@ internal object PinnedTermuxPrefix {
     private val slash = '/'.code.toByte()
 
     fun relocate(file: File) {
-        if (file.extension.lowercase() in skipFormats || file.length() < appPackage.size + 2) return
-        val offsets = ArrayList<Long>()
+        if (file.extension.lowercase() in skipFormats) return
+        val length = file.length()
         val patternSize = appPackage.size
+        if (length < patternSize + 2) return
+        val offsets = ArrayList<Long>()
         check(priorPackages.all { it.size == patternSize })
-        val bytes = ByteArray(CHUNK + patternSize + 1)
+        // Small staged members do not need a full chunk; keep overlap for larger files.
+        val bytes = ByteArray(minOf(length, (CHUNK + patternSize + 1).toLong()).toInt())
         RandomAccessFile(file, "r").use { reader ->
             var base = 0L
             var len = 0

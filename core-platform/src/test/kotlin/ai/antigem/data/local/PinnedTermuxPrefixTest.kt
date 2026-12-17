@@ -43,6 +43,17 @@ class PinnedTermuxPrefixTest {
         assertEquals("/com.termux.extension/foo token com.termux", ordinary.readText())
     }
 
+    @Test
+    fun handlesAnExactFitAndLeavesShortFilesUnchanged() {
+        val shortest = fixture("exact-fit", "/com.termux/")
+        PinnedTermuxPrefix.relocate(shortest)
+        assertEquals("/ai.antigcn/", shortest.readText())
+
+        val missingSlash = fixture("under-minimum", "/ai.antigem")
+        PinnedTermuxPrefix.relocate(missingSlash)
+        assertEquals("/ai.antigem", missingSlash.readText())
+    }
+
     private fun fixture(name: String, content: String): File =
         temp.newFile(name).also { it.writeText(content) }
 }
