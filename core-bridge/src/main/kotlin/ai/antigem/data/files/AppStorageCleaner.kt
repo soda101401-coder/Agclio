@@ -399,6 +399,7 @@ object AppStorageCleaner {
         }
 
         // 3. Legacy Termux filesDir/usr footprint when user is no longer running Termux
+        val currentRuntime = runCatching { RuntimeEnvironments.current(context) }.getOrNull()
         if (currentRuntime?.identity?.type != RuntimeEnvironmentType.TERMUX) {
             val legacyUsr = File(filesDir, "usr")
             if (legacyUsr.isDirectory && !isSymlink(legacyUsr)) {
