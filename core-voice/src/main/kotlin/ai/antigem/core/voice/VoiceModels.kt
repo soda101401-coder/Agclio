@@ -17,6 +17,7 @@ enum class TtsProviderKind {
 @Serializable
 enum class VoiceModeEngine {
     AGENT_CASCADED,
+    AGY_NATIVE,
     OPENAI_REALTIME,
     GEMINI_LIVE
 }
@@ -62,6 +63,7 @@ data class VoiceSettings(
     val realtimeVoice: String = "marin",
     val geminiLiveModel: String = "models/gemini-3.8-live",
     val geminiLiveVoice: String = "Puck",
+    val agyVoiceName: String = "",
     val hardwareAecEnabled: Boolean = true,
     val bargeInEnabled: Boolean = true,
     val autoSendOnSilence: Boolean = true,

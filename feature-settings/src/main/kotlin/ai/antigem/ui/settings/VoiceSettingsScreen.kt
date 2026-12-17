@@ -90,6 +90,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
     )
     val voiceModeEngineOptions = listOf(
         DsSegmentOption(VoiceModeEngine.AGENT_CASCADED, stringResource(R.string.voice_engine_cascaded)),
+        DsSegmentOption(VoiceModeEngine.AGY_NATIVE, stringResource(R.string.voice_engine_agy_native)),
         DsSegmentOption(VoiceModeEngine.OPENAI_REALTIME, stringResource(R.string.voice_engine_openai_realtime)),
         DsSegmentOption(VoiceModeEngine.GEMINI_LIVE, stringResource(R.string.voice_engine_gemini_live))
     )
@@ -326,6 +327,11 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
             val geminiVoiceOptions = remember(settings.geminiLiveVoice) {
                 choiceOptionsWithCurrent(GEMINI_LIVE_VOICES, settings.geminiLiveVoice)
             }
+            val agyDefaultVoiceLabel = stringResource(R.string.voice_settings_voice_default)
+            val agyVoiceOptions = remember(settings.agyVoiceName, agyDefaultVoiceLabel) {
+                listOf(DsSegmentOption("", agyDefaultVoiceLabel)) +
+                    choiceOptionsWithCurrent(GEMINI_LIVE_VOICES, settings.agyVoiceName.ifBlank { GEMINI_LIVE_VOICES.first() })
+            }
             val voiceModeRows = buildList<@Composable () -> Unit> {
                 add {
                     DsAnchoredChoiceRow(
@@ -338,6 +344,19 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     )
                 }
                 when (settings.voiceModeEngine) {
+                    VoiceModeEngine.AGY_NATIVE -> {
+                        add {
+                            DsAnchoredChoiceRow(
+                                title = stringResource(R.string.voice_settings_voice),
+                                options = agyVoiceOptions,
+                                selected = settings.agyVoiceName,
+                                onSelect = { voice ->
+                                    VoicePreferences.update(context) { it.copy(agyVoiceName = voice) }
+                                }
+                            )
+                        }
+                    }
+
                     VoiceModeEngine.OPENAI_REALTIME -> {
                         add {
                             DsAnchoredChoiceRow(

@@ -2,6 +2,8 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.*
+import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.ui.components.AppToastHelper
@@ -78,7 +80,29 @@ internal fun rememberChatVoiceBinding(
                     accepted
                 }
             },
-            onInterruptAgent = { if (atOrigin() && beforeTurn != null) viewModel.stopStreaming() }
+            onInterruptAgent = { if (atOrigin() && beforeTurn != null) viewModel.stopStreaming() },
+            resolveAgyVoiceTarget = {
+                val snap = origin ?: viewModel.currentSendOrigin().snapshot()
+                val conv = viewModel.currentConversation.value
+                val agent = conv?.agent ?: viewModel.newChatAgent.value
+                if (snap.paseo || snap.acpProvider != null || agent != AgentKind.AGY) null
+                else {
+                    val cid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
+                    val modelId = if (cid.isNotBlank()) viewModel.agyBackend.modelOfChat(cid)
+                    else viewModel.agyBackend.selectedModelId.value
+                    AgyVoiceTarget(
+                        hubUrl = viewModel.agyBackend.activeHubUrl(cid),
+                        conversationId = cid,
+                        planModelNumber = AgyHubClient.resolveModelNumber(modelId),
+                        voiceName = VoicePreferences.settings.value.agyVoiceName
+                    )
+                }
+            },
+            onAgyConversationBound = { cascadeId ->
+                if (cascadeId.isNotBlank() && atOrigin()) {
+                    viewModel.agyBackend.startPersistentStream(cascadeId)
+                }
+            }
         )
     }
     val session by controller.state.collectAsStateWithLifecycle()

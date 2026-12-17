@@ -19,6 +19,7 @@
     <string name="voice_read_aloud">Read aloud</string>
     <string name="voice_stop_reading">Stop reading</string>
     <string name="voice_engine_cascaded">Agent Cascaded</string>
+    <string name="voice_engine_agy_native">AGY Native</string>
     <string name="voice_engine_openai_realtime">OpenAI Realtime</string>
     <string name="voice_engine_gemini_live">Gemini Live</string>
 
@@ -30,6 +31,7 @@
     <string name="voice_settings_base_url_placeholder">https://api.openai.com/v1</string>
     <string name="voice_settings_model">Model</string>
     <string name="voice_settings_voice">Voice</string>
+    <string name="voice_settings_voice_default">Default</string>
     <string name="voice_settings_api_key">API Key</string>
     <string name="voice_settings_api_key_saved">Stored in encrypted device keystore</string>
     <string name="voice_settings_api_key_unset">Not set. Enter a new key after changing endpoints.</string>

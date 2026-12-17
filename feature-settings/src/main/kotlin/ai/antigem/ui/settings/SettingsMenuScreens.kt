@@ -242,6 +242,7 @@ private fun MainSettingsMenu(
     val voiceSettings by ai.antigem.core.voice.VoicePreferences.settings.collectAsState()
     val voiceSummary = stringResource(when (voiceSettings.voiceModeEngine) {
         ai.antigem.core.voice.VoiceModeEngine.AGENT_CASCADED -> R.string.voice_engine_cascaded
+        ai.antigem.core.voice.VoiceModeEngine.AGY_NATIVE -> R.string.voice_engine_agy_native
         ai.antigem.core.voice.VoiceModeEngine.OPENAI_REALTIME -> R.string.voice_engine_openai_realtime
         ai.antigem.core.voice.VoiceModeEngine.GEMINI_LIVE -> R.string.voice_engine_gemini_live
     })

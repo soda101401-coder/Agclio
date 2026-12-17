@@ -152,5 +152,42 @@ class VoiceProtocolTest {
         assertEquals(original, decoded)
         assertEquals(SttProviderKind.SYSTEM_OFFLINE, decoded.dictationProvider)
         assertEquals(decoded.dictationProvider, decoded.voiceModeSttProvider)
+        assertEquals("", decoded.agyVoiceName)
+    }
+
+    @Test
+    fun `agy voice client builds websocket request and decodes proto3 server frames`() {
+        val target = AgyVoiceTarget(
+            hubUrl = "http://127.0.0.1:1241/",
+            conversationId = "cascade-123",
+            planModelNumber = 42,
+            voiceName = "Puck"
+        )
+        val wsUrl = AgyVoiceClient.buildWebSocketUrl(target, 16_000)
+        assertTrue(wsUrl.startsWith("ws://127.0.0.1:1241/voice/ws?"))
+        val req = AgyVoiceClient.buildWebSocketRequest(target, 16_000)
+        assertEquals(AgyVoiceClient.SUBPROTOCOL, req.header("Sec-WebSocket-Protocol"))
+        assertEquals("cascade-123", req.url.queryParameter("conversation_id"))
+        assertEquals("42", req.url.queryParameter("plan_model"))
+        assertEquals("16000", req.url.queryParameter("sample_rate"))
+        assertEquals("Puck", req.url.queryParameter("voice"))
+
+        val pcmIn = byteArrayOf(1, 2, 3, 4)
+        val encoded = AgyVoiceClient.encodeMicAudio(pcmIn).toByteArray()
+        assertArrayEquals(byteArrayOf(0x12, 0x04, 1, 2, 3, 4), encoded)
+
+        // VoiceServerMessage: voice_audio(1)=[9,8], status(2)={state=2,cascade_id="c1"}, clear_audio(9)={}
+        val serverBytes = byteArrayOf(
+            0x0A, 0x02, 9, 8,
+            0x12, 0x06, 0x08, 0x02, 0x32, 0x02, 'c'.code.toByte(), '1'.code.toByte(),
+            0x4A, 0x00
+        )
+        val events = AgyVoiceClient.parseServerMessage(serverBytes)
+        val audio = events.filterIsInstance<AgyVoiceEvent.OutputAudioChunk>().single()
+        assertArrayEquals(byteArrayOf(9, 8), audio.pcm24k)
+        val status = events.filterIsInstance<AgyVoiceEvent.Status>().single()
+        assertEquals(AgyVoiceState.LISTENING, status.state)
+        assertEquals("c1", status.cascadeId)
+        assertTrue(events.any { it is AgyVoiceEvent.ClearAudio })
     }
 }

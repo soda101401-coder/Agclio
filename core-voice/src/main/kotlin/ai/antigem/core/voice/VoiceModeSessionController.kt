@@ -12,8 +12,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Orchestrates full-duplex Voice Mode across three interchangeable engines:
+ * Orchestrates full-duplex Voice Mode across four interchangeable engines:
  * - AGENT_CASCADED: local/API STT -> Agclio coding agent -> streaming sentence-by-sentence TTS
+ * - AGY_NATIVE: Antigravity Hub native `jetski-voice-proto` WebSocket (16kHz-in / 24kHz-out)
  * - OPENAI_REALTIME: GA OpenAI Realtime 24kHz PCM WebSocket with server_vad barge-in
  * - GEMINI_LIVE: Gemini Live BidiGenerateContent 16kHz-in / 24kHz-out WebSocket
  */
@@ -21,13 +22,16 @@ class VoiceModeSessionController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onDispatchAgentPrompt: (String) -> Boolean,
-    private val onInterruptAgent: () -> Unit
+    private val onInterruptAgent: () -> Unit,
+    private val resolveAgyVoiceTarget: () -> AgyVoiceTarget? = { null },
+    private val onAgyConversationBound: (String) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val dictationController = VoiceDictationController(appContext, scope)
     private val readAloudController = VoiceReadAloudController(appContext, scope)
     private val realtimeClient = OpenAiRealtimeClient()
     private val geminiLiveClient = GeminiLiveClient()
+    private val agyVoiceClient = AgyVoiceClient()
 
     private val _state = MutableStateFlow(VoiceSessionState())
     val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
@@ -44,6 +48,8 @@ class VoiceModeSessionController(
     @Volatile private var liveReady = false
     private var pendingTranscript: String? = null
     private var awaitingAnswer = false
+    private var lastBoundAgyCascadeId: String? = null
+    private var lastAgyAssistantSeq: Int = -1
 
     fun start() {
         stop()
@@ -64,6 +70,7 @@ class VoiceModeSessionController(
         runCatching {
             when (settings.voiceModeEngine) {
                 VoiceModeEngine.AGENT_CASCADED -> startCascadedSession(settings)
+                VoiceModeEngine.AGY_NATIVE -> startAgyNativeSession(settings)
                 VoiceModeEngine.OPENAI_REALTIME -> startOpenAiRealtimeSession(settings)
                 VoiceModeEngine.GEMINI_LIVE -> startGeminiLiveSession(settings)
             }
@@ -77,6 +84,8 @@ class VoiceModeSessionController(
         pendingTranscript = null
         awaitingAnswer = false
         spokenSentenceCount = 0
+        lastBoundAgyCascadeId = null
+        lastAgyAssistantSeq = -1
 
         amplitudeCollectorJob?.cancel()
         amplitudeCollectorJob = null
@@ -89,6 +98,7 @@ class VoiceModeSessionController(
         readAloudController.stop()
         realtimeClient.disconnect()
         geminiLiveClient.disconnect()
+        agyVoiceClient.disconnect()
         duplexEngine?.stop()
         duplexEngine = null
 
@@ -146,6 +156,7 @@ class VoiceModeSessionController(
                 )
             }
 
+            VoiceModeEngine.AGY_NATIVE,
             VoiceModeEngine.GEMINI_LIVE -> {
                 duplexEngine?.flushPlayback()
                 _state.value = _state.value.copy(
@@ -430,6 +441,106 @@ class VoiceModeSessionController(
                 )
 
             is GeminiLiveEvent.Error -> failSession(event.message)
+        }
+    }
+
+    private fun startAgyNativeSession(settings: VoiceSettings) {
+        val target = resolveAgyVoiceTarget()
+        if (target == null || target.hubUrl.isBlank()) {
+            failSession("AGY native voice requires an active AGY Hub chat.")
+            return
+        }
+        if (target.conversationId.isBlank()) {
+            failSession("Open or create an AGY chat before starting native voice.")
+            return
+        }
+        val engine = startDuplexAudio(
+            captureRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
+            hardwareAec = settings.hardwareAecEnabled
+        ) { pcm, _ ->
+            agyVoiceClient.sendAudioPcm(pcm)
+        } ?: return
+
+        val ticket = generation
+        agyVoiceClient.connect(
+            target = target.copy(voiceName = settings.agyVoiceName.ifBlank { target.voiceName }),
+            sampleRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
+            onEvent = { event -> if (generation == ticket) handleAgyVoiceEvent(event, settings) },
+            onClosed = { reason ->
+                scope.launch {
+                    if (sessionActive && generation == ticket) {
+                        failSession(reason ?: "AGY voice connection closed.")
+                    }
+                }
+            }
+        )
+        duplexEngine = engine
+    }
+
+    private fun handleAgyVoiceEvent(event: AgyVoiceEvent, settings: VoiceSettings) {
+        if (!sessionActive) return
+        when (event) {
+            is AgyVoiceEvent.Status -> {
+                if (event.cascadeId.isNotBlank() && event.cascadeId != lastBoundAgyCascadeId) {
+                    lastBoundAgyCascadeId = event.cascadeId
+                    scope.launch { onAgyConversationBound(event.cascadeId) }
+                }
+                when (event.state) {
+                    AgyVoiceState.STARTING, AgyVoiceState.RETRYING -> {
+                        _state.value = _state.value.copy(
+                            phase = VoiceSessionPhase.CONNECTING,
+                            statusDetail = event.message.ifBlank {
+                                if (event.state == AgyVoiceState.RETRYING) "Retrying..." else "Connecting..."
+                            }
+                        )
+                    }
+                    AgyVoiceState.LISTENING -> {
+                        liveReady = true
+                        _state.value = _state.value.copy(
+                            phase = VoiceSessionPhase.LISTENING,
+                            outputAmplitude = 0f,
+                            statusDetail = "Connected · Listening",
+                            error = null
+                        )
+                    }
+                    AgyVoiceState.STOPPING -> scope.launch { stop() }
+                    AgyVoiceState.FAILED -> failSession(event.message.ifBlank { "AGY voice session failed." })
+                    AgyVoiceState.UNSPECIFIED -> Unit
+                }
+            }
+
+            is AgyVoiceEvent.OutputAudioChunk -> {
+                val outRms = duplexEngine?.writePlayback(event.pcm24k) ?: 0f
+                _state.value = _state.value.copy(
+                    phase = VoiceSessionPhase.SPEAKING,
+                    outputAmplitude = outRms,
+                    statusDetail = "Speaking"
+                )
+            }
+
+            AgyVoiceEvent.ClearAudio -> {
+                if (settings.bargeInEnabled) duplexEngine?.flushPlayback()
+                _state.value = _state.value.copy(
+                    phase = VoiceSessionPhase.LISTENING,
+                    outputAmplitude = 0f,
+                    statusDetail = "Listening"
+                )
+            }
+
+            is AgyVoiceEvent.InputTranscript -> {
+                _state.value = _state.value.copy(
+                    userTranscript = event.text,
+                    assistantTranscript = if (!event.interim) "" else _state.value.assistantTranscript
+                )
+            }
+
+            is AgyVoiceEvent.OutputTranscript -> {
+                if (event.seq > 0 && event.seq == lastAgyAssistantSeq) return
+                lastAgyAssistantSeq = event.seq
+                _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.text)
+            }
+
+            is AgyVoiceEvent.Error -> failSession(event.message)
         }
     }
 

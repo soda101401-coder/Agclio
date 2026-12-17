@@ -19,6 +19,7 @@
     <string name="voice_read_aloud">朗读</string>
     <string name="voice_stop_reading">停止朗读</string>
     <string name="voice_engine_cascaded">智能体级联</string>
+    <string name="voice_engine_agy_native">AGY 原生</string>
     <string name="voice_engine_openai_realtime">OpenAI Realtime</string>
     <string name="voice_engine_gemini_live">Gemini Live</string>
 
@@ -30,6 +31,7 @@
     <string name="voice_settings_base_url_placeholder">https://api.openai.com/v1</string>
     <string name="voice_settings_model">模型</string>
     <string name="voice_settings_voice">音色</string>
+    <string name="voice_settings_voice_default">默认</string>
     <string name="voice_settings_api_key">API 密钥</string>
     <string name="voice_settings_api_key_saved">已加密保存至本机密钥库</string>
     <string name="voice_settings_api_key_unset">未配置，更改接口后需重新填写</string>

@@ -66,6 +66,12 @@ class AgyModelService {
             return keyToModelEnum[model.lowercase()] ?: model
         }
 
+        fun resolveModelNumber(rawInput: String?): Int {
+            val name = resolveModelEnum(rawInput)
+            if (name.isEmpty()) return 0
+            return runCatching { Model.valueOf(name).value }.getOrDefault(0)
+        }
+
         fun formatQuotaResetCountdown(isoString: String?): String {
             if (isoString.isNullOrBlank()) return ""
             return try {

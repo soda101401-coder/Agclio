@@ -293,6 +293,7 @@ private fun VoiceEngineChip(
 ) {
     val labelRes = when (engine) {
         VoiceModeEngine.AGENT_CASCADED -> R.string.voice_engine_cascaded
+        VoiceModeEngine.AGY_NATIVE -> R.string.voice_engine_agy_native
         VoiceModeEngine.OPENAI_REALTIME -> R.string.voice_engine_openai_realtime
         VoiceModeEngine.GEMINI_LIVE -> R.string.voice_engine_gemini_live
     }

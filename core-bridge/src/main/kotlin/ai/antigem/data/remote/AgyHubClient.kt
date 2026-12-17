@@ -40,6 +40,9 @@ class AgyHubClient {
         fun resolveModelEnum(rawInput: String?): String =
             AgyModelService.resolveModelEnum(rawInput)
 
+        fun resolveModelNumber(rawInput: String?): Int =
+            AgyModelService.resolveModelNumber(rawInput)
+
         fun formatQuotaResetCountdown(isoString: String?): String =
             AgyModelService.formatQuotaResetCountdown(isoString)
     }

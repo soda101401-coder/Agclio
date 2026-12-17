@@ -502,7 +502,10 @@ class AgyChatBackend(
      */
     fun setNewChatCloudProject(projectId: String?) = setNewChatCloudProjectImpl(projectId)
 
-    /** The `Model` number of the model picked for the chat on screen (0 = not known), for voice calls. */
+    /** Active HTTP hub URL for [conversationId] (local managed port when owned, else remote hub URL). */
+    fun activeHubUrl(conversationId: String? = null): String =
+        (if (conversationId.isNullOrBlank()) queueOrigin() else conversationQueueOrigin(conversationId)).hub
+
     fun startPersistentStream(conversationId: String) = startPersistentStreamImpl(conversationId)
 
     override fun deleteConversation(id: String) = deleteConversationImpl(id)
