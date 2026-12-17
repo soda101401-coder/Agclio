@@ -2,6 +2,8 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.*
+import ai.antigem.data.agent.claude.readClaudeOAuthAccessToken
+import ai.antigem.data.agent.codex.CodexRealtimeBridge
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
@@ -50,7 +52,10 @@ internal fun rememberChatVoiceBinding(
     val scope = rememberCoroutineScope()
     val currentOnSubmitted by rememberUpdatedState(onSubmitted)
     val foreground by rememberUpdatedState(visible)
-    val dictation = remember(context) { VoiceDictationController(context, scope) }
+    val resolveClaudeToken: suspend () -> Result<String> = remember(context) {
+        { readClaudeOAuthAccessToken(context.applicationContext) }
+    }
+    val dictation = remember(context) { VoiceDictationController(context, scope, resolveClaudeToken) }
     val reader = remember(context) { VoiceReadAloudController(context, scope) }
     val dictationState by dictation.state.collectAsStateWithLifecycle()
     val readState by reader.state.collectAsStateWithLifecycle()
@@ -102,7 +107,16 @@ internal fun rememberChatVoiceBinding(
                 if (cascadeId.isNotBlank() && atOrigin()) {
                     viewModel.agyBackend.startPersistentStream(cascadeId)
                 }
-            }
+            },
+            resolveCodexTransport = {
+                val snap = origin ?: viewModel.currentSendOrigin().snapshot()
+                val conv = viewModel.currentConversation.value
+                val agent = conv?.agent ?: viewModel.newChatAgent.value
+                val tid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
+                if (snap.paseo || snap.acpProvider != null || agent != AgentKind.CODEX || tid.isBlank()) null
+                else CodexRealtimeBridge(viewModel.codexBackend.client, tid, scope)
+            },
+            resolveClaudeAccessToken = resolveClaudeToken
         )
     }
     val session by controller.state.collectAsStateWithLifecycle()

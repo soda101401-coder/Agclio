@@ -35,11 +35,15 @@ internal data class DictationRequestConfig(
  */
 class VoiceDictationController(
     private val context: Context,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val resolveClaudeAccessToken: suspend () -> Result<String> = {
+        Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
+    }
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioClient = OpenAiAudioClient()
+    private val claudeVoiceClient = ClaudeVoiceClient()
 
     private val _state = MutableStateFlow(DictationState())
     val state: StateFlow<DictationState> = _state.asStateFlow()
@@ -49,6 +53,9 @@ class VoiceDictationController(
     private var pcmBuffer: ByteArrayOutputStream? = null
     @Volatile private var activeConfig: DictationRequestConfig? = null
     private var transcribeJob: Job? = null
+    @Volatile private var claudePendingText = ""
+    @Volatile private var claudeCommittedText = ""
+    @Volatile private var claudeStopping = false
 
     private var onPartialCallback: ((String) -> Unit)? = null
     private var onFinalCallback: ((String) -> Unit)? = null
@@ -95,6 +102,7 @@ class VoiceDictationController(
 
         when (config.provider) {
             SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(config)
+            SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(config)
             SttProviderKind.OPENAI_COMPATIBLE -> startOpenAiCapture(config)
         }
     }
@@ -112,6 +120,7 @@ class VoiceDictationController(
                 }
             }
 
+            SttProviderKind.CLAUDE_NATIVE -> finalizeClaudeCapture(config)
             SttProviderKind.OPENAI_COMPATIBLE -> finalizeOpenAiCapture(config)
         }
     }
@@ -126,6 +135,10 @@ class VoiceDictationController(
 
         stopAudioEngine()
         pcmBuffer = null
+        claudeVoiceClient.disconnect()
+        claudePendingText = ""
+        claudeCommittedText = ""
+        claudeStopping = false
 
         val previous = speechRecognizer
         speechRecognizer = null
@@ -223,6 +236,150 @@ class VoiceDictationController(
                     cleanupRecognizer()
                     reportError(err.message ?: "Unable to start speech recognition.")
                 }
+        }
+    }
+
+    private fun startClaudeCapture(config: DictationRequestConfig) {
+        claudePendingText = ""
+        claudeCommittedText = ""
+        claudeStopping = false
+        transcribeJob?.cancel()
+        transcribeJob = scope.launch(Dispatchers.IO) {
+            val tokenResult = resolveClaudeAccessToken()
+            if (!isActive || activeConfig !== config) return@launch
+            val token = tokenResult.getOrElse { err ->
+                withContext(Dispatchers.Main.immediate) {
+                    if (activeConfig === config) reportError(err.message ?: "Claude sign-in required.")
+                }
+                return@launch
+            }
+            val lang = config.language.trim().ifEmpty { java.util.Locale.getDefault().language.ifEmpty { "en" } }
+            claudeVoiceClient.connect(
+                accessToken = token,
+                language = lang,
+                scope = scope,
+                onEvent = { ev ->
+                    if (activeConfig !== config) return@connect
+                    when (ev) {
+                        is ClaudeVoiceEvent.Partial -> {
+                            val committed = claudeCommittedText
+                            val seg = (if (committed.isNotEmpty() && ev.text.startsWith(committed)) {
+                                ev.text.removePrefix(committed)
+                            } else ev.text).trim()
+                            if (seg.isNotBlank()) {
+                                claudePendingText = seg
+                                mainHandler.post {
+                                    if (activeConfig === config) {
+                                        _state.value = _state.value.copy(partialText = seg)
+                                        onPartialCallback?.invoke(seg)
+                                    }
+                                }
+                            }
+                        }
+                        is ClaudeVoiceEvent.Endpoint -> {
+                            if (claudeStopping) return@connect
+                            val done = claudePendingText
+                            claudePendingText = ""
+                            if (done.isNotBlank()) {
+                                claudeCommittedText = (ev.text ?: "$claudeCommittedText $done").trim()
+                                mainHandler.post {
+                                    if (activeConfig === config) {
+                                        if (config.autoStopOnSilence) {
+                                            activeConfig = null
+                                            stopAudioEngine()
+                                            claudeVoiceClient.disconnect()
+                                            _state.value = DictationState(isRecording = false, partialText = done)
+                                        }
+                                        onFinalCallback?.invoke(done)
+                                    }
+                                }
+                            }
+                        }
+                        is ClaudeVoiceEvent.Error -> {
+                            mainHandler.post {
+                                if (activeConfig === config) {
+                                    stopAudioEngine()
+                                    claudeVoiceClient.disconnect()
+                                    reportError(ev.message)
+                                }
+                            }
+                        }
+                    }
+                },
+                onClosed = {
+                    if (claudeStopping) {
+                        mainHandler.post { finishClaudeDelivery(config) }
+                    }
+                }
+            )
+            val engine = DuplexAudioEngine(
+                context = appContext,
+                captureSampleRate = CAPTURE_SAMPLE_RATE,
+                playbackSampleRate = 24_000,
+                hardwareAecEnabled = config.hardwareAecEnabled
+            )
+            audioEngine = engine
+            runCatching {
+                engine.start(
+                    scope = scope,
+                    enablePlayback = false,
+                    onCaptureFrame = { frame, rms ->
+                        if (activeConfig !== config || claudeStopping) return@start
+                        claudeVoiceClient.sendAudioPcm(frame)
+                        _state.value = _state.value.copy(amplitude = rms)
+                    },
+                    onError = { err ->
+                        mainHandler.post {
+                            if (activeConfig === config) {
+                                stopAudioEngine()
+                                claudeVoiceClient.disconnect()
+                                reportError(err.message ?: "Audio recording failed.")
+                            }
+                        }
+                    }
+                )
+            }.onFailure { err ->
+                withContext(Dispatchers.Main.immediate) {
+                    stopAudioEngine()
+                    claudeVoiceClient.disconnect()
+                    if (activeConfig === config) reportError(err.message ?: "Microphone capture could not start.")
+                }
+            }
+        }
+    }
+
+    private fun finalizeClaudeCapture(config: DictationRequestConfig) {
+        if (claudeStopping) return
+        claudeStopping = true
+        stopAudioEngine()
+        _state.value = _state.value.copy(isRecording = false, amplitude = 0f)
+        claudeVoiceClient.finish()
+        transcribeJob?.cancel()
+        transcribeJob = scope.launch {
+            kotlinx.coroutines.delay(2_500L)
+            withContext(Dispatchers.Main.immediate) { finishClaudeDelivery(config) }
+        }
+    }
+
+    private fun finishClaudeDelivery(config: DictationRequestConfig) {
+        if (activeConfig !== config) return
+        activeConfig = null
+        claudeStopping = false
+        transcribeJob?.cancel()
+        transcribeJob = null
+        claudeVoiceClient.disconnect()
+        val finalText = claudePendingText.ifBlank { claudeCommittedText }.trim()
+        claudePendingText = ""
+        claudeCommittedText = ""
+        val finalCb = onFinalCallback
+        val errCb = onErrorCallback
+        if (finalText.isNotEmpty()) {
+            _state.value = DictationState(isRecording = false, partialText = finalText)
+            finalCb?.invoke(finalText)
+        } else {
+            val msg = "No speech recognized."
+            _state.value = DictationState(isRecording = false, error = msg)
+            errCb?.invoke(msg)
         }
     }
 

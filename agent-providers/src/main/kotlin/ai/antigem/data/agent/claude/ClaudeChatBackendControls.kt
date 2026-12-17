@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -168,37 +169,50 @@ internal fun ClaudeChatBackend.observeChatOptionsImpl(modelId: String): Flow<Lis
     }
     val hostGeneration = LocalServerManager.rustHostStatus.map { LocalServerManager.rustHostConnection().generation }
         .distinctUntilChanged()
-    val permissions = combine(modelInfo, permissionMode, hostGeneration) { info, mode, generation ->
-        Triple(info, mode, generation)
-    }.flatMapLatest { (info, mode, generation) ->
+    val focusedId = currentConversation.map { it?.id }.distinctUntilChanged()
+    val controls = combine(modelInfo, permissionMode, hostGeneration, focusedId, composerPlanPermissions) {
+        info, mode, generation, conversationId, restore ->
+        conversationId?.let { owner ->
+            val execution = if (mode == "plan") {
+                restore[owner] ?: defaultExecutionPermission()
+            } else mode
+            Triple(info, mode, execution).takeIf { generation != null && mode.isNotBlank() }
+        }
+    }.flatMapLatest { state ->
         flow {
-            emit(null as AgentControl?)
-            if (generation == null || (info == null && !custom)) return@flow
+            emit(emptyList<AgentControl>())
+            val (info, mode, execution) = state ?: return@flow
+            if (info == null && !custom) return@flow
             val catalog = try {
                 RustPermissionManager.catalog(source = "claude", claudeContext = org.json.JSONObject()
-                    .put("currentMode", mode).put("customProvider", custom)
+                    .put("currentMode", execution).put("customProvider", custom)
                     .put("supportsAutoMode", info?.supportsAutoMode == true))
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) { null }
-            val shortcuts = catalog?.shortcuts.orEmpty()
-            if (shortcuts.isNotEmpty()) {
-                val selectedShortcut = shortcuts.firstOrNull { it.selected }
-                val activeNonShortcut = if (selectedShortcut == null) {
-                    catalog?.options?.firstOrNull { it.selected && shortcuts.none { s -> s.id == it.id } }
-                } else null
-                val displayed = buildList {
-                    shortcuts.forEach { add(AgentControlChoice(it.id, it.id, permissionKind = it.kind)) }
-                    if (activeNonShortcut != null) {
-                        add(AgentControlChoice(activeNonShortcut.id, activeNonShortcut.id, permissionKind = activeNonShortcut.kind))
-                    }
-                }
-                val selectedPermissionId = selectedShortcut?.id
-                    ?: activeNonShortcut?.id
-                    ?: displayed.firstOrNull { it.id == "default" }?.id
-                    ?: displayed.firstOrNull()?.id
-                emit(AgentControl("permission", "权限", selectedPermissionId, displayed, category = "permission"))
+            } catch (_: Exception) { null } ?: return@flow
+            val shortcuts = catalog.shortcuts.filterNot { it.id == "plan" }
+            val activeNonShortcut = catalog.options.firstOrNull { option ->
+                option.selected && option.id != "plan" && shortcuts.none { it.id == option.id }
             }
+            emit(buildList {
+                if (catalog.shortcuts.any { it.id == "plan" }) {
+                    add(AgentControl("mode", application.getString(R.string.agent_control_mode),
+                        if (mode == "plan") "plan" else "execute",
+                        listOf(
+                            AgentControlChoice("execute", application.getString(R.string.codex_control_execute)),
+                            AgentControlChoice("plan", application.getString(R.string.quick_permission_plan)),
+                        ), category = "mode"))
+                }
+                val displayed = (shortcuts + listOfNotNull(activeNonShortcut)).map {
+                    AgentControlChoice(it.id, it.id, permissionKind = it.kind)
+                }
+                if (displayed.isNotEmpty()) {
+                    add(AgentControl("permission", application.getString(if (mode == "plan")
+                        R.string.composer_claude_execution_permission else R.string.agent_control_permissions),
+                        shortcuts.firstOrNull { it.selected }?.id ?: activeNonShortcut?.id,
+                        displayed, category = "permission"))
+                }
+            })
         }
     }
     val nativeFlags = combine(modelInfo, sessionFlags) { info, flags ->
@@ -222,8 +236,8 @@ internal fun ClaudeChatBackend.observeChatOptionsImpl(modelId: String): Flow<Lis
             }
         }
     }
-    return combine(reasoning, permissions, nativeFlags) { reasoningOption, permissionOption, flags ->
-        listOfNotNull(reasoningOption, permissionOption) + flags
+    return combine(reasoning, controls, nativeFlags) { reasoningOption, modeAndPermission, flags ->
+        listOfNotNull(reasoningOption) + modeAndPermission + flags
     }
 }
 
@@ -239,7 +253,13 @@ internal fun ClaudeChatBackend.selectChatOptionImpl(conversationId: String?, mod
             setEffort(choiceId.takeUnless { it == "default" })
         "thinking" -> if (info != null && info.supportedEffortLevels.isEmpty() && choiceId in setOf("true", "false"))
             setThinking(choiceId == "true")
-        "permission" -> setPermissionMode(choiceId)
+        "mode" -> when (choiceId) {
+            "plan" -> setComposerPlanMode(true)
+            "execute" -> setComposerPlanMode(false)
+        }
+        "permission" -> if (choiceId != "plan") {
+            setPermissionModeImpl(choiceId, expectedOwner = conv.id, deferDuringPlan = true)
+        }
         "speed" -> if (info?.supportsFastMode == true && sessionFlags.value.fast != null &&
             choiceId in setOf("true", "false")) setSessionFlag("fastMode", choiceId == "true")
         "ultracode" -> if (sessionFlags.value.ultracodeAvailable == true &&
@@ -460,9 +480,21 @@ internal fun ClaudeChatBackend.setThinkingImpl(enabled: Boolean) {
     }
 }
 
+private fun ClaudeChatBackend.defaultExecutionPermission(): String =
+    defaultPermissionMode.takeIf { it.isNotBlank() && it != "plan" } ?: "default"
+
+internal fun ClaudeChatBackend.executionPermission(owner: String): String =
+    composerPlanPermissions.value[owner] ?: defaultExecutionPermission()
+
 /** default (Manual) | acceptEdits | plan | auto | dontAsk */
-internal fun ClaudeChatBackend.setPermissionModeImpl(mode: String) {
+internal fun ClaudeChatBackend.setPermissionModeImpl(
+    mode: String,
+    expectedOwner: String? = null,
+    saveDefault: Boolean = true,
+    deferDuringPlan: Boolean = false,
+) {
     val owner = store.currentConversation.value?.id ?: return
+    if (expectedOwner != null && owner != expectedOwner) return
     backendScope.launch(worker) {
         val selected = _selectedModelId.value
         val customProvider = providerOf(selected).isNotEmpty()
@@ -473,17 +505,29 @@ internal fun ClaudeChatBackend.setPermissionModeImpl(mode: String) {
             _controlMessages.tryEmit(err.message ?: "当前模型不支持该权限模式")
             return@launch
         }
-        if (store.currentConversation.value?.id != owner) return@launch
+        if (store.currentConversation.value?.id != owner || _selectedModelId.value != selected) return@launch
+        if (deferDuringPlan && _permissionMode.value == "plan") {
+            composerPlanPermissions.update { it + (owner to validatedMode) }
+            return@launch
+        }
         applyControl(
             live = ClaudeControlRequestBody(subtype = "set_permission_mode", mode = validatedMode),
             spawn = BridgeConfigFrame(permission_mode = validatedMode),
             what = "模式",
             commit = {
+                val previous = _permissionMode.value
+                if (validatedMode == "plan" && previous.isNotBlank() && previous != "plan") {
+                    composerPlanPermissions.update { it + (owner to previous) }
+                } else if (validatedMode != "plan") {
+                    composerPlanPermissions.update { it - owner }
+                }
                 modeTouched = true
-                userSelectedDefaultMode = true
                 _permissionMode.value = validatedMode
-                defaultPermissionMode = validatedMode
-                prefs.saveDefaultMode(validatedMode, userSelected = true)
+                if (saveDefault) {
+                    userSelectedDefaultMode = true
+                    defaultPermissionMode = validatedMode
+                    prefs.saveDefaultMode(validatedMode, userSelected = true)
+                }
             }
         )
     }

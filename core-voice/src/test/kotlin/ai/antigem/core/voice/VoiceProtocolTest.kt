@@ -190,4 +190,21 @@ class VoiceProtocolTest {
         assertEquals("c1", status.cascadeId)
         assertTrue(events.any { it is AgyVoiceEvent.ClearAudio })
     }
+
+    @Test
+    fun `claude voice client builds request and parses transcript frames`() {
+        val url = ClaudeVoiceClient.buildWebSocketUrl("zh")
+        assertTrue(url.startsWith("wss://api.anthropic.com/api/ws/speech_to_text/voice_stream?"))
+        val req = ClaudeVoiceClient.buildWebSocketRequest("tok-123", "zh")
+        assertEquals("Bearer tok-123", req.header("Authorization"))
+        assertEquals("cli", req.header("x-app"))
+        assertEquals("zh", req.url.queryParameter("language"))
+
+        val partial = ClaudeVoiceClient.parseServerFrame("""{"type":"TranscriptText","data":"hello"}""")
+        assertEquals(ClaudeVoiceEvent.Partial("hello"), partial)
+        val endpoint = ClaudeVoiceClient.parseServerFrame("""{"type":"TranscriptEndpoint","data":"hello"}""")
+        assertEquals(ClaudeVoiceEvent.Endpoint("hello"), endpoint)
+        val err = ClaudeVoiceClient.parseServerFrame("""{"type":"TranscriptError","description":"bad"}""")
+        assertEquals(ClaudeVoiceEvent.Error("bad"), err)
+    }
 }

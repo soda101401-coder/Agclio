@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class SttProviderKind {
     SYSTEM_OFFLINE,
+    CLAUDE_NATIVE,
     OPENAI_COMPATIBLE
 }
 
@@ -18,6 +19,7 @@ enum class TtsProviderKind {
 enum class VoiceModeEngine {
     AGENT_CASCADED,
     AGY_NATIVE,
+    CODEX_NATIVE,
     OPENAI_REALTIME,
     GEMINI_LIVE
 }

@@ -362,110 +362,22 @@ private fun unifiedCardTitle(group: ComposerOptionGroup, keepDistinctTitle: Bool
     }
 }
 
-private fun ComposerOptionGroup.isPairableShortSelect(): Boolean {
-    if (type != AgentControlType.SELECT || category == AgentControlCategory.MODE ||
-        category == AgentControlCategory.REASONING || category == AgentControlCategory.PERMISSION
-    ) return false
-    val selectedId = options.firstOrNull { it.selected }?.id
-    val optionIds = options.map { it.id }
-    if (type.canRenderSwitch(selectedId, optionIds)) return false
-    return options.size in 2..3 && options.sumOf { it.label.length } <= 14
-}
-
 @Composable
 private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
-    val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
-        val canPair = maxWidth >= 276.dp && density.fontScale <= 1.3f
-        val categoryCounts = remember(groups) { groups.groupingBy { it.category }.eachCount() }
-        val titles = groups.map { unifiedCardTitle(it, keepDistinctTitle = (categoryCounts[it.category] ?: 0) > 1) }
-        val titleById = remember(groups, titles) {
-            groups.indices.associate { index -> groups[index].id to titles[index] }
-        }
-        val measurer = rememberTextMeasurer()
-        val titleStyle = MaterialTheme.typography.labelMedium
-        val labelStyle = controlLabelStyle()
-        val touch = AgclioDesign.sizes.touchTarget
-        val gap = AgclioDesign.spacing.md
-        val modePairFits = remember(groups, titles, canPair, constraints.maxWidth, density,
-            titleStyle, labelStyle, measurer, touch, gap) {
-            canPair && groups.size >= 2 && groups[0].id == "execution-mode" &&
-                groups[1].category == AgentControlCategory.MODE && with(density) {
-                val column = (constraints.maxWidth - gap.roundToPx()) / 2
-                (0..1).all { index ->
-                    val group = groups[index]
-                    group.type == AgentControlType.SELECT && group.options.size == 2 &&
-                        !group.type.canRenderSwitch(group.options.firstOrNull { it.selected }?.id, group.options.map { it.id }) &&
-                        measurer.measure(AnnotatedString(titles[index]), style = titleStyle,
-                            maxLines = 1, softWrap = false).size.width + 2 * 2.dp.roundToPx() <= column &&
-                        group.options.sumOf { option ->
-                            maxOf(touch.roundToPx(), measurer.measure(AnnotatedString(option.label), style = labelStyle,
-                                maxLines = 1, softWrap = false).size.width + 2 * 5.dp.roundToPx())
-                        } + 2 * DsSlidingSelectorSize.Compact.inset.roundToPx() + 1.dp.roundToPx() <= column
-                }
-            }
-        }
-        val rows = remember(groups, canPair, modePairFits) {
-            buildList<List<ComposerOptionGroup>> {
-                var i = 0
-                while (i < groups.size) {
-                    val current = groups[i]
-                    val next = groups.getOrNull(i + 1)
-                    if (next != null && ((i == 0 && modePairFits) ||
-                        (canPair && current.isPairableShortSelect() && next.isPairableShortSelect()))) {
-                        add(listOf(current, next))
-                        i += 2
-                    } else {
-                        add(listOf(current))
-                        i += 1
-                    }
-                }
-            }
-        }
-        Column(
-            Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            rows.forEach { rowGroups ->
-                if (rowGroups.size == 2) {
-                    val left = rowGroups[0]
-                    val right = rowGroups[1]
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(gap),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        key(left.id) {
-                            ControlBlock(
-                                title = titleById[left.id] ?: left.title.trim(),
-                                options = left.options,
-                                compactPermissionLabels = left.category == AgentControlCategory.PERMISSION,
-                                type = left.type,
-                                modifier = Modifier.weight(left.options.size.coerceAtLeast(2).toFloat())
-                            )
-                        }
-                        key(right.id) {
-                            ControlBlock(
-                                title = titleById[right.id] ?: right.title.trim(),
-                                options = right.options,
-                                compactPermissionLabels = right.category == AgentControlCategory.PERMISSION,
-                                type = right.type,
-                                modifier = Modifier.weight(right.options.size.coerceAtLeast(2).toFloat())
-                            )
-                        }
-                    }
-                } else {
-                    val single = rowGroups[0]
-                    key(single.id) {
-                        ControlBlock(
-                            title = titleById[single.id] ?: single.title.trim(),
-                            options = single.options,
-                            compactPermissionLabels = single.category == AgentControlCategory.PERMISSION,
-                            type = single.type,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+    val categoryCounts = remember(groups) { groups.groupingBy { it.category }.eachCount() }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        groups.forEach { group ->
+            key(group.id) {
+                ControlBlock(
+                    title = unifiedCardTitle(group, keepDistinctTitle = (categoryCounts[group.category] ?: 0) > 1),
+                    options = group.options,
+                    compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,
+                    type = group.type,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

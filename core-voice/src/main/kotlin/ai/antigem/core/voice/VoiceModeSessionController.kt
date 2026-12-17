@@ -24,14 +24,21 @@ class VoiceModeSessionController(
     private val onDispatchAgentPrompt: (String) -> Boolean,
     private val onInterruptAgent: () -> Unit,
     private val resolveAgyVoiceTarget: () -> AgyVoiceTarget? = { null },
-    private val onAgyConversationBound: (String) -> Unit = {}
+    private val onAgyConversationBound: (String) -> Unit = {},
+    private val resolveCodexTransport: () -> CodexRealtimeTransport? = { null },
+    resolveClaudeAccessToken: suspend () -> Result<String> = {
+        Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
+    }
 ) {
     private val appContext = context.applicationContext
-    private val dictationController = VoiceDictationController(appContext, scope)
+    private val dictationController = VoiceDictationController(appContext, scope, resolveClaudeAccessToken)
     private val readAloudController = VoiceReadAloudController(appContext, scope)
     private val realtimeClient = OpenAiRealtimeClient()
     private val geminiLiveClient = GeminiLiveClient()
     private val agyVoiceClient = AgyVoiceClient()
+    private var codexTransport: CodexRealtimeTransport? = null
+    private var codexAudioChannel: Channel<ByteArray>? = null
+    private var codexAudioJob: Job? = null
 
     private val _state = MutableStateFlow(VoiceSessionState())
     val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
@@ -71,6 +78,7 @@ class VoiceModeSessionController(
             when (settings.voiceModeEngine) {
                 VoiceModeEngine.AGENT_CASCADED -> startCascadedSession(settings)
                 VoiceModeEngine.AGY_NATIVE -> startAgyNativeSession(settings)
+                VoiceModeEngine.CODEX_NATIVE -> startCodexNativeSession(settings)
                 VoiceModeEngine.OPENAI_REALTIME -> startOpenAiRealtimeSession(settings)
                 VoiceModeEngine.GEMINI_LIVE -> startGeminiLiveSession(settings)
             }
@@ -99,6 +107,13 @@ class VoiceModeSessionController(
         realtimeClient.disconnect()
         geminiLiveClient.disconnect()
         agyVoiceClient.disconnect()
+        codexAudioJob?.cancel()
+        codexAudioJob = null
+        codexAudioChannel?.close()
+        codexAudioChannel = null
+        val prevCodex = codexTransport
+        codexTransport = null
+        if (prevCodex != null) scope.launch(Dispatchers.IO) { runCatching { prevCodex.stop() } }
         duplexEngine?.stop()
         duplexEngine = null
 
@@ -157,6 +172,7 @@ class VoiceModeSessionController(
             }
 
             VoiceModeEngine.AGY_NATIVE,
+            VoiceModeEngine.CODEX_NATIVE,
             VoiceModeEngine.GEMINI_LIVE -> {
                 duplexEngine?.flushPlayback()
                 _state.value = _state.value.copy(
@@ -544,6 +560,75 @@ class VoiceModeSessionController(
         }
     }
 
+    private fun startCodexNativeSession(settings: VoiceSettings) {
+        val transport = resolveCodexTransport()
+        if (transport == null) {
+            failSession("Codex native realtime requires an active Codex thread.")
+            return
+        }
+        codexTransport = transport
+        val audioChannel = Channel<ByteArray>(Channel.UNLIMITED)
+        codexAudioChannel = audioChannel
+        val engine = startDuplexAudio(captureRate = 24_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
+            audioChannel.trySend(pcm)
+        } ?: return
+
+        val ticket = generation
+        codexAudioJob = scope.launch(Dispatchers.IO) {
+            val batch = java.io.ByteArrayOutputStream(CODEX_AUDIO_BATCH_BYTES * 2)
+            for (frame in audioChannel) {
+                if (!isActive || generation != ticket) break
+                batch.write(frame)
+                if (batch.size() >= CODEX_AUDIO_BATCH_BYTES) {
+                    val chunk = batch.toByteArray()
+                    batch.reset()
+                    transport.appendAudio(chunk)
+                }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            val res = transport.start { ev -> if (generation == ticket) handleCodexRealtimeEvent(ev) }
+            if (res.isFailure && sessionActive && generation == ticket) {
+                failSession(res.exceptionOrNull()?.message ?: "Failed to start Codex realtime.")
+            }
+        }
+        duplexEngine = engine
+    }
+
+    private fun handleCodexRealtimeEvent(event: CodexRealtimeEvent) {
+        if (!sessionActive) return
+        when (event) {
+            CodexRealtimeEvent.Started -> {
+                liveReady = true
+                _state.value = _state.value.copy(
+                    phase = VoiceSessionPhase.LISTENING,
+                    outputAmplitude = 0f,
+                    statusDetail = "Connected · Listening",
+                    error = null
+                )
+            }
+            is CodexRealtimeEvent.OutputAudioDelta -> {
+                val outRms = duplexEngine?.writePlayback(event.pcm24k) ?: 0f
+                _state.value = _state.value.copy(
+                    phase = VoiceSessionPhase.SPEAKING,
+                    outputAmplitude = outRms,
+                    statusDetail = "Speaking"
+                )
+            }
+            is CodexRealtimeEvent.TranscriptDelta -> {
+                if (event.role.equals("user", ignoreCase = true)) {
+                    _state.value = _state.value.copy(userTranscript = _state.value.userTranscript + event.delta)
+                } else {
+                    _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.delta)
+                }
+            }
+            is CodexRealtimeEvent.Error -> failSession(event.message)
+            is CodexRealtimeEvent.Closed -> scope.launch {
+                if (sessionActive) failSession(event.reason ?: "Codex realtime closed.")
+            }
+        }
+    }
+
     private fun startDuplexAudio(
         captureRate: Int,
         hardwareAec: Boolean,
@@ -582,5 +667,10 @@ class VoiceModeSessionController(
             statusDetail = message,
             error = message
         )
+    }
+
+    private companion object {
+        // 100 ms of 24 kHz mono PCM16 (4800 bytes) to avoid flooding bridge /rpc with 20 ms frames.
+        const val CODEX_AUDIO_BATCH_BYTES = 4_800
     }
 }

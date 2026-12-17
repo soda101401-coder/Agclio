@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":protocol-agy-proto"))
     api(project(":core-protocol"))
     implementation(project(":core-ui-resources"))
+    implementation(project(":core-voice"))
     implementation(libs.androidx.lifecycle.viewmodel.core)
     implementation(libs.androidx.core.ktx)
     implementation(libs.okhttp)

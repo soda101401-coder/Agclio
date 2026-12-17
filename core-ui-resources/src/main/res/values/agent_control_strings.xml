@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agent_control_permissions">Permissions</string>
+    <string name="composer_claude_execution_permission">Permissions · Execution</string>
     <string name="agent_control_mode">Mode</string>
     <string name="agent_control_reasoning">Reasoning</string>
     <string name="agent_control_variant">Model variant</string>

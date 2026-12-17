@@ -255,7 +255,7 @@ internal fun ChatComposerLiveStrips(
                 when {
                     state.isDshChat -> viewModel.dshBackend.exitPlanMode()
                     state.isCodexChat -> viewModel.codexBackend.setPlanMode(false)
-                    state.isClaudeChat -> viewModel.claudeBackend.setPermissionMode("default")
+                    state.isClaudeChat -> viewModel.claudeBackend.setComposerPlanMode(false)
                 }
             }
         )

@@ -82,6 +82,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
 
     val sttProviderOptions = listOf(
         DsSegmentOption(SttProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_settings_provider_system_offline)),
+        DsSegmentOption(SttProviderKind.CLAUDE_NATIVE, stringResource(R.string.voice_settings_provider_claude_native)),
         DsSegmentOption(SttProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_settings_provider_openai_compatible))
     )
     val ttsProviderOptions = listOf(
@@ -91,6 +92,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
     val voiceModeEngineOptions = listOf(
         DsSegmentOption(VoiceModeEngine.AGENT_CASCADED, stringResource(R.string.voice_engine_cascaded)),
         DsSegmentOption(VoiceModeEngine.AGY_NATIVE, stringResource(R.string.voice_engine_agy_native)),
+        DsSegmentOption(VoiceModeEngine.CODEX_NATIVE, stringResource(R.string.voice_engine_codex_native)),
         DsSegmentOption(VoiceModeEngine.OPENAI_REALTIME, stringResource(R.string.voice_engine_openai_realtime)),
         DsSegmentOption(VoiceModeEngine.GEMINI_LIVE, stringResource(R.string.voice_engine_gemini_live))
     )
@@ -356,6 +358,8 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                             )
                         }
                     }
+
+                    VoiceModeEngine.CODEX_NATIVE -> Unit
 
                     VoiceModeEngine.OPENAI_REALTIME -> {
                         add {

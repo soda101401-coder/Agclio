@@ -20,12 +20,14 @@
     <string name="voice_stop_reading">Stop reading</string>
     <string name="voice_engine_cascaded">Agent Cascaded</string>
     <string name="voice_engine_agy_native">AGY Native</string>
+    <string name="voice_engine_codex_native">Codex Native (Beta)</string>
     <string name="voice_engine_openai_realtime">OpenAI Realtime</string>
     <string name="voice_engine_gemini_live">Gemini Live</string>
 
     <!-- Voice Settings: common -->
     <string name="voice_settings_provider">Provider</string>
     <string name="voice_settings_provider_system_offline">System Offline</string>
+    <string name="voice_settings_provider_claude_native">Claude Code Native</string>
     <string name="voice_settings_provider_openai_compatible">OpenAI Compatible</string>
     <string name="voice_settings_base_url">Base URL</string>
     <string name="voice_settings_base_url_placeholder">https://api.openai.com/v1</string>

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agent_control_permissions">权限</string>
+    <string name="composer_claude_execution_permission">权限 · 执行时</string>
     <string name="agent_control_mode">模式</string>
     <string name="agent_control_reasoning">推理</string>
     <string name="agent_control_variant">模型变体</string>

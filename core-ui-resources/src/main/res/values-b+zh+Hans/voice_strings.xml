@@ -20,12 +20,14 @@
     <string name="voice_stop_reading">停止朗读</string>
     <string name="voice_engine_cascaded">智能体级联</string>
     <string name="voice_engine_agy_native">AGY 原生</string>
+    <string name="voice_engine_codex_native">Codex 原生（实验）</string>
     <string name="voice_engine_openai_realtime">OpenAI Realtime</string>
     <string name="voice_engine_gemini_live">Gemini Live</string>
 
     <!-- 语音设置：通用 -->
     <string name="voice_settings_provider">服务提供方</string>
     <string name="voice_settings_provider_system_offline">系统离线</string>
+    <string name="voice_settings_provider_claude_native">Claude Code 原生</string>
     <string name="voice_settings_provider_openai_compatible">OpenAI 兼容接口</string>
     <string name="voice_settings_base_url">接口地址（Base URL）</string>
     <string name="voice_settings_base_url_placeholder">https://api.openai.com/v1</string>
