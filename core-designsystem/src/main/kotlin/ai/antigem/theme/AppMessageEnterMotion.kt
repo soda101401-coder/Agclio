@@ -29,9 +29,7 @@ object AppMessageEnterMotion {
     const val SUPPLEMENT_OFFSET_Y_DP = 12f
     val SupplementOrigin = TransformOrigin(0.5f, 1f)
 
-    // Agent working/thinking status relay: enters ~70% through the user bubble spring
-    // from a left-center anchor so layout stays single-scroll while visuals hand off cleanly.
-    const val STATUS_RELAY_DELAY_MS = 110L
+    // Agent working/thinking status relay: begins after the visible user bubble settles
     const val STATUS_STIFFNESS = 460f
     const val STATUS_DAMPING_RATIO = Spring.DampingRatioNoBouncy
     const val STATUS_ALPHA_RAMP = 0.45f

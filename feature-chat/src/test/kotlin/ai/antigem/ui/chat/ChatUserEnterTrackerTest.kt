@@ -2,16 +2,20 @@ package ai.antigem.ui.chat
 
 import ai.antigem.domain.model.ChatDisplayMode
 import ai.antigem.domain.model.ChatDisplayPolicy
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.MessageRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import ai.antigem.theme.AppMotion
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 
 class ChatUserEnterTrackerTest {
     private fun userItem(
@@ -186,7 +190,7 @@ class ChatUserEnterTrackerTest {
     }
 
     @Test
-    fun liveSendRelaysWorkingRowAndShrinksRemainingDelay() {
+    fun liveSendKeepsTheSameWorkingRowRelay() {
         val tracker = ChatUserEnterTracker()
         val u1 = userItem("u1", "hi", createdAt = 10_000L)
         val u2 = userItem("u2", "check animation", createdAt = 20_000L)
@@ -196,10 +200,10 @@ class ChatUserEnterTrackerTest {
 
         tracker.onFeedUpdated("conv-1", listOf(u1, u2), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_000L)
         val atZero = tracker.workingRowEnterSpec(nowMs = 20_000L)
-        assertEquals(ChatUserEnterTracker.StatusEnterSpec(u2.key, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS), atZero)
+        assertEquals(ChatUserEnterTracker.StatusEnterSpec(u2.key, u2.key), atZero)
 
         val atForty = tracker.workingRowEnterSpec(nowMs = 20_040L)
-        assertEquals(ChatUserEnterTracker.StatusEnterSpec(u2.key, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - 40L), atForty)
+        assertEquals(ChatUserEnterTracker.StatusEnterSpec(u2.key, u2.key), atForty)
 
         tracker.markWorkingRowFinished(u2.key)
         assertNull(tracker.workingRowEnterSpec(nowMs = 20_050L))
@@ -225,12 +229,12 @@ class ChatUserEnterTrackerTest {
 
         tracker.onFeedUpdated("new", emptyList(), isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
         tracker.onFeedUpdated("new", listOf(first), isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
-        assertEquals(AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS, tracker.workingRowEnterSpec(nowMs = 20_000L)?.delayMs)
+        assertEquals(first.key, tracker.workingRowEnterSpec(nowMs = 20_000L)?.bubbleKey)
 
         val promoted = listOf(ChatFeedItem.User(first.message.copy(conversationId = "conv-codex-1")))
         tracker.onFeedUpdated("conv-codex-1", promoted, isExistingConversation = true, isLoadingConversation = false, nowMs = 20_040L)
         val spec = tracker.workingRowEnterSpec(nowMs = 20_040L)
-        assertEquals(ChatUserEnterTracker.StatusEnterSpec(first.key, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - 40L), spec)
+        assertEquals(ChatUserEnterTracker.StatusEnterSpec(first.key, first.key), spec)
     }
 
     @Test
@@ -262,8 +266,8 @@ class ChatUserEnterTrackerTest {
             assertTrue(liveThought.isStreaming)
             assertFalse(live.any { it is ChatFeedItem.CompletedTools })
             tracker.onFeedUpdated("conv-1", live, false, false, nowMs = 20_040L)
-            assertEquals(AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - 40L,
-                tracker.thinkingEnterDelayMs(liveThought.key))
+            assertEquals(ChatUserEnterTracker.StatusEnterSpec(liveThought.key, live.filterIsInstance<ChatFeedItem.User>().single().key),
+                tracker.thinkingEnterSpec(liveThought.key))
             tracker.markThinkingFinished(liveThought.key)
 
             val completedReply = reply.copy(
@@ -280,15 +284,15 @@ class ChatUserEnterTrackerTest {
             assertEquals(liveThought.contentType, savedThought.contentType)
             assertFalse(completed.any { it is ChatFeedItem.CompletedTools })
             tracker.onFeedUpdated("conv-1", completed, false, false, nowMs = 20_240L)
-            assertNull(tracker.thinkingEnterDelayMs(savedThought.key))
+            assertNull(tracker.thinkingEnterSpec(savedThought.key))
             val reopened = ChatUserEnterTracker()
             reopened.onFeedUpdated("conv-1", completed, true, false, nowMs = 40_000L)
-            assertNull(reopened.thinkingEnterDelayMs(savedThought.key))
+            assertNull(reopened.thinkingEnterSpec(savedThought.key))
         }
     }
 
     @Test
-    fun streamingThinkingUsesRemainingRelayDelayWhileHistoricalThinkingNeverAnimates() {
+    fun streamingThinkingRelaysTheCorrectUserBubbleWhileHistoricalThinkingNeverAnimates() {
         val tracker = ChatUserEnterTracker()
         val oldUser = userItem("u1", "old", createdAt = 1_000L)
         val oldThought = ChatFeedItem.AssistantThinking(
@@ -298,7 +302,7 @@ class ChatUserEnterTrackerTest {
             isStreaming = false
         )
         tracker.onFeedUpdated("conv-1", listOf(oldUser, oldThought), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_000L)
-        assertNull(tracker.thinkingEnterDelayMs(oldThought.key))
+        assertNull(tracker.thinkingEnterSpec(oldThought.key))
 
         val newUser = userItem("u2", "new question", createdAt = 20_000L)
         tracker.onFeedUpdated("conv-1", listOf(oldUser, oldThought, newUser), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_000L)
@@ -310,10 +314,11 @@ class ChatUserEnterTrackerTest {
             isStreaming = true
         )
         tracker.onFeedUpdated("conv-1", listOf(oldUser, oldThought, newUser, earlyThought), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_040L)
-        assertEquals(AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - 40L, tracker.thinkingEnterDelayMs(earlyThought.key))
+        assertEquals(ChatUserEnterTracker.StatusEnterSpec(earlyThought.key, newUser.key), tracker.thinkingEnterSpec(earlyThought.key))
 
+        tracker.markFinished(newUser.key)
         tracker.markThinkingFinished(earlyThought.key)
-        assertNull(tracker.thinkingEnterDelayMs(earlyThought.key))
+        assertNull(tracker.thinkingEnterSpec(earlyThought.key))
 
         val lateThought = ChatFeedItem.AssistantThinking(
             messageId = "a2",
@@ -323,7 +328,7 @@ class ChatUserEnterTrackerTest {
             blockId = "thought_2"
         )
         tracker.onFeedUpdated("conv-1", listOf(oldUser, oldThought, newUser, earlyThought, lateThought), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_500L)
-        assertEquals(0L, tracker.thinkingEnterDelayMs(lateThought.key))
+        assertEquals(ChatUserEnterTracker.StatusEnterSpec(lateThought.key, null), tracker.thinkingEnterSpec(lateThought.key))
     }
 
     @Test
@@ -337,9 +342,50 @@ class ChatUserEnterTrackerTest {
         tracker.onFeedUpdated("conv-1", listOf(pending), true, false, 20_000L)
         tracker.onFeedUpdated("conv-1", listOf(edited), true, false, 20_010L)
         tracker.onFeedUpdated("conv-1", listOf(edited, thinking), true, false, 20_020L)
-        assertEquals(0L, tracker.thinkingEnterDelayMs(thinking.key))
+        assertEquals(ChatUserEnterTracker.StatusEnterSpec(thinking.key, null), tracker.thinkingEnterSpec(thinking.key))
 
         tracker.onFeedUpdated("conv-1", listOf(acknowledged, thinking), true, false, 20_030L)
         assertFalse(tracker.shouldAnimate(acknowledged.key))
+    }
+    @Test fun ordinaryStatusWaitsForTheComposedUserBubbleRatherThanElapsedTime() = runBlocking {
+        val tracker = ChatUserEnterTracker()
+        val sent = userItem("new-msg", "Hello")
+        tracker.onFeedUpdated("chat", emptyList(), false, false, 100L)
+        tracker.onFeedUpdated("chat", listOf(sent), false, false, 100L)
+        tracker.markBubbleMounted(sent.key)
+
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { tracker.awaitBubbleEntrance(sent.key) }
+        assertFalse(waiting.isCompleted)
+        tracker.markFinished("previous-message")
+        assertFalse(waiting.isCompleted)
+        tracker.markFinished(sent.key)
+        waiting.await()
+    }
+
+    @Test fun offscreenOrPreviousConversationBubbleNeverHoldsTheStatus() = runBlocking {
+        val tracker = ChatUserEnterTracker()
+        val sent = userItem("only-msg", "Hello")
+        tracker.onFeedUpdated("chat", emptyList(), false, false, 100L)
+        tracker.onFeedUpdated("chat", listOf(sent), false, false, 100L)
+
+        assertTrue(async(start = CoroutineStart.UNDISPATCHED) { tracker.awaitBubbleEntrance(sent.key) }.isCompleted)
+        tracker.markBubbleMounted(sent.key)
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { tracker.awaitBubbleEntrance(sent.key) }
+        assertFalse(waiting.isCompleted)
+        tracker.onFeedUpdated("other-chat", emptyList(), true, true, 120L)
+        waiting.await()
+    }
+    @Test fun substantiveRunPhasesDoNotWaitForTheUserBubble() {
+        val tracker = ChatUserEnterTracker()
+        val sent = userItem("new-msg", "Hello")
+        tracker.onFeedUpdated("chat", emptyList(), false, false, 100L)
+        tracker.onFeedUpdated("chat", listOf(sent), false, false, 100L)
+        tracker.markBubbleMounted(sent.key)
+        assertEquals(sent.key, tracker.workingRowEnterSpec(AgentRunPhase.WAITING_MODEL, 101L)?.bubbleKey)
+        assertEquals(sent.key, tracker.workingRowEnterSpec(AgentRunPhase.THINKING, 101L)?.bubbleKey)
+        for (phase in listOf(AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.WAITING_INPUT, AgentRunPhase.FAILED,
+            AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.GENERATING, AgentRunPhase.CANCELED)) {
+            assertNull(tracker.workingRowEnterSpec(phase, 101L))
+        }
     }
 }

@@ -59,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -665,7 +664,7 @@ fun Modifier.dsMessageSendEnter(
  * that follow a newly sent user message.
  *
  * Keeps layout height reserved from frame 0 (preserving single-scroll tail anchoring with zero
- * secondary layout jump) while staggering visual reveal by [delayMs] and springing in from a
+ * secondary layout jump) while awaiting [awaitPreviousBubble] and springing in from a
  * left-anchored upward offset via [graphicsLayer] only. When [animate] is false or system
  * Reduced Motion is active, returns [this] untouched with zero layer overhead.
  */
@@ -673,15 +672,16 @@ fun Modifier.dsMessageSendEnter(
 fun Modifier.dsAgentStatusEnter(
     animate: Boolean,
     enterKey: Any = Unit,
-    delayMs: Long = AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS,
+    awaitPreviousBubble: suspend () -> Unit = {},
     onFinished: () -> Unit = {},
 ): Modifier {
     val reducedMotion = AgclioDesign.reducedMotion
-    val latestOnFinished by rememberUpdatedState(onFinished)
+    val latestAwaitPreviousBubble by rememberUpdatedState(awaitPreviousBubble)
+    val finishEntry = remember(enterKey) { onFinished }
 
     if (!animate || reducedMotion) {
         if (animate) {
-            LaunchedEffect(enterKey) { latestOnFinished() }
+            LaunchedEffect(enterKey) { finishEntry() }
         }
         return this
     }
@@ -690,19 +690,17 @@ fun Modifier.dsAgentStatusEnter(
     val progress = remember(enterKey) { Animatable(0f) }
 
     DisposableEffect(enterKey) {
-        onDispose { latestOnFinished() }
+        onDispose { finishEntry() }
     }
     LaunchedEffect(enterKey) {
         try {
-            if (delayMs > 0L) {
-                delay(delayMs)
-            }
+            latestAwaitPreviousBubble()
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = AppMotion.MessageEnter.statusSpringSpec(reducedMotion = false)
             )
         } finally {
-            latestOnFinished()
+            finishEntry()
         }
     }
 

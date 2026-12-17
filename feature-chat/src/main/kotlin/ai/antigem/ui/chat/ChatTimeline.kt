@@ -355,6 +355,13 @@ internal fun ChatTimeline(
                                         }
                                         is ChatFeedItem.Divider -> DsLabeledDivider(label = feedItem.label)
                                         is ChatFeedItem.User -> {
+                                            val animateUserEnter = userEnterTracker.shouldAnimate(feedItem.key)
+                                            if (animateUserEnter) {
+                                                DisposableEffect(feedItem.key) {
+                                                    userEnterTracker.markBubbleMounted(feedItem.key)
+                                                    onDispose { userEnterTracker.markFinished(feedItem.key) }
+                                                }
+                                            }
                                             val willDeleteOutput = lastMessageId != feedItem.message.id
                                             val submission = paseoSubmissions[feedItem.message.id]
                                                 ?.takeIf { it.id !in canonicalMessageIds }
@@ -377,7 +384,7 @@ internal fun ChatTimeline(
                                                 onRestoreCheckpoint = { msg ->
                                                     messageCheckpoints[msg.id]?.let { callbacks.onRestoreCheckpoint(msg to it) }
                                                 },
-                                                animateEnter = userEnterTracker.shouldAnimate(feedItem.key),
+                                                animateEnter = animateUserEnter,
                                                 onEnterAnimationFinished = { userEnterTracker.markFinished(feedItem.key) }
                                             )
                                             if (submission != null) {
@@ -389,15 +396,15 @@ internal fun ChatTimeline(
                                             }
                                         }
                                         is ChatFeedItem.AssistantThinking -> {
-                                            val thinkingDelayMs = userEnterTracker.thinkingEnterDelayMs(feedItem.key)
+                                            val thinkingEnter = userEnterTracker.thinkingEnterSpec(feedItem.key).takeIf { feedItem.isStreaming }
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(start = 16.dp, end = 16.dp)
                                                     .dsAgentStatusEnter(
-                                                        animate = thinkingDelayMs != null,
+                                                        animate = thinkingEnter != null,
                                                         enterKey = feedItem.key,
-                                                        delayMs = thinkingDelayMs ?: 0L,
+                                                        awaitPreviousBubble = { userEnterTracker.awaitBubbleEntrance(thinkingEnter?.bubbleKey) },
                                                         onFinished = { userEnterTracker.markThinkingFinished(feedItem.key) }
                                                     )
                                             ) {
@@ -622,12 +629,12 @@ internal fun ChatTimeline(
 
                                     if (workingSnapshot != null) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
-                                            val workingEnter = userEnterTracker.workingRowEnterSpec()
+                                            val workingEnter = userEnterTracker.workingRowEnterSpec(workingSnapshot.phase)
                                             val workingModifier = if (workingEnter != null) {
                                                 Modifier.dsAgentStatusEnter(
                                                     animate = true,
                                                     enterKey = workingEnter.enterKey,
-                                                    delayMs = workingEnter.delayMs,
+                                                    awaitPreviousBubble = { userEnterTracker.awaitBubbleEntrance(workingEnter.bubbleKey) },
                                                     onFinished = { userEnterTracker.markWorkingRowFinished(workingEnter.enterKey) }
                                                 )
                                             } else {

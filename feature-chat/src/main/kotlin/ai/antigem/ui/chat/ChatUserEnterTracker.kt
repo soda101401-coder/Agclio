@@ -1,6 +1,9 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.theme.AppMotion
+import ai.antigem.domain.model.AgentRunPhase
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 
 /**
  * Tracks which [ChatFeedItem.User] rows, live [ChatFeedItem.AssistantThinking] blocks, and
@@ -11,7 +14,7 @@ import ai.antigem.theme.AppMotion
 internal class ChatUserEnterTracker {
     data class StatusEnterSpec(
         val enterKey: String,
-        val delayMs: Long
+        val bubbleKey: String?
     )
 
     private var lastConversationKey: String? = null
@@ -21,6 +24,7 @@ internal class ChatUserEnterTracker {
     private var waitingForInitialHistory = false
     private val seenKeys = HashSet<String>()
     private val animatingKeys = HashSet<String>()
+    private val mountedBubbleKeys = MutableStateFlow<Set<String>>(emptySet())
     private var lastUsers = emptyList<ChatFeedItem.User>()
     private var lastUserByKey: Map<String, Fingerprint> = emptyMap()
 
@@ -28,7 +32,7 @@ internal class ChatUserEnterTracker {
     private var workingRowRelayAtMs: Long = 0L
     private var workingRowFinishedKey: String? = null
     private val seenThinkingKeys = HashSet<String>()
-    private val animatingThinkingDelays = HashMap<String, Long>()
+    private val animatingThinkingBubbles = HashMap<String, String?>()
 
     private data class Fingerprint(
         val isSupplement: Boolean,
@@ -74,19 +78,20 @@ internal class ChatUserEnterTracker {
             seenKeys.clear()
             animatingKeys.clear()
             animatingKeys.addAll(preservedAnimating)
+            mountedBubbleKeys.update { it.intersect(preservedAnimating) }
             lastUsers = emptyList()
             lastUserByKey = emptyMap()
             waitingForInitialHistory = false
             if (preserveRelay) {
                 val liveThinkingKeys = currentThinking.mapTo(HashSet()) { it.key }
                 seenThinkingKeys.retainAll(liveThinkingKeys)
-                animatingThinkingDelays.keys.retainAll(liveThinkingKeys)
+                animatingThinkingBubbles.keys.retainAll(liveThinkingKeys)
             } else {
                 workingRowRelayKey = null
                 workingRowRelayAtMs = 0L
                 workingRowFinishedKey = null
                 seenThinkingKeys.clear()
-                animatingThinkingDelays.clear()
+                animatingThinkingBubbles.clear()
             }
             // When sending the first message in a brand-new chat, the draft key ("new" / "paseo-draft:*")
             // can flip to the newly created conversation ID in the same frame the first user message arrives.
@@ -140,7 +145,7 @@ internal class ChatUserEnterTracker {
                 for (item in addedThinking) {
                     seenThinkingKeys.add(item.key)
                     if (item.isStreaming) {
-                        animatingThinkingDelays[item.key] = remainingRelayDelayMs(nowMs)
+                        animatingThinkingBubbles[item.key] = workingRowRelayKey?.takeIf { it in animatingKeys }
                     }
                 }
             }
@@ -196,20 +201,28 @@ internal class ChatUserEnterTracker {
 
     fun shouldAnimate(key: String): Boolean = key in animatingKeys
 
-    fun markFinished(key: String) {
-        animatingKeys.remove(key)
+    fun markBubbleMounted(key: String) {
+        if (key in animatingKeys) mountedBubbleKeys.update { it + key }
     }
 
-    fun workingRowEnterSpec(nowMs: Long = System.currentTimeMillis()): StatusEnterSpec? {
+    suspend fun awaitBubbleEntrance(key: String?) {
+        if (key != null) mountedBubbleKeys.first { key !in it }
+    }
+
+    fun markFinished(key: String) {
+        if (animatingKeys.remove(key)) mountedBubbleKeys.update { it - key }
+    }
+
+    fun workingRowEnterSpec(
+        phase: AgentRunPhase = AgentRunPhase.WAITING_MODEL,
+        nowMs: Long = System.currentTimeMillis(),
+    ): StatusEnterSpec? {
+        if (phase != AgentRunPhase.WAITING_MODEL && phase != AgentRunPhase.THINKING) return null
         val key = workingRowRelayKey ?: return null
         if (key == workingRowFinishedKey) return null
         val elapsed = (nowMs - workingRowRelayAtMs).coerceAtLeast(0L)
         if (elapsed > STATUS_RELAY_WINDOW_MS) return null
-        return StatusEnterSpec(
-            enterKey = key,
-            delayMs = (AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - elapsed)
-                .coerceIn(0L, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS)
-        )
+        return StatusEnterSpec(key, key.takeIf { it in animatingKeys })
     }
 
     fun markWorkingRowFinished(enterKey: String) {
@@ -218,17 +231,11 @@ internal class ChatUserEnterTracker {
         }
     }
 
-    fun thinkingEnterDelayMs(key: String): Long? = animatingThinkingDelays[key]
+    fun thinkingEnterSpec(key: String): StatusEnterSpec? =
+        if (key in animatingThinkingBubbles) StatusEnterSpec(key, animatingThinkingBubbles[key]) else null
 
     fun markThinkingFinished(key: String) {
-        animatingThinkingDelays.remove(key)
-    }
-
-    private fun remainingRelayDelayMs(nowMs: Long): Long {
-        if (workingRowRelayKey == null) return 0L
-        val elapsed = (nowMs - workingRowRelayAtMs).coerceAtLeast(0L)
-        return (AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS - elapsed)
-            .coerceIn(0L, AppMotion.MessageEnter.STATUS_RELAY_DELAY_MS)
+        animatingThinkingBubbles.remove(key)
     }
 
     private fun recordAllAsSeen(users: List<ChatFeedItem.User>) {
