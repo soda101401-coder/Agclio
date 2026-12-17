@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="codex_mcp_page_servers">"Servers (%1$s)"</string>
+    <string name="codex_mcp_page_name_example">For example, filesystem or github</string>
+    <string name="codex_mcp_page_config_enabled">Enabled in configuration</string>
+    <string name="codex_mcp_page_config_enabled_desc">Independent of connection status. The setting persists after restart.</string>
     <string name="codex_mcp_page_add_an_mcp_server">"Add an MCP server"</string>
     <string name="codex_mcp_page_remote_http">"Remote (HTTP)"</string>
     <string name="codex_mcp_page_local_command">"Local (command)"</string>

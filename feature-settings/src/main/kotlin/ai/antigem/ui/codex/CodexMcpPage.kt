@@ -349,14 +349,14 @@ private fun CodexMcpExpandCard(
                         isError = d.name.isNotBlank() && !nameOk,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = "例如 filesystem 或 github"
+                        placeholder = stringResource(R.string.codex_mcp_page_name_example)
                     )
                 }
             } else {
                 val disabled = d.disabled ?: false
                 DsSettingsRow(
-                    title = "配置中启用",
-                    subtitle = "与当前连接状态独立，重启后仍生效",
+                    title = stringResource(R.string.codex_mcp_page_config_enabled),
+                    subtitle = stringResource(R.string.codex_mcp_page_config_enabled_desc),
                     trailing = {
                         DsSwitch(
                             checked = !disabled,

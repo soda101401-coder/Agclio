@@ -155,7 +155,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                                 value = manual,
                                 onValueChange = { manual = it },
                                 label = stringResource(R.string.linux_dns_manual_input),
-                                placeholder = "例如 1.1.1.1, 8.8.8.8",
+                                placeholder = "1.1.1.1, 8.8.8.8",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
