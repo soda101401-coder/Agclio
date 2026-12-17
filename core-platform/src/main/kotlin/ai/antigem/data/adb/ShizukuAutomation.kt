@@ -1,21 +1,16 @@
 package ai.antigem.data.adb
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.Parcel
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuProvider
-import kotlin.coroutines.resume
 
 /** This integration accepts only shell UID 2000, including USB-started Shizuku. */
 class WirelessShizukuProvider : ShizukuProvider() {
@@ -80,34 +75,13 @@ object ShizukuAutomation {
         context: Context,
         service: Class<*>,
         tag: String,
-        block: (IBinder) -> T
-    ): T =
-        withContext(Dispatchers.Main.immediate) {
-            check(status() == Status.READY) { status().label }
-            val args = Shizuku.UserServiceArgs(
-                ComponentName(context, service)
-            ).tag(tag).processNameSuffix(tag).daemon(false)
-            var connection: ServiceConnection? = null
-            try {
-                val binder = withTimeoutOrNull(10_000) {
-                    suspendCancellableCoroutine<IBinder> { continuation ->
-                        val callback = object : ServiceConnection {
-                            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                                if (binder != null && continuation.isActive) continuation.resume(binder)
-                            }
-
-                            override fun onServiceDisconnected(name: ComponentName?) = Unit
-                        }
-                        connection = callback
-                        Shizuku.bindUserService(args, callback)
-                    }
-                } ?: error("Shizuku 服务连接超时，请确认服务仍在运行。")
-                withContext(Dispatchers.IO) {
-                    check(status() == Status.READY) { status().label }
-                    block(binder)
-                }
-            } finally {
-                connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } }
-            }
+        block: suspend (IBinder) -> T,
+    ): T {
+        val session = ShizukuUserServiceSession(context, service, tag)
+        return try {
+            session.use(block)
+        } finally {
+            withContext(NonCancellable) { runCatching { session.close() } }
         }
+    }
 }

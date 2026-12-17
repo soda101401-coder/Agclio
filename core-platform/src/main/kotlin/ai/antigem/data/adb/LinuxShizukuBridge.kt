@@ -48,6 +48,7 @@ object LinuxShizukuBridge {
     private val reconcileTick = MutableStateFlow(0L)
     @Volatile private var server: LocalServerSocket? = null
     private val fsSockets = mutableListOf<Triple<LocalSocket, LocalServerSocket, File>>()
+    @Volatile private var shellSession: ShizukuUserServiceSession? = null
 
     fun attach(application: Application) {
         app = application
@@ -124,6 +125,7 @@ object LinuxShizukuBridge {
                 secondary.add(fsListener)
             }
         }
+        shellSession = ShizukuUserServiceSession(app, ShizukuShellService::class.java, "linux_shell")
         listening.value = true
         secondary.forEach { fsListener -> launchAcceptLoop(listener, fsListener, uid, isPrimary = false) }
         launchAcceptLoop(listener, listener, uid, isPrimary = true)
@@ -174,7 +176,7 @@ object LinuxShizukuBridge {
         }
     }
 
-    private fun stop() {
+    private suspend fun stop() {
         val listener = server
         server = null
         listening.value = false
@@ -189,6 +191,9 @@ object LinuxShizukuBridge {
             runCatching { holder.close() }
             runCatching { file.delete() }
         }
+        val session = shellSession
+        shellSession = null
+        session?.close()
     }
 
     private suspend fun handle(listener: LocalServerSocket, socket: LocalSocket) {
@@ -199,9 +204,10 @@ object LinuxShizukuBridge {
             val size = input.readInt()
             require(size in 1..ShizukuShellService.MAX_COMMAND)
             val command = ByteArray(size).also { input.readFully(it) }.decodeToString(throwOnInvalidSequence = true)
-            check(allowed(listener))
-            val exitCode = ShizukuAutomation.withService(app, ShizukuShellService::class.java, "linux_shell") { binder ->
-                check(allowed(listener))
+            check(allowed(listener)) { "Shizuku bridge stopped" }
+            val session = shellSession ?: error("Shizuku bridge stopped")
+            val exitCode = session.use { binder ->
+                check(allowed(listener)) { "Shizuku bridge stopped" }
                 output.run(binder, command)
             }
             output.finish(exitCode)

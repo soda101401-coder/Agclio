@@ -52,6 +52,9 @@ object AutomationControl {
         val current = mutable.value
         val next = Status(mode ?: current.mode, state ?: current.state, shell ?: current.shell,
             shareWithLocalAgents = shareWithLocalAgents ?: current.shareWithLocalAgents)
+        if ((current.shell && !next.shell) || (current.state != State.STOPPED && next.state == State.STOPPED)) {
+            AutomationShell.release()
+        }
         prefs(context).edit().putBoolean("auto", next.mode == Mode.AUTO)
             .putString("state", next.state.name).putBoolean("shell", next.shell)
             .putBoolean("share_with_local_agents", next.shareWithLocalAgents).apply()
