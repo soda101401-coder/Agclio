@@ -8,6 +8,7 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +23,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
@@ -106,39 +108,11 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         else -> snapshot.effectiveLabel
     }
     val foreground = workingForeground(active, snapshot?.phase)
-    val shimmerPhase = AppMotion.repeatingPhase(isAnimating, AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE, "agent_label_shimmer")
     val textStyle = TextStyle(
         fontSize = 12.5.sp,
         fontWeight = FontWeight.Medium,
         color = foreground
     )
-    val shimmerColors = remember(foreground) {
-        listOf(
-            foreground.copy(alpha = 0.46f),
-            foreground.copy(alpha = 0.98f),
-            foreground.copy(alpha = 0.46f)
-        )
-    }
-    val shimmerModifier = if (isAnimating && shimmerPhase != null) {
-        Modifier
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-            .drawWithContent {
-                drawContent()
-                val halfBandPx = (size.width * 0.28f).coerceIn(48.dp.toPx(), 120.dp.toPx())
-                val travelPx = size.width + halfBandPx * 2f
-                val shift = shimmerPhase.value * travelPx - halfBandPx
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = shimmerColors,
-                        start = Offset(shift - halfBandPx, 0f),
-                        end = Offset(shift + halfBandPx, 0f)
-                    ),
-                    blendMode = BlendMode.SrcAtop
-                )
-            }
-    } else {
-        Modifier
-    }
     Row(
         modifier = modifier
             .padding(horizontal = AgclioDesign.spacing.lg)
@@ -149,12 +123,52 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         verticalAlignment = Alignment.CenterVertically
     ) {
         AgentWorkingGlyph(active = active && !needsAttention, runPhase = snapshot?.phase)
-        Text(
-            text = label,
-            style = textStyle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).then(shimmerModifier)
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Text(
+                text = label,
+                style = textStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.agentLabelShimmer(active = isAnimating, color = foreground)
+            )
+        }
+    }
+}
+
+/** Draw-phase horizontal text shimmer using SrcIn so alpha modulation actually applies to glyph strokes. */
+@Composable
+internal fun Modifier.agentLabelShimmer(
+    active: Boolean,
+    color: Color,
+): Modifier {
+    val animate = active && !AgclioDesign.reducedMotion
+    val shimmerPhase = AppMotion.repeatingPhase(
+        animate,
+        AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE,
+        "agent_label_shimmer"
+    )
+    if (!animate || shimmerPhase == null) return this
+    val shimmerColors = remember(color) {
+        listOf(
+            color.copy(alpha = 0.48f),
+            color.copy(alpha = 1f),
+            color.copy(alpha = 0.48f)
         )
     }
+    return this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val halfBandPx = (size.width * 0.45f).coerceIn(24.dp.toPx(), 72.dp.toPx())
+            val travelPx = size.width + halfBandPx * 2f
+            val shift = shimmerPhase.value * travelPx - halfBandPx
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = shimmerColors,
+                    start = Offset(shift - halfBandPx, 0f),
+                    end = Offset(shift + halfBandPx, 0f)
+                ),
+                blendMode = BlendMode.SrcIn
+            )
+        }
 }

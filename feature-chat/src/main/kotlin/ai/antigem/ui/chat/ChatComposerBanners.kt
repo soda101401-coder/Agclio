@@ -201,6 +201,7 @@ internal fun ChatComposerAgentBanners(
 internal fun ChatComposerLiveStrips(
     viewModel: ChatViewModel,
     state: ChatComposerUiState,
+    collapseLightStrips: Boolean = false,
 ) {
     val isReadOnlyChat = state.isReadOnlyChat
 
@@ -249,7 +250,7 @@ internal fun ChatComposerLiveStrips(
         state.isClaudeChat -> claudePermMode.equals("plan", ignoreCase = true)
         else -> false
     }
-    DsExpandableContent(expanded = isPlanModeActive) {
+    DsExpandableContent(expanded = isPlanModeActive && !collapseLightStrips) {
         PlanModeStatusBar(
             onExit = {
                 when {

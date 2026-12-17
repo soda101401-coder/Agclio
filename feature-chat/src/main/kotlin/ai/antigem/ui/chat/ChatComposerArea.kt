@@ -338,9 +338,72 @@ internal fun ChatComposerArea(
         activeControls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING &&
         activeControls.approval == null && acpComposer?.first == null
 
+    val dshPlanActive by viewModel.dshBackend.planModeActive.collectAsStateWithLifecycle()
+    val codexPlanActive by viewModel.codexBackend.planMode.collectAsStateWithLifecycle()
+    val claudePermMode by viewModel.claudeBackend.permissionMode.collectAsStateWithLifecycle()
+    val isPlanModeActive = !isReadOnlyChat && when {
+        state.isDshChat -> dshPlanActive
+        state.isCodexChat -> codexPlanActive == true
+        state.isClaudeChat -> claudePermMode.equals("plan", ignoreCase = true)
+        else -> false
+    }
+    val allQueuedMessages = if (acpQueuedMessage == null) queuedMessages else queuedMessages + acpQueuedMessage
+    val hasBlockingComposerOverlay = requestPhase != null ||
+        allQueuedMessages.isNotEmpty() ||
+        !availability.isOnline ||
+        !availability.isAuth
+    val scrollCollapseAllowed = !hasBlockingComposerOverlay &&
+        !workspaceCapsuleVisible &&
+        !workspaceExpanded &&
+        !WindowInsets.isImeVisible &&
+        !state.isModelPopoverOpen &&
+        !state.isAttachmentMenuOpen &&
+        !petEnabled
+    val activePhase = visibleRunSnapshot?.phase
+    val collapsedNeedsAttention = activePhase?.needsAttention == true ||
+        activePhase == AgentRunPhase.RETRYING ||
+        activePhase == AgentRunPhase.RECONNECTING
+    val collapsedStatusLabel = when (activePhase) {
+        AgentRunPhase.WAITING_APPROVAL,
+        AgentRunPhase.WAITING_INPUT,
+        AgentRunPhase.RATE_LIMITED -> stringResource(R.string.composer_scroll_pill_attention)
+        AgentRunPhase.RETRYING,
+        AgentRunPhase.RECONNECTING -> stringResource(R.string.composer_scroll_pill_retrying)
+        AgentRunPhase.THINKING,
+        AgentRunPhase.WAITING_MODEL,
+        AgentRunPhase.QUEUED -> stringResource(R.string.composer_scroll_pill_thinking)
+        AgentRunPhase.GENERATING -> stringResource(R.string.composer_scroll_pill_generating)
+        AgentRunPhase.COMPACTING -> stringResource(R.string.composer_scroll_pill_compacting)
+        AgentRunPhase.READING,
+        AgentRunPhase.SEARCHING,
+        AgentRunPhase.EDITING,
+        AgentRunPhase.RUNNING_COMMAND,
+        AgentRunPhase.CALLING_MCP,
+        AgentRunPhase.TESTING_BUILDING,
+        AgentRunPhase.DELEGATING -> stringResource(R.string.composer_scroll_pill_executing)
+        else -> stringResource(R.string.composer_scroll_pill_running)
+    }
+    val activeSubagentCount = maxOf(
+        activeSubagents.count { it.status.isActive },
+        visibleRunSnapshot?.activeSubagentCount ?: 0
+    )
+    val collapsedMetaParts = buildList {
+        if (latestPlan != null && latestPlan.steps.isNotEmpty()) {
+            add("${latestPlan.completedCount}/${latestPlan.steps.size}")
+        }
+        if (activeSubagentCount > 0) {
+            add(stringResource(R.string.composer_scroll_pill_subagents, activeSubagentCount))
+        }
+        if (isPlanModeActive && size < 2) {
+            add(stringResource(R.string.composer_scroll_pill_plan_mode))
+        }
+    }
+    val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }
+
     ChatComposerLiveStrips(
         viewModel = viewModel,
         state = state,
+        collapseLightStrips = scrollCollapseAllowed && inputState.text.isBlank() && attachments.isEmpty() && !state.isDictating,
     )
 
     val showAttachedStatus = hasChatAttachedStatus(isTopWorkspaceCard, latestPlan, activeSubagents)
@@ -383,8 +446,10 @@ internal fun ChatComposerArea(
         quota = if (state.showModelQuota) state.currentQuota else null,
         showModelSelector = true,
         workspaceCapsuleVisible = workspaceCapsuleVisible || workspaceExpanded || WindowInsets.isImeVisible || !availability.isOnline || !availability.isAuth,
-        scrollCollapseComposer = !showAttachedStatus && !workspaceCapsuleVisible && !workspaceExpanded &&
-            !WindowInsets.isImeVisible && !state.isModelPopoverOpen && !state.isAttachmentMenuOpen && !petEnabled,
+        scrollCollapseComposer = scrollCollapseAllowed,
+        collapsedStatusLabel = collapsedStatusLabel,
+        collapsedStatusMeta = collapsedStatusMeta,
+        collapsedStatusNeedsAttention = collapsedNeedsAttention,
         onExpandComposer = onExpandComposer,
         workspaceStatusOverhang = petEnabled,
         workspaceStatus = if (petEnabled || (!isTopWorkspaceCard && latestPlan != null)) {
@@ -524,7 +589,7 @@ internal fun ChatComposerArea(
         onRemoveAttachment = { viewModel.removeAttachment(it) },
         onAttachClick = { callbacks.onOpenAttachmentSelector() },
         focusRequester = chatInputFocusRequester,
-        queuedMessages = if (acpQueuedMessage == null) queuedMessages else queuedMessages + acpQueuedMessage,
+        queuedMessages = allQueuedMessages,
         onSendQueuedNow = { viewModel.sendQueuedNow(currentConv?.id, it) },
         onDeleteQueued = { viewModel.deleteQueued(currentConv?.id, it) },
         isDictating = state.isDictating,

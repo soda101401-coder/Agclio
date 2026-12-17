@@ -75,6 +75,14 @@
     <string name="agy_reply_fork_from_here">Fork from this reply</string>
     <string name="agy_reply_fork_unavailable">This Antigravity reply no longer has a verified fork point.</string>
     <string name="composer_scroll_pill_running">Running…</string>
+    <string name="composer_scroll_pill_thinking">Thinking</string>
+    <string name="composer_scroll_pill_executing">Working</string>
+    <string name="composer_scroll_pill_generating">Replying</string>
+    <string name="composer_scroll_pill_compacting">Compacting</string>
+    <string name="composer_scroll_pill_attention">Needs you</string>
+    <string name="composer_scroll_pill_retrying">Retrying</string>
+    <string name="composer_scroll_pill_subagents">%1$d tasks</string>
+    <string name="composer_scroll_pill_plan_mode">Plan</string>
     <string name="composer_scroll_pill_reply">Continue typing</string>
     <string name="drawer_running_session_view">Open</string>
     <string name="drawer_session_needs_you">Needs you</string>

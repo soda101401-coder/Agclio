@@ -75,6 +75,14 @@
     <string name="agy_reply_fork_from_here">从这条分叉</string>
     <string name="agy_reply_fork_unavailable">这条 Antigravity 回复已没有可确认的分叉位置。</string>
     <string name="composer_scroll_pill_running">正在运行…</string>
+    <string name="composer_scroll_pill_thinking">思考中</string>
+    <string name="composer_scroll_pill_executing">执行中</string>
+    <string name="composer_scroll_pill_generating">生成中</string>
+    <string name="composer_scroll_pill_compacting">整理上下文</string>
+    <string name="composer_scroll_pill_attention">需处理</string>
+    <string name="composer_scroll_pill_retrying">重试中</string>
+    <string name="composer_scroll_pill_subagents">%1$d 子任务</string>
+    <string name="composer_scroll_pill_plan_mode">Plan</string>
     <string name="composer_scroll_pill_reply">继续输入</string>
     <string name="drawer_running_session_view">查看</string>
     <string name="drawer_session_needs_you">等你处理</string>
