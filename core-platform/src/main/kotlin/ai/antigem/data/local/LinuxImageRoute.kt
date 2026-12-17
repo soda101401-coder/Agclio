@@ -44,14 +44,16 @@ internal suspend fun <T, R : Any> raceLinuxImageRoutes(
     cancelCalls: (Job) -> Unit,
     staggerMs: Long = 1_000L,
     discoveryBudgetMs: Long = 65_000L,
+    fallback: LinuxImageRoute<T>? = null,
     install: suspend (T) -> R,
 ): R = coroutineScope {
-    val completed = Channel<Pair<Int, Result<T>>>(routes.size + 1)
+    val candidates = routes + listOfNotNull(fallback)
+    val completed = Channel<Pair<Int, Result<T>>>(candidates.size + 1)
     val permits = Semaphore(3)
-    val probes = routes.mapIndexed { index, route ->
+    val probes = candidates.mapIndexed { index, route ->
         launch(Dispatchers.IO) {
             delay(staggerMs * index)
-            permits.withPermit {
+            suspend fun prepare() {
                 val result = try {
                     Result.success(route.prepare())
                 } catch (cancelled: CancellationException) {
@@ -62,6 +64,9 @@ internal suspend fun <T, R : Any> raceLinuxImageRoutes(
                 }
                 completed.trySend(index to result)
             }
+            // Give the last-resort HTTPS archive its own bounded probe slot.
+            // It still waits for its stagger; three stalled routes cannot starve it.
+            if (index == routes.size) prepare() else permits.withPermit { prepare() }
         }
     }
     fun stopProbes() {
@@ -77,7 +82,7 @@ internal suspend fun <T, R : Any> raceLinuxImageRoutes(
     }
     val failures = linkedMapOf<Int, Exception>()
     try {
-        for (attempt in routes.indices) {
+        for (attempt in candidates.indices) {
             val (index, result) = completed.receive()
             if (index < 0) break
             val missed = result.exceptionOrNull()
@@ -94,8 +99,8 @@ internal suspend fun <T, R : Any> raceLinuxImageRoutes(
                 }
             }
         }
-        throw IOException(routes.indices.joinToString(" · ", prefix = "Image sources failed: ") { index ->
-            "${routes[index].label}: ${failures[index]?.let(::imageFailureSummary) ?: "testing timed out"}"
+        throw IOException(candidates.indices.joinToString(" · ", prefix = "Image sources failed: ") { index ->
+            "${candidates[index].label}: ${failures[index]?.let(::imageFailureSummary) ?: "testing timed out"}"
         }).apply { failures.values.forEach(::addSuppressed) }
     } finally {
         deadline.cancel()

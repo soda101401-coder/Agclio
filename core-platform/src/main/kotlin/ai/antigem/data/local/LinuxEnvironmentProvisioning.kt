@@ -86,11 +86,9 @@ internal suspend fun LinuxEnvironmentManager.provision(context: Context, distro:
 
     // Stagger probe starts in priority order, without shutting down a slow but viable source.
     // Probes do not touch disk. Only the single consumer may append/extract.
-    fun archives(sources: List<LinuxImageSources.Source>) = sources.map { source ->
-        LinuxImageRoute(source.label) {
-            val candidate = resolveArchive(source)
-            suspend { installArchive(context, distro, stage, candidate) }
-        }
+    fun archive(source: LinuxImageSources.Source) = LinuxImageRoute(source.label) {
+        val candidate = resolveArchive(source)
+        suspend { installArchive(context, distro, stage, candidate) }
     }
     fun registries(sources: List<RegistrySource>) = sources.map { source ->
         LinuxImageRoute(source.label) {
@@ -99,11 +97,13 @@ internal suspend fun LinuxEnvironmentManager.provision(context: Context, distro:
         }
     }
     update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "Testing image sources"))
+    val internationalArchives = LinuxImageSources.international(distro)
     val (image, source) = raceLinuxImageRoutes(
-        routes = archives(major) + registries(local) + archives(other) +
-            archives(LinuxImageSources.domesticLxcFallback(distro)) + registries(global) +
-            archives(LinuxImageSources.international(distro)),
+        routes = major.map(::archive) + registries(local) + other.map(::archive) +
+            LinuxImageSources.domesticLxcFallback(distro).map(::archive) + registries(global) +
+            internationalArchives.drop(1).map(::archive),
         cancelCalls = { job -> synchronized(lock) { activeCalls[job]?.cancel() } },
+        fallback = archive(internationalArchives.first()),
     ) { install ->
         try {
             install()

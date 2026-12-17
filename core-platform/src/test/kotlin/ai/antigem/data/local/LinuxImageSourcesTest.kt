@@ -37,7 +37,16 @@ class LinuxImageSourcesTest {
             assertEquals("Tsinghua", fallback.label)
             assertTrue(fallback.rolling)
             assertTrue(fallback.directory.endsWith("/arm64/default/"))
-            assertEquals("Linux Containers", LinuxImageSources.international(distro).single().label)
+            val international = LinuxImageSources.international(distro)
+            assertEquals("Linux Containers", international.last().label)
+            if (distro == LinuxTerminalRuntime.UBUNTU) {
+                val direct = international.first()
+                assertEquals("Canonical", direct.label)
+                assertEquals("https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/SHA256SUMS",
+                    direct.base + direct.directory + direct.checksum)
+                assertEquals(sources.first().filename, direct.filename)
+                assertFalse(direct.rolling)
+            } else assertEquals(1, international.size)
         }
     }
 

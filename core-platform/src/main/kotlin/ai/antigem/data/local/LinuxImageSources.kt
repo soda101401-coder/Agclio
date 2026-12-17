@@ -59,15 +59,18 @@ internal object LinuxImageSources {
             "rootfs.tar.xz", "SHA256SUMS", Format.ROOTFS, rolling = true)
     }
 
+    private fun ubuntuBase(label: String, base: String, prefix: String) = Source(
+        label, base, "${prefix}ubuntu-base/releases/24.04.5/release/",
+        "ubuntu-base-24.04.5-base-arm64.tar.gz", "SHA256SUMS", Format.ROOTFS,
+    )
+
     private fun officialMinimal(
         distro: LinuxTerminalRuntime,
         label: String,
         base: String,
         includeRocky: Boolean,
     ): Source? = when (distro) {
-        LinuxTerminalRuntime.UBUNTU -> Source(label, base,
-            "ubuntu-cdimage/ubuntu-base/releases/24.04.5/release/",
-            "ubuntu-base-24.04.5-base-arm64.tar.gz", "SHA256SUMS", Format.ROOTFS)
+        LinuxTerminalRuntime.UBUNTU -> ubuntuBase(label, base, "ubuntu-cdimage/")
         LinuxTerminalRuntime.ALPINE -> Source(label, base,
             "alpine/v3.23/releases/aarch64/", "alpine-minirootfs-3.23.8-aarch64.tar.gz",
             "alpine-minirootfs-3.23.8-aarch64.tar.gz.sha256", Format.ROOTFS)
@@ -94,8 +97,13 @@ internal object LinuxImageSources {
     fun domesticLxcFallback(distro: LinuxTerminalRuntime): List<Source> =
         listOf(lxc(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/"))
 
-    fun international(distro: LinuxTerminalRuntime): List<Source> =
-        listOf(lxc(distro, "Linux Containers", "https://images.linuxcontainers.org/"))
+    /** The first direct archive can be discovered even if registry calls are stuck. */
+    fun international(distro: LinuxTerminalRuntime): List<Source> = buildList {
+        if (distro == LinuxTerminalRuntime.UBUNTU) {
+            add(ubuntuBase("Canonical", "https://cdimage.ubuntu.com/", ""))
+        }
+        add(lxc(distro, "Linux Containers", "https://images.linuxcontainers.org/"))
+    }
 
     /** Directory listings supply dates, not arbitrary download URLs. */
     fun snapshots(html: String): List<String> =

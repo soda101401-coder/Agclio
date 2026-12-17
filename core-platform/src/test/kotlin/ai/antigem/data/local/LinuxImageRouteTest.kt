@@ -72,6 +72,25 @@ class LinuxImageRouteTest {
         }
     }
 
+    @Test fun fallbackGetsAProbeWhileAllPreferredSlotsAreStalled() = runBlocking {
+        val started = List(3) { CompletableDeferred<Unit>() }
+        val stalls = started.mapIndexed { index, signal ->
+            LinuxImageRoute<String>("Stalled mirror $index") {
+                signal.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        val fallback = LinuxImageRoute("Official fallback") {
+            started.forEach { it.await() }
+            "verified image"
+        }
+        val winner = raceLinuxImageRoutes(
+            stalls, cancelCalls = {}, staggerMs = 0, discoveryBudgetMs = 1_000,
+            fallback = fallback,
+        ) { it }
+        assertEquals("verified image", winner)
+    }
+
     @Test fun sourceFailuresKeepTheirPhaseAndUnfinishedSourcesHaveABudget() = runBlocking {
         val error = runCatching {
             raceLinuxImageRoutes(
