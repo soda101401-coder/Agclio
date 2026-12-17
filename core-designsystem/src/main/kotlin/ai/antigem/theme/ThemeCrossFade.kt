@@ -1,5 +1,6 @@
 package ai.antigem.theme
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -14,6 +15,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToInt
 
 private class CrossFadeRecordingState(var hasRecorded: Boolean = false)
@@ -44,14 +47,6 @@ fun DsThemeCrossFade(
 
     val pendingCapture = active && recordingState.hasRecorded && settledKey != themeKey
 
-    LaunchedEffect(active) {
-        if (!active) {
-            snapshot = null
-            overlayAlpha.snapTo(0f)
-            settledKey = themeKey
-        }
-    }
-
     LaunchedEffect(themeKey, active) {
         if (!active) {
             settledKey = themeKey
@@ -61,29 +56,33 @@ fun DsThemeCrossFade(
         }
         if (settledKey == themeKey) return@LaunchedEffect
 
+        val duration = AppMotion.Durations.NORMAL
+        val captureStartedAt = SystemClock.uptimeMillis()
         val captured = if (
             recordingState.hasRecorded &&
             graphicsLayer.size.width > 0 &&
             graphicsLayer.size.height > 0
         ) {
-            runCatching { graphicsLayer.toImageBitmap() }.getOrNull()
+            captureThemeFrame { graphicsLayer.toImageBitmap() }
         } else {
             null
         }
 
+        currentCoroutineContext().ensureActive()
+        val remaining = (duration - (SystemClock.uptimeMillis() - captureStartedAt)).coerceAtLeast(0L).toInt()
         settledKey = themeKey
-        if (captured == null) {
+        if (captured == null || remaining == 0) {
             snapshot = null
             overlayAlpha.snapTo(0f)
             return@LaunchedEffect
         }
 
         snapshot = captured
-        overlayAlpha.snapTo(1f)
+        overlayAlpha.snapTo(remaining / duration.toFloat())
         try {
             overlayAlpha.animateTo(
                 targetValue = 0f,
-                animationSpec = AppMotion.standardTween(AppMotion.Durations.NORMAL)
+                animationSpec = AppMotion.standardTween(remaining)
             )
         } finally {
             snapshot = null
@@ -92,14 +91,10 @@ fun DsThemeCrossFade(
 
     Box(
         modifier = modifier.drawWithContent {
-            if (!active) {
+            if (!active || pendingCapture) {
+                // Keep the recorded layer available for capture, but never use it in place of live
+                // content: touch/scroll feedback must stay visible even if readback stalls.
                 drawContent()
-                return@drawWithContent
-            }
-            if (pendingCapture) {
-                // Hold the previous recorded frame while toImageBitmap() completes
-                // so the newly themed subtree does not flash before the fade begins.
-                drawLayer(graphicsLayer)
                 return@drawWithContent
             }
             graphicsLayer.record {
