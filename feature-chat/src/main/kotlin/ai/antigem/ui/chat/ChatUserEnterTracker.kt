@@ -21,6 +21,7 @@ internal class ChatUserEnterTracker {
     private var waitingForInitialHistory = false
     private val seenKeys = HashSet<String>()
     private val animatingKeys = HashSet<String>()
+    private var lastUsers = emptyList<ChatFeedItem.User>()
     private var lastUserByKey: Map<String, Fingerprint> = emptyMap()
 
     private var workingRowRelayKey: String? = null
@@ -73,6 +74,7 @@ internal class ChatUserEnterTracker {
             seenKeys.clear()
             animatingKeys.clear()
             animatingKeys.addAll(preservedAnimating)
+            lastUsers = emptyList()
             lastUserByKey = emptyMap()
             waitingForInitialHistory = false
             if (preserveRelay) {
@@ -126,6 +128,27 @@ internal class ChatUserEnterTracker {
             return
         }
 
+        // Assistant stream updates do not change the user rows or their animation fingerprints.
+        // Thinking rows still need to be processed below on every new feed.
+        if (currentUsers != lastUsers) updateUserRows(currentUsers, nowMs)
+
+        val addedThinking = currentThinking.filter { it.key !in seenThinkingKeys }
+        if (addedThinking.isNotEmpty()) {
+            if (addedThinking.size > MAX_LIVE_SEND_BATCH) {
+                recordAllThinkingAsSeen(currentThinking)
+            } else {
+                for (item in addedThinking) {
+                    seenThinkingKeys.add(item.key)
+                    if (item.isStreaming) {
+                        animatingThinkingDelays[item.key] = remainingRelayDelayMs(nowMs)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateUserRows(currentUsers: List<ChatFeedItem.User>, nowMs: Long) {
+        lastUsers = currentUsers
         val currentByKey = LinkedHashMap<String, Fingerprint>(currentUsers.size)
         for (item in currentUsers) {
             currentByKey[item.key] = fingerprintOf(item)
@@ -168,20 +191,6 @@ internal class ChatUserEnterTracker {
             }
         } else {
             lastUserByKey = currentByKey
-        }
-
-        val addedThinking = currentThinking.filter { it.key !in seenThinkingKeys }
-        if (addedThinking.isNotEmpty()) {
-            if (addedThinking.size > MAX_LIVE_SEND_BATCH) {
-                recordAllThinkingAsSeen(currentThinking)
-            } else {
-                for (item in addedThinking) {
-                    seenThinkingKeys.add(item.key)
-                    if (item.isStreaming) {
-                        animatingThinkingDelays[item.key] = remainingRelayDelayMs(nowMs)
-                    }
-                }
-            }
         }
     }
 
@@ -228,6 +237,7 @@ internal class ChatUserEnterTracker {
             seenKeys.add(item.key)
             map[item.key] = fingerprintOf(item)
         }
+        lastUsers = users
         lastUserByKey = map
     }
 

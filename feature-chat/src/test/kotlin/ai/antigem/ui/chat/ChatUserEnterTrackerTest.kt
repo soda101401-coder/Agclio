@@ -325,4 +325,21 @@ class ChatUserEnterTrackerTest {
         tracker.onFeedUpdated("conv-1", listOf(oldUser, oldThought, newUser, earlyThought, lateThought), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_500L)
         assertEquals(0L, tracker.thinkingEnterDelayMs(lateThought.key))
     }
+
+    @Test
+    fun editedUserFingerprintRemainsCurrentThroughStreamAndAcknowledgement() {
+        val tracker = ChatUserEnterTracker()
+        val pending = userItem("pending", "draft")
+        val edited = userItem("pending", " edited draft ")
+        val acknowledged = userItem("canonical", "edited draft")
+        val thinking = ChatFeedItem.AssistantThinking("a1", "thinking", null, true)
+
+        tracker.onFeedUpdated("conv-1", listOf(pending), true, false, 20_000L)
+        tracker.onFeedUpdated("conv-1", listOf(edited), true, false, 20_010L)
+        tracker.onFeedUpdated("conv-1", listOf(edited, thinking), true, false, 20_020L)
+        assertEquals(0L, tracker.thinkingEnterDelayMs(thinking.key))
+
+        tracker.onFeedUpdated("conv-1", listOf(acknowledged, thinking), true, false, 20_030L)
+        assertFalse(tracker.shouldAnimate(acknowledged.key))
+    }
 }
