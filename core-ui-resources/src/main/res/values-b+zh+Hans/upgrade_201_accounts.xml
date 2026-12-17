@@ -42,4 +42,6 @@
     <string name="upgrade_201_accounts_list_unconfirmed">账号操作未获确认，请刷新列表后重试。</string>
     <string name="agy_saved_accounts_partial">部分账号备份损坏或重复，已保留原文件，仅显示可用账号。</string>
     <string name="agy_saved_account_conflict">无法安全保存当前账号，已暂停保存和切换。请检查备份是否冲突或已达上限。</string>
+    <string name="agy_saved_account_running_switch">AGY 仍有任务正在运行，请先停止任务再切换账户。</string>
+    <string name="agy_saved_account_running_add">AGY 仍有任务正在运行，请先停止任务再添加账户。</string>
 </resources>

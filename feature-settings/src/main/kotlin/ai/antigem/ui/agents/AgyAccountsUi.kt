@@ -138,13 +138,13 @@ fun AgyAccountsCard(
     fun switchTo(acc: AgyAccounts.Account) {
         val go = {
             AgyAccounts.saveNextSignIn = false
-            withCurrentKept("切换", { save, force, done -> AgyAccounts.switchTo(acc.email, save, force, done) }) {
+            withCurrentKept(context.getString(R.string.upgrade_201_switch), { save, force, done -> AgyAccounts.switchTo(acc.email, save, force, done) }) {
                 AppToastHelper.showToast(context.getString(R.string.upgrade_201_switched_to, acc.name), ChatToastType.SUCCESS)
             }
         }
         if (AgyAccounts.replyRunning()) {
             if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
-                failed(IllegalStateException("AGY 仍有任务正在运行，请先停止任务再切换账户。"))
+                failed(IllegalStateException(context.getString(R.string.agy_saved_account_running_switch)))
             } else {
                 ask = AccountsAsk(context.getString(R.string.upgrade_201_reply_running), context.getString(R.string.upgrade_201_switch_may_stop), context.getString(R.string.upgrade_201_switch_anyway), onConfirm = go)
             }
@@ -153,14 +153,14 @@ fun AgyAccountsCard(
 
     fun addAccount() {
         val go = {
-            withCurrentKept("退出登录", { save, force, done -> AgyAccounts.clearForNewSignIn(save, force, done) }) {
+            withCurrentKept(context.getString(R.string.accounts_ui_sign_out), { save, force, done -> AgyAccounts.clearForNewSignIn(save, force, done) }) {
                 signInWhenSignedOut = true
                 AppToastHelper.showToast(context.getString(R.string.upgrade_201_sign_in_other_google), ChatToastType.INFO)
             }
         }
         if (AgyAccounts.replyRunning()) {
             if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
-                failed(IllegalStateException("AGY 仍有任务正在运行，请先停止任务再添加账户。"))
+                failed(IllegalStateException(context.getString(R.string.agy_saved_account_running_add)))
             } else {
                 ask = AccountsAsk(context.getString(R.string.upgrade_201_reply_running), context.getString(R.string.upgrade_201_sign_out_may_stop), context.getString(R.string.upgrade_201_go_on), onConfirm = go)
             }
