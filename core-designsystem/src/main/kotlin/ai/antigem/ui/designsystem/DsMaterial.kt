@@ -52,10 +52,6 @@ private const val MIN_FROSTED_TINT_ALPHA_DARK = 0.40f
 private const val MIN_FROSTED_TINT_ALPHA_LIGHT = 0.64f
 private const val MAX_FROSTED_TINT_ALPHA_DARK = 0.94f
 private const val MAX_FROSTED_TINT_ALPHA_LIGHT = 0.96f
-private const val MIN_LIQUID_GLASS_TINT_ALPHA_DARK = 0.36f
-private const val MIN_LIQUID_GLASS_TINT_ALPHA_LIGHT = 0.44f
-private const val MAX_LIQUID_GLASS_TINT_ALPHA_DARK = 0.90f
-private const val MAX_LIQUID_GLASS_TINT_ALPHA_LIGHT = 0.92f
 private const val MIN_SURFACE_ALPHA = 0.40f
 
 private fun frostedBackdropRadius(): Dp = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
