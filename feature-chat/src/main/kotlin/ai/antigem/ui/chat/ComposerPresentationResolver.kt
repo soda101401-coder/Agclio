@@ -178,7 +178,7 @@ internal fun projectComposerControlGroups(
                 selected = choice.id == raw.selectedId,
                 requested = pending?.target == choice.id,
                 confirmedWrite = raw.confirmedWrite,
-                nativeSnapshotOnly = acpSessionKey != null,
+                nativeSnapshotOnly = raw.nativeSnapshotOnly || acpSessionKey != null,
                 confirming = pending?.inFlight != null,
                 description = choice.description.ifBlank { display.description },
                 onSelect = { onSelect(raw, choice.id) },

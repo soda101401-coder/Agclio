@@ -16,4 +16,8 @@
     <string name="dsh_preset_unknown_error">未知错误</string>
     <string name="dsh_preset_dismiss">关闭</string>
     <string name="dsh_preset_other_settings_offline">连接本地或远程 DeepSeek Harness 引擎后，才能查看或更改其他引擎参数。</string>
+    <string name="dsh_preset_current">会话权限</string>
+    <string name="dsh_preset_current_unconfirmed">会话权限未确认</string>
+    <string name="dsh_preset_session_unconfirmed">已保存为下次会话的默认值，DeepSeek Harness 尚未确认当前会话。</string>
+    <string name="dsh_preset_session_failed">已保存为下次会话的默认值，DeepSeek Harness 未能切换当前会话。</string>
 </resources>

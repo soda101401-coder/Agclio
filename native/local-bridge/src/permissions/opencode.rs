@@ -70,10 +70,10 @@ pub(crate) fn resolve_catalog(
         .iter()
         .filter(|(id, _)| ids.is_empty() || ids.iter().any(|candidate| candidate.as_str() == *id))
         .map(|(id, kind)| {
-            let (approval, scope) = match *id {
-                "ask" => ("ask", "workspace"),
-                "auto" => ("auto", "full_disk"),
-                _ => ("config_default", "workspace"),
+            let approval = match *id {
+                "ask" => "ask",
+                "auto" => "auto",
+                _ => "config_default",
             };
             PermissionOption {
                 id: (*id).to_owned(),
@@ -81,7 +81,7 @@ pub(crate) fn resolve_catalog(
                 selected: current_mode == Some(*id),
                 supported: true,
                 approval_policy: Some(approval.to_owned()),
-                file_access_scope: Some(scope.to_owned()),
+                file_access_scope: None,
                 unadapted_reason: None,
             }
         })

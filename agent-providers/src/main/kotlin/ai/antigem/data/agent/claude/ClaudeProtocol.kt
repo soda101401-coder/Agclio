@@ -747,7 +747,8 @@ data class ClaudeSandboxInfo(
     val success: Boolean = false,
     val available: Boolean = false,
     val enabled: Boolean = false,
-    val reason: String? = null
+    val reason: String? = null,
+    val verified: Boolean? = null,
 )
 
 // ---------------------------------------------------------------- custom providers (/api/claude/providers)

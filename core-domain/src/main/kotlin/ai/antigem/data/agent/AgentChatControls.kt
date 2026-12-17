@@ -66,6 +66,8 @@ data class AgentControl(
     },
     /** Presentation preference only: retain the full native catalog and current/pending choices. */
     val quickChoiceIds: Set<String>? = null,
+    /** Render the reported value, not a tap's optimistic selection. Does not change the write path. */
+    val nativeSnapshotOnly: Boolean = false,
 ) {
     val semantic: AgentControlCategory get() = AgentControlCategory.fromWire(category)
     val isChatControl: Boolean get() = placement != AgentControlPlacement.SETTINGS &&

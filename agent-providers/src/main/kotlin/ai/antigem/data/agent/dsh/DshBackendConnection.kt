@@ -52,7 +52,7 @@ internal fun DshBackendService.restoreBootCache() {
             _permissionPresets.value = cached.presets
             if (!cached.defaultId.isNullOrBlank()) catalogDefaultPermissionPreset = cached.defaultId
             val current = _activePermissionPreset.value
-            if (current.isBlank() || cached.presets.none { it.id == current }) {
+            if (_currentConversation.value == null && (current.isBlank() || cached.presets.none { it.id == current })) {
                 val resolved = resolvePreferredPermissionPreset(cached.presets)
                 if (resolved.isNotBlank()) _activePermissionPreset.value = resolved
             }
@@ -356,7 +356,7 @@ internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean =
     _queuedMessages.value = emptyList()
     _planModeActive.value = false
     _permissionPresets.value = emptyList()
-    _activePermissionPreset.value = preferences.defaultPermissionPreset.value
+    _activePermissionPreset.value = if (_currentConversation.value == null) preferences.defaultPermissionPreset.value else ""
     _agentPresets.value = emptyList()
     _activeAgentPreset.value = ""
     _planModeActive.value = false

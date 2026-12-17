@@ -288,4 +288,6 @@
     <string name="claude_system_ripgrep_detail">官方兼容选项（USE_BUILTIN_RIPGREP=0）。请先在 Claude 的运行环境安装 ripgrep，再通过 claude doctor 核验。关闭时移除此覆盖。</string>
     <string name="claude_system_ripgrep_custom">存在非标准原生配置，请按需编辑原文件。</string>
     <string name="claude_system_ripgrep_unsaved">请先保存或重新加载 JSON 编辑器。</string>
+    <string name="claude_settings_screen_sandbox_state_unconfirmed">Claude Code 尚未确认沙盒设置。</string>
+    <string name="claude_settings_screen_sandbox_next_run">用于下次启动的本机 Claude Code，不代表当前会话状态。</string>
 </resources>

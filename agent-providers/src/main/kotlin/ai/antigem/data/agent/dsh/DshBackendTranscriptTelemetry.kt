@@ -214,8 +214,8 @@ internal fun DshBackendService.publishFollowTranscript(
     if (missingImages.isNotEmpty()) {
         hydrateHistoricalImages(sessionId, missingImages, transcript)
     }
-    transcript.currentPermissionPreset?.takeIf { it.isNotBlank() }?.let {
-        _activePermissionPreset.value = it
+    if (_currentConversation.value?.id == sessionId && activeTranscript === transcript) {
+        transcript.currentPermissionPreset?.takeIf { it.isNotBlank() }?.let { _activePermissionPreset.value = it }
     }
     transcript.currentAgentPreset?.takeIf { it.isNotBlank() }?.let {
         _activeAgentPreset.value = it

@@ -705,4 +705,8 @@
     <string name="agclio_dsh_ui_web_console_headless_confirm">Disable &amp; restart</string>
     <string name="agclio_dsh_ui_web_console_private">Isolated web session. Sign in separately if required.</string>
     <string name="agclio_dsh_ui_web_console_unavailable">Cannot open an isolated console. Check the connection and WebView support.</string>
+    <string name="agent_permission_opencode_auto_tools">Automatically approve tools</string>
+    <string name="agent_permission_opencode_auto_tools_detail">Tool rules approve automatically without changing system isolation. Plan mode still blocks edits.</string>
+    <string name="agent_permission_opencode_default_detail">Use the tool rules in the OpenCode configuration.</string>
+    <string name="agent_permission_opencode_ask_tools_detail">Ask according to the tool rules for commands, edits, web access, and paths outside the workspace. This does not confine the process to the workspace.</string>
 </resources>

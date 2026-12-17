@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.dsh
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
@@ -419,7 +420,9 @@ class DshChatBackend(
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
         combine(
             combine(modelCatalog, reasoningEffort) { a, b -> a to b },
-            combine(permissionPresets, activePermissionPreset) { a, b -> a to b },
+            combine(permissionPresets, activePermissionPreset, currentConversation) { presets, active, chat ->
+                Triple(presets, active, chat == null)
+            },
             combine(agentPresets, activeAgentPreset, service.agentPresetLock, currentConversation) { presets, active, lock, chat ->
                 dshAgentPresetControl(presets, active, lock?.forSession(chat?.id))
             },
@@ -434,7 +437,7 @@ class DshChatBackend(
                     category = "mode",
                 )
             }
-        ) { (catalog, selectedEffort), (permPresets, activePerm), presetControl, planControl ->
+        ) { (catalog, selectedEffort), (permPresets, activePerm, draft), presetControl, planControl ->
             val controls = ArrayList<AgentControl>(4)
             val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             val spec = if (modelId.isBlank()) {
@@ -472,12 +475,18 @@ class DshChatBackend(
             }
             if (permPresets.isNotEmpty()) {
                 val active = activePerm.takeIf { id -> permPresets.any { it.id == id } }
-                    ?: defaultPermissionPreset.value.takeIf { id -> permPresets.any { it.id == id } }
-                    ?: permPresets.firstOrNull { it.id == "workspace-write" }?.id
-                    ?: permPresets.firstOrNull()?.id
+                    ?: if (draft) defaultPermissionPreset.value.takeIf { id -> permPresets.any { it.id == id } }
+                        ?: permPresets.firstOrNull { it.id == "workspace-write" }?.id
+                        ?: permPresets.firstOrNull()?.id else null
+                val label = when {
+                    draft -> R.string.dsh_preset_title
+                    activePerm.isBlank() -> R.string.dsh_preset_current_unconfirmed
+                    else -> R.string.dsh_preset_current
+                }
                 controls += AgentControl(
                     id = "permission_preset",
-                    label = "权限",
+                    label = app.getString(label),
+                    nativeSnapshotOnly = !draft,
                     selectedId = active,
                     choices = permPresets.map { preset ->
                         AgentControlChoice(

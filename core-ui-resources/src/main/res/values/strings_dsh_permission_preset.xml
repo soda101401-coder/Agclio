@@ -16,4 +16,8 @@
     <string name="dsh_preset_unknown_error">Unknown error</string>
     <string name="dsh_preset_dismiss">Dismiss</string>
     <string name="dsh_preset_other_settings_offline">Connect to a local or remote DeepSeek Harness engine to view or change other engine settings.</string>
+    <string name="dsh_preset_current">Session permissions</string>
+    <string name="dsh_preset_current_unconfirmed">Session permissions not confirmed</string>
+    <string name="dsh_preset_session_unconfirmed">Saved as the next-session default. DeepSeek Harness has not confirmed the current session.</string>
+    <string name="dsh_preset_session_failed">Saved as the next-session default. DeepSeek Harness could not switch the current session.</string>
 </resources>

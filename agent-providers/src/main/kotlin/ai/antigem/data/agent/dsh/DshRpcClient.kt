@@ -214,9 +214,9 @@ class DshRpcClient(
      * Prefers the official `/permission <preset>` host command (which also emits the model-visible
      * policy notice through `ctx.approval.setPolicy`), strictly verifies `result.kind == "success"`,
      * and falls back to the typed `permissionPresets/set` Remote if the command path is unavailable
-     * or returns a non-success result. Returns the effective preset name confirmed by the host.
+     * or returns a non-success result. An empty confirmation leaves the Session projection authoritative.
      */
-    suspend fun setPermissionPreset(sessionId: String, preset: String): String =
+    suspend fun setPermissionPreset(sessionId: String, preset: String): String? =
         setPermissionPresetImpl(sessionId, preset)
 
     /**

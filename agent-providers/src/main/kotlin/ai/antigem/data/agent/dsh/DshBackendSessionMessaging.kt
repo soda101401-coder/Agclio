@@ -19,7 +19,6 @@ import ai.antigem.protocol.dsh.DshQuestionAnswer
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshPromptImage
 import ai.antigem.protocol.dsh.DshSessionRefCandidate
-import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import android.util.Log
 import kotlinx.coroutines.CancellationException
@@ -219,7 +218,7 @@ internal suspend fun DshBackendService.refreshPresetsImpl() {
                 bootCache.savePermissionPresets(currentCacheOrigin(), presets, catalogDefault)
                 if (!catalogDefault.isNullOrBlank()) catalogDefaultPermissionPreset = catalogDefault
                 val current = _activePermissionPreset.value
-                if (current.isBlank() || presets.none { it.id == current }) {
+                if (_currentConversation.value == null && (current.isBlank() || presets.none { it.id == current })) {
                     val resolved = resolvePreferredPermissionPreset(presets)
                     if (resolved.isNotBlank()) _activePermissionPreset.value = resolved
                 }
@@ -287,16 +286,15 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(cwd: String? =
     }
     val desiredPerm = _activePermissionPreset.value.trim()
         .ifEmpty { preferences.defaultPermissionPreset.value.trim() }
-    if (desiredPerm.isNotEmpty()) {
-        runCatching {
-            val effective = client.setPermissionPreset(created.sessionId, desiredPerm)
-            _activePermissionPreset.value = effective
-            if (effective != desiredPerm) {
-                _toasts.tryEmit("受当前项目或宿主策略限制，当前会话权限已调整为「${permissionPresetDisplayLabel(effective)}」")
-            }
-        }.onFailure { Log.w(TAG, "apply default permission preset $desiredPerm failed: ${it.message}") }
-    }
-    selectSession(created.sessionId, initialCwd = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, effectiveCwd).takeIf { it.isNotBlank() })
+    val confirmed = if (desiredPerm.isNotEmpty()) {
+        runCatching { client.setPermissionPreset(created.sessionId, desiredPerm) }
+            .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "apply default permission preset failed: ${it.message}") }
+            .getOrNull()
+    } else null
+    selectSessionImpl(created.sessionId,
+        initialCwd = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, effectiveCwd).takeIf { it.isNotBlank() },
+        confirmedPermission = confirmed)
+    if (confirmed != null && confirmed != desiredPerm) showAdjustedPermission(confirmed)
     scope.launch { refreshCatalogAndSessions() }
     created.sessionId
 }
@@ -367,13 +365,16 @@ internal fun DshBackendService.reportErrorImpl(message: String?) {
     _error.value = message?.let(::dshDisplayError)
 }
 
-internal fun DshBackendService.selectSessionImpl(sessionId: String, initialCwd: String? = null) {
+internal fun DshBackendService.selectSessionImpl(
+    sessionId: String, initialCwd: String? = null, confirmedPermission: String? = null,
+) {
     val conv = _conversations.value.firstOrNull { it.id == sessionId }
         ?: Conversation(
             id = sessionId, title = DEFAULT_SESSION_TITLE, sessionId = sessionId, agent = AgentKind.DSH,
             workspaceUri = initialCwd?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
             workingDirectory = initialCwd
         )
+    if (_currentConversation.value?.id != sessionId) _activePermissionPreset.value = confirmedPermission.orEmpty()
     _currentConversation.value = conv.copy(hasUnread = false)
     _error.value = null
     _runState.value = AgentRunSnapshot.IDLE
@@ -461,83 +462,6 @@ private suspend fun DshBackendService.updateQueueOnce(itemId: String, remove: Bo
     } catch (failure: Exception) {
         if (_currentConversation.value?.id == session) reportError("未确认待处理消息变更，请核对队列")
         Result.failure(failure)
-    }
-}
-
-/**
- * Permanently saves the default DSH permission preset in local preferences, syncs it to
- * DSH's official `permission.defaultPreset` host setting when connected, and immediately
- * switches the currently open live session (if any) so the change takes effect right away.
- */
-internal suspend fun DshBackendService.syncHostDefaultPermissionPreset(client: DshRpcClient, preset: String) {
-    if (preset.isBlank()) return
-    runCatching {
-        val permNs = client.describeSettings().firstOrNull { it.ns == "permission" }
-        if (permNs != null) {
-            client.mutateSettings(
-                ns = "permission",
-                ops = listOf(DshSettingsOp.Set(listOf("defaultPreset"), JsonPrimitive(preset))),
-                expectedRevision = permNs.revision
-            )
-        }
-    }.onFailure { Log.w(TAG, "sync permission.defaultPreset=$preset failed: ${it.message}") }
-}
-
-internal suspend fun DshBackendService.setDefaultPermissionPresetImpl(preset: String): Result<Unit> {
-    val trimmed = preset.trim()
-    preferences.setDefaultPermissionPreset(trimmed)
-    val activeSid = _currentConversation.value?.id?.takeIf { it.isNotBlank() }
-    if (trimmed.isNotEmpty()) {
-        _activePermissionPreset.value = trimmed
-    } else if (activeSid == null) {
-        _activePermissionPreset.value = resolvePreferredPermissionPreset()
-    }
-    val client = rpc ?: return Result.success(Unit)
-    return runCatching {
-        if (trimmed.isNotEmpty()) {
-            syncHostDefaultPermissionPreset(client, trimmed)
-            if (activeSid != null) {
-                val effective = client.setPermissionPreset(activeSid, trimmed)
-                _activePermissionPreset.value = effective
-                activeTranscript?.setLocalPermissionPreset(effective)
-                if (effective != trimmed) {
-                    preferences.setDefaultPermissionPreset(effective)
-                    _toasts.tryEmit("受当前项目或宿主策略限制，权限已调整为「${permissionPresetDisplayLabel(effective)}」")
-                }
-            }
-        }
-        Unit
-    }.onFailure { err ->
-        _toasts.tryEmit("更新默认权限失败：${err.message ?: "未知错误"}")
-    }
-}
-
-internal suspend fun DshBackendService.setPermissionPresetImpl(preset: String): Result<Unit> {
-    val trimmed = preset.trim()
-    if (trimmed.isEmpty()) return Result.success(Unit)
-    preferences.setDefaultPermissionPreset(trimmed)
-    _activePermissionPreset.value = trimmed
-    val client = rpc ?: return Result.success(Unit)
-    val sessionId = _currentConversation.value?.id?.takeIf { it.isNotBlank() }
-    if (sessionId == null) {
-        // Draft chat: keep local selection without spawning an empty ghost session.
-        syncHostDefaultPermissionPreset(client, trimmed)
-        return Result.success(Unit)
-    }
-    return runCatching {
-        val effective = client.setPermissionPreset(sessionId = sessionId, preset = trimmed)
-        _activePermissionPreset.value = effective
-        if (effective != trimmed) {
-            preferences.setDefaultPermissionPreset(effective)
-            _toasts.tryEmit("受当前项目或宿主策略限制，权限已调整为「${permissionPresetDisplayLabel(effective)}」")
-        }
-        if (_currentConversation.value?.id == sessionId) {
-            activeTranscript?.setLocalPermissionPreset(effective)
-        }
-        syncHostDefaultPermissionPreset(client, effective)
-        Unit
-    }.onFailure { err ->
-        _toasts.tryEmit("切换权限失败：${err.message ?: "未知错误"}")
     }
 }
 
@@ -704,11 +628,15 @@ internal suspend fun DshBackendService.approveAndSwitchPermissionPresetImpl(
     if (sid.isNotBlank()) {
         runCatching {
             val effective = client.setPermissionPreset(sid, preset)
-            _activePermissionPreset.value = effective
-            if (_currentConversation.value?.id == sid) {
-                activeTranscript?.setLocalPermissionPreset(effective)
+            recordConfirmedPermission(client, sid, effective)
+            if (effective == null && rpc === client && _currentConversation.value?.id == sid &&
+                _activePermissionPreset.value != preset) {
+                _toasts.tryEmit(context.getString(ai.antigem.core.resources.R.string.dsh_preset_session_unconfirmed))
             }
-        }.onFailure { Log.w(TAG, "setPermissionPreset($preset) failed: ${it.message}") }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Log.w(TAG, "setPermissionPreset($preset) failed: ${it.message}")
+        }
     }
 }
 

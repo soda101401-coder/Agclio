@@ -299,14 +299,14 @@ internal suspend fun DshRpcClient.readAttachmentImpl(sessionId: String, ref: Dsh
     return bytes.takeIf { ref.matches(it.size, bounds.outMimeType, bounds.outWidth, bounds.outHeight) }
 }
 
-internal suspend fun DshRpcClient.setPermissionPresetImpl(sessionId: String, preset: String): String {
+internal suspend fun DshRpcClient.setPermissionPresetImpl(sessionId: String, preset: String): String? {
     val trimmed = preset.trim()
     val commandObj = runCatching {
         executeCommand(sessionId, "/permission $trimmed")
-    }.getOrNull() as? JsonObject
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() as? JsonObject
     val resultObj = commandObj?.get("result") as? JsonObject
     if (resultObj?.str("kind") == "success") {
-        return trimmed
+        return dshConfirmedPermissionPreset(resultObj)
     }
     val res = try {
         call(
@@ -329,12 +329,14 @@ internal suspend fun DshRpcClient.setPermissionPresetImpl(sessionId: String, pre
             throw e
         }
     } as? JsonObject
-    val effective = (res?.str("currentValue") ?: res?.str("preset"))?.takeIf { it.isNotBlank() }
-    if (effective != null) return effective
+    dshConfirmedPermissionPreset(res)?.let { return it }
     val cmdErr = resultObj?.takeIf { it.str("kind") == "error" }?.str("text")
     if (!cmdErr.isNullOrBlank()) throw IllegalStateException(cmdErr)
-    return trimmed
+    return null
 }
+
+internal fun dshConfirmedPermissionPreset(reply: JsonObject?): String? =
+    (reply?.get("currentValue") as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
 
 internal suspend fun DshRpcClient.openSessionFollowImpl(
     sessionId: String,

@@ -288,4 +288,6 @@
     <string name="claude_system_ripgrep_detail">Official compatibility option (USE_BUILTIN_RIPGREP=0). Install ripgrep in Claude’s runtime first; verify with claude doctor. Turning off removes this override.</string>
     <string name="claude_system_ripgrep_custom">Nonstandard native value; edit the original settings if needed.</string>
     <string name="claude_system_ripgrep_unsaved">Save or reload the JSON editor before changing this option.</string>
+    <string name="claude_settings_screen_sandbox_state_unconfirmed">Claude Code has not confirmed the sandbox setting.</string>
+    <string name="claude_settings_screen_sandbox_next_run">Applies to the next local Claude Code process, not the current session.</string>
 </resources>

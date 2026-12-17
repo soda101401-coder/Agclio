@@ -704,4 +704,8 @@
     <string name="agclio_dsh_ui_web_console_headless_confirm">关闭并重启打开</string>
     <string name="agclio_dsh_ui_web_console_private">独立网页会话，可能需要重新登录。</string>
     <string name="agclio_dsh_ui_web_console_unavailable">无法打开独立控制台，请检查当前连接和系统 WebView 支持。</string>
+    <string name="agent_permission_opencode_auto_tools">工具自动批准</string>
+    <string name="agent_permission_opencode_auto_tools_detail">工具规则自动批准，不改变系统隔离；计划模式仍禁止编辑。</string>
+    <string name="agent_permission_opencode_default_detail">沿用 OpenCode 配置中的工具规则。</string>
+    <string name="agent_permission_opencode_ask_tools_detail">命令、编辑、网页及工作区外访问按工具规则询问，不限制进程只能访问工作区。</string>
 </resources>

@@ -369,6 +369,7 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
             DsSettingsGroup(1) {
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_codex_settings_terminal_sandbox),
+                    subtitle = stringResource(R.string.claude_settings_screen_sandbox_next_run),
                     onClick = {
                         ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
                             context,
@@ -396,8 +397,10 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
         // The bridge reports prerequisite evidence, not a guarantee of effective isolation.
         val sandbox by deps.config.sandbox.collectAsState()
         LaunchedEffect(Unit) { deps.config.loadSandbox() }
-        val sandboxEnabled = settings != null && (sandbox?.available == true || sandbox?.enabled == true)
+        val sandboxUnconfirmed = !AuthPreferences.currentRemoteMode && sandbox?.verified != true
+        val sandboxEnabled = !sandboxUnconfirmed && settings != null && (sandbox?.available == true || sandbox?.enabled == true)
         val sandboxSubtitle = when {
+            sandboxUnconfirmed -> stringResource(R.string.claude_settings_screen_sandbox_state_unconfirmed)
             sandbox == null -> stringResource(R.string.claude_settings_screen_checking_whether_the_sandbox_can_run_on)
             sandbox?.available == true -> stringResource(R.string.claude_settings_screen_run_claude_s_shell_commands_in_an)
             else -> stringResource(R.string.claude_settings_screen_not_available_here_auto_mode_already_asks, (sandbox?.reason ?: stringResource(R.string.cli_panel_reason_unknown)).toString())
@@ -409,11 +412,13 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
                 enabled = sandboxEnabled,
                 onClick = { deps.config.setSandboxEnabled(sandbox?.enabled != true) },
                 trailing = {
-                    DsSwitch(
-                        checked = sandbox?.enabled == true,
-                        enabled = sandboxEnabled,
-                        onCheckedChange = { deps.config.setSandboxEnabled(it) }
-                    )
+                    if (!sandboxUnconfirmed) {
+                        DsSwitch(
+                            checked = sandbox?.enabled == true,
+                            enabled = sandboxEnabled,
+                            onCheckedChange = { deps.config.setSandboxEnabled(it) }
+                        )
+                    }
                 }
             )
         }

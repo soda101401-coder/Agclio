@@ -57,12 +57,12 @@ internal fun OpenCodeChatBackend.agentChoices(agents: List<OpenCodeAgent>) = age
 
 internal fun OpenCodeChatBackend.defaultPermissionChoice(id: String): AgentControlChoice? {
     val (label, description) = when (id) {
-        OpenCodePreferences.MODE_AUTO -> R.string.agent_permission_allow_all to
-            R.string.agent_permission_commands_edits_and_web_access_run_without_asking
+        OpenCodePreferences.MODE_AUTO -> R.string.agent_permission_opencode_auto_tools to
+            R.string.agent_permission_opencode_auto_tools_detail
         OpenCodePreferences.MODE_DEFAULT -> R.string.agent_permission_opencode_rules to
-            R.string.agent_permission_opencode_s_own_rules_from_its_config_by_default_most_tools
+            R.string.agent_permission_opencode_default_detail
         OpenCodePreferences.MODE_ASK -> R.string.agent_permission_ask_first to
-            R.string.agent_permission_ask_before_commands_file_changes_and_web_access_reading_th
+            R.string.agent_permission_opencode_ask_tools_detail
         else -> return null
     }
     return AgentControlChoice(id, application.getString(label), application.getString(description))
@@ -106,7 +106,9 @@ internal fun OpenCodeChatBackend.selectDefaultChatOptionImpl(optionId: String, c
 /** On-demand native capabilities for the focused model. No persistent extra subscription. */
 internal fun OpenCodeChatBackend.observeChatOptionsImpl(modelId: String): Flow<List<AgentControl>> {
     val permissionChoices = observePermissionCatalog().map { catalog ->
-        catalog?.shortcuts.orEmpty().map { AgentControlChoice(it.id, it.id, permissionKind = it.kind) }
+        catalog?.shortcuts.orEmpty().mapNotNull { option ->
+            defaultPermissionChoice(option.id)?.copy(permissionKind = option.kind)
+        }
     }
     val permission = combine(permissionMode, permissionChoices) { mode, choices ->
         AgentControl("permission", when (mode) {
