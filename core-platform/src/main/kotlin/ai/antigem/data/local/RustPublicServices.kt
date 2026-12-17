@@ -145,11 +145,12 @@ object RustPublicServices {
     private val writes = setOf("/api/projects/add", "/api/projects/remove", "/api/projects/create",
         "/api/file/save", "/api/file/patch", "/api/file/create", "/api/file/delete", "/api/file/rename", "/api/file/copy", "/api/fs/mkdir")
 
-    internal fun projectPath(context: Context, input: String, allowRoot: Boolean): String {
+    internal fun projectPath(context: Context, input: String, allowRoot: Boolean): String =
+        checkedProjectPath(context, File(RuntimeEnvironments.hostProjectPath(context, input)), allowRoot)
+
+    internal fun checkedProjectPath(context: Context, file: File, allowRoot: Boolean): String {
         val root = File(context.filesDir.canonicalFile, "home/projects")
         if (root.canonicalFile != root) throw IOException("共享项目目录已被重定向。")
-        val mapped = RuntimeEnvironments.hostProjectPath(context, input)
-        val file = File(mapped)
         if (!file.isAbsolute || file.toPath().normalize() != file.toPath()) {
             throw IOException("请选择共享项目目录内的绝对路径。")
         }

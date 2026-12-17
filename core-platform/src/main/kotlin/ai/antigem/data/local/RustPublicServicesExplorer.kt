@@ -63,7 +63,7 @@ internal fun RustPublicServices.chatFilePathImpl(context: Context, path: String,
     val file = File(mapped)
     val projects = LocalEnvironmentManager.getProjectsDir(context).absoluteFile
     if (file.toPath().startsWith(projects.toPath()) || file.toPath().startsWith(projects.canonicalFile.toPath()))
-        return projectPath(context, mapped, allowRoot = true)
+        return checkedProjectPath(context, file, allowRoot = true)
     chatPhoneFile(file)?.let { return it }
     if (isChatDirectFile(file, context.filesDir, context.cacheDir)) return mapped
 
