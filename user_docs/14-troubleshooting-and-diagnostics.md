@@ -67,6 +67,10 @@ The app stopped a launch that explicitly requested a shared profile, rather than
 
 The session preset failed to load before the message reached the model. In **Agent CLI → DSH → Advanced settings**, turn off **Fast startup**, then choose **Restart now** after any other DSH tasks have finished. Return to the chat and send manually. Do not reinstall the CLI, remove plugins, or switch Linux executors for this error. Updated Agclio builds keep the required host dependencies even when Fast startup is on; they still need one local engine restart to replace the previous startup overlay.
 
+### ❌ Symptom: DSH installation fails with `EBADENGINE`.
+
+Check the required and current versions in the install error. Agclio asks npm to enforce the Node.js and npm requirements declared by the DSH package being downloaded and its dependencies. Install a compatible Node.js/npm in the same Linux environment, then retry **Components and tools → Agent CLI → DSH**. This check does not change an existing DSH installation or fix Linux filesystem errors.
+
 ### ❌ Symptom: DSH reports `EXDEV` while creating a session under Burrow.
 
 If the app reports a session save failure, copy important content first. Open **Error details** from the notice or above the composer in that chat to copy a diagnostic without private file paths. An uncertain delivery or a failed save does not automatically resend the message.

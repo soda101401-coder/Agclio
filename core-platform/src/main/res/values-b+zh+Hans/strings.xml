@@ -61,4 +61,6 @@
     <string name="notification_rootfs_completing">正在完成 Linux 环境安装</string>
     <string name="notification_rootfs_installing_packages">正在安装 %1$s</string>
     <string name="dsh_reinstall_official">DSH 测试版已停用，请在“组件与工具”中重新安装 DSH。</string>
+    <string name="dsh_install_npm_required">当前 Linux 环境没有找到 npm。请安装 DSH 支持的 Node.js（含 npm）后重试。</string>
+    <string name="dsh_install_engine_mismatch">DSH 安装失败（EBADENGINE）。该版本或其依赖要求不同的 Node.js 或 npm 版本。请在当前 Linux 环境安装兼容版本后重试。</string>
 </resources>

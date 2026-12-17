@@ -508,7 +508,7 @@ internal class RustManagedDaemon(
             }
 
             val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
-                ?: return@withUse Result.failure(IOException("未在运行环境中找到 npm 或 pnpm，请先安装 Node.js 20+"))
+                ?: return@withUse Result.failure(IOException("未在运行环境中找到 npm 或 pnpm，请安装当前 CLI 支持的 Node.js 和包管理器"))
             var lastNpmFailure: String? = null
             var npmInstalled = false
             for ((idx, registry) in registries.withIndex()) {

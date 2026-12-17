@@ -61,4 +61,6 @@
     <string name="notification_rootfs_completing">Completing Linux Environment</string>
     <string name="notification_rootfs_installing_packages">Installing %1$s</string>
     <string name="dsh_reinstall_official">The DSH test package is retired. Reinstall DSH in Components and tools.</string>
+    <string name="dsh_install_npm_required">npm was not found in this Linux environment. Install a Node.js version supported by DSH, including npm, and retry.</string>
+    <string name="dsh_install_engine_mismatch">DSH could not be installed (EBADENGINE). Its package or a dependency requires a different Node.js or npm version. Install a compatible version in this Linux environment and retry.</string>
 </resources>

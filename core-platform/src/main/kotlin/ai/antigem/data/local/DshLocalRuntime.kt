@@ -326,7 +326,7 @@ object DshLocalRuntime {
         "    exit 127\n" +
         "fi\n" +
         "if ! command -v node >/dev/null 2>&1; then\n" +
-        "    echo \"Node.js is required to run dsh. Install Node.js 20+ first.\" >&2\n" +
+        "    echo \"Node.js is required to run dsh. Install a version supported by your DSH package.\" >&2\n" +
         "    exit 127\n" +
         "fi\n" +
         "exec node \"\$entry\" \"\$@\"\n"
@@ -370,7 +370,7 @@ object DshLocalRuntime {
             }
         }
         val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
-            ?: return Result.failure(IOException("未在运行环境中找到 npm，请先安装 Node.js 20+"))
+            ?: return Result.failure(IOException(app.getString(ai.antigem.core.platform.R.string.dsh_install_npm_required)))
 
         val guestStagePath = "${runtime.homePath}/.cache/agclio-dsh-stage-${UUID.randomUUID()}"
         val hostStageDir = RuntimeEnvironments.guestHostFile(app, runtime, guestStagePath)
@@ -398,6 +398,7 @@ object DshLocalRuntime {
                             add("--registry")
                             add(registry)
                         }
+                        addAll(DshNpmInstall.engineOptions)
                         add("--no-audit")
                         add("--no-fund")
                         add("--no-update-notifier")
@@ -418,7 +419,12 @@ object DshLocalRuntime {
                         installedOk = true
                         break
                     }
-                    lastFailure = "安装 $NPM_PACKAGE 失败 (exit=${result.exitCode}): ${RustManagedDaemon.redactSensitive(result.output).takeLast(300)}"
+                    val output = RustManagedDaemon.redactSensitive(result.output)
+                    DshNpmInstall.engineMismatchDetails(output)?.let { details ->
+                        val message = app.getString(ai.antigem.core.platform.R.string.dsh_install_engine_mismatch)
+                        throw IOException(if (details.isEmpty()) message else "$message\n$details")
+                    }
+                    lastFailure = "安装 $NPM_PACKAGE 失败 (exit=${result.exitCode}): ${output.takeLast(300)}"
                     if (idx + 1 < registries.size) {
                         onProgressLine("从 $sourceLabel 下载失败 (exit=${result.exitCode})，自动切换下一个镜像源重试…")
                     }
