@@ -13,7 +13,7 @@
 - 常用原语：`standardTween`、`AppMotion.Springs`（通用 `snappy`/`gentle`、按压 `pressFeedback`/`tactilePressIn/Release/ScrollCancel`/`tactileHighlightEnter/Exit`/`liquidGlassPress`、胶囊与果冻 `capsuleStretchX/Y/Velocity`/`jellyLead/Trail`、下拉与回弹 `chatPullWidth/Height/Badge`/`overscrollReturn`、折叠与顶栏展开 `disclosureSize/Float`/`topBarExpandRotate`/`topBarExpandCardEnter/Exit`）。
 - 零重组物理修饰符与全局档位：`AppMotionPressFeedback` 提供 `Modifier.pressScaleFeedback` 与 `Modifier.dsCollapseRebound`（`Modifier.Node` 绘制层变换，零重组）；弹窗与展开卡片支持 `ThemeManager.popupMotionStyle`（`PopupMotionStyle`：`CRISP` 克制原版 / `BOUNCY` 灵动 Q 弹 / `JELLY` 超软果冻），跟随系统 `ANIMATOR_DURATION_SCALE` 无障碍降级。可点击对象卡及选择卡由 `DsTactilePreset.CARD` 驱动；松手按当前拉伸位置传递速度，滚动接管时平稳取消，不消费手势。
 - 「设置 → 外观 → 弹窗与卡片动效」沿用三档：**克制原版**保留普通开合与按压高亮，不拉伸卡片；**灵动 Q 弹**保留默认轻弹；只有**超软果冻**给非模态锚定菜单增加贴合触发器尺寸的收回、给互动卡增加拉伸和松手回弹。不改主题渐变、页面导航、玻璃或静态卡片。系统减少动效优先。
-- 果冻浮层沿用原有显示时钟；锚点几何在窗口定位时计算，逐帧只更新现有图层，不使用逐帧模糊、不反复测量、不提前卸载。触发器在落点时回弹；一般列表被滚动接管立即取消卡片拉伸。
+- 果冻浮层仅在 `JELLY` 档启用单容器 Container Transform（按统一弹簧裁切圆角矩形覆盖四角及顶/中/底居中锚点，内部内容保持原宽不压扁并仅在过渡中段使用瞬时原生 `RenderEffect` 轻模糊做 Fade-Through，静止态为 `null`）；`DsCollapsibleSearchBar` 仅在 `JELLY` 档启用单胶囊宽度变形，其余档位保持原有路径不变。触发器在落点时同心鼓包回弹。
 - 统一循环原语：`repeatingFloat`、`repeatingPhase`、`statusPulseAlpha`，替代各页散落的 `rememberInfiniteTransition`；不可见、结束或减少动效时自动停止。
 
 ### 2. 基础交互动效（14 类）

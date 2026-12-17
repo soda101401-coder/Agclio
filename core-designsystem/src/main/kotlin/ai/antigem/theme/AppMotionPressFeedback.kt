@@ -279,17 +279,32 @@ private class CollapseReboundNode(
         reboundJob = coroutineScope.launch {
             if (newExpanded) {
                 // An opening impulse starts from the current scale, even if closing was interrupted.
-                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = if (soft) -1.4f else -1f) }
-                launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = if (soft) 1.8f else 1.3f) }
+                if (soft) {
+                    launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = 1.6f) }
+                    launch { scaleYAnim.animateTo(1f, reboundX, initialVelocity = 1.6f) }
+                } else {
+                    launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = -1f) }
+                    launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = 1.3f) }
+                }
+            } else if (soft) {
+                // JELLY: concentric absorption swell on landing without oval squashing.
+                if (!closeAlreadyLanded) {
+                    coroutineScope {
+                        launch { scaleXAnim.animateTo(1.08f, impact) }
+                        launch { scaleYAnim.animateTo(1.08f, impact) }
+                    }
+                }
+                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = if (closeAlreadyLanded) 2.6f else -0.8f) }
+                launch { scaleYAnim.animateTo(1f, reboundX, initialVelocity = if (closeAlreadyLanded) 2.6f else -0.8f) }
             } else {
                 if (!closeAlreadyLanded) {
                     coroutineScope {
-                        launch { scaleXAnim.animateTo(if (soft) 0.87f else 0.92f, impact) }
-                        launch { scaleYAnim.animateTo(if (soft) 0.81f else 0.89f, impact) }
+                        launch { scaleXAnim.animateTo(0.92f, impact) }
+                        launch { scaleYAnim.animateTo(0.89f, impact) }
                     }
                 }
-                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = if (soft) 3.2f else 2.4f) }
-                launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = if (soft) 3.8f else 2.9f) }
+                launch { scaleXAnim.animateTo(1f, reboundX, initialVelocity = 2.4f) }
+                launch { scaleYAnim.animateTo(1f, reboundY, initialVelocity = 2.9f) }
             }
         }
     }

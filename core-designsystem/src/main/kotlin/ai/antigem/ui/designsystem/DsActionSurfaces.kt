@@ -71,6 +71,8 @@ private val LocalButtonPopupOrigin = staticCompositionLocalOf<State<TransformOri
 }
 private val LocalOptionalButtonPopupOrigin = compositionLocalOf<State<TransformOrigin?>?> { null }
 private val LocalButtonMorphTarget = compositionLocalOf<State<PopupMorphTarget?>?> { null }
+private val LocalButtonContainerBounds = compositionLocalOf<State<PopupContainerBounds?>?> { null }
+internal val LocalJellyPopupBodyMotion = compositionLocalOf<Modifier> { Modifier }
 
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
@@ -234,6 +236,7 @@ fun DsButtonAnchoredPopup(
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
     val jelly = usesJellyPopupMotion(ThemeManager.popupMotionStyle, AgclioDesign.reducedMotion)
     val morphTarget = if (jelly) remember { mutableStateOf<PopupMorphTarget?>(null) } else null
+    val containerBounds = if (jelly) remember { mutableStateOf<PopupContainerBounds?>(null) } else null
     // One latch per popup, not per moving IME anchor. Measure even while transparent.
     val placed = remember(waitForFirstPlacement) {
         if (waitForFirstPlacement) mutableStateOf(false) else null
@@ -242,7 +245,7 @@ fun DsButtonAnchoredPopup(
     val currentMotionAnchor by rememberUpdatedState(motionAnchor)
     val currentEdge by rememberUpdatedState(edge)
     val currentHorizontalAlignment by rememberUpdatedState(horizontalAlignment)
-    val provider = remember(placed, morphTarget) {
+    val provider = remember(placed, morphTarget, containerBounds) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -264,6 +267,9 @@ fun DsButtonAnchoredPopup(
                 if (morphTarget != null) {
                     morphTarget.value = popupMorphTarget(currentMotionAnchor, offset, popupContentSize, activeEdge)
                 }
+                if (containerBounds != null) {
+                    containerBounds.value = popupContainerBounds(currentMotionAnchor, offset, popupContentSize, activeEdge)
+                }
                 if (width > 0 && height > 0) placed?.value = true
                 return offset
             }
@@ -280,6 +286,7 @@ fun DsButtonAnchoredPopup(
                     LocalPopoverShadowInset provides inset,
                     LocalButtonPopupOrigin provides origin,
                     LocalButtonMorphTarget provides morphTarget,
+                    LocalButtonContainerBounds provides containerBounds,
                     LocalOptionalButtonPopupOrigin provides origin,
                     LocalButtonRevealReady provides (placed?.value ?: true)
                 ) {
@@ -303,6 +310,8 @@ fun DsCompactPopoverMotion(
     val motionStyle = ThemeManager.popupMotionStyle
     val optionalOrigin = LocalOptionalButtonPopupOrigin.current
     val morphTarget = LocalButtonMorphTarget.current
+    val containerBounds = LocalButtonContainerBounds.current
+    val jellyContainer = usesJellyPopupMotion(motionStyle, reducedMotion) && containerBounds != null
     val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val scaleXAnim = remember {
         Animatable(if (reducedMotion) 1f else AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle))
@@ -361,31 +370,61 @@ fun DsCompactPopoverMotion(
         }
     }
     val shadowInset = LocalPopoverShadowInset.current
+    val startY = AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle)
+    val jellyProgress = {
+        val denom = (1f - startY).coerceAtLeast(0.01f)
+        ((scaleYAnim.value - startY) / denom).coerceIn(0f, 1.04f)
+    }
     Box(
-        modifier.graphicsLayer {
-            val progress = visibility.value
-            alpha = progress
-            translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
-            val target = morphTarget?.value
-            if (target != null && usesJellyPopupMotion(motionStyle, reducedMotion)) {
-                applyPopupMorph(
-                    target, scaleXAnim.value, scaleYAnim.value,
-                    AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle),
-                    AppMotion.Transitions.compactPopoverClosedScaleY(motionStyle),
-                )
-            } else if (!reducedMotion && motionStyle != PopupMotionStyle.CRISP) {
-                transformOrigin = optionalOrigin?.value ?: TransformOrigin(0.5f, 1f)
-                scaleX = scaleXAnim.value
-                scaleY = scaleYAnim.value
+        if (jellyContainer) {
+            modifier
+        } else {
+            modifier.graphicsLayer {
+                val progress = visibility.value
+                alpha = progress
+                translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
+                val target = morphTarget?.value
+                if (target != null && usesJellyPopupMotion(motionStyle, reducedMotion)) {
+                    applyPopupMorph(
+                        target, scaleXAnim.value, scaleYAnim.value,
+                        AppMotion.Transitions.compactPopoverClosedScaleX(motionStyle),
+                        startY,
+                    )
+                } else if (!reducedMotion && motionStyle != PopupMotionStyle.CRISP) {
+                    transformOrigin = optionalOrigin?.value ?: TransformOrigin(0.5f, 1f)
+                    scaleX = scaleXAnim.value
+                    scaleY = scaleYAnim.value
+                }
             }
         },
         contentAlignment = contentAlignment
     ) {
-        Box(Modifier.padding(shadowInset)) {
-            CompositionLocalProvider(
-                LocalPopoverShadowInset provides 0.dp,
-                LocalActionSurfaceInteractive provides !closing
-            ) { content() }
+        if (jellyContainer) {
+            Box(
+                Modifier.padding(shadowInset).dsJellyContainerClip(
+                    boundsProvider = { containerBounds?.value },
+                    progressProvider = jellyProgress,
+                    openRadius = AgclioDesign.radii.popover,
+                    visible = { revealReady },
+                )
+            ) {
+                CompositionLocalProvider(
+                    LocalPopoverShadowInset provides 0.dp,
+                    LocalActionSurfaceInteractive provides !closing,
+                    LocalJellyPopupBodyMotion provides Modifier.dsJellyContentFadeThrough(
+                        boundsProvider = { containerBounds?.value },
+                        progressProvider = jellyProgress,
+                        closingProvider = { closing },
+                    )
+                ) { content() }
+            }
+        } else {
+            Box(Modifier.padding(shadowInset)) {
+                CompositionLocalProvider(
+                    LocalPopoverShadowInset provides 0.dp,
+                    LocalActionSurfaceInteractive provides !closing
+                ) { content() }
+            }
         }
     }
 }
@@ -397,8 +436,45 @@ fun DsAnchoredPopupMotion(
     content: @Composable () -> Unit
 ) {
     val shadowInset = LocalPopoverShadowInset.current
-    Box(Modifier.buttonPopupReveal(visibleState).padding(shadowInset)) {
-        CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) { content() }
+    val containerBounds = LocalButtonContainerBounds.current
+    val reduced = AgclioDesign.reducedMotion
+    val motionStyle = ThemeManager.popupMotionStyle
+    val jellyContainer = usesJellyPopupMotion(motionStyle, reduced) && containerBounds != null
+    if (!jellyContainer) {
+        Box(Modifier.buttonPopupReveal(visibleState).padding(shadowInset)) {
+            CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) { content() }
+        }
+        return
+    }
+    val revealReady = LocalButtonRevealReady.current || reduced
+    val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
+    val transition = rememberTransition(visibleState, label = "anchored_popup_jelly")
+    val scaleYState = transition.animateFloat(
+        transitionSpec = { AppMotion.Transitions.popoverScaleY(targetState, motionStyle, reduced) },
+        label = "popover_jelly_progress"
+    ) { if (it || reduced) 1f else closedScale }
+    val progressProvider = {
+        val denom = (1f - closedScale).coerceAtLeast(0.01f)
+        ((scaleYState.value - closedScale) / denom).coerceIn(0f, 1.04f)
+    }
+    Box(
+        Modifier
+            .padding(shadowInset)
+            .dsJellyContainerClip(
+                boundsProvider = { containerBounds?.value },
+                progressProvider = progressProvider,
+                openRadius = AgclioDesign.radii.popover,
+                visible = { revealReady },
+            )
+    ) {
+        CompositionLocalProvider(
+            LocalPopoverShadowInset provides 0.dp,
+            LocalJellyPopupBodyMotion provides Modifier.dsJellyContentFadeThrough(
+                boundsProvider = { containerBounds?.value },
+                progressProvider = progressProvider,
+                closingProvider = { !visibleState.targetState },
+            )
+        ) { content() }
     }
 }
 
@@ -461,6 +537,7 @@ fun DsAnchoredPopup(
     val closedScale = AppMotion.Transitions.popoverClosedScale(motionStyle)
     val jelly = usesJellyPopupMotion(motionStyle, reduced)
     val morphTarget = if (jelly) remember { mutableStateOf<PopupMorphTarget?>(null) } else null
+    val containerBounds = if (jelly) remember { mutableStateOf<PopupContainerBounds?>(null) } else null
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
     var positionReady by remember { mutableStateOf(false) }
     var mounted by remember { mutableStateOf(false) }
@@ -474,6 +551,7 @@ fun DsAnchoredPopup(
             positionReady = false
             origin.value = null
             morphTarget?.value = null
+            containerBounds?.value = null
             val startScale = if (reduced) 1f else AppMotion.Transitions.popoverClosedScale(ThemeManager.popupMotionStyle)
             scaleXAnim.snapTo(startScale)
             scaleYAnim.snapTo(startScale)
@@ -540,7 +618,7 @@ fun DsAnchoredPopup(
     val currentBelowAnchor by rememberUpdatedState(belowAnchor)
     val currentStatusBars by rememberUpdatedState(statusBarsInsets)
     val currentBottomSafe by rememberUpdatedState(bottomSafeInsets)
-    val provider = remember(morphTarget) {
+    val provider = remember(morphTarget, containerBounds) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -577,6 +655,9 @@ fun DsAnchoredPopup(
                 if (morphTarget != null) {
                     morphTarget.value = popupMorphTarget(anchorBounds, offset, popupContentSize, activeEdge)
                 }
+                if (containerBounds != null) {
+                    containerBounds.value = popupContainerBounds(anchorBounds, offset, popupContentSize, activeEdge)
+                }
                 if (pivot != null && !positionReady) positionReady = true
                 return offset
             }
@@ -587,21 +668,36 @@ fun DsAnchoredPopup(
             onDismissRequest = { if (expanded) onDismissRequest() },
             properties = PopupProperties(focusable = focusable)) {
             DsClearMaterialBackdrop {
+            val jellyProgress = {
+                val denom = (1f - closedScale).coerceAtLeast(0.01f)
+                ((scaleYAnim.value - closedScale) / denom).coerceIn(0f, 1.04f)
+            }
             Box(
-                Modifier
-                    .graphicsLayer {
-                        val target = morphTarget?.value
-                        val pivot = origin.value
-                        if (target != null) {
-                            applyPopupMorph(target, scaleXAnim.value, scaleYAnim.value, closedScale, closedScale)
-                        } else {
-                            scaleX = scaleXAnim.value
-                            scaleY = scaleYAnim.value
-                            if (pivot != null) transformOrigin = pivot
+                if (jelly && containerBounds != null) {
+                    Modifier
+                        .padding(padding)
+                        .dsJellyContainerClip(
+                            boundsProvider = { containerBounds.value },
+                            progressProvider = jellyProgress,
+                            openRadius = AgclioDesign.radii.popover,
+                            visible = { origin.value != null },
+                        )
+                } else {
+                    Modifier
+                        .graphicsLayer {
+                            val target = morphTarget?.value
+                            val pivot = origin.value
+                            if (target != null) {
+                                applyPopupMorph(target, scaleXAnim.value, scaleYAnim.value, closedScale, closedScale)
+                            } else {
+                                scaleX = scaleXAnim.value
+                                scaleY = scaleYAnim.value
+                                if (pivot != null) transformOrigin = pivot
+                            }
+                            alpha = if (pivot == null) 0f else alphaAnim.value
                         }
-                        alpha = if (pivot == null) 0f else alphaAnim.value
-                    }
-                    .padding(padding)
+                        .padding(padding)
+                }
             ) {
                 CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) {
                     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
@@ -619,7 +715,17 @@ fun DsAnchoredPopup(
                     ) {
                         CompositionLocalProvider(LocalActionSurfaceInteractive provides expanded) {
                             Column(
-                                Modifier.heightIn(max = maxHeight)
+                                Modifier
+                                    .then(
+                                        if (jelly && containerBounds != null) {
+                                            Modifier.dsJellyContentFadeThrough(
+                                                boundsProvider = { containerBounds.value },
+                                                progressProvider = jellyProgress,
+                                                closingProvider = { !expanded },
+                                            )
+                                        } else Modifier
+                                    )
+                                    .heightIn(max = maxHeight)
                                     .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                                     .padding(vertical = AgclioDesign.spacing.xs),
                                 content = content

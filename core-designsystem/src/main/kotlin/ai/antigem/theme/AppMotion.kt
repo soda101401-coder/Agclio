@@ -295,6 +295,10 @@ object AppMotion {
         fun tactileScrollCancel(): SpringSpec<Float> =
             spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f, visibilityThreshold = 0.001f)
 
+        /** Single-capsule JELLY search bar morph (circle trigger <-> wide search pill). */
+        fun jellySearchMorph(): SpringSpec<Float> =
+            spring(dampingRatio = 0.84f, stiffness = 420f, visibilityThreshold = 0.001f)
+
         internal fun collapseReboundX(style: PopupMotionStyle): SpringSpec<Float> =
             if (style == PopupMotionStyle.JELLY) {
                 spring(dampingRatio = 0.34f, stiffness = 330f, visibilityThreshold = 0.001f)

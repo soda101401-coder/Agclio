@@ -3,12 +3,14 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.isJellyPopupMotionEnabled
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsJellySearchBarHost
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTopBarSelector
@@ -68,22 +70,44 @@ fun TextReaderHeader(
         modifier = Modifier.fillMaxWidth()
     ) {
         if (onSearchQueryChange != null) {
-            DsMorphingContent(
-                targetState = searching,
-                direction = { from, to -> if (to && !from) 1 else if (!to && from) -1 else 0 },
-                modifier = Modifier.fillMaxWidth(),
-                label = "text_reader_search_bar",
-            ) { isSearching ->
-                if (isSearching) {
-                    val focusRequester = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { focusRequester.requestFocus() }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+            if (isJellyPopupMotionEnabled()) {
+                val focusRequester = remember { FocusRequester() }
+                DsJellySearchBarHost(
+                    expanded = searching,
+                    triggerOnEnd = false,
+                    actionSlotSize = AgclioDesign.sizes.topBarCircleButton,
+                    gap = AgclioDesign.spacing.sm,
+                    expandedRowPadding = PaddingValues(
+                        horizontal = AgclioDesign.spacing.md,
+                        vertical = AgclioDesign.spacing.sm,
+                    ),
+                    collapsedContent = {
+                        TextReaderTopRow(
+                            title = title,
+                            subtitle = subtitle,
+                            copyLabel = copyLabel,
+                            onBack = onBack,
+                            onCopy = onCopy,
+                            onEdit = onEdit,
+                            onSearch = { searching = true },
+                        )
+                    },
+                    expandedField = { fieldModifier ->
+                        LaunchedEffect(searching) {
+                            if (searching) focusRequester.requestFocus()
+                        }
+                        DsSearchField(
+                            value = searchQuery.orEmpty(),
+                            onValueChange = onSearchQueryChange,
+                            placeholder = stringResource(R.string.browser_screen_search),
+                            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                            onSearch = { onNextMatch?.invoke() },
+                            enabled = searching,
+                            floating = true,
+                            modifier = fieldModifier.focusRequester(focusRequester),
+                        )
+                    },
+                    expandedAction = {
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Back,
                             contentDescription = stringResource(R.string.accounts_ui_close),
@@ -92,28 +116,56 @@ fun TextReaderHeader(
                                 onSearchQueryChange("")
                             },
                         )
-                        DsSearchField(
-                            value = searchQuery.orEmpty(),
-                            onValueChange = onSearchQueryChange,
-                            placeholder = stringResource(R.string.browser_screen_search),
-                            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                            onSearch = { onNextMatch?.invoke() },
-                            floating = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .focusRequester(focusRequester),
+                    },
+                )
+            } else {
+                DsMorphingContent(
+                    targetState = searching,
+                    direction = { from, to -> if (to && !from) 1 else if (!to && from) -1 else 0 },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "text_reader_search_bar",
+                ) { isSearching ->
+                    if (isSearching) {
+                        val focusRequester = remember { FocusRequester() }
+                        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DsTopBarIconButton(
+                                icon = DsRoundedIcons.Back,
+                                contentDescription = stringResource(R.string.accounts_ui_close),
+                                onClick = {
+                                    searching = false
+                                    onSearchQueryChange("")
+                                },
+                            )
+                            DsSearchField(
+                                value = searchQuery.orEmpty(),
+                                onValueChange = onSearchQueryChange,
+                                placeholder = stringResource(R.string.browser_screen_search),
+                                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                                onSearch = { onNextMatch?.invoke() },
+                                floating = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(focusRequester),
+                            )
+                        }
+                    } else {
+                        TextReaderTopRow(
+                            title = title,
+                            subtitle = subtitle,
+                            copyLabel = copyLabel,
+                            onBack = onBack,
+                            onCopy = onCopy,
+                            onEdit = onEdit,
+                            onSearch = { searching = true },
                         )
                     }
-                } else {
-                    TextReaderTopRow(
-                        title = title,
-                        subtitle = subtitle,
-                        copyLabel = copyLabel,
-                        onBack = onBack,
-                        onCopy = onCopy,
-                        onEdit = onEdit,
-                        onSearch = { searching = true },
-                    )
                 }
             }
             AnimatedVisibility(

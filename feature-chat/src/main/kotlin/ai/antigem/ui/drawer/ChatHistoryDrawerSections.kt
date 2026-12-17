@@ -5,6 +5,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.isJellyPopupMotionEnabled
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
@@ -21,6 +22,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsJellySearchBarHost
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -135,6 +137,81 @@ internal fun ChatHistoryDrawerTopBar(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
+    val collapsedRow: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DsCircleIconButton(
+                icon = DsRoundedIcons.Account,
+                contentDescription = stringResource(R.string.accounts_ui_accounts),
+                containerColor = card,
+                separatedSurface = true,
+                contentColor = colors.onSurface,
+                onClick = onAccounts
+            )
+            Spacer(Modifier.weight(1f))
+            DsTopBarActionCapsule(
+                actions = listOf(
+                    DsTopBarCapsuleAction(
+                        icon = DsRoundedIcons.Search,
+                        contentDescription = stringResource(R.string.browser_screen_search),
+                        tint = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
+                        onClick = onOpenSearch,
+                    ),
+                    DsTopBarCapsuleAction(
+                        icon = DsRoundedIcons.SidebarCollapsed,
+                        contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
+                        tint = colors.onSurface,
+                        onClick = onClose,
+                    ),
+                ),
+                height = AgclioDesign.sizes.topBarCircleButton,
+                containerColor = dsMaterialCardColor(card),
+                backdropBase = card,
+            )
+        }
+    }
+    if (isJellyPopupMotionEnabled()) {
+        val showSearch = searchActive && isOpen
+        DsJellySearchBarHost(
+            expanded = showSearch,
+            modifier = modifier,
+            triggerOnEnd = true,
+            actionSlotSize = AgclioDesign.sizes.topBarCircleButton,
+            gap = 8.dp,
+            collapsedContent = collapsedRow,
+            expandedField = { fieldModifier ->
+                LaunchedEffect(showSearch) {
+                    if (showSearch) {
+                        searchFocusRequester.requestFocus()
+                        onRequestKeyboardShow()
+                    }
+                }
+                HistorySearch(
+                    searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    hint = stringResource(R.string.browser_screen_search),
+                    modifier = fieldModifier
+                        .focusRequester(searchFocusRequester)
+                        .onFocusChanged { onSearchFocusChange(it.hasFocus) },
+                    onSearch = onSubmitSearch,
+                    enabled = showSearch,
+                )
+            },
+            expandedAction = {
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                    containerColor = card,
+                    separatedSurface = true,
+                    contentColor = colors.onSurface,
+                    onClick = onClearSearch,
+                )
+            },
+        )
+        return
+    }
     AnimatedContent(
         targetState = searchActive && isOpen,
         modifier = modifier.fillMaxWidth(),
@@ -177,39 +254,7 @@ internal fun ChatHistoryDrawerTopBar(
                 }
             }
         } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Account,
-                    contentDescription = stringResource(R.string.accounts_ui_accounts),
-                    containerColor = card,
-                    separatedSurface = true,
-                    contentColor = colors.onSurface,
-                    onClick = onAccounts
-                )
-                Spacer(Modifier.weight(1f))
-                DsTopBarActionCapsule(
-                    actions = listOf(
-                        DsTopBarCapsuleAction(
-                            icon = DsRoundedIcons.Search,
-                            contentDescription = stringResource(R.string.browser_screen_search),
-                            tint = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
-                            onClick = onOpenSearch,
-                        ),
-                        DsTopBarCapsuleAction(
-                            icon = DsRoundedIcons.SidebarCollapsed,
-                            contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
-                            tint = colors.onSurface,
-                            onClick = onClose,
-                        ),
-                    ),
-                    height = AgclioDesign.sizes.topBarCircleButton,
-                    containerColor = dsMaterialCardColor(card),
-                    backdropBase = card,
-                )
-            }
+            collapsedRow()
         }
     }
 }
@@ -263,7 +308,8 @@ private fun HistorySearch(
     onQueryChange: (String) -> Unit,
     hint: String,
     modifier: Modifier,
-    onSearch: () -> Unit
+    onSearch: () -> Unit,
+    enabled: Boolean = true,
 ) {
     DsSearchField(
         value = query,
@@ -271,7 +317,9 @@ private fun HistorySearch(
         placeholder = hint,
         clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
         modifier = modifier,
-        onSearch = onSearch
+        enabled = enabled,
+        onSearch = onSearch,
+        floating = true,
     )
 }
 

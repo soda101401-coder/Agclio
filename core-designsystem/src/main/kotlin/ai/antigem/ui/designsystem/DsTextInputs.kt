@@ -3,11 +3,18 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalDarkWorkspaceUi
+import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.theme.usesJellyPopupMotion
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -583,6 +591,25 @@ fun DsCollapsibleSearchBar(
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     val triggerFill = containerColor ?: dsGroupedCardColor()
+    if (usesJellyPopupMotion(ThemeManager.popupMotionStyle, reducedMotion)) {
+        DsJellyCollapsibleSearchBar(
+            expanded = expanded,
+            onExpandedChange = onExpandedChange,
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            searchDescription = searchDescription,
+            clearDescription = clearDescription,
+            closeDescription = closeDescription,
+            modifier = modifier,
+            enabled = enabled,
+            floating = floating,
+            triggerFill = triggerFill,
+            onSearch = onSearch,
+            collapsedContent = collapsedContent,
+        )
+        return
+    }
     AnimatedContent(
         targetState = expanded,
         modifier = modifier.fillMaxWidth(),
@@ -647,6 +674,202 @@ fun DsCollapsibleSearchBar(
             }
         }
     }
+}
+
+/**
+ * JELLY-only single-capsule Container Transform search bar host.
+ * Expands a single search pill smoothly from the right-hand trigger edge while fading and shifting
+ * the collapsed header out, with a short mid-flight RenderEffect blur that clears to null at rest.
+ *
+ * @param triggerOnEnd true when the expanded close button sits on the trailing edge (e.g. drawer
+ *   top bar); false when the expanded back button sits on the leading edge (e.g. file explorer /
+ *   text reader top bar).
+ */
+@Composable
+fun DsJellySearchBarHost(
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    triggerOnEnd: Boolean = true,
+    actionSlotSize: Dp = 44.dp,
+    gap: Dp = AgclioDesign.spacing.sm,
+    expandedRowPadding: PaddingValues = PaddingValues(0.dp),
+    collapsedContent: @Composable () -> Unit,
+    expandedField: @Composable (Modifier) -> Unit,
+    expandedAction: @Composable () -> Unit,
+    expandedAccessory: (@Composable () -> Unit)? = null,
+) {
+    val progress by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = AppMotion.Springs.jellySearchMorph(),
+        label = "ds_jelly_search_morph",
+    )
+    val clamped = progress.coerceIn(0f, 1f)
+    val collapsedAlpha = (1f - clamped * 2.2f).coerceIn(0f, 1f)
+    val actionAlpha = ((clamped - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val fieldVisible = clamped > 0.02f || expanded
+    val fieldAlpha = (clamped / 0.18f).coerceIn(0f, 1f)
+    val inputPhase = ((clamped - 0.25f) / 0.75f).coerceIn(0f, 1f)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (collapsedAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = collapsedAlpha
+                            translationX = -12.dp.toPx() * (1f - collapsedAlpha)
+                        },
+                ) {
+                    collapsedContent()
+                }
+            }
+
+            if (fieldVisible || actionAlpha > 0.01f) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(expandedRowPadding)
+                        .heightIn(min = 46.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    if (fieldVisible) {
+                        val expandedFieldWidth = (maxWidth - actionSlotSize - gap).coerceAtLeast(actionSlotSize)
+                        val capsuleWidth = actionSlotSize + (expandedFieldWidth - actionSlotSize) * clamped
+                        val endOffset = if (triggerOnEnd) (actionSlotSize + gap) * clamped else 0.dp
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = endOffset)
+                                .width(capsuleWidth)
+                                .heightIn(min = 46.dp)
+                                .graphicsLayer { alpha = fieldAlpha },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            expandedField(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        val blurPx = if (clamped in 0.05f..0.85f) (1f - inputPhase) * 4.dp.toPx() else 0f
+                                        renderEffect = if (blurPx >= 0.5f) {
+                                            AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
+                                        } else null
+                                    }
+                            )
+                        }
+                    }
+
+                    if (actionAlpha > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .align(if (triggerOnEnd) Alignment.CenterEnd else Alignment.CenterStart)
+                                .graphicsLayer {
+                                    alpha = actionAlpha
+                                    val s = 0.6f + 0.4f * actionAlpha
+                                    scaleX = s
+                                    scaleY = s
+                                    rotationZ = (if (triggerOnEnd) -45f else 45f) * (1f - actionAlpha)
+                                },
+                        ) {
+                            expandedAction()
+                        }
+                    }
+                }
+            }
+        }
+
+        if (expandedAccessory != null) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = AppMotion.Transitions.selectionEnter(false),
+                exit = AppMotion.Transitions.selectionExit(false),
+            ) {
+                expandedAccessory()
+            }
+        }
+    }
+}
+
+/** JELLY-only single-capsule Container Transform search bar: circle trigger <-> wide search pill. */
+@Composable
+private fun DsJellyCollapsibleSearchBar(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    searchDescription: String,
+    clearDescription: String,
+    closeDescription: String,
+    modifier: Modifier,
+    enabled: Boolean,
+    floating: Boolean,
+    triggerFill: Color,
+    onSearch: (() -> Unit)?,
+    collapsedContent: @Composable RowScope.() -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val gap = AgclioDesign.spacing.sm
+    val buttonSize = 44.dp
+    DsJellySearchBarHost(
+        expanded = expanded,
+        modifier = modifier,
+        triggerOnEnd = true,
+        actionSlotSize = buttonSize,
+        gap = gap,
+        collapsedContent = {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                collapsedContent()
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Search,
+                    contentDescription = searchDescription,
+                    onClick = { if (enabled) onExpandedChange(true) },
+                    size = buttonSize,
+                    iconSize = AgclioDesign.iconSizes.sm,
+                    containerColor = triggerFill,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    separatedSurface = floating,
+                )
+            }
+        },
+        expandedField = { fieldModifier ->
+            LaunchedEffect(expanded) {
+                if (expanded) focusRequester.requestFocus()
+            }
+            DsSearchField(
+                value = value,
+                onValueChange = onValueChange,
+                placeholder = placeholder,
+                clearDescription = clearDescription,
+                modifier = fieldModifier.focusRequester(focusRequester),
+                enabled = enabled && expanded,
+                onSearch = onSearch,
+                floating = floating,
+            )
+        },
+        expandedAction = {
+            DsCircleIconButton(
+                icon = DsRoundedIcons.Close,
+                contentDescription = closeDescription,
+                onClick = {
+                    if (value.isNotEmpty()) onValueChange("")
+                    onExpandedChange(false)
+                },
+                size = buttonSize,
+                iconSize = AgclioDesign.iconSizes.sm,
+                containerColor = triggerFill,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                separatedSurface = floating,
+            )
+        },
+    )
 }
 
 /** A dense toolbar search field. Focus modifiers attach to the actual editable node. */

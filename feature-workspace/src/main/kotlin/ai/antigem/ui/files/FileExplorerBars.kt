@@ -7,6 +7,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.isJellyPopupMotionEnabled
 import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -23,6 +24,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -272,10 +275,11 @@ internal fun FileExplorerTopBar(
                 )
         )
         val reducedMotion = AgclioDesign.reducedMotion
+        val jellySearchMorph = isJellyPopupMotionEnabled()
         val topBarMode = when {
             state.selecting && state.onPickFiles != null -> FileTopBarMode.PICK_SELECTION
             state.selecting -> FileTopBarMode.SELECTION
-            state.searching -> FileTopBarMode.SEARCH
+            state.searching && !jellySearchMorph -> FileTopBarMode.SEARCH
             else -> FileTopBarMode.NORMAL
         }
         Column(Modifier.fillMaxWidth().statusBarsPadding().displayCutoutPadding().animateContentSize(AppMotion.Springs.snappy(reducedMotion))) {
@@ -334,7 +338,9 @@ internal fun FileExplorerTopBar(
                             }
                         }
                     )
-                    FileTopBarMode.NORMAL -> Column(Modifier.fillMaxWidth()) {
+                    FileTopBarMode.NORMAL -> {
+                        val normalContent: @Composable () -> Unit = {
+                        Column(Modifier.fillMaxWidth()) {
                     var createMenuOpen by remember { mutableStateOf(false) }
                     var pathMenuOpen by remember { mutableStateOf(false) }
                     LaunchedEffect(state.isProjectsPage) {
@@ -610,6 +616,88 @@ internal fun FileExplorerTopBar(
                         }
                     }
                 }
+                        }
+                        if (jellySearchMorph) {
+                            val searchFocus = remember { FocusRequester() }
+                            DsJellySearchBarHost(
+                                expanded = state.searching,
+                                triggerOnEnd = false,
+                                actionSlotSize = AgclioDesign.sizes.touchTarget,
+                                gap = AgclioDesign.spacing.xs,
+                                expandedRowPadding = PaddingValues(
+                                    horizontal = AgclioDesign.spacing.md,
+                                    vertical = AgclioDesign.spacing.xs,
+                                ),
+                                collapsedContent = normalContent,
+                                expandedField = { fieldModifier ->
+                                    LaunchedEffect(state.searching) {
+                                        if (state.searching) searchFocus.requestFocus()
+                                    }
+                                    DsSearchField(
+                                        value = state.query,
+                                        onValueChange = { state.query = it; state.invalidateSearch(); if (state.deep) state.deepResults = null },
+                                        placeholder = stringResource(R.string.file_explorer_search_in, folderName.toString()),
+                                        clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                                        onSearch = {
+                                            focusManager.clearFocus()
+                                            if (state.query.isNotBlank()) {
+                                                state.deep = true
+                                                state.startDeepSearch()
+                                            }
+                                        },
+                                        enabled = state.searching,
+                                        floating = true,
+                                        modifier = fieldModifier.focusRequester(searchFocus),
+                                    )
+                                },
+                                expandedAction = {
+                                    FileExplorerTopBarCircleButton(
+                                        icon = DsRoundedIcons.Back,
+                                        contentDescription = stringResource(R.string.file_explorer_close_search),
+                                        onClick = {
+                                            state.invalidateSearch()
+                                            state.searching = false
+                                            state.query = ""
+                                            state.deepResults = null
+                                            state.deep = false
+                                        },
+                                    )
+                                },
+                                expandedAccessory = {
+                                    Row(
+                                        Modifier.padding(
+                                            start = AgclioDesign.spacing.screenHorizontal,
+                                            top = 4.dp,
+                                            bottom = 6.dp,
+                                        ),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        DsPresetChip(
+                                            label = stringResource(R.string.file_explorer_this_folder),
+                                            selected = !state.deep,
+                                            onClick = {
+                                                state.invalidateSearch()
+                                                state.deep = false
+                                                state.deepResults = null
+                                            },
+                                        )
+                                        DsPresetChip(
+                                            label = stringResource(R.string.file_explorer_all_subfolders),
+                                            selected = state.deep,
+                                            onClick = {
+                                                state.invalidateSearch()
+                                                state.deep = true
+                                                state.deepResults = null
+                                                if (state.query.isNotBlank()) state.startDeepSearch()
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        } else {
+                            normalContent()
+                        }
+                    }
                 }
             }
             if (state.showTabs && !state.selecting && !state.searching) {

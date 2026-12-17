@@ -716,7 +716,7 @@ fun DsFloatingPopover(
             )
         } else Modifier
         DsSpacedColumn(
-            modifier = sizeModifier.padding(contentPadding),
+            modifier = sizeModifier.then(LocalJellyPopupBodyMotion.current).padding(contentPadding),
             verticalSpacing = 2.dp,
             content = content
         )

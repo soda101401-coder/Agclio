@@ -61,4 +61,66 @@ class PopupOriginTest {
         assertNull(popupAnchorOrigin(anchor, IntOffset.Zero, IntSize(0, 100)))
         assertNull(popupAnchorOrigin(anchor, IntOffset.Zero, IntSize(20, 0)))
     }
+
+    @Test fun containerTransformCoversCornersAndCenteredAnchorsWithoutDrift() {
+        val inset = 10
+        val size = IntSize(220, 260) // card is 200x240
+
+        // Top-right button: alignX=1, alignY=0
+        val topRight = popupContainerBounds(
+            anchor = IntRect(168, 10, 210, 52),
+            offset = IntOffset(0, 0),
+            size = size,
+            inset = inset,
+        )!!
+        assertEquals(1f, topRight.alignX, 0.001f)
+        assertEquals(0f, topRight.alignY, 0.001f)
+        val trMid = popupContainerFrame(topRight, progress = 0.5f, openRadiusPx = 22f)
+        assertEquals(200f, trMid.left + trMid.width, 0.01f) // Right edge stays 100% locked
+        assertEquals(0f, trMid.top, 0.01f) // Top edge stays 100% locked
+
+        // Top-center button: alignX=0.5, alignY=0
+        val topCenter = popupContainerBounds(
+            anchor = IntRect(70, 10, 150, 50),
+            offset = IntOffset(0, 0),
+            size = size,
+            inset = inset,
+        )!!
+        assertEquals(0.5f, topCenter.alignX, 0.001f)
+        assertEquals(0f, topCenter.alignY, 0.001f)
+        val tcMid = popupContainerFrame(topCenter, progress = 0.5f, openRadiusPx = 22f)
+        assertEquals(100f, tcMid.left + tcMid.width / 2f, 0.01f) // Horizontal center stays 100% locked
+        assertEquals(0f, tcMid.top, 0.01f)
+
+        // Dead-center button: alignX=0.5, alignY=0.5
+        val deadCenter = popupContainerBounds(
+            anchor = IntRect(70, 110, 150, 150),
+            offset = IntOffset(0, 0),
+            size = size,
+            inset = inset,
+        )!!
+        assertEquals(0.5f, deadCenter.alignX, 0.001f)
+        assertEquals(0.5f, deadCenter.alignY, 0.001f)
+        val dcMid = popupContainerFrame(deadCenter, progress = 0.5f, openRadiusPx = 22f)
+        assertEquals(100f, dcMid.left + dcMid.width / 2f, 0.01f)
+        assertEquals(120f, dcMid.top + dcMid.height / 2f, 0.01f)
+
+        // Bottom-center button: alignX=0.5, alignY=1
+        val bottomCenter = popupContainerBounds(
+            anchor = IntRect(70, 210, 150, 250),
+            offset = IntOffset(0, 0),
+            size = size,
+            inset = inset,
+        )!!
+        assertEquals(0.5f, bottomCenter.alignX, 0.001f)
+        assertEquals(1f, bottomCenter.alignY, 0.001f)
+        val bcStart = popupContainerFrame(bottomCenter, progress = 0f, openRadiusPx = 22f)
+        assertEquals(80f, bcStart.width, 0.01f)
+        assertEquals(40f, bcStart.height, 0.01f)
+        assertEquals(20f, bcStart.radius, 0.01f) // Exact pill/circle radius at p=0
+        val bcEnd = popupContainerFrame(bottomCenter, progress = 1f, openRadiusPx = 22f)
+        assertEquals(200f, bcEnd.width, 0.01f)
+        assertEquals(240f, bcEnd.height, 0.01f)
+        assertEquals(22f, bcEnd.radius, 0.01f)
+    }
 }
