@@ -5,8 +5,10 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.ui.text.style.TextOverflow
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
@@ -90,14 +92,15 @@ fun FileDetailsDialog(
     val context = LocalContext.current
     val reference = remember(filePath) { fileDetailsReference(filePath) }
     var expanded by rememberSaveable(filePath) { mutableStateOf(false) }
-    val loaded = if (!expanded) null else key(filePath) {
-        produceState<FileDetailsInfo?>(initialValue = null) {
+    var metadataRetry by remember(filePath) { mutableIntStateOf(0) }
+    val metadata = if (!expanded) null else key(filePath, metadataRetry) {
+        produceState<Result<FileDetailsInfo>?>(initialValue = null) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val local = if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
                     ai.antigem.data.local.RustPublicServices.isManagedFilePath(reference.fullPath)) reference
                     else extractFileDetails(reference.fullPath)
-                if (local.exists) local
-                else ai.antigem.data.files.FileExplorerApi.stat(reference.fullPath).getOrNull()?.let { stat ->
+                if (local.exists) Result.success(local)
+                else ai.antigem.data.files.FileExplorerApi.stat(reference.fullPath).map { stat ->
                     local.copy(
                         sizeBytes = stat.size.takeIf { it >= 0 && !stat.isDir && !stat.partial },
                         exists = true,
@@ -105,11 +108,11 @@ fun FileDetailsDialog(
                             if (it < 100_000_000_000L) it * 1000 else it
                         },
                     )
-                } ?: local
+                }
             }
         }.value
     }
-    val details = loaded ?: reference
+    val details = metadata?.getOrNull() ?: reference
     val date = details.lastModified?.let { DateFormat.getDateInstance().format(Date(it)) }
     val kind = remember(details.name) { ai.antigem.data.files.FileKinds.of(details.name) }
     // only text belongs in the editor; videos, PDFs, archives… get the app chooser
@@ -153,8 +156,15 @@ fun FileDetailsDialog(
                 )
             }
             if (expanded) {
-                if (loaded == null) {
+                if (metadata == null) {
                     DsLoadingRow(stringResource(R.string.file_link_handler_loading_details))
+                } else if (metadata.isFailure) {
+                    DsHintBanner(
+                        text = stringResource(R.string.file_link_handler_metadata_load_failed),
+                        tone = DsStatusTone.WARNING,
+                        actionLabel = stringResource(R.string.chat_screen_retry),
+                        onAction = { metadataRetry++ }
+                    )
                 } else {
                     val sizeText = details.sizeBytes?.let { android.text.format.Formatter.formatFileSize(context, it) }
                     val missing = stringResource(R.string.file_link_handler_metadata_unavailable)
