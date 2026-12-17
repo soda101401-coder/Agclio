@@ -428,6 +428,9 @@ internal suspend fun AcpChatBackend.launch(runtime: RuntimeEnvironment, provider
     feedbackEnvironment: Map<String, String> = emptyMap(),
     accountMutation: Boolean = false,
     sharedWorkspace: String? = null): AcpConnection.Transport {
+    require(provider.detectedRuntimeId == null || provider.detectedRuntimeId == runtime.id) {
+        app.getString(ai.antigem.core.resources.R.string.agclio_acp_detected_wrong_runtime)
+    }
     require(provider.id == "agy" || !provider.usesManagedAgyAccount) {
         "AGY 账号仅使用官方内置 ACP Provider。"
     }

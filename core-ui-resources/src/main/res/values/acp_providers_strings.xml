@@ -4,7 +4,7 @@
     <string name="agclio_acp_providers_detected">Detected</string>
     <string name="agclio_acp_providers_checking">Checking…</string>
     <string name="agclio_acp_providers_not_detected">Not detected</string>
-    <string name="agclio_acp_providers_added_count">Added agents (%1$d)</string>
+    <string name="agclio_acp_providers_added_count">Available adapters (%1$d)</string>
     <string name="agclio_acp_providers_signed_in_as">Signed in as %1$s</string>
     <string name="agclio_acp_providers_signed_in">Signed in</string>
     <string name="agclio_acp_providers_signed_out">Signed out</string>
@@ -26,4 +26,5 @@
         <item quantity="one">%1$d active session</item>
         <item quantity="other">%1$d active sessions</item>
     </plurals>
+    <string name="agclio_acp_detected_wrong_runtime">This ACP adapter was detected in another runtime. Switch to that runtime to use it.</string>
 </resources>

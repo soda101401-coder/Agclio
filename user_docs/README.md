@@ -17,6 +17,10 @@ Start with [First launch](01-getting-started-and-onboarding.md). For errors, ope
 | Find a setting or manage backups | [Settings](13-settings-reference.md) |
 | Look up a term | [FAQ](15-faq-and-glossary.md) |
 
+### 本机 ACP 适配器
+
+在当前 Linux 环境中用终端安装适配器，或从 Agclio 的 ACP 安装目录安装。进入 ACP 设置后，应用会自动检测已知启动命令和已全局安装的目录 npm 软件包，并显示在可用列表里。留在设置页时也可以手动重新检测。未收录的适配器可用「配置启动命令」设置。
+
 ### 本机组队
 
 在新建的普通本机 Codex 聊天中，直接告诉 Agent 想如何分工。团队服务和成员可用时，Agent 可在原聊天里派工。子任务在同一工作区运行，需要审批时从父聊天状态点进对应原生会话。取消后等原生会话确认；重开原聊天可查看上次记录；状态待核对不代表已失败或已停止，App 不会自动重复派工或补发。

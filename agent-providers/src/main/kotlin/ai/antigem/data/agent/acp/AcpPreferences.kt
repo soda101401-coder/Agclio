@@ -1,7 +1,9 @@
 package ai.antigem.data.agent.acp
 
 import android.content.Context
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.domain.model.AgentKind
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
@@ -23,6 +25,7 @@ data class AcpProvider(
     val iconUrl: String? = null,
     val version: String? = null,
     val managedInstallDir: String? = null,
+    val detectedRuntimeId: String? = null,
 ) {
     internal val usesManagedAgyAccount: Boolean get() = id == "agy" || usesAgyAccount
 }
@@ -30,26 +33,40 @@ data class AcpProvider(
 class AcpPreferences private constructor(context: Context) {
     private val app = context.applicationContext
     private val prefs = context.getSharedPreferences("acp_providers", Context.MODE_PRIVATE)
-    private val mutableProviders = MutableStateFlow(
-        decodeProviders(prefs.getString("providers", null), prefs.getString("custom", null))
-    )
+    private var configuredProviders = decodeProviders(prefs.getString("providers", null), prefs.getString("custom", null))
+    private var localProviders = emptyList<AcpProvider>()
+    private val mutableProviders = MutableStateFlow(configuredProviders)
     val providers = mutableProviders.asStateFlow()
 
     @Synchronized
     fun save(provider: AcpProvider) {
         require(provider.id == "custom" || provider.id.startsWith("provider:"))
-        val current = providers.value
+        val current = configuredProviders
         store(if (current.any { it.id == provider.id }) current.map {
             if (it.id == provider.id) provider else it
         } else current + provider)
     }
 
     @Synchronized
-    fun remove(id: String) = store(providers.value.filterNot { it.id == id })
+    fun remove(id: String) {
+        localProviders = localProviders.filterNot { it.id == id }
+        store(configuredProviders.filterNot { it.id == id })
+    }
+
+    @Synchronized
+    internal fun publishLocalDiscovery(runtimeId: String, found: List<AcpProvider>) {
+        localProviders = detectedAcpProviders(runtimeId, found)
+        publishProviders()
+    }
+
+    private fun publishProviders() {
+        mutableProviders.value = mergeAcpProviders(configuredProviders, localProviders)
+    }
 
     private fun store(providers: List<AcpProvider>) {
         prefs.edit().putString("providers", Json.encodeToString(providers)).remove("custom").apply()
-        mutableProviders.value = providers
+        configuredProviders = providers
+        publishProviders()
     }
 
     private val mutableAgyFullAccess = MutableStateFlow(prefs.getBoolean("agy_full_access", false))
@@ -106,6 +123,7 @@ class AcpPreferences private constructor(context: Context) {
     }
 
     fun registered(id: String): AcpProvider? = providers.value.firstOrNull { it.id == id && it.enabled }
+        ?.takeIf { it.detectedRuntimeId == null || it.detectedRuntimeId == RuntimeEnvironments.current(app).id }
 
     fun provider(agent: AgentKind): AcpProvider? = when (val selection = selection(agent)) {
         "acp" -> builtIn(agent)
@@ -136,3 +154,24 @@ class AcpPreferences private constructor(context: Context) {
         }
     }
 }
+
+internal fun detectedAcpProviders(runtimeId: String, found: List<AcpProvider>): List<AcpProvider> {
+    val builtInRegistryIds = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it)?.registryId }.toSet()
+    return found.asSequence()
+        .filter { it.id.isBlank() && !it.usesAgyAccount && it.registryId !in builtInRegistryIds && it.command.isNotEmpty() }
+        .distinctBy { it.registryId ?: it.command.joinToString("\u0000") }
+        .map { provider ->
+            val key = provider.registryId ?: provider.command.joinToString("\u0000")
+            val id = UUID.nameUUIDFromBytes("$runtimeId\u0000$key".toByteArray())
+            provider.copy(id = "provider:local:$id", detectedRuntimeId = runtimeId)
+        }.toList()
+}
+
+internal fun mergeAcpProviders(configured: List<AcpProvider>, detected: List<AcpProvider>): List<AcpProvider> =
+    configured + detected.filterNot { local ->
+        configured.any { saved ->
+            (saved.detectedRuntimeId == null || saved.detectedRuntimeId == local.detectedRuntimeId) &&
+                (saved.id == local.id || saved.command == local.command ||
+                    local.registryId != null && saved.registryId == local.registryId)
+        }
+    }

@@ -7,6 +7,21 @@ import org.junit.Test
 
 class AcpRegistryTest {
     @Test
+    fun installedDiscoveryUsesStableRuntimeIdentityAndKeepsExistingConfiguration() {
+        val terminal = AcpProvider("", "Terminal", listOf("/home/user/bin/demo", "--acp"), registryId = "demo")
+        val alias = terminal.copy(command = listOf("/usr/bin/demo", "--acp"))
+        val builtIn = AcpProvider("", "Codex", listOf("/usr/bin/codex-acp"), registryId = "codex-acp")
+        val detected = detectedAcpProviders("linux-a", listOf(terminal, alias, builtIn)).single()
+        assertEquals("linux-a", detected.detectedRuntimeId)
+        assertEquals(detected.id, detectedAcpProviders("linux-a", listOf(alias)).single().id)
+        assertFalse(detected.id == detectedAcpProviders("linux-b", listOf(terminal)).single().id)
+
+        val manual = detected.copy(id = "provider:manual", enabled = false, directory = "/work")
+        assertEquals(listOf(manual), mergeAcpProviders(listOf(manual), listOf(detected)))
+        assertEquals(listOf(detected), mergeAcpProviders(emptyList(), listOf(detected)))
+    }
+
+    @Test
     fun onlyProbesLocalBinaryEntrypoints() {
         val entries = AcpRegistry.parse("""
             {"agents":[

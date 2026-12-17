@@ -114,7 +114,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (conv != null) store.currentConversation.value = conv
     }
     internal val acpPrefs = ai.antigem.data.agent.acp.AcpPreferences.get(application)
-    val acpProviders = acpPrefs.providers
+    val acpProviders = combine(acpPrefs.providers, runtimeSelection) { providers, runtime ->
+        providers.filter { it.detectedRuntimeId == null || it.detectedRuntimeId == runtime.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
+        acpPrefs.providers.value.filter { it.detectedRuntimeId == null })
     val acpBackend = ai.antigem.data.agent.acp.AcpChatBackend.get(application)
     internal val backendRegistry = AgentBackendRegistry(
         agy = agyBackend,

@@ -15,7 +15,7 @@
     <string name="agclio_acp_overview_node_missing">缺少 Node.js</string>
     <string name="agclio_acp_overview_uv_ready">uv 已就绪</string>
     <string name="agclio_acp_overview_uv_missing">缺少 uv</string>
-    <string name="agclio_acp_overview_add">添加自定义智能体</string>
+    <string name="agclio_acp_overview_add">配置启动命令</string>
     <string name="agclio_acp_overview_syncing">正在刷新…</string>
     <string name="agclio_acp_overview_refresh">刷新智能体</string>
     <string name="agclio_acp_overview_cancel_node">取消安装 Node.js</string>

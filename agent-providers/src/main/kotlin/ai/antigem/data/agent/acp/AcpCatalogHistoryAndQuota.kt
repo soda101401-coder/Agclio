@@ -134,7 +134,14 @@ internal suspend fun AcpChatBackend.scanLocalProvidersImpl(catalog: List<AcpCata
         }
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
         val presets = AcpRegistry.builtInCliPresets()
-        val candidates = (known + registryLocal + presets).distinctBy { it.command }
+        val npmLocal = try {
+            runtime.installedNpmAcpProviders(catalog)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val candidates = (known + registryLocal + presets + npmLocal).distinctBy { it.command }
 
         val prepared = candidates.mapNotNull { provider ->
             currentCoroutineContext().ensureActive()
@@ -203,7 +210,11 @@ internal suspend fun AcpChatBackend.scanLocalProvidersImpl(catalog: List<AcpCata
                 usesAgyAccount = item.provider.usesManagedAgyAccount,
             )
         }.distinctBy { it.command }
-        discoveredCache[runtime.id] = found
+        currentCoroutineContext().ensureActive()
+        if (RuntimeEnvironments.current(app).identity == runtime.identity && !AuthPreferences.currentRemoteMode) {
+            discoveredCache[runtime.id] = found
+            AcpPreferences.get(app).publishLocalDiscovery(runtime.id, found)
+        }
         found
     }
 

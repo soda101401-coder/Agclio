@@ -3,11 +3,8 @@ package ai.antigem.ui.agents
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
-import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.acp.AcpInstallState
-import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
@@ -73,96 +70,6 @@ internal fun AcpCatalogEntry.localizedDistributionLabel(): String = when {
     uvx != null -> "uvx"
     localCommands.isNotEmpty() -> stringResource(R.string.agclio_acp_catalog_local_cli)
     else -> stringResource(R.string.agclio_acp_catalog_arm64_unavailable)
-}
-
-@Composable
-internal fun AcpDiscoveredCandidatesSection(
-    discovered: List<AcpProvider>,
-    enabledList: List<AgentKind>,
-    providers: List<AcpProvider>,
-    catalogById: Map<String, AcpCatalogEntry>,
-    preferences: AcpPreferences,
-    backend: AcpChatBackend,
-    onRunAction: (suspend () -> String) -> Unit,
-) {
-    val context = LocalContext.current
-    val enabledBuiltIns = enabledList.mapNotNull { AcpPreferences.builtIn(it) }
-    val newCandidates = discovered.filterNot { found ->
-        found.id == "agy" || found.usesAgyAccount ||
-            enabledBuiltIns.any { spec ->
-                found.id == spec.id ||
-                    (spec.registryId != null && found.registryId == spec.registryId) ||
-                    found.command.firstOrNull()?.substringAfterLast('/') == spec.command.firstOrNull()
-            } ||
-            providers.any {
-                it.command == found.command || (found.registryId != null && it.registryId == found.registryId)
-            }
-    }
-    if (newCandidates.isEmpty()) return
-
-    DsSectionHeader(stringResource(R.string.agclio_acp_catalog_detected_count, newCandidates.size))
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        newCandidates.forEach { candidate ->
-            val catalogEntry = candidate.registryId?.let { catalogById[it] }
-            SettingsContentCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    AcpAgentIcon(
-                        registryId = candidate.registryId,
-                        name = candidate.name,
-                        iconUrl = candidate.iconUrl ?: catalogEntry?.iconUrl,
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = candidate.name,
-                            style = AgclioDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = candidate.command.joinToString(" "),
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    DsButton(
-                        text = stringResource(R.string.agclio_acp_catalog_add),
-                        kind = DsButtonKind.PRIMARY,
-                        minHeight = 34.dp,
-                        onClick = {
-                            val saved = candidate.copy(
-                                id = AcpPreferences.newId(),
-                                enabled = true,
-                                iconUrl = candidate.iconUrl ?: catalogEntry?.iconUrl,
-                            )
-                            preferences.save(saved)
-                            onRunAction {
-                                val result = backend.probe(saved)
-                                val auth = when {
-                                    result.authState.equals("authenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_in)
-                                    result.authState.equals("unauthenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_out)
-                                    result.authState != null -> result.authState
-                                    result.offersLogin -> context.getString(R.string.agclio_acp_providers_login_unknown)
-                                    else -> context.getString(R.string.agclio_acp_providers_login_unreported)
-                                }
-                                val added = context.getString(R.string.agclio_acp_catalog_added, saved.name)
-                                listOfNotNull(added, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable

@@ -173,7 +173,9 @@ object AcpAgentInstaller {
         }
 
         val prefs = AcpPreferences.get(app)
-        val existing = prefs.providers.value.firstOrNull { it.registryId == entry.id }
+        val existing = prefs.providers.value.firstOrNull {
+            it.registryId == entry.id && (it.detectedRuntimeId == null || it.detectedRuntimeId == runtime.id)
+        }
         val mergedEnv = (existing?.environment.orEmpty()) + installed.second
         val provider = AcpProvider(
             id = existing?.id ?: AcpPreferences.newId(),

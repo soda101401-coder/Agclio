@@ -4,7 +4,7 @@
     <string name="agclio_acp_providers_detected">已检测到</string>
     <string name="agclio_acp_providers_checking">检测中…</string>
     <string name="agclio_acp_providers_not_detected">未检测到</string>
-    <string name="agclio_acp_providers_added_count">已添加的智能体（%1$d）</string>
+    <string name="agclio_acp_providers_added_count">可用 ACP 适配器（%1$d）</string>
     <string name="agclio_acp_providers_signed_in_as">已登录：%1$s</string>
     <string name="agclio_acp_providers_signed_in">已登录</string>
     <string name="agclio_acp_providers_signed_out">未登录</string>
@@ -25,4 +25,5 @@
     <plurals name="agclio_acp_providers_active_sessions">
         <item quantity="other">%1$d 个运行会话</item>
     </plurals>
+    <string name="agclio_acp_detected_wrong_runtime">该 ACP 适配器是在其他运行环境中检测到的，请切回原环境后使用。</string>
 </resources>

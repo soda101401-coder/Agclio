@@ -60,6 +60,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -188,12 +190,13 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val context = LocalContext.current
     val preferences = remember(context) { AcpPreferences.get(context) }
     val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
-    val providers by preferences.providers.collectAsState()
+    val allProviders by preferences.providers.collectAsState()
     val sessions by backend.sessions.collectAsState()
     val installStates by AcpAgentInstaller.states.collectAsState()
     val sharedToolStates by SharedTools.states.collectAsState()
     val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
+    val providers = allProviders.filter { it.detectedRuntimeId == null || it.detectedRuntimeId == currentRuntime.id }
     val providerProbes by backend.providerProbes.collectAsState()
     val nodeToolState = sharedToolStates[SharedTool.NODE]
     val uvToolState = sharedToolStates[SharedTool.UV]
@@ -277,9 +280,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         val localDeferred = async { runLocalScan(initialKnownCatalog) }
         val catalogResult = catalogDeferred.await()
         val initialLocalResult = localDeferred.await()
-        val newLocalCommands = catalogResult.catalog.flatMap { it.localCommands }.toSet() -
-            initialKnownCatalog.flatMap { it.localCommands }.toSet()
-        val finalLocalResult = if (newLocalCommands.isNotEmpty() && initialLocalResult.isSuccess) {
+        val finalLocalResult = if (catalogResult.catalog != initialKnownCatalog && initialLocalResult.isSuccess) {
             runLocalScan(catalogResult.catalog)
         } else {
             initialLocalResult
@@ -294,7 +295,9 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         context.getString(R.string.agclio_acp_overview_refreshed, localSummary, source)
     }
 
-    LaunchedEffect(currentRuntime.id) {
+    var resumeRevision by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeRevision++ }
+    LaunchedEffect(currentRuntime.id, currentRuntime.isInstalled, envCheckRevision, resumeRevision) {
         checking = true
         try {
             syncCatalogAndLocal(forceRefresh = false)
@@ -372,13 +375,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val topActions = buildList {
         add(
             AcpRowAction(
-                title = addProviderLabel,
-                icon = DsRoundedIcons.Add,
-                onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
-            )
-        )
-        add(
-            AcpRowAction(
                 title = refreshLabel,
                 icon = DsRoundedIcons.Refresh,
                 enabled = !checking,
@@ -387,6 +383,13 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                         runAction { syncCatalogAndLocal(forceRefresh = true) }
                     }
                 },
+            )
+        )
+        add(
+            AcpRowAction(
+                title = addProviderLabel,
+                icon = DsRoundedIcons.Add,
+                onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
             )
         )
         if (runtimeReady && !hasNode && SharedTools.supported(context)) {
@@ -449,17 +452,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             onDelete = { deleting = it },
         )
     }
-
-    // Section 2: Locally detected CLIs on PATH (excluding native agents' built-in ACPs)
-    AcpDiscoveredCandidatesSection(
-        discovered = discovered,
-        enabledList = enabledBuiltInList,
-        providers = providers,
-        catalogById = catalogById,
-        preferences = preferences,
-        backend = backend,
-        onRunAction = ::runAction,
-    )
 
     // Section 3: Full Official ACP Registry (all supported agents, one-click download/install)
     AcpOfficialCatalogSection(

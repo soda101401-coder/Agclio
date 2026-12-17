@@ -15,7 +15,7 @@
     <string name="agclio_acp_overview_node_missing">Node.js missing</string>
     <string name="agclio_acp_overview_uv_ready">uv ready</string>
     <string name="agclio_acp_overview_uv_missing">uv missing</string>
-    <string name="agclio_acp_overview_add">Add custom agent</string>
+    <string name="agclio_acp_overview_add">Configure launch command</string>
     <string name="agclio_acp_overview_syncing">Refreshing…</string>
     <string name="agclio_acp_overview_refresh">Refresh agents</string>
     <string name="agclio_acp_overview_cancel_node">Cancel Node.js install</string>
