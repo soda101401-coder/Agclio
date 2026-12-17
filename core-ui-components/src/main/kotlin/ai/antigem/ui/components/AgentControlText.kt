@@ -97,7 +97,9 @@ object AgentControlText {
                 "full access", "full-access" -> R.string.quick_permission_complete
                 "plan", "plan mode" -> R.string.quick_permission_plan
                 "execute" -> R.string.codex_control_execute.takeIf { control.semantic == AgentControlCategory.MODE }
-                "build", "code", "agent", "act" -> R.string.quick_permission_build
+                "build" -> if (control.semantic == AgentControlCategory.MODE) R.string.codex_control_execute
+                    else R.string.quick_permission_build
+                "code", "agent", "act" -> R.string.quick_permission_build
                 "read only", "read-only", "readonly", "ask only", "architect" -> R.string.quick_permission_read_only
                 "inherit", "use global settings" -> R.string.quick_permission_inherit
                 else -> null
