@@ -7,6 +7,7 @@ import ai.antigem.data.agent.extensions.syncPhoneAutomation
 import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.automation.AutomationControl.Mode
 import ai.antigem.data.automation.AutomationControl.State
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AndroidLocalBridgeServer
 import ai.antigem.data.remote.PhoneAgentMcp
@@ -86,21 +87,25 @@ internal fun PhoneAutomationSettings(
 
     val canToggle = status.shell || ready || shizuku == ShizukuAutomation.Status.UNAUTHORIZED
     val discovered by PhoneAgentMcp.discovered.collectAsState()
+    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = RuntimeEnvironments.current(context))
+    val discoveredNames = discovered.filter { it.runtimeId == runtime.id }
+        .distinctBy { it.providerId }.map { it.name }.sorted().joinToString(", ")
     val localMode = !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode
     DsSettingsGroup(3) { i ->
         when (i) {
             0 -> {
                 val enabled = status.shareWithLocalAgents
                 DsSettingsRow(stringResource(R.string.phone_local_agents), icon = DsRoundedIcons.Mcp,
-                    subtitle = stringResource(when {
-                        !localMode -> R.string.phone_local_agents_remote
-                        busy -> R.string.phone_busy
-                        !enabled -> R.string.phone_local_agents_off
-                        !running -> R.string.phone_needs_access
-                        status.state != State.READY -> R.string.phone_local_agents_paused
-                        discovered -> R.string.phone_local_agents_discovered
-                        else -> R.string.phone_local_agents_pending
-                    }),
+                    subtitle = when {
+                        !localMode -> stringResource(R.string.phone_local_agents_remote)
+                        busy -> stringResource(R.string.phone_busy)
+                        !enabled -> stringResource(R.string.phone_local_agents_off)
+                        !running -> stringResource(R.string.phone_needs_access)
+                        status.state != State.READY -> stringResource(R.string.phone_local_agents_paused)
+                        discoveredNames.isNotEmpty() -> stringResource(R.string.phone_local_agents_discovered, discoveredNames)
+                        else -> stringResource(R.string.phone_local_agents_pending)
+                    },
                     enabled = !busy && (localMode || enabled),
                     trailing = { DsSwitch(checked = enabled, onCheckedChange = null, enabled = !busy && (localMode || enabled)) },
                     onClick = { toggleShareWithLocalAgents(!enabled) })

@@ -27,7 +27,8 @@ internal suspend fun AcpChatBackend.attachPhoneMcp(
 
     // Keep existing AGY config authoritative, including disabled servers and per-tool filters.
     if (provider.id == "agy" && withTimeoutOrNull(2_000) { agyHasNoPhoneMcp(runtimeId, workspace) } != true) return servers
-    val entry = PhoneAgentMcp.offer(app, agent, client) { client.isOpen && eligibleProvider() } ?: return servers
+    val discovery = PhoneAgentMcp.Client(runtimeId, "acp:${provider.id}", provider.name)
+    val entry = PhoneAgentMcp.offer(app, agent, client, discovery) { client.isOpen && eligibleProvider() } ?: return servers
     return JsonArray(servers + buildJsonObject {
         put("type", "http")
         put("name", entry.name)

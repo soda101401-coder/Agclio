@@ -46,6 +46,6 @@
     <string name="phone_local_agents_remote">Only available in local mode</string>
     <string name="phone_local_agents_off">Supported local chats can use phone tools. Existing permissions and approvals still apply.</string>
     <string name="phone_local_agents_paused">Phone automation is paused or stopped</string>
-    <string name="phone_local_agents_discovered">A local chat has discovered the phone tools</string>
-    <string name="phone_local_agents_pending">Enabled, waiting for a supported chat to connect</string>
+    <string name="phone_local_agents_discovered">Tools discovered: %1$s</string>
+    <string name="phone_local_agents_pending">No managed connection in this environment has listed tools yet</string>
 </resources>

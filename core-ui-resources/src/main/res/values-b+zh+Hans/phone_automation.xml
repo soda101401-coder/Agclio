@@ -46,6 +46,6 @@
     <string name="phone_local_agents_remote">仅本机模式可接入</string>
     <string name="phone_local_agents_off">开启后，支持的本机会话可使用手机工具，原有授权和确认不变</string>
     <string name="phone_local_agents_paused">手机自动化未运行</string>
-    <string name="phone_local_agents_discovered">已有本机会话发现手机工具</string>
-    <string name="phone_local_agents_pending">已开启，等待支持的会话连接</string>
+    <string name="phone_local_agents_discovered">已发现手机工具：%1$s</string>
+    <string name="phone_local_agents_pending">尚未看到当前环境下的托管连接列出手机工具</string>
 </resources>

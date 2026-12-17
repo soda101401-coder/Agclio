@@ -168,7 +168,8 @@ private suspend fun CodexChatBackend.withManagedPhoneMcp(
         }
     } ?: return params
     if (configured.any { (name, value) -> value !is JsonObject || hasPhoneMcpBinding(value, name) }) return params
-    val preset = PhoneAgentMcp.offer(application, AgentKind.CODEX, binding) {
+    val discovery = PhoneAgentMcp.Client(binding.runtime.id, "codex-native", "Codex")
+    val preset = PhoneAgentMcp.offer(application, AgentKind.CODEX, binding, discovery) {
         RustCodexRuntime.isActiveBinding(application, binding)
     } ?: return params
     val server = buildJsonObject {
