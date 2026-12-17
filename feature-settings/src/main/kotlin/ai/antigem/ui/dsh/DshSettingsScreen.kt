@@ -171,6 +171,8 @@ fun DshSettingsGroup(
         } else null
     ) { onOpen(page) }
 
+    val context = LocalContext.current
+    val topUpUrl = accountState.links?.topUpUrl?.takeIf { accountState.signedIn && it.isNotBlank() }
     SettingsRowList(
         cardBg = cardBg,
         horizontalPadding = AgclioDesign.spacing.screenHorizontal,
@@ -183,6 +185,7 @@ fun DshSettingsGroup(
                     phase = runtimeStatus.phase,
                     statusLabel = engineValue,
                     cardBg = cardBg,
+                    onTopUp = topUpUrl?.let { url -> { openAgentSignInBrowser(context, url) } }
                 )
             }
         },
@@ -190,7 +193,7 @@ fun DshSettingsGroup(
         groups = listOf(
             listOf(
                 row(DshSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountValue, accountColor),
-                row(DshSettingsPage.SERVER, DsRoundedIcons.Server, engineValue, engineColor),
+                row(DshSettingsPage.SERVER, DsRoundedIcons.Server, value = if (topUpUrl != null) engineValue else null, valueColor = if (topUpUrl != null) engineColor else null),
                 row(
                     DshSettingsPage.MODELS,
                     DsRoundedIcons.Model,
