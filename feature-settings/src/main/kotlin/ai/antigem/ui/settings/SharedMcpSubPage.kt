@@ -43,6 +43,22 @@ private fun agentName(agent: AgentKind) = when (agent) {
     AgentKind.DSH -> "DeepSeek DSH"
 }
 
+internal fun SharedMcpState.isSelectedForSharedMcp(): Boolean =
+    this == SharedMcpState.ASSIGNED || this == SharedMcpState.PENDING_SESSION
+
+internal fun SharedMcpState.sharedMcpChipAction(oldAddress: Boolean): Boolean? = when (this) {
+    SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION -> false
+    SharedMcpState.OFF, SharedMcpState.MISSING -> if (oldAddress) null else true
+    SharedMcpState.CONFLICT, SharedMcpState.UNAVAILABLE -> null
+}
+
+@Composable
+private fun sharedMcpAssignmentLabel(agent: AgentKind, state: SharedMcpState): String = when (state) {
+    SharedMcpState.MISSING -> stringResource(R.string.shared_mcp_pending_sync, agentName(agent))
+    SharedMcpState.PENDING_SESSION -> stringResource(R.string.shared_mcp_next_session, agentName(agent))
+    else -> agentName(agent)
+}
+
 private fun pairs(text: String, delimiter: Char): Map<String, String> =
     text.lineSequence().filter { it.isNotBlank() }.associate { line ->
         val split = line.indexOf(delimiter)
@@ -203,8 +219,8 @@ internal fun SharedMcpContent(
             val assignedLabels = buildList {
                 AgentKind.entries.forEach { agent ->
                     val state = snapshot?.states?.get(def.id)?.get(agent) ?: SharedMcpState.UNAVAILABLE
-                    if (state == SharedMcpState.ASSIGNED || state == SharedMcpState.PENDING_SESSION || state == SharedMcpState.MISSING) {
-                        add(agentName(agent))
+                    if (state.isSelectedForSharedMcp() || state == SharedMcpState.MISSING) {
+                        add(sharedMcpAssignmentLabel(agent, state))
                     }
                 }
                 if (snapshot?.acpAvailable == true && def.id in snapshot?.acpAssigned.orEmpty()) {
@@ -233,8 +249,8 @@ internal fun SharedMcpContent(
         val oldPhoneAddress = activeDef.name.equals("android", ignoreCase = true) &&
             phone?.hasOldAddress(activeDef.url, activeDef.headers) == true
         val canRemove = activeDef.assignments.isEmpty()
-        val agyState = snapshot?.states?.get(activeDef.id)?.get(AgentKind.AGY)
-        val agyMissing = snapshot?.nativeAgyScope == true && agyState == SharedMcpState.MISSING
+        val states = snapshot?.states?.get(activeDef.id).orEmpty()
+        val agyState = states[AgentKind.AGY]
         val agyNativeEnabled = if (snapshot?.nativeAgyScope == true && agyState == SharedMcpState.ASSIGNED) {
             snapshot?.nativeAgyEnabled?.get(activeDef.id)
         } else null
@@ -301,19 +317,15 @@ internal fun SharedMcpContent(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         AgentKind.entries.forEach { agent ->
-                            val state = snapshot?.states?.get(activeDef.id)?.get(agent) ?: SharedMcpState.UNAVAILABLE
-                            val checked = state == SharedMcpState.ASSIGNED || state == SharedMcpState.PENDING_SESSION || state == SharedMcpState.MISSING
-                            val canToggle = !busy && (!oldPhoneAddress || checked) && state in listOf(
-                                SharedMcpState.OFF,
-                                SharedMcpState.ASSIGNED,
-                                SharedMcpState.PENDING_SESSION,
-                                SharedMcpState.MISSING
-                            )
+                            val state = states[agent] ?: SharedMcpState.UNAVAILABLE
+                            val action = state.sharedMcpChipAction(oldPhoneAddress)
                             DsPresetChip(
-                                label = agentName(agent),
-                                selected = checked,
-                                enabled = canToggle,
-                                onClick = { perform { manager.assign(activeDef.id, agent, !checked, agyWorkspace) } }
+                                label = sharedMcpAssignmentLabel(agent, state),
+                                selected = state.isSelectedForSharedMcp(),
+                                enabled = !busy && action != null,
+                                onClick = {
+                                    if (action != null) perform { manager.assign(activeDef.id, agent, action, agyWorkspace) }
+                                }
                             )
                         }
                         if (snapshot?.acpAvailable == true) {
@@ -330,13 +342,13 @@ internal fun SharedMcpContent(
                 }
 
                 val sheetActions = buildList<@Composable () -> Unit> {
-                    if (agyMissing) {
+                    AgentKind.entries.filter { states[it] == SharedMcpState.MISSING }.forEach { agent ->
                         add {
                             DsSettingsRow(
-                                title = "同步到 AGY CLI",
-                                icon = DsRoundedIcons.Refresh,
+                                title = stringResource(R.string.shared_mcp_clear_pending, agentName(agent)),
+                                icon = DsRoundedIcons.Delete,
                                 enabled = !busy,
-                                onClick = { perform { manager.assign(activeDef.id, AgentKind.AGY, true, agyWorkspace) } }
+                                onClick = { perform { manager.assign(activeDef.id, agent, false, agyWorkspace) } }
                             )
                         }
                     }

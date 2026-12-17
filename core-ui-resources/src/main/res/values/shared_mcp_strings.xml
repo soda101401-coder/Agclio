@@ -18,4 +18,7 @@
     <string name="shared_mcp_draft_review">Pasted server: %1$s\n%2$s</string>
     <string name="shared_mcp_draft_scope">Save to Shared MCP without connecting or granting access. Select an Agent separately and verify in its MCP settings. A new session may be required.</string>
     <string name="shared_mcp_unassigned">Unassigned · Select an Agent below to assign</string>
+    <string name="shared_mcp_pending_sync">%1$s (sync needed)</string>
+    <string name="shared_mcp_next_session">%1$s (next session)</string>
+    <string name="shared_mcp_clear_pending">Clear %1$s pending assignment</string>
 </resources>

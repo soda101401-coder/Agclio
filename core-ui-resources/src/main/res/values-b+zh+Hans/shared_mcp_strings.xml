@@ -18,4 +18,7 @@
     <string name="shared_mcp_draft_review">粘贴的服务：%1$s\n%2$s</string>
     <string name="shared_mcp_draft_scope">保存只加入共享 MCP，不连接、不授权。手动分配后，到对应 Agent 的 MCP 设置验证。部分需新建会话。</string>
     <string name="shared_mcp_unassigned">尚未分配 · 点选下方 Agent 分配</string>
+    <string name="shared_mcp_pending_sync">%1$s（待同步）</string>
+    <string name="shared_mcp_next_session">%1$s（下次会话生效）</string>
+    <string name="shared_mcp_clear_pending">清除 %1$s 的待同步记录</string>
 </resources>
