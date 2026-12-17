@@ -606,47 +606,31 @@ private fun DsTopBarLayout(
     }
 }
 
-/**
- * Zero-blur vector drop shadow bound directly to the popover's draw layer.
- * Uses two lightweight stacked rounded rects with no BlurMaskFilter and no clipOutPath,
- * eliminating offscreen Skia blur passes during 120Hz expand, drag, and fade animations.
- */
+/** Feather the edge in the card's draw pass so the popup motion transforms both together. */
 private fun Modifier.dsSoftPopoverShadow(
     elevation: Dp,
     cornerRadius: Dp,
     isDark: Boolean,
-    alphaScale: Float = 1f,
-    dualPass: Boolean = true
+    alphaScale: Float,
 ): Modifier = drawWithCache {
-    val clampedScale = alphaScale.coerceIn(0f, 1f)
-    val elevationPx = elevation.toPx()
-    if (elevationPx <= 0f || clampedScale <= 0.001f || size.width <= 0f || size.height <= 0f) {
-        onDrawBehind {}
-    } else {
-        val strength = (elevation / 16.dp).coerceIn(0.4f, 1f)
-        val radiusPx = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
-        val nearSpreadX = 0.5.dp.toPx() * strength
-        val nearOffsetY = 1.5.dp.toPx() * strength
-        val nearColor = Color.Black.copy(alpha = (if (isDark) 0.16f else 0.065f) * clampedScale)
-        val nearRadius = CornerRadius(radiusPx + nearSpreadX * 0.5f)
-        val farSpreadX = 1.5.dp.toPx() * strength
-        val farOffsetY = 3.5.dp.toPx() * strength
-        val farColor = Color.Black.copy(alpha = (if (isDark) 0.09f else 0.032f) * clampedScale)
-        val farRadius = CornerRadius(radiusPx + farSpreadX * 0.5f)
-        onDrawBehind {
-            if (dualPass) {
-                drawRoundRect(
-                    color = farColor,
-                    topLeft = Offset(-farSpreadX, farOffsetY),
-                    size = Size(size.width + farSpreadX * 2f, size.height),
-                    cornerRadius = farRadius
-                )
-            }
+    val strength = (elevation / 16.dp).coerceIn(0.4f, 1f)
+    val radius = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
+    val offsetY = 1.dp.toPx() * strength
+    val layerCount = 8
+    val spreadStep = 1.dp.toPx() * strength
+    val opacity = (if (isDark) 0.28f else 0.17f) * alphaScale
+    val layerWeight = layerCount * (layerCount + 1) / 2f
+    val colors = List(layerCount) { index ->
+        Color.Black.copy(alpha = opacity * (index + 1) / layerWeight)
+    }
+    onDrawBehind {
+        for ((index, color) in colors.withIndex()) {
+            val spread = (layerCount - index) * spreadStep
             drawRoundRect(
-                color = nearColor,
-                topLeft = Offset(-nearSpreadX, nearOffsetY),
-                size = Size(size.width + nearSpreadX * 2f, size.height),
-                cornerRadius = nearRadius
+                color = color,
+                topLeft = Offset(-spread, offsetY - spread),
+                size = Size(size.width + spread * 2f, size.height + spread * 2f),
+                cornerRadius = CornerRadius(radius + spread),
             )
         }
     }
@@ -685,8 +669,7 @@ fun DsFloatingPopover(
             elevation = resolvedShadow,
             cornerRadius = cornerRadius,
             isDark = isDark,
-            alphaScale = shadowAlphaScale,
-            dualPass = false
+            alphaScale = shadowAlphaScale
         )
     } else Modifier
     val useSpecularRim = !fixedDark && backdrop && base.alpha > 0f
