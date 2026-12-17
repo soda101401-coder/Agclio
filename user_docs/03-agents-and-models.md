@@ -173,6 +173,10 @@ Claude Code uses dynamic in-chat approval cards rather than abstract mode names:
 
 ## 🛠️ Troubleshooting Agent & Model Issues
 
+### DeepSeek Harness (DSH) installation
+
+Install DSH from Shared Tools. The progress bar shows the current step even when npm cannot report a percentage. Agclio shows the version from the official package or its cached copy once known; the local DSH engine page shows the version reported by the installed CLI.
+
 ### ❌ Symptom: The Model Selector sheet is empty or says "No models available".
 - **What to check**: Check whether you are signed into the agent, or tap the refresh icon.
 - **How to fix**:

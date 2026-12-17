@@ -11,7 +11,6 @@ import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.settings.AgentSettingsDetails
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import ai.antigem.core.resources.R
-import ai.antigem.ui.settings.ComponentTransferProgress
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -329,7 +328,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                 engineBusy -> {
                     val installing = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING
                     if (installing) {
-                        ComponentTransferProgress(label = stringResource(R.string.component_transfer_dsh))
+                        DshInstallTransfer(runtimeStatus)
                     } else {
                         DsLoadingRow(label = stringResource(R.string.agclio_dsh_native_starting))
                     }
@@ -708,14 +707,7 @@ private fun DshServerPage(backend: DshChatBackend) {
                 }
             )
 
-            if (busy) {
-                Spacer(Modifier.height(10.dp))
-                if (installing) {
-                    ComponentTransferProgress(label = stringResource(R.string.component_transfer_dsh))
-                } else {
-                    DsLoadingRow(label = stringResource(R.string.agclio_dsh_native_starting))
-                }
-            }
+            DshEngineWorkStatus(runtimeStatus, busy = busy, showLocalVersion = remoteBaseUrl.isBlank())
 
             val err = runtimeStatus.error ?: serviceError
             if (!err.isNullOrBlank() && !busy) {

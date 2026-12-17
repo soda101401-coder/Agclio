@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.ui.dsh.DshInstallTransfer
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedToolInventory
@@ -177,7 +178,7 @@ internal fun CliRepositoryImportSection(
         val tool = SharedTools.cliTools[index]
         val isDsh = tool.id == "dsh"
         val job = cliJobs[tool.id]
-        val dshInstalling = isDsh && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING
+        val dshInstalling = isDsh && dshStatus.runtimeId == runtime.id && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING
         val running = (job?.running == true) || dshInstalling
         val downloaded = job?.downloadedBytes
         val total = job?.totalBytes
@@ -269,7 +270,9 @@ internal fun CliRepositoryImportSection(
             val statusModifier = Modifier.fillMaxWidth()
                 .padding(horizontal = SettingsDesign.PageGutter)
                 .padding(bottom = AgclioDesign.spacing.sm)
-            if (running) {
+            if (dshInstalling) {
+                DshInstallTransfer(dshStatus, modifier = statusModifier)
+            } else if (running) {
                 ComponentTransferProgress(
                     label = subtitle,
                     modifier = statusModifier,

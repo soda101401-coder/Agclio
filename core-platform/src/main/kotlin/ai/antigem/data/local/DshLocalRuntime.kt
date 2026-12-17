@@ -125,6 +125,29 @@ object DshLocalRuntime {
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
 
+    enum class InstallStage { CACHE, DOWNLOAD, ARCHIVE, IMPORT }
+
+    data class InstallProgress(
+        val runtimeId: String,
+        val stage: InstallStage? = null,
+        val packageVersion: String? = null,
+    )
+
+    private val _installProgress = MutableStateFlow<InstallProgress?>(null)
+    val installProgress: StateFlow<InstallProgress?> = _installProgress.asStateFlow()
+
+    suspend fun readInstalledVersion(context: Context, runtimeId: String, binary: String): String? {
+        val runtime = RuntimeEnvironments.byId(context, runtimeId) ?: return null
+        return try {
+            val result = runtime.executeArgv(listOf(binary, "--version"), timeoutSeconds = 5L)
+            if (result.exitCode == 0) SharedTools.parseCliVersionOutput(result.output) else null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private val startGate = DshRuntimeStartGate()
 
     class ExplicitlyStopped : IOException("本地 DSH 已停止")
@@ -257,7 +280,14 @@ object DshLocalRuntime {
                 installViaSharedStore(context, runtime, forceUpdate, baseEnv, onProgressLine)
             },
         ),
-        onStateChanged = { _status.value = it.toStatus() },
+        onStateChanged = {
+            val previous = _status.value
+            if (it.phase == RustManagedDaemon.Phase.INSTALLING &&
+                (previous.phase != Phase.INSTALLING || previous.runtimeId != it.runtimeId)) {
+                _installProgress.value = it.runtimeId?.let { id -> InstallProgress(id) }
+            }
+            _status.value = it.toStatus()
+        },
     )
 
     val bindingRevision = daemon.bindingRevision
@@ -353,9 +383,11 @@ object DshLocalRuntime {
         val env = SharedTools.installedEnvironment(app, runtime.id) ?: return null
 
         if (!forceUpdate) {
+            _installProgress.value = InstallProgress(runtime.id, InstallStage.CACHE)
             onProgressLine("正在检查公共软件仓库中的 DSH 缓存…")
             val cached = SharedTools.importCliToEnvironment(app, "dsh", env, force = true)
             if (cached.success && !cached.executablePath.isNullOrBlank()) {
+                _installProgress.value = InstallProgress(runtime.id, InstallStage.IMPORT, cached.version)
                 onProgressLine(cached.message.ifBlank { "已从公共软件仓库离线导入 dsh 到 ${env.title}" })
                 return Result.success(cached.executablePath)
             }
@@ -386,6 +418,7 @@ object DshLocalRuntime {
                 }
                 var lastFailure: String? = null
                 var installedOk = false
+                _installProgress.value = InstallProgress(runtime.id, InstallStage.DOWNLOAD)
                 for ((idx, registry) in registries.withIndex()) {
                     val sourceLabel = registry ?: "自定义 npm registry"
                     onProgressLine("正在从 $sourceLabel 下载 $NPM_PACKAGE 到独立目录（完成后自动归档至公共软件仓库）…")
@@ -440,6 +473,7 @@ object DshLocalRuntime {
                 val detectedVersion = runCatching {
                     JSONObject(pkgFile.readText(Charsets.UTF_8)).optString("version").takeIf { it.isNotBlank() }
                 }.getOrNull()
+                _installProgress.value = InstallProgress(runtime.id, InstallStage.ARCHIVE, detectedVersion)
                 val binDir = File(hostStageDir, "bin")
                 Files.createDirectories(binDir.toPath())
                 val launcher = File(binDir, "dsh")
@@ -448,6 +482,7 @@ object DshLocalRuntime {
                 onProgressLine("下载完成（${detectedVersion ?: "unknown"}），正在归档到公共软件仓库…")
                 SharedTools.captureDshPackageToStore(app, env, hostStageDir, detectedVersion)
             }
+            _installProgress.value = InstallProgress(runtime.id, InstallStage.IMPORT, publishedVersion)
             onProgressLine("已写入公共软件仓库（$publishedVersion），正在导入到 ${env.title}…")
             val imported = SharedTools.importCliToEnvironment(app, "dsh", env, requestedVersion = publishedVersion, force = true)
             if (!imported.success || imported.executablePath.isNullOrBlank()) {

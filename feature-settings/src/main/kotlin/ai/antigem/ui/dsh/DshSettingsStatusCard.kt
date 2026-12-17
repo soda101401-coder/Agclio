@@ -1,6 +1,19 @@
 package ai.antigem.ui.dsh
 
 import ai.antigem.core.resources.R
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.settings.ComponentTransferProgress
+import ai.antigem.ui.designsystem.DsLoadingRow
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshAccountBalance
@@ -99,4 +112,67 @@ internal fun formatDshBalance(balance: DshAccountBalance?): String? {
         balance.bonus.isNotEmpty() -> balance.bonus.fmt()
         else -> null
     }?.takeIf { it.isNotBlank() }
+}
+
+@Composable
+internal fun DshEngineWorkStatus(
+    status: DshLocalRuntime.Status,
+    busy: Boolean,
+    showLocalVersion: Boolean,
+) {
+    val installing = status.phase == DshLocalRuntime.Phase.INSTALLING
+    if (busy) {
+        Spacer(Modifier.height(10.dp))
+        if (installing) DshInstallTransfer(status)
+        else DsLoadingRow(label = stringResource(R.string.agclio_dsh_native_starting))
+    }
+    if (status.installed && !installing && showLocalVersion) DshInstalledVersion(status)
+}
+
+@Composable
+internal fun DshInstallTransfer(status: DshLocalRuntime.Status, modifier: Modifier = Modifier) {
+    val progress by DshLocalRuntime.installProgress.collectAsState()
+    val live = progress?.takeIf { it.runtimeId == status.runtimeId }
+    val stage = when (live?.stage) {
+        DshLocalRuntime.InstallStage.CACHE -> R.string.dsh_install_progress_cache
+        DshLocalRuntime.InstallStage.DOWNLOAD -> R.string.dsh_install_progress_download
+        DshLocalRuntime.InstallStage.ARCHIVE -> R.string.dsh_install_progress_archive
+        DshLocalRuntime.InstallStage.IMPORT -> R.string.dsh_install_progress_import
+        null -> null
+    }
+    Column(modifier = modifier) {
+        ComponentTransferProgress(
+            label = stringResource(R.string.component_transfer_dsh),
+            processingLabel = stage?.let { stringResource(it) },
+        )
+        val version = live?.packageVersion
+        DshVersionLabel(
+            if (version == null) stringResource(R.string.dsh_install_version_pending)
+            else stringResource(R.string.dsh_install_package_version, version)
+        )
+    }
+}
+
+@Composable
+private fun DshInstalledVersion(status: DshLocalRuntime.Status) {
+    val context = LocalContext.current
+    val progress by DshLocalRuntime.installProgress.collectAsState()
+    val runtimeId = status.runtimeId ?: return
+    val executable = status.binaryPath ?: return
+    val installedPackage = progress?.takeIf { it.runtimeId == runtimeId }?.packageVersion
+    val version = androidx.compose.runtime.key(runtimeId, executable, installedPackage) {
+        val result by androidx.compose.runtime.produceState<String?>(null) {
+            value = DshLocalRuntime.readInstalledVersion(context, runtimeId, executable)
+        }
+        result
+    }
+    DshVersionLabel(
+        if (version == null) stringResource(R.string.dsh_installed_version_unverified)
+        else stringResource(R.string.dsh_installed_version, version)
+    )
+}
+
+@Composable
+private fun DshVersionLabel(label: String) {
+    Text(label, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -54,4 +54,12 @@
     <string name="agclio_dsh_engine_saving">保存中…</string>
     <string name="agclio_dsh_engine_save">保存</string>
     <string name="agclio_dsh_engine_default_value">默认：%1$d</string>
+    <string name="dsh_install_progress_cache">正在检查软件包缓存</string>
+    <string name="dsh_install_progress_download">正在下载官方软件包</string>
+    <string name="dsh_install_progress_archive">正在归档软件包</string>
+    <string name="dsh_install_progress_import">正在导入当前环境</string>
+    <string name="dsh_install_version_pending">软件包版本待确认</string>
+    <string name="dsh_install_package_version">软件包版本：%1$s</string>
+    <string name="dsh_installed_version_unverified">已安装版本未核实</string>
+    <string name="dsh_installed_version">已安装版本：%1$s</string>
 </resources>

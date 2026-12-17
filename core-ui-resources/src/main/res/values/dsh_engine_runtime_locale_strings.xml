@@ -54,4 +54,12 @@
     <string name="agclio_dsh_engine_saving">Saving…</string>
     <string name="agclio_dsh_engine_save">Save</string>
     <string name="agclio_dsh_engine_default_value">Default: %1$d</string>
+    <string name="dsh_install_progress_cache">Checking the package cache</string>
+    <string name="dsh_install_progress_download">Downloading the official package</string>
+    <string name="dsh_install_progress_archive">Saving the package to the repository</string>
+    <string name="dsh_install_progress_import">Importing into the current environment</string>
+    <string name="dsh_install_version_pending">Package version not yet known</string>
+    <string name="dsh_install_package_version">Package version: %1$s</string>
+    <string name="dsh_installed_version_unverified">Installed version not verified</string>
+    <string name="dsh_installed_version">Installed version: %1$s</string>
 </resources>
