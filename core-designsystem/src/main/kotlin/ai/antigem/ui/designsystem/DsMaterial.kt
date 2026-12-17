@@ -191,24 +191,26 @@ fun Modifier.dsSubtleSpecularHighlight(
             val innerRimStrokePx = (0.7.dp * 2f).toPx()
             val diagStart = Offset(0f, 0f)
             val diagEnd = Offset(size.width, size.height)
-            val sheenStops = if (isDark) {
-                arrayOf(
-                    0f to Color.White.copy(alpha = 0.045f),
-                    0.22f to Color.White.copy(alpha = 0.015f),
-                    0.45f to Color.Transparent
+            val sheenBrush = if (includeSheen) {
+                val sheenStops = if (isDark) {
+                    arrayOf(
+                        0f to Color.White.copy(alpha = 0.045f),
+                        0.22f to Color.White.copy(alpha = 0.015f),
+                        0.45f to Color.Transparent
+                    )
+                } else {
+                    arrayOf(
+                        0f to Color.White.copy(alpha = 0.07f),
+                        0.22f to Color.White.copy(alpha = 0.025f),
+                        0.46f to Color.Transparent
+                    )
+                }
+                Brush.linearGradient(
+                    *sheenStops,
+                    start = diagStart,
+                    end = diagEnd
                 )
-            } else {
-                arrayOf(
-                    0f to Color.White.copy(alpha = 0.07f),
-                    0.22f to Color.White.copy(alpha = 0.025f),
-                    0.46f to Color.Transparent
-                )
-            }
-            val sheenBrush = Brush.linearGradient(
-                *sheenStops,
-                start = diagStart,
-                end = diagEnd
-            )
+            } else null
             // 45° bipolar specular rim: bright top-left primary arc + bottom-right reflection arc,
             // tapering to near-transparent across the top-right / bottom-left waist.
             val primaryAlpha = if (isDark) 0.48f else 0.52f
@@ -238,7 +240,7 @@ fun Modifier.dsSubtleSpecularHighlight(
             onDrawWithContent {
                 drawContent()
                 clipPath(clipOutlinePath) {
-                    if (includeSheen) {
+                    if (sheenBrush != null) {
                         drawRect(brush = sheenBrush)
                     }
                     drawOutline(outline = outline, brush = rimBrush, style = rimStroke)
