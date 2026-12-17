@@ -26,6 +26,7 @@ class VoiceModeSessionController(
     private val resolveAgyVoiceTarget: () -> AgyVoiceTarget? = { null },
     private val onAgyConversationBound: (String) -> Unit = {},
     private val resolveCodexTransport: () -> CodexRealtimeTransport? = { null },
+    private val onExecuteAgentTask: (suspend (String) -> String)? = null,
     resolveClaudeAccessToken: suspend () -> Result<String> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     }
@@ -246,7 +247,8 @@ class VoiceModeSessionController(
         _state.value = _state.value.copy(
             phase = VoiceSessionPhase.THINKING, assistantTranscript = "", statusDetail = null
         )
-        if (!onDispatchAgentPrompt(text)) failSession("The current conversation is not ready to send.")
+        val dispatched = formatCascadedVoicePrompt(text, activeSettings.voiceConcisePromptEnabled)
+        if (!onDispatchAgentPrompt(dispatched)) failSession("The current conversation is not ready to send.")
     }
 
     private fun beginCascadedListening(settings: VoiceSettings) {
@@ -334,20 +336,22 @@ class VoiceModeSessionController(
         } ?: return
 
         val ticket = generation
+        val bridgeEnabled = settings.liveAgentBridgeEnabled && onExecuteAgentTask != null
         realtimeClient.connect(
             baseUrl = settings.realtimeBaseUrl,
             apiKey = apiKey,
             model = settings.realtimeModel,
             voice = settings.realtimeVoice,
-            instructions = settings.systemPrompt,
+            instructions = buildTalkerSystemPrompt(settings.systemPrompt, bridgeEnabled),
             bargeInEnabled = settings.bargeInEnabled,
-            onEvent = { event -> if (generation == ticket) handleRealtimeEvent(event, settings) },
+            enableAgentBridge = bridgeEnabled,
+            onEvent = { event -> if (generation == ticket) handleRealtimeEvent(event, settings, ticket) },
             onClosed = { scope.launch { if (sessionActive && generation == ticket) failSession("Voice connection closed.") } }
         )
         duplexEngine = engine
     }
 
-    private fun handleRealtimeEvent(event: RealtimeServerEvent, settings: VoiceSettings) {
+    private fun handleRealtimeEvent(event: RealtimeServerEvent, settings: VoiceSettings, ticket: Long) {
         if (!sessionActive) return
         when (event) {
             RealtimeServerEvent.SessionReady -> {
@@ -383,6 +387,10 @@ class VoiceModeSessionController(
             is RealtimeServerEvent.OutputTranscriptDelta ->
                 _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.delta)
 
+            is RealtimeServerEvent.ToolCall -> runLiveAgentToolCall(ticket, event.instruction) { result ->
+                realtimeClient.sendToolOutput(event.callId, result)
+            }
+
             RealtimeServerEvent.ResponseDone ->
                 _state.value = _state.value.copy(
                     phase = VoiceSessionPhase.LISTENING,
@@ -405,19 +413,21 @@ class VoiceModeSessionController(
         } ?: return
 
         val ticket = generation
+        val bridgeEnabled = settings.liveAgentBridgeEnabled && onExecuteAgentTask != null
         geminiLiveClient.connect(
             apiKey = apiKey,
             model = settings.geminiLiveModel,
             voiceName = settings.geminiLiveVoice,
-            systemPrompt = settings.systemPrompt,
+            systemPrompt = buildTalkerSystemPrompt(settings.systemPrompt, bridgeEnabled),
             bargeInEnabled = settings.bargeInEnabled,
-            onEvent = { event -> if (generation == ticket) handleGeminiLiveEvent(event) },
+            enableAgentBridge = bridgeEnabled,
+            onEvent = { event -> if (generation == ticket) handleGeminiLiveEvent(event, ticket) },
             onClosed = { scope.launch { if (sessionActive && generation == ticket) failSession("Voice connection closed.") } }
         )
         duplexEngine = engine
     }
 
-    private fun handleGeminiLiveEvent(event: GeminiLiveEvent) {
+    private fun handleGeminiLiveEvent(event: GeminiLiveEvent, ticket: Long) {
         if (!sessionActive) return
         when (event) {
             GeminiLiveEvent.SetupComplete -> {
@@ -440,6 +450,10 @@ class VoiceModeSessionController(
             is GeminiLiveEvent.OutputTranscript ->
                 _state.value = _state.value.copy(assistantTranscript = _state.value.assistantTranscript + event.text)
 
+            is GeminiLiveEvent.ToolCall -> runLiveAgentToolCall(ticket, event.instruction) { result ->
+                geminiLiveClient.sendToolResponse(event.id, event.name, result)
+            }
+
             is GeminiLiveEvent.OutputAudioChunk -> {
                 val outRms = duplexEngine?.writePlayback(event.pcm24k) ?: 0f
                 _state.value = _state.value.copy(
@@ -457,6 +471,26 @@ class VoiceModeSessionController(
                 )
 
             is GeminiLiveEvent.Error -> failSession(event.message)
+        }
+    }
+
+    private fun runLiveAgentToolCall(ticket: Long, instruction: String, respond: (String) -> Unit) {
+        val executor = onExecuteAgentTask ?: run {
+            respond("Background coding agent is unavailable.")
+            return
+        }
+        val clean = instruction.trim()
+        if (clean.isEmpty()) {
+            respond("No task instruction was provided.")
+            return
+        }
+        _state.value = _state.value.copy(phase = VoiceSessionPhase.THINKING, statusDetail = "Running agent task...")
+        scope.launch(Dispatchers.IO) {
+            val raw = runCatching { executor(clean) }
+                .getOrElse { err -> "Task failed: ${err.message ?: "unknown error"}" }
+            if (sessionActive && generation == ticket) {
+                respond(raw.trim().ifEmpty { "Task completed with no text reply." }.take(MAX_TOOL_RESULT_CHARS))
+            }
         }
     }
 
@@ -672,5 +706,6 @@ class VoiceModeSessionController(
     private companion object {
         // 100 ms of 24 kHz mono PCM16 (4800 bytes) to avoid flooding bridge /rpc with 20 ms frames.
         const val CODEX_AUDIO_BATCH_BYTES = 4_800
+        const val MAX_TOOL_RESULT_CHARS = 2_000
     }
 }

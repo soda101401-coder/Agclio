@@ -25,6 +25,7 @@ sealed interface RealtimeServerEvent {
     data class InputTranscriptCompleted(val transcript: String) : RealtimeServerEvent
     data class OutputAudioDelta(val pcm24k: ByteArray) : RealtimeServerEvent
     data class OutputTranscriptDelta(val delta: String) : RealtimeServerEvent
+    data class ToolCall(val callId: String, val name: String, val instruction: String) : RealtimeServerEvent
     data object ResponseDone : RealtimeServerEvent
     data class Error(val message: String) : RealtimeServerEvent
 }
@@ -46,6 +47,7 @@ class OpenAiRealtimeClient(
         voice: String,
         instructions: String,
         bargeInEnabled: Boolean,
+        enableAgentBridge: Boolean = false,
         onEvent: (RealtimeServerEvent) -> Unit,
         onClosed: (String?) -> Unit = {}
     ) {
@@ -54,7 +56,8 @@ class OpenAiRealtimeClient(
         val sessionUpdatePayload = buildSessionUpdatePayload(
             voice = voice,
             instructions = instructions,
-            bargeInEnabled = bargeInEnabled
+            bargeInEnabled = bargeInEnabled,
+            enableAgentBridge = enableAgentBridge
         )
 
         webSocket = httpClient.newWebSocket(
@@ -95,6 +98,13 @@ class OpenAiRealtimeClient(
         return ws.send(buildAudioAppendPayload(pcmBytes))
     }
 
+    fun sendToolOutput(callId: String, output: String): Boolean {
+        val ws = webSocket ?: return false
+        val sent = ws.send(buildToolOutputPayload(callId, output))
+        if (sent) ws.send("""{"type":"response.create"}""")
+        return sent
+    }
+
     fun cancelResponse() {
         val ws = webSocket ?: return
         ws.send("""{"type":"response.cancel"}""")
@@ -128,7 +138,8 @@ class OpenAiRealtimeClient(
         fun buildSessionUpdatePayload(
             voice: String,
             instructions: String,
-            bargeInEnabled: Boolean
+            bargeInEnabled: Boolean,
+            enableAgentBridge: Boolean = false
         ): String {
             val root = buildJsonObject {
                 put("type", "session.update")
@@ -139,6 +150,26 @@ class OpenAiRealtimeClient(
                     })
                     if (instructions.isNotBlank()) {
                         put("instructions", instructions.trim())
+                    }
+                    if (enableAgentBridge) {
+                        put("tool_choice", "auto")
+                        put("tools", buildJsonArray {
+                            add(buildJsonObject {
+                                put("type", "function")
+                                put("name", AGENT_TASK_TOOL_NAME)
+                                put("description", AGENT_TASK_TOOL_DESCRIPTION)
+                                put("parameters", buildJsonObject {
+                                    put("type", "object")
+                                    put("properties", buildJsonObject {
+                                        put("instruction", buildJsonObject {
+                                            put("type", "string")
+                                            put("description", "Clear, self-contained task for the coding agent.")
+                                        })
+                                    })
+                                    put("required", buildJsonArray { add(JsonPrimitive("instruction")) })
+                                })
+                            })
+                        })
                     }
                     put("audio", buildJsonObject {
                         put("input", buildJsonObject {
@@ -176,6 +207,16 @@ class OpenAiRealtimeClient(
             }.toString()
         }
 
+        fun buildToolOutputPayload(callId: String, output: String): String =
+            buildJsonObject {
+                put("type", "conversation.item.create")
+                put("item", buildJsonObject {
+                    put("type", "function_call_output")
+                    put("call_id", callId)
+                    put("output", output)
+                })
+            }.toString()
+
         fun parseServerEvent(rawJson: String): RealtimeServerEvent? {
             val obj: JsonObject = runCatching {
                 json.parseToJsonElement(rawJson).jsonObject
@@ -204,6 +245,18 @@ class OpenAiRealtimeClient(
                 "response.output_audio_transcript.delta", "response.audio_transcript.delta" -> {
                     val delta = obj["delta"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     if (delta.isNotEmpty()) RealtimeServerEvent.OutputTranscriptDelta(delta) else null
+                }
+
+                "response.function_call_arguments.done" -> {
+                    val callId = obj["call_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val argsRaw = obj["arguments"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val instruction = runCatching {
+                        json.parseToJsonElement(argsRaw).jsonObject["instruction"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    }.getOrDefault("")
+                    if (callId.isNotEmpty() && name.isNotEmpty()) {
+                        RealtimeServerEvent.ToolCall(callId, name, instruction)
+                    } else null
                 }
 
                 "response.done" -> RealtimeServerEvent.ResponseDone

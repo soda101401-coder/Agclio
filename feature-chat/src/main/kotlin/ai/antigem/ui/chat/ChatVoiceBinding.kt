@@ -23,6 +23,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal class ChatVoiceBinding(
     val dictating: Boolean,
@@ -61,6 +65,8 @@ internal fun rememberChatVoiceBinding(
     val readState by reader.state.collectAsStateWithLifecycle()
     var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
     var beforeTurn by remember { mutableStateOf<Set<String>?>(null) }
+    var dispatchedPrompt by remember { mutableStateOf<String?>(null) }
+    var pendingTaskResult by remember { mutableStateOf<CompletableDeferred<String>?>(null) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     var grantedBeforeResume by remember { mutableStateOf(false) }
 
@@ -76,10 +82,12 @@ internal fun rememberChatVoiceBinding(
             context.applicationContext, scope,
             onDispatchAgentPrompt = { prompt ->
                 if (prompt.isBlank() || !canSendVoice()) false else {
+                    val trimmed = prompt.trim()
                     val previous = viewModel.messages.value.mapTo(hashSetOf()) { it.id }
-                    val accepted = viewModel.sendMessage(prompt.trim()) == SendMessageResult.SUBMITTED
+                    val accepted = viewModel.sendMessage(trimmed) == SendMessageResult.SUBMITTED
                     if (accepted) {
                         beforeTurn = previous
+                        dispatchedPrompt = trimmed
                         currentOnSubmitted()
                     }
                     accepted
@@ -116,6 +124,31 @@ internal fun rememberChatVoiceBinding(
                 if (snap.paseo || snap.acpProvider != null || agent != AgentKind.CODEX || tid.isBlank()) null
                 else CodexRealtimeBridge(viewModel.codexBackend.client, tid, scope)
             },
+            onExecuteAgentTask = { instruction ->
+                val deferred = withContext(Dispatchers.Main.immediate) {
+                    if (instruction.isBlank() || !canSendVoice() || pendingTaskResult != null) return@withContext null
+                    val trimmed = instruction.trim()
+                    val previous = viewModel.messages.value.mapTo(hashSetOf()) { it.id }
+                    if (viewModel.sendMessage(trimmed) != SendMessageResult.SUBMITTED) return@withContext null
+                    val next = CompletableDeferred<String>()
+                    beforeTurn = previous
+                    dispatchedPrompt = trimmed
+                    pendingTaskResult = next
+                    currentOnSubmitted()
+                    next
+                } ?: return@VoiceModeSessionController "The current conversation is busy or not ready."
+                withTimeoutOrNull(180_000L) { deferred.await() }
+                    ?: run {
+                        withContext(Dispatchers.Main.immediate) {
+                            if (pendingTaskResult === deferred) {
+                                pendingTaskResult = null
+                                beforeTurn = null
+                                dispatchedPrompt = null
+                            }
+                        }
+                        "The background agent is still working on this task in the chat."
+                    }
+            },
             resolveClaudeAccessToken = resolveClaudeToken
         )
     }
@@ -124,6 +157,9 @@ internal fun rememberChatVoiceBinding(
     fun stopAll() {
         origin = null
         beforeTurn = null
+        dispatchedPrompt = null
+        pendingTaskResult?.cancel()
+        pendingTaskResult = null
         dictation.cancel()
         reader.stop()
         controller.stop()
@@ -225,20 +261,39 @@ internal fun rememberChatVoiceBinding(
     }
     // Ignore everything that existed before this voice turn, even when history is restored.
     val previous = beforeTurn
-    val reply = if (previous == null || session.engine != VoiceModeEngine.AGENT_CASCADED ||
-        session.phase !in setOf(VoiceSessionPhase.THINKING, VoiceSessionPhase.SPEAKING)) null
+    val activeTask = pendingTaskResult
+    val expectedPrompt = dispatchedPrompt ?: session.userTranscript.trim()
+    val watchingTurn = previous != null && (
+        (session.engine == VoiceModeEngine.AGENT_CASCADED &&
+            session.phase in setOf(VoiceSessionPhase.THINKING, VoiceSessionPhase.SPEAKING)) ||
+            activeTask != null
+        )
+    val reply = if (!watchingTurn || previous == null) null
     else {
         val user = messages.indexOfLast { it.role == MessageRole.USER && it.conversationId == conversationId }
-        if (user < 0 || messages[user].id in previous || messages[user].content.trim() != session.userTranscript.trim()) null
+        if (user < 0 || messages[user].id in previous || messages[user].content.trim() != expectedPrompt) null
         else messages.subList(user + 1, messages.size).lastOrNull {
             it.role == MessageRole.ASSISTANT && it.conversationId == conversationId && it.id !in previous
         }
     }
-    LaunchedEffect(reply?.id, reply?.content, reply?.isStreaming, running, previous) {
+    LaunchedEffect(reply?.id, reply?.content, reply?.isStreaming, running, previous, activeTask) {
         if (reply != null && atOrigin()) {
             val streaming = reply.isStreaming || running
-            controller.onAgentStreamingText(reply.content, streaming)
-            if (!streaming) beforeTurn = null
+            if (activeTask != null) {
+                if (!streaming) {
+                    val summary = SpeakableTextFilter.toSpeakableText(reply.content, skipCodeBlocks = true)
+                    beforeTurn = null
+                    dispatchedPrompt = null
+                    pendingTaskResult = null
+                    activeTask.complete(summary)
+                }
+            } else {
+                controller.onAgentStreamingText(reply.content, streaming)
+                if (!streaming) {
+                    beforeTurn = null
+                    dispatchedPrompt = null
+                }
+            }
         }
     }
     return ChatVoiceBinding(

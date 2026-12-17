@@ -70,6 +70,10 @@
     <string name="voice_settings_barge_in_desc">Interrupt assistant speech automatically when you start talking</string>
     <string name="voice_settings_auto_send_silence">Auto-send on silence</string>
     <string name="voice_settings_auto_send_silence_desc">Send after a pause, or turn off to confirm with the send button.</string>
+    <string name="voice_settings_live_agent_bridge">Delegate tasks to coding agent</string>
+    <string name="voice_settings_live_agent_bridge_desc">Let Gemini Live or OpenAI Realtime act as a voice talker and send coding work to your active chat agent</string>
+    <string name="voice_settings_concise_prompt">Spoken chat style</string>
+    <string name="voice_settings_concise_prompt_desc">Instruct the active model to answer briefly like a phone call (1–3 sentences, no markdown/code dumps)</string>
 
     <!-- Voice Settings: Local Speech Models -->
     <string name="voice_settings_section_local_models">On-device speech recognition</string>

@@ -524,6 +524,35 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         }
                     )
                 }
+                if (settings.voiceModeEngine == VoiceModeEngine.OPENAI_REALTIME ||
+                    settings.voiceModeEngine == VoiceModeEngine.GEMINI_LIVE) add {
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_settings_live_agent_bridge),
+                        subtitle = stringResource(R.string.voice_settings_live_agent_bridge_desc),
+                        trailing = {
+                            DsSwitch(
+                                checked = settings.liveAgentBridgeEnabled,
+                                onCheckedChange = { enabled ->
+                                    VoicePreferences.update(context) { it.copy(liveAgentBridgeEnabled = enabled) }
+                                }
+                            )
+                        }
+                    )
+                }
+                if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED) add {
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_settings_concise_prompt),
+                        subtitle = stringResource(R.string.voice_settings_concise_prompt_desc),
+                        trailing = {
+                            DsSwitch(
+                                checked = settings.voiceConcisePromptEnabled,
+                                onCheckedChange = { enabled ->
+                                    VoicePreferences.update(context) { it.copy(voiceConcisePromptEnabled = enabled) }
+                                }
+                            )
+                        }
+                    )
+                }
                 if (settings.voiceModeEngine == VoiceModeEngine.AGENT_CASCADED) add {
                     DsSettingsRow(
                         title = stringResource(R.string.voice_settings_auto_send_silence),

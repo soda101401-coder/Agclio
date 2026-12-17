@@ -27,6 +27,7 @@ sealed interface GeminiLiveEvent {
     data class InputTranscript(val text: String) : GeminiLiveEvent
     data class OutputTranscript(val text: String) : GeminiLiveEvent
     data class OutputAudioChunk(val pcm24k: ByteArray) : GeminiLiveEvent
+    data class ToolCall(val id: String, val name: String, val instruction: String) : GeminiLiveEvent
     data class Error(val message: String) : GeminiLiveEvent
 }
 
@@ -47,6 +48,7 @@ class GeminiLiveClient(
         voiceName: String,
         systemPrompt: String,
         bargeInEnabled: Boolean,
+        enableAgentBridge: Boolean = false,
         onEvent: (GeminiLiveEvent) -> Unit,
         onClosed: (String?) -> Unit = {}
     ) {
@@ -56,7 +58,8 @@ class GeminiLiveClient(
             model = model,
             voiceName = voiceName,
             systemPrompt = systemPrompt,
-            bargeInEnabled = bargeInEnabled
+            bargeInEnabled = bargeInEnabled,
+            enableAgentBridge = enableAgentBridge
         )
 
         webSocket = httpClient.newWebSocket(
@@ -102,6 +105,11 @@ class GeminiLiveClient(
         return ws.send(buildRealtimeAudioPayload(pcmBytes))
     }
 
+    fun sendToolResponse(callId: String, name: String, output: String): Boolean {
+        val ws = webSocket ?: return false
+        return ws.send(buildToolResponsePayload(callId, name, output))
+    }
+
     fun disconnect() {
         val ws = webSocket
         webSocket = null
@@ -121,7 +129,8 @@ class GeminiLiveClient(
             model: String,
             voiceName: String,
             systemPrompt: String,
-            bargeInEnabled: Boolean = true
+            bargeInEnabled: Boolean = true,
+            enableAgentBridge: Boolean = false
         ): String {
             val normalizedModel = model.trim().let {
                 when {
@@ -168,6 +177,28 @@ class GeminiLiveClient(
                     })
                     put("inputAudioTranscription", buildJsonObject {})
                     put("outputAudioTranscription", buildJsonObject {})
+                    if (enableAgentBridge) {
+                        put("tools", buildJsonArray {
+                            add(buildJsonObject {
+                                put("functionDeclarations", buildJsonArray {
+                                    add(buildJsonObject {
+                                        put("name", AGENT_TASK_TOOL_NAME)
+                                        put("description", AGENT_TASK_TOOL_DESCRIPTION)
+                                        put("parameters", buildJsonObject {
+                                            put("type", "OBJECT")
+                                            put("properties", buildJsonObject {
+                                                put("instruction", buildJsonObject {
+                                                    put("type", "STRING")
+                                                    put("description", "Clear, self-contained task for the coding agent.")
+                                                })
+                                            })
+                                            put("required", buildJsonArray { add(JsonPrimitive("instruction")) })
+                                        })
+                                    })
+                                })
+                            })
+                        })
+                    }
                 })
             }.toString()
         }
@@ -184,6 +215,21 @@ class GeminiLiveClient(
             }.toString()
         }
 
+        fun buildToolResponsePayload(callId: String, name: String, output: String): String =
+            buildJsonObject {
+                put("toolResponse", buildJsonObject {
+                    put("functionResponses", buildJsonArray {
+                        add(buildJsonObject {
+                            put("id", callId)
+                            put("name", name)
+                            put("response", buildJsonObject {
+                                put("result", output)
+                            })
+                        })
+                    })
+                })
+            }.toString()
+
         fun parseServerMessage(rawJson: String): List<GeminiLiveEvent> {
             val root: JsonObject = runCatching {
                 json.parseToJsonElement(rawJson).jsonObject
@@ -193,6 +239,17 @@ class GeminiLiveClient(
             val events = mutableListOf<GeminiLiveEvent>()
             if (root.containsKey("setupComplete")) {
                 events.add(GeminiLiveEvent.SetupComplete)
+            }
+
+            val functionCalls = root["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray
+            functionCalls?.forEach { el ->
+                val call = el.jsonObject
+                val id = call["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val name = call["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val instruction = call["args"]?.jsonObject?.get("instruction")?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (id.isNotEmpty() && name.isNotEmpty()) {
+                    events.add(GeminiLiveEvent.ToolCall(id, name, instruction))
+                }
             }
 
             val serverContent = root["serverContent"]?.jsonObject ?: return events

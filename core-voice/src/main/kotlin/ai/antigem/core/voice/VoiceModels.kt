@@ -69,6 +69,8 @@ data class VoiceSettings(
     val hardwareAecEnabled: Boolean = true,
     val bargeInEnabled: Boolean = true,
     val autoSendOnSilence: Boolean = true,
+    val liveAgentBridgeEnabled: Boolean = true,
+    val voiceConcisePromptEnabled: Boolean = true,
     val systemPrompt: String = "You are a concise, natural voice assistant for an AI coding workspace."
 ) {
     fun endpointFor(slot: VoiceCredentialSlot): String = when (slot) {

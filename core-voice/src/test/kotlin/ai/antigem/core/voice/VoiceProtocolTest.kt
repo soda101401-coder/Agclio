@@ -207,4 +207,28 @@ class VoiceProtocolTest {
         val err = ClaudeVoiceClient.parseServerFrame("""{"type":"TranscriptError","description":"bad"}""")
         assertEquals(ClaudeVoiceEvent.Error("bad"), err)
     }
+
+    @Test
+    fun `live talker tool calls and cascaded spoken prompt work`() {
+        val geminiSetup = GeminiLiveClient.buildSetupPayload("gemini-3.8-live", "Puck", "Base", true, enableAgentBridge = true)
+        assertTrue(geminiSetup.contains(AGENT_TASK_TOOL_NAME))
+        val geminiCall = GeminiLiveClient.parseServerMessage(
+            """{"toolCall":{"functionCalls":[{"id":"c1","name":"$AGENT_TASK_TOOL_NAME","args":{"instruction":"run tests"}}]}}"""
+        ).filterIsInstance<GeminiLiveEvent.ToolCall>().single()
+        assertEquals("c1", geminiCall.id)
+        assertEquals("run tests", geminiCall.instruction)
+        assertTrue(GeminiLiveClient.buildToolResponsePayload("c1", AGENT_TASK_TOOL_NAME, "ok").contains("\"toolResponse\""))
+
+        val oaiSetup = OpenAiRealtimeClient.buildSessionUpdatePayload("marin", "Base", true, enableAgentBridge = true)
+        assertTrue(oaiSetup.contains(AGENT_TASK_TOOL_NAME))
+        val oaiCall = OpenAiRealtimeClient.parseServerEvent(
+            """{"type":"response.function_call_arguments.done","call_id":"c2","name":"$AGENT_TASK_TOOL_NAME","arguments":"{\"instruction\":\"fix bug\"}"}"""
+        ) as RealtimeServerEvent.ToolCall
+        assertEquals("c2", oaiCall.callId)
+        assertEquals("fix bug", oaiCall.instruction)
+        assertTrue(OpenAiRealtimeClient.buildToolOutputPayload("c2", "done").contains("function_call_output"))
+
+        assertEquals("hi", formatCascadedVoicePrompt("hi", conciseEnabled = false))
+        assertTrue(formatCascadedVoicePrompt("hi", conciseEnabled = true).startsWith("[Voice mode:"))
+    }
 }
