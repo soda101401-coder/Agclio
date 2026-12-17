@@ -101,22 +101,3 @@ data class VoiceSessionState(
     val statusDetail: String? = null,
     val error: String? = null
 )
-
-data class LocalSpeechModelSpec(
-    val id: String,
-    val displayName: String,
-    val role: String,
-    val languages: String,
-    val approxSizeMb: Int,
-    val downloadUrl: String,
-    val fileName: String
-)
-
-data class LocalSpeechModelStatus(
-    val spec: LocalSpeechModelSpec,
-    val isInstalled: Boolean,
-    val installedBytes: Long = 0L,
-    val isDownloading: Boolean = false,
-    val progress: Float = 0f,
-    val error: String? = null
-)

@@ -42,7 +42,7 @@
     <string name="voice_settings_dictation_enable">Enable voice dictation</string>
     <string name="voice_settings_dictation_enable_desc">Show microphone button in chat composer</string>
     <string name="voice_settings_language">Language</string>
-    <string name="voice_settings_language_placeholder">Auto (e.g. en, zh, ja)</string>
+    <string name="voice_settings_language_placeholder">Offline languages, e.g. en-US or zh-CN</string>
     <string name="voice_settings_prompt_hint">Coding-term prompt hint</string>
     <string name="voice_settings_prompt_hint_placeholder">Kotlin, Compose, Gradle, kubectl, Rust…</string>
     <string name="voice_settings_prompt_hint_supporting">Improves recognition of technical identifiers and repo terms</string>
@@ -68,17 +68,27 @@
     <string name="voice_settings_auto_send_silence_desc">Send after a pause, or turn off to confirm with the send button.</string>
 
     <!-- Voice Settings: Local Speech Models -->
-    <string name="voice_settings_section_local_models">Local Speech Models (On-Demand)</string>
-    <string name="voice_settings_section_local_models_subtitle">Files only. These downloads do not power system recognition or read-aloud.</string>
-    <string name="voice_settings_local_models_installed_total">Installed: %1$s</string>
-    <string name="voice_settings_local_models_empty">No local speech models available</string>
-    <string name="voice_settings_model_approx_size">~%1$d MB</string>
-    <string name="voice_settings_model_installed_size">Installed · %1$s</string>
+    <string name="voice_settings_section_local_models">On-device speech recognition</string>
+    <string name="voice_settings_section_local_models_subtitle">Dictation and Agent voice mode share this language pack when set to System Offline. Any agent accepting text can use the transcript. Read-aloud uses a separate voice.</string>
+    <string name="voice_settings_language_default">Device language (offline)</string>
+    <string name="voice_pack_checking">Checking language pack…</string>
+    <string name="voice_pack_no_service">No on-device recognition service</string>
+    <string name="voice_pack_invalid_language">Invalid tag. Use a language tag such as en-US.</string>
+    <string name="voice_pack_unsupported">Not supported on this device. Choose another language.</string>
+    <string name="voice_pack_unknown">Status unavailable. You can request a download.</string>
+    <string name="voice_pack_available">Available to download</string>
+    <string name="voice_pack_requesting">Requesting download…</string>
+    <string name="voice_pack_requested">Requested without progress tracking. Reopen to check.</string>
+    <string name="voice_pack_scheduled">Scheduled by Android, not ready yet</string>
+    <string name="voice_pack_ready">Ready for offline recognition</string>
+    <string name="voice_legacy_files">Legacy speech files</string>
+    <string name="voice_legacy_files_hint">These files are not used for speech. Removing them will not affect system language packs.</string>
+    <string name="voice_legacy_delete_failed">Could not delete the file. Try again.</string>
     <string name="voice_settings_model_downloading">Downloading… %1$d%%</string>
     <string name="voice_settings_model_download">Download</string>
     <string name="voice_settings_model_delete">Delete</string>
-    <string name="voice_settings_model_delete_title">Delete local speech model?</string>
-    <string name="voice_settings_model_delete_message">Remove \"%1$s\" from this device? You can download it again later.</string>
+    <string name="voice_settings_model_delete_title">Delete legacy speech file?</string>
+    <string name="voice_settings_model_delete_message">Remove %1$s from this device? System language packs are unaffected.</string>
     <string name="voice_settings_model_cancel">Cancel</string>
     <string name="voice_settings_model_download_failed">Download failed: %1$s</string>
     <string name="voice_mode_submit">Send this turn</string>

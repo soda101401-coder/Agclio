@@ -150,6 +150,7 @@ class VoiceProtocolTest {
         val encoded = json.encodeToString(VoiceSettings.serializer(), original)
         val decoded = json.decodeFromString(VoiceSettings.serializer(), encoded)
         assertEquals(original, decoded)
-        assertEquals(4, LocalSpeechModelCatalog.models.size)
+        assertEquals(SttProviderKind.SYSTEM_OFFLINE, decoded.dictationProvider)
+        assertEquals(decoded.dictationProvider, decoded.voiceModeSttProvider)
     }
 }

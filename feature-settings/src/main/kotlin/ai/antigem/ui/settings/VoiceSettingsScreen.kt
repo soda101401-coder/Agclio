@@ -1,20 +1,13 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.core.voice.LocalSpeechModelManager
-import ai.antigem.core.voice.LocalSpeechModelStatus
 import ai.antigem.core.voice.SttProviderKind
 import ai.antigem.core.voice.TtsProviderKind
 import ai.antigem.core.voice.VoiceCredentialSlot
 import ai.antigem.core.voice.VoiceModeEngine
 import ai.antigem.core.voice.VoicePreferences
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsPasswordField
@@ -30,36 +23,23 @@ import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val OPENAI_TTS_VOICES = listOf("marin", "cedar", "alloy", "coral", "sage", "verse")
@@ -71,15 +51,9 @@ private val GEMINI_LIVE_VOICES = listOf("Puck", "Aoede", "Kore", "Charon")
 @Composable
 internal fun VoiceSettingsScreen(cardBg: Color) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     remember(context) { VoicePreferences.init(context) }
     val settings by VoicePreferences.settings.collectAsStateWithLifecycle()
 
-    val modelManager = remember(context) { LocalSpeechModelManager(context) }
-    LaunchedEffect(modelManager) { modelManager.refresh() }
-    val localModels by modelManager.statuses.collectAsStateWithLifecycle()
-    val totalInstalledBytes = remember(localModels) { modelManager.totalInstalledBytes() }
-    var pendingDeleteModel by remember { mutableStateOf<LocalSpeechModelStatus?>(null) }
     var expandedSection by rememberSaveable { mutableStateOf<String?>(null) }
     fun toggleSection(id: String) {
         expandedSection = if (expandedSection == id) null else id
@@ -87,7 +61,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
 
     val configuredLabel = stringResource(R.string.agclio_context_ui_configured)
     val notConfiguredLabel = stringResource(R.string.memory_manage_not_configured)
-    val autoLabel = stringResource(R.string.agclio_agy_permissions_auto)
+    val autoLabel = stringResource(R.string.voice_settings_language_default)
     val endpointRowTitle = stringResource(R.string.ext_plaza_detail_endpoint)
 
     var dictationHasKey by remember(context, settings.endpointFor(VoiceCredentialSlot.DICTATION_STT)) {
@@ -548,59 +522,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
             DsSectionFooter(text = stringResource(R.string.voice_settings_section_voice_mode_subtitle))
         }
 
-        // 4. Local Speech Models (On-Demand)
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(
-                title = stringResource(R.string.voice_settings_section_local_models),
-                trailingAction = if (totalInstalledBytes > 0L) {
-                    {
-                        Text(
-                            text = stringResource(
-                                R.string.voice_settings_local_models_installed_total,
-                                formatVoiceBytes(totalInstalledBytes)
-                            ),
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else null
-            )
-            if (localModels.isEmpty()) {
-                DsSettingsGroup(count = 1, containerColor = cardBg) {
-                    DsSettingsRow(title = stringResource(R.string.voice_settings_local_models_empty))
-                }
-            } else {
-                DsSettingsGroup(count = localModels.size, containerColor = cardBg) { index ->
-                    val status = localModels[index]
-                    LocalSpeechModelRow(
-                        status = status,
-                        onDownload = {
-                            scope.launch {
-                                modelManager.download(status.spec.id)
-                            }
-                        },
-                        onRequestDelete = { pendingDeleteModel = status }
-                    )
-                }
-            }
-            DsSectionFooter(text = stringResource(R.string.voice_settings_section_local_models_subtitle))
-        }
-    }
-
-    pendingDeleteModel?.let { target ->
-        DsConfirmDialog(
-            title = stringResource(R.string.voice_settings_model_delete_title),
-            message = stringResource(R.string.voice_settings_model_delete_message, target.spec.displayName),
-            confirmLabel = stringResource(R.string.voice_settings_model_delete),
-            dismissLabel = stringResource(R.string.voice_settings_model_cancel),
-            destructive = true,
-            onConfirm = {
-                pendingDeleteModel = null
-                modelManager.delete(target.spec.id)
-                modelManager.refresh()
-            },
-            onDismiss = { pendingDeleteModel = null }
-        )
+        VoiceOfflineModels(settings.dictationLanguage, cardBg)
     }
 }
 
@@ -711,94 +633,6 @@ private fun VoiceApiKeyField(
     )
 }
 
-@Composable
-private fun LocalSpeechModelRow(
-    status: LocalSpeechModelStatus,
-    onDownload: () -> Unit,
-    onRequestDelete: () -> Unit
-) {
-    val spec = status.spec
-    val metaLine = buildString {
-        append(spec.role)
-        if (spec.languages.isNotBlank()) {
-            append(" · ")
-            append(spec.languages)
-        }
-        append(" · ")
-        append(
-            when {
-                status.isDownloading -> stringResource(
-                    R.string.voice_settings_model_downloading,
-                    (status.progress.coerceIn(0f, 1f) * 100f).roundToInt()
-                )
-                status.isInstalled -> stringResource(
-                    R.string.voice_settings_model_installed_size,
-                    formatVoiceBytes(status.installedBytes)
-                )
-                else -> stringResource(R.string.voice_settings_model_approx_size, spec.approxSizeMb)
-            }
-        )
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = spec.displayName,
-                    style = AgclioDesign.typography.rowTitle,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = metaLine,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.width(AgclioDesign.spacing.sm))
-            DsButton(
-                text = stringResource(if (status.isInstalled) R.string.voice_settings_model_delete else R.string.voice_settings_model_download),
-                onClick = if (status.isInstalled) onRequestDelete else onDownload,
-                kind = if (status.isInstalled) DsButtonKind.TEXT else DsButtonKind.SECONDARY,
-                contentColor = if (status.isInstalled) AppColors.danger else null,
-                enabled = !status.isDownloading,
-                loading = status.isDownloading,
-                size = DsButtonSize.COMPACT
-            )
-        }
-        if (status.isDownloading) {
-            Spacer(Modifier.height(AgclioDesign.spacing.xxs))
-            LinearProgressIndicator(
-                progress = { status.progress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        val errorText = status.error
-        if (!errorText.isNullOrBlank()) {
-            Text(
-                text = stringResource(R.string.voice_settings_model_download_failed, errorText),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.error,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
 private fun choiceOptionsWithCurrent(
     presets: List<String>,
     current: String
@@ -809,16 +643,4 @@ private fun choiceOptionsWithCurrent(
         presets
     }
     return values.map { DsSegmentOption(it, it) }
-}
-
-private fun formatVoiceBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 MB"
-    val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1024.0) {
-        String.format(Locale.US, "%.2f GB", mb / 1024.0)
-    } else if (mb >= 10.0) {
-        String.format(Locale.US, "%.0f MB", mb)
-    } else {
-        String.format(Locale.US, "%.1f MB", mb)
-    }
 }

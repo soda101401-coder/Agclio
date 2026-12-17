@@ -95,7 +95,9 @@ Tap the paperclip icon (**Add attachments**) to open the bottom sheet titled **A
 
 Tap the microphone to dictate into the draft; tap Stop to finish. Review before sending. The waveform opens voice mode when the composer is empty. Microphone access is requested only when you start. Leaving chat or putting the app in the background stops capture. Read Aloud on a response does not require microphone permission.
 
-In **Settings → Voice & Speech**, offline speech uses device services only. Downloaded packs are stored but not yet used for inference. With an API provider, dictation sends audio and speech synthesis sends readable text to your configured endpoint. In cascaded mode the transcript goes to this chat’s agent after a pause, or after confirmation if auto-send is off. Realtime and Live send microphone audio to the selected provider while connected and unmuted.
+In **Settings → Voice & Speech**, set dictation or Agent voice recognition to **System Offline**. Use a language tag such as `zh-CN` or `en-US` (blank follows the device), then download the matching system language pack if offered. Android manages the download. If it is scheduled or progress is unavailable, reopen the page to check for **Ready**. A phone without an on-device recognizer cannot use this mode. No online fallback is selected. Old model archives are not active packs; deleting them is optional. Read Aloud needs an installed offline system voice.
+
+Dictation works across writable chats because it adds ordinary text, not an audio attachment. For spoken interaction with the selected agent, choose **Agent** mode and connect the chat first. OpenAI Realtime and Gemini Live are separate voice sessions. With an API provider, dictation sends audio and speech synthesis sends readable text to your configured endpoint. In cascaded mode the transcript goes to this chat’s agent after a pause, or after confirmation if auto-send is off. Realtime and Live send microphone audio to the selected provider while connected and unmuted.
 
 ---
 

@@ -1,190 +1,169 @@
 package ai.antigem.core.voice
 
 import android.content.Context
-import kotlinx.coroutines.Dispatchers
+import android.content.Intent
+import android.speech.ModelDownloadListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.annotation.MainThread
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.util.concurrent.TimeUnit
+import java.util.IllformedLocaleException
+import java.util.Locale
 
-object LocalSpeechModelCatalog {
-    val models: List<LocalSpeechModelSpec> = listOf(
-        LocalSpeechModelSpec(
-            id = "sensevoice-small-int8",
-            displayName = "SenseVoice Small (int8)",
-            role = "STT",
-            languages = "zh / en / ja / ko / yue",
-            approxSizeMb = 238,
-            downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2",
-            fileName = "sensevoice-small-int8.tar.bz2"
-        ),
-        LocalSpeechModelSpec(
-            id = "silero-vad",
-            displayName = "Silero VAD",
-            role = "VAD",
-            languages = "Multilingual",
-            approxSizeMb = 1,
-            downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
-            fileName = "silero_vad.onnx"
-        ),
-        LocalSpeechModelSpec(
-            id = "ten-vad",
-            displayName = "TEN-VAD",
-            role = "VAD",
-            languages = "Multilingual",
-            approxSizeMb = 1,
-            downloadUrl = "https://github.com/TEN-framework/ten-vad/raw/main/include/onnx/ten-vad.onnx",
-            fileName = "ten_vad.onnx"
-        ),
-        LocalSpeechModelSpec(
-            id = "kokoro-82m-multi-int8",
-            displayName = "Kokoro-82M Multi-Lang (int8)",
-            role = "TTS",
-            languages = "en / zh / ja / es / fr",
-            approxSizeMb = 132,
-            downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
-            fileName = "kokoro-82m-multi-int8.tar.bz2"
-        )
-    )
+enum class SpeechPackPhase {
+    CHECKING, NO_SERVICE, INVALID_LANGUAGE, UNSUPPORTED, UNKNOWN, AVAILABLE,
+    DOWNLOADING, REQUESTED, SCHEDULED, READY, FAILED
 }
 
-/**
- * Manages optional on-device speech model artifacts (SenseVoice, Silero VAD, TEN-VAD, Kokoro)
- * stored under app-private filesDir/voice_models.
- */
-class LocalSpeechModelManager(
-    private val context: Context
-) {
-    private val modelsDir: File = File(context.applicationContext.filesDir, "voice_models")
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+data class OfflineSpeechPack(
+    val language: String,
+    val phase: SpeechPackPhase,
+    val progress: Int? = null,
+    val errorCode: Int? = null,
+)
 
-    private val _statuses = MutableStateFlow(buildStatuses())
-    val statuses: StateFlow<List<LocalSpeechModelStatus>> = _statuses.asStateFlow()
+fun offlineSpeechLanguage(value: String, device: Locale = Locale.getDefault()): String? {
+    val tag = value.trim().ifBlank { device.toLanguageTag() }.replace('_', '-')
+    return try {
+        Locale.Builder().setLanguageTag(tag).build().takeIf { it.language.isNotEmpty() }?.toLanguageTag()
+    } catch (_: IllformedLocaleException) {
+        null
+    }
+}
 
-    fun refresh() {
-        _statuses.value = buildStatuses()
+internal fun offlineSpeechStatus(
+    tag: String,
+    installed: List<String>,
+    pending: List<String>,
+    supported: List<String>,
+): SpeechPackPhase {
+    fun List<String>.includesTag() = any { it.replace('_', '-').equals(tag, ignoreCase = true) }
+    return when {
+        installed.includesTag() -> SpeechPackPhase.READY
+        pending.includesTag() -> SpeechPackPhase.SCHEDULED
+        supported.includesTag() -> SpeechPackPhase.AVAILABLE
+        installed.isEmpty() && pending.isEmpty() && supported.isEmpty() -> SpeechPackPhase.UNKNOWN
+        else -> SpeechPackPhase.UNSUPPORTED
+    }
+}
+
+internal fun requestWithoutListener(error: Int): Boolean =
+    error == SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS
+
+// The request queried/downloaded in Settings must be identical to the microphone's request.
+internal fun offlineSpeechIntent(language: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+    putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+}
+
+/** Android owns the installed language data. No microphone or model network call is made by check(). */
+object LocalSpeechModelManager {
+    private val current = MutableStateFlow(OfflineSpeechPack("", SpeechPackPhase.CHECKING))
+    val status = current.asStateFlow()
+    private var recognizer: SpeechRecognizer? = null
+
+    @MainThread
+    fun check(context: Context, language: String) {
+        // Keep an outstanding user-initiated download alive across navigation and rotation.
+        if (current.value.phase == SpeechPackPhase.DOWNLOADING) return
+        releaseCheck()
+        val tag = offlineSpeechLanguage(language)
+        if (tag == null) {
+            current.value = OfflineSpeechPack(language, SpeechPackPhase.INVALID_LANGUAGE)
+            return
+        }
+        request(context.applicationContext, tag, download = false)
     }
 
-    suspend fun download(modelId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        val spec = LocalSpeechModelCatalog.models.firstOrNull { it.id == modelId }
-            ?: return@withContext Result.failure(IllegalArgumentException("Unknown model: $modelId"))
+    @MainThread
+    fun releaseCheck() {
+        if (current.value.phase == SpeechPackPhase.CHECKING) close()
+    }
 
-        if (!modelsDir.exists() && !modelsDir.mkdirs()) {
-            val err = IOException("Unable to create model directory: ${modelsDir.absolutePath}")
-            updateSingle(modelId) { it.copy(isDownloading = false, error = err.message) }
-            return@withContext Result.failure(err)
+    @MainThread
+    fun download(context: Context, language: String) {
+        val pack = current.value
+        if (pack.language != offlineSpeechLanguage(language) ||
+            pack.phase !in setOf(SpeechPackPhase.AVAILABLE, SpeechPackPhase.UNKNOWN, SpeechPackPhase.FAILED)) return
+        request(context.applicationContext, pack.language, download = true)
+    }
+
+    private fun close() {
+        val owner = recognizer
+        recognizer = null
+        owner?.destroy()
+    }
+
+    private fun request(app: Context, tag: String, download: Boolean) {
+        current.value = OfflineSpeechPack(tag, if (download) SpeechPackPhase.DOWNLOADING else SpeechPackPhase.CHECKING)
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(app)) {
+            current.value = OfflineSpeechPack(tag, SpeechPackPhase.NO_SERVICE)
+            return
         }
+        try {
+            val owner = SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
+            recognizer = owner
+            fun finish(phase: SpeechPackPhase, code: Int? = null) {
+                if (recognizer !== owner) return
+                close()
+                current.value = OfflineSpeechPack(tag, phase, errorCode = code)
+            }
+            val intent = offlineSpeechIntent(tag)
+            if (download) {
+                owner.triggerModelDownload(intent, app.mainExecutor, object : ModelDownloadListener {
+                    override fun onProgress(completedPercent: Int) {
+                        if (recognizer === owner) current.value = current.value.copy(progress = completedPercent)
+                    }
 
-        val targetFile = File(modelsDir, spec.fileName)
-        val partFile = File(modelsDir, "${spec.fileName}.part")
-
-        updateSingle(modelId) {
-            it.copy(isDownloading = true, progress = 0f, error = null)
-        }
-
-        val result = runCatching {
-            val request = Request.Builder().url(spec.downloadUrl).get().build()
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IOException("Download failed (${response.code}) for ${spec.displayName}")
-                }
-                val body = response.body ?: throw IOException("Empty download response")
-                val totalBytes = body.contentLength()
-                val buffer = ByteArray(16 * 1024)
-                var downloaded = 0L
-                var lastReportedProgress = -1f
-
-                FileOutputStream(partFile).use { out ->
-                    body.byteStream().use { input ->
-                        while (isActive) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            out.write(buffer, 0, read)
-                            downloaded += read
-                            if (totalBytes > 0L) {
-                                val progress = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                if (progress - lastReportedProgress >= 0.02f || progress >= 1f) {
-                                    lastReportedProgress = progress
-                                    updateSingle(modelId) {
-                                        it.copy(isDownloading = true, progress = progress)
-                                    }
-                                }
-                            }
+                    override fun onSuccess() = finish(SpeechPackPhase.READY)
+                    override fun onScheduled() = finish(SpeechPackPhase.SCHEDULED)
+                    override fun onError(error: Int) {
+                        if (recognizer !== owner) return
+                        if (!requestWithoutListener(error)) {
+                            finish(SpeechPackPhase.FAILED, error)
+                            return
+                        }
+                        // Some device services implement only the original, untracked download.
+                        // That API has no receipt; only a later support query can confirm readiness.
+                        try {
+                            owner.triggerModelDownload(intent)
+                            finish(SpeechPackPhase.REQUESTED)
+                        } catch (_: UnsupportedOperationException) {
+                            finish(SpeechPackPhase.FAILED, error)
+                        } catch (_: SecurityException) {
+                            finish(SpeechPackPhase.FAILED, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
                         }
                     }
-                    out.flush()
-                }
+                })
+            } else {
+                owner.checkRecognitionSupport(intent, app.mainExecutor, object : RecognitionSupportCallback {
+                    override fun onSupportResult(result: RecognitionSupport) {
+                        finish(offlineSpeechStatus(tag, result.installedOnDeviceLanguages,
+                            result.pendingOnDeviceLanguages, result.supportedOnDeviceLanguages))
+                    }
 
-                if (!isActive) {
-                    partFile.delete()
-                    throw IOException("Download cancelled")
-                }
-
-                if (targetFile.exists()) {
-                    targetFile.delete()
-                }
-                if (!partFile.renameTo(targetFile)) {
-                    throw IOException("Failed to finalize model file ${spec.fileName}")
-                }
+                    override fun onError(error: Int) = finish(
+                        when (error) {
+                            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> SpeechPackPhase.UNSUPPORTED
+                            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> SpeechPackPhase.AVAILABLE
+                            else -> SpeechPackPhase.UNKNOWN
+                        }, error
+                    )
+                })
             }
-        }
-
-        if (result.isFailure) {
-            partFile.delete()
-            val message = result.exceptionOrNull()?.message ?: "Download failed"
-            updateSingle(modelId) {
-                it.copy(isDownloading = false, progress = 0f, error = message)
-            }
-        } else {
-            refresh()
-        }
-        result
-    }
-
-    fun delete(modelId: String): Boolean {
-        val spec = LocalSpeechModelCatalog.models.firstOrNull { it.id == modelId } ?: return false
-        val targetFile = File(modelsDir, spec.fileName)
-        val partFile = File(modelsDir, "${spec.fileName}.part")
-        if (partFile.exists()) partFile.delete()
-        val deleted = if (targetFile.exists()) targetFile.delete() else false
-        refresh()
-        return deleted
-    }
-
-    fun totalInstalledBytes(): Long =
-        LocalSpeechModelCatalog.models.sumOf { spec ->
-            val file = File(modelsDir, spec.fileName)
-            if (file.isFile) file.length() else 0L
-        }
-
-    private fun buildStatuses(): List<LocalSpeechModelStatus> =
-        LocalSpeechModelCatalog.models.map { spec ->
-            val file = File(modelsDir, spec.fileName)
-            val installed = file.isFile && file.length() > 0L
-            LocalSpeechModelStatus(
-                spec = spec,
-                isInstalled = installed,
-                installedBytes = if (installed) file.length() else 0L
-            )
-        }
-
-    private fun updateSingle(
-        modelId: String,
-        transform: (LocalSpeechModelStatus) -> LocalSpeechModelStatus
-    ) {
-        _statuses.value = _statuses.value.map { status ->
-            if (status.spec.id == modelId) transform(status) else status
+        } catch (_: UnsupportedOperationException) {
+            close()
+            current.value = OfflineSpeechPack(tag, SpeechPackPhase.NO_SERVICE)
+        } catch (_: SecurityException) {
+            close()
+            current.value = OfflineSpeechPack(tag, SpeechPackPhase.FAILED,
+                errorCode = SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
         }
     }
 }

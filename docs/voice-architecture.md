@@ -12,7 +12,12 @@
   - `OpenAiRealtimeClient`: GA WebSocket (`<baseUrl>?model=<model>`, `Authorization: Bearer`, no `OpenAI-Beta` header) with `type: "realtime"`, `output_modalities: ["audio"]`, 24kHz PCM, and `server_vad` barge-in (`interrupt_response`).
   - `GeminiLiveClient`: `BidiGenerateContent` v1beta WebSocket sending `setup` (`models/gemini-3.8-live`, `AUDIO`, `START_OF_ACTIVITY_INTERRUPTS`, input/output transcriptions), streaming 16kHz PCM via `realtimeInput.audio`, playing 24kHz PCM from `serverContent.modelTurn.parts[].inlineData`, and flushing immediately on `serverContent.interrupted == true`.
 - **Controllers** (`VoiceDictationController.kt`, `VoiceReadAloudController.kt`, `VoiceModeSessionController.kt`): Lifecycle-safe controllers exposing `StateFlow` UI state for input dictation, per-message TTS, and three Voice Mode engines (`AGENT_CASCADED`, `OPENAI_REALTIME`, `GEMINI_LIVE`).
-- **Optional Local Speech Models** (`LocalSpeechModelManager.kt`): Catalog and on-demand downloader for optional on-device artifacts (SenseVoice Small int8, Silero VAD, TEN-VAD, Kokoro-82M multi-lang int8) stored under app-private `filesDir/voice_models`. Downloads are storage only; no model runtime is bundled.
+- **System offline speech** (`LocalSpeechModelManager.kt`): On-device support checks, explicit model downloads and `VoiceDictationController` share one BCP 47 language selection and recognition intent. Android manages storage, validation and installation; no APK inference runtime, archive download, microphone use during selection or fallback to an online recognizer. Only an installed matching language or Android's download-success callback is ready. Scheduled or untracked requests require rechecking on return. An explicit download outlives the screen; the manager keeps only the application-context recognizer while in flight and rejects late callbacks by owner identity.
+- **Legacy files** (`LegacySpeechFiles.kt`): Prior SenseVoice, Silero, TEN-VAD and Kokoro files under `filesDir/voice_models` remain user-removable caches only; they do not install Android language packs.
+
+## Shared chat path
+
+Dictation edits the existing text draft, never an audio attachment. The foreground conversation, workspace, provider, account/profile, runtime and current draft must still match. Normal send and cascaded Agent voice use the same ChatViewModel text dispatch (native AGY, Claude Code, OpenCode, Codex, DSH; ACP provider; Paseo). This is not a promise of native audio input by a chat model. Realtime and Live are explicitly selected independent connections. System read-aloud uses the device's installed non-network TTS voice, not the recognition language pack.
 
 ## Voice Mode Pipelines
 

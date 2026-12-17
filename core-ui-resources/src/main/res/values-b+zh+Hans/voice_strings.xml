@@ -42,7 +42,7 @@
     <string name="voice_settings_dictation_enable">启用语音听写</string>
     <string name="voice_settings_dictation_enable_desc">在聊天输入框中显示麦克风按钮</string>
     <string name="voice_settings_language">识别语言</string>
-    <string name="voice_settings_language_placeholder">自动识别（如 zh、en、ja）</string>
+    <string name="voice_settings_language_placeholder">离线识别如 zh-CN、en-US</string>
     <string name="voice_settings_prompt_hint">代码术语提示词</string>
     <string name="voice_settings_prompt_hint_placeholder">Kotlin、Compose、Gradle、kubectl、Rust…</string>
     <string name="voice_settings_prompt_hint_supporting">提高技术名词、API 标识符与仓库术语的识别准确度</string>
@@ -68,17 +68,27 @@
     <string name="voice_settings_auto_send_silence_desc">开启后停顿即发送；关闭后点发送键确认。</string>
 
     <!-- 语音设置：按需离线语音模型 -->
-    <string name="voice_settings_section_local_models">本地语音模型（按需下载）</string>
-    <string name="voice_settings_section_local_models_subtitle">仅保存模型文件，暂不用于系统离线识别或朗读。</string>
-    <string name="voice_settings_local_models_installed_total">已安装：%1$s</string>
-    <string name="voice_settings_local_models_empty">暂无可用的本地语音模型</string>
-    <string name="voice_settings_model_approx_size">约 %1$d MB</string>
-    <string name="voice_settings_model_installed_size">已安装 · %1$s</string>
+    <string name="voice_settings_section_local_models">系统离线语音识别</string>
+    <string name="voice_settings_section_local_models_subtitle">听写和智能体语音模式选择「系统离线」后，共用此语言包。所有可输入文字的智能体都能使用转写文本。朗读由系统语音合成单独管理。</string>
+    <string name="voice_settings_language_default">跟随系统（离线）</string>
+    <string name="voice_pack_checking">正在检查系统语言包…</string>
+    <string name="voice_pack_no_service">设备没有系统离线识别服务</string>
+    <string name="voice_pack_invalid_language">语言格式无效，请使用 zh-CN 这样的语言标签</string>
+    <string name="voice_pack_unsupported">设备不支持此语言，请更换识别语言</string>
+    <string name="voice_pack_unknown">系统未提供安装状态，可请求下载</string>
+    <string name="voice_pack_available">可下载，尚未安装</string>
+    <string name="voice_pack_requesting">已请求系统下载…</string>
+    <string name="voice_pack_requested">系统不提供下载进度，已请求下载，稍后重新进入查看。</string>
+    <string name="voice_pack_scheduled">系统已排队，尚未就绪</string>
+    <string name="voice_pack_ready">已就绪，可离线识别</string>
+    <string name="voice_legacy_files">旧版语音文件</string>
+    <string name="voice_legacy_files_hint">这些文件未接入语音引擎，可按需删除，不影响系统语言包。</string>
+    <string name="voice_legacy_delete_failed">删除失败，请重试。</string>
     <string name="voice_settings_model_downloading">正在下载… %1$d%%</string>
     <string name="voice_settings_model_download">下载</string>
     <string name="voice_settings_model_delete">删除</string>
-    <string name="voice_settings_model_delete_title">删除本地语音模型？</string>
-    <string name="voice_settings_model_delete_message">确定从本机移除「%1$s」吗？之后可随时重新下载。</string>
+    <string name="voice_settings_model_delete_title">删除旧版语音文件？</string>
+    <string name="voice_settings_model_delete_message">将从本机删除「%1$s」，不影响系统语言包。</string>
     <string name="voice_settings_model_cancel">取消</string>
     <string name="voice_settings_model_download_failed">下载失败：%1$s</string>
     <string name="voice_mode_submit">发送本次语音</string>

@@ -1,12 +1,10 @@
 package ai.antigem.core.voice
 
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +16,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.isActive
 import java.io.ByteArrayOutputStream
-import java.util.Locale
 
 internal data class DictationRequestConfig(
     val provider: SttProviderKind,
@@ -146,6 +143,11 @@ class VoiceDictationController(
     private fun startSystemRecognizer(config: DictationRequestConfig) {
         mainHandler.post {
             if (activeConfig !== config) return@post
+            val language = offlineSpeechLanguage(config.language)
+            if (language == null) {
+                reportError("Invalid offline speech language. Use a language tag such as zh-CN or en-US.")
+                return@post
+            }
             if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
                 reportError("System speech recognition is unavailable on this device.")
                 return@post
@@ -215,14 +217,7 @@ class VoiceDictationController(
                 }
             })
 
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                val lang = config.language.trim().ifEmpty { Locale.getDefault().toLanguageTag() }
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            }
+            val intent = offlineSpeechIntent(language)
             runCatching { recognizer.startListening(intent) }
                 .onFailure { err ->
                     cleanupRecognizer()
@@ -360,6 +355,8 @@ class VoiceDictationController(
     }
 
     private fun mapRecognizerError(code: Int): String = when (code) {
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "This device does not support that offline speech language."
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Download this language in Voice & Speech before using offline recognition."
         SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is required."
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during speech recognition."
