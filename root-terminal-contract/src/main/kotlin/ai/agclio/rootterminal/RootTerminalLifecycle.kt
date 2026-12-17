@@ -81,16 +81,25 @@ class RootTerminalLifecycle(
         return snapshot.takeIf { store.compareAndSet(from, it) }
     }
 
-    /** Only Start requires current consent. The companion owns cleanup after revocation. */
+    /** Local open/start requires current consent. The companion owns cleanup after revocation. */
     fun start(request: StartRequest): Result = serialized { startOwned(request) }
 
     private fun startOwned(request: StartRequest): Result {
         val owner = driver ?: return Result.Rejected
         if (request.registration != registration || !request.userInitiatedLocally ||
             authorization?.approves(request) != true) return Result.Rejected
-        val idle = load()?.takeIf { it.state == State.Idle } ?: return Result.Rejected
+        val previous = load() ?: return Result.Rejected
+        val current = previous.state
+        if (current is State.Running) {
+            return if (owner.observe(registration, current) == Observation.OwnedRunning(current, current.receipt)) {
+                Result.Recorded(current)
+            } else {
+                Result.Unconfirmed
+            }
+        }
+        if (current != State.Idle) return Result.Rejected
         val op = UUID.randomUUID()
-        val pending = transition(idle, State.Starting(op)) ?: return Result.Rejected
+        val pending = transition(previous, State.Starting(op)) ?: return Result.Rejected
         return operation {
             val observed = owner.start(registration, op)
             val receipt = observed.receipt

@@ -136,4 +136,45 @@ class RootTerminalLifecycleTest {
         assertEquals(Result.Recorded(State.Running(receipt)), restarted.reconcile(reg))
         assertEquals(1, stops)
     }
+
+    @Test fun approvedClickReusesExactlyTheExistingLiveTerminalWithoutStartingAgain() {
+        val running = State.Running(receipt)
+        assertEquals(Result.Recorded(running), instance().start(fresh))
+        val before = store.snap
+        observed = Observation.OwnedRunning(running, receipt)
+        assertEquals(Result.Recorded(running), instance().start(fresh))
+        assertEquals(before, store.snap)
+        assertEquals(1, starts)
+        assertEquals(1, observes)
+        assertEquals(0, stops)
+    }
+
+    @Test fun secondClickCannotReuseAnUnverifiedOrDifferentTerminal() {
+        val running = State.Running(receipt)
+        assertEquals(Result.Recorded(running), instance().start(fresh))
+        val before = store.snap
+        for (invalid in listOf(Observation.Unknown, Observation.Clean(running),
+            Observation.OwnedRunning(running, receipt.copy(processStart = receipt.processStart + 1)),
+            Observation.OwnedRunning(running, receipt.copy(privateMount = UUID.randomUUID())),
+            Observation.OwnedRunning(running, receipt.copy(boot = UUID.randomUUID())),
+            Observation.OwnedRunning(State.Starting(UUID.randomUUID()), receipt))) {
+            observed = invalid
+            assertEquals(Result.Unconfirmed, instance().start(fresh))
+            assertEquals(before, store.snap)
+        }
+        assertEquals(1, starts)
+        assertEquals(6, observes)
+        assertEquals(0, stops)
+    }
+
+    @Test fun expiredConsentOrNonlocalRequestCannotReuseAnExistingTerminal() {
+        val running = State.Running(receipt)
+        instance().start(fresh)
+        observed = Observation.OwnedRunning(running, receipt)
+        assertEquals(Result.Rejected, instance().start(fresh.copy(userInitiatedLocally = false)))
+        approved = false
+        assertEquals(Result.Rejected, instance().start(fresh))
+        assertEquals(0, observes)
+        assertEquals(1, starts)
+    }
 }
