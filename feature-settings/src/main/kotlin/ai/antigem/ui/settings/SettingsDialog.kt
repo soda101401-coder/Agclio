@@ -96,6 +96,9 @@ enum class SettingsSection(
     COMMANDS("Commands & Permissions", "Auto-run policy, sandbox mode, and tool approvals", R.string.settings_section_commands_title, R.string.settings_section_commands_subtitle),
     ANTIGRAVITY("Antigravity", "Account & CLI, MCP servers, skills & plugins, commands & permissions", R.string.settings_section_antigravity_title, R.string.settings_section_antigravity_subtitle),
     AGY_CLI("Account & CLI", "Google sign-in, agy version and install, on this device or the server", R.string.settings_section_agy_cli_title, R.string.settings_section_agy_cli_subtitle),
+    AGY_CLI_SETTINGS("CLI Settings", "Edit native antigravity-cli settings.json and per-tool options", R.string.settings_section_agy_cli_settings_title, R.string.settings_section_agy_cli_settings_subtitle),
+    AGY_HOOKS_RULES("Hooks & Rules", "Manage hooks.json, rules, skills manifests and native plugins", R.string.settings_section_agy_hooks_rules_title, R.string.settings_section_agy_hooks_rules_subtitle),
+    AGY_AGENTS("Agent Definitions", "View and edit custom subagent definitions", R.string.settings_section_agy_agents_title, R.string.settings_section_agy_agents_subtitle),
     CLAUDE("Claude Code", "Account, models, permissions, MCP, plugins & memory", R.string.settings_section_claude_title, R.string.settings_section_claude_subtitle),
     /** One Claude Code page (which one: the dialog's claudePage). */
     CLAUDE_PAGE("Claude Code", "Account, models, permissions, MCP, plugins & memory", R.string.settings_section_claude_title, R.string.settings_section_claude_subtitle),
@@ -124,8 +127,8 @@ enum class SettingsSection(
 
     /** Where Back goes from this section. */
     val parent: SettingsSection get() = when (this) {
-        AGY_CLI, COMMANDS -> ANTIGRAVITY
-        MCP, SKILLS_PLUGINS -> ANTIGRAVITY
+        AGY_CLI, COMMANDS, AGY_CLI_SETTINGS -> ANTIGRAVITY
+        MCP, SKILLS_PLUGINS, AGY_HOOKS_RULES, AGY_AGENTS -> ANTIGRAVITY
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
@@ -315,6 +318,7 @@ fun SettingsDialog(
                     section == SettingsSection.GITHUB
                 val brandAgent = when (section) {
                     SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI,
+                    SettingsSection.AGY_CLI_SETTINGS, SettingsSection.AGY_HOOKS_RULES, SettingsSection.AGY_AGENTS,
                     SettingsSection.COMMANDS, SettingsSection.MCP, SettingsSection.SKILLS_PLUGINS ->
                         ai.antigem.domain.model.AgentKind.AGY
                     SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> ai.antigem.domain.model.AgentKind.CODEX
@@ -473,6 +477,16 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             cardBorder = cardBorder
                         )
+
+                        SettingsSection.AGY_CLI_SETTINGS -> AgyNativeConfigScreen(
+                            kind = ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS,
+                            showAcpControls = usesNativeAgySettings(),
+                            targetRuntimeId = agyConfigRuntimeId,
+                        )
+
+                        SettingsSection.AGY_HOOKS_RULES -> AgyNativeExtensionsScreen(initialTab = 0)
+
+                        SettingsSection.AGY_AGENTS -> AgyNativeExtensionsScreen(initialTab = 2)
 
                         SettingsSection.TERMINAL -> TerminalSettingsScreen(
                             authPrefs = authPreferences,

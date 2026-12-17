@@ -38,6 +38,12 @@
     <string name="settings_section_antigravity_subtitle">Antigravity 专属账号、CLI、权限、MCP、技能与云端</string>
     <string name="settings_section_agy_cli_title">"账号与 CLI"</string>
     <string name="settings_section_agy_cli_subtitle">Antigravity Google 登录、本机或远程 agy 安装与版本</string>
+    <string name="settings_section_agy_cli_settings_title">"CLI 原生设置"</string>
+    <string name="settings_section_agy_cli_settings_subtitle">编辑原生 antigravity-cli settings.json 与逐工具配置</string>
+    <string name="settings_section_agy_hooks_rules_title">"Hooks 与规则"</string>
+    <string name="settings_section_agy_hooks_rules_subtitle">管理 hooks.json、规则、技能发现清单与原生插件</string>
+    <string name="settings_section_agy_agents_title">"智能体定义"</string>
+    <string name="settings_section_agy_agents_subtitle">查看与编辑 .gemini/config/agents 中的自定义子智能体</string>
     <string name="settings_section_claude_title">"Claude Code"</string>
     <string name="settings_section_claude_subtitle">Claude Code 专属账号、模型、权限、MCP、插件与原生记忆</string>
     <string name="settings_section_opencode_title">"OpenCode"</string>

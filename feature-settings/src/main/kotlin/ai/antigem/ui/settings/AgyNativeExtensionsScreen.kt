@@ -19,9 +19,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun AgyNativeExtensionsScreen() {
-    var tab by remember { mutableStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
+internal fun AgyNativeExtensionsScreen(initialTab: Int = 0) {
+    var tab by remember(initialTab) { mutableStateOf(initialTab.coerceIn(0, 2)) }
+    Column(Modifier.fillMaxSize().padding(top = LocalPageHeaderHeight.current)) {
         DsAdaptiveSlidingSelector(
             options = listOf(
                 DsSegmentOption(0, stringResource(R.string.agclio_agy_extension_extensions)),
@@ -34,16 +34,18 @@ internal fun AgyNativeExtensionsScreen() {
                 .fillMaxWidth()
                 .padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp)
         )
-        DsSegmentedContent(
-            selected = tab,
-            indexOf = { it },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            label = "agy_native_extensions_tab"
-        ) { activeTab ->
-            when (activeTab) {
-                0 -> AgyNativeCustomizationsScreen()
-                1 -> AgyNativePluginsScreen()
-                else -> AgyNativeAgentDefinitionsScreen()
+        CompositionLocalProvider(LocalPageHeaderHeight provides 0.dp) {
+            DsSegmentedContent(
+                selected = tab,
+                indexOf = { it },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "agy_native_extensions_tab"
+            ) { activeTab ->
+                when (activeTab) {
+                    0 -> AgyNativeCustomizationsScreen()
+                    1 -> AgyNativePluginsScreen()
+                    else -> AgyNativeAgentDefinitionsScreen()
+                }
             }
         }
     }

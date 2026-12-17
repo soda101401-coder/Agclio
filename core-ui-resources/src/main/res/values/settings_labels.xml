@@ -38,6 +38,12 @@
     <string name="settings_section_antigravity_subtitle">Antigravity account, CLI, permissions, MCP, skills &amp; cloud</string>
     <string name="settings_section_agy_cli_title">"Account &amp; CLI"</string>
     <string name="settings_section_agy_cli_subtitle">Antigravity Google sign-in and local or remote agy CLI install</string>
+    <string name="settings_section_agy_cli_settings_title">"CLI Settings"</string>
+    <string name="settings_section_agy_cli_settings_subtitle">Edit native antigravity-cli settings.json and per-tool options</string>
+    <string name="settings_section_agy_hooks_rules_title">"Hooks &amp; Rules"</string>
+    <string name="settings_section_agy_hooks_rules_subtitle">Manage hooks.json, rules, skills manifests and native plugins</string>
+    <string name="settings_section_agy_agents_title">"Agent Definitions"</string>
+    <string name="settings_section_agy_agents_subtitle">View and edit custom subagent definitions in .gemini/config/agents</string>
     <string name="settings_section_claude_title">"Claude Code"</string>
     <string name="settings_section_claude_subtitle">Claude Code account, models, permissions, MCP, plugins &amp; native memory</string>
     <string name="settings_section_opencode_title">"OpenCode"</string>

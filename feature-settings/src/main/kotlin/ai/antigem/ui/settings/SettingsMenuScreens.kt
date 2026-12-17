@@ -497,20 +497,35 @@ internal fun AntigravitySettingsMenu(
                     leading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }
                 ) { onNavigate(SettingsSection.AGY_CLI) }
             ),
-            listOf(
+            listOfNotNull(
                 SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor,
                     glyphTone = SettingsGlyphTone.SYSTEM
                 ) {
                     onNavigate(SettingsSection.COMMANDS)
-                }
+                },
+                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !nativeSettings) {
+                    SettingsRowItem(DsRoundedIcons.Settings, AppColors.info, stringResource(SettingsSection.AGY_CLI_SETTINGS.titleRes),
+                        glyphTone = SettingsGlyphTone.SETTINGS
+                    ) { onNavigate(SettingsSection.AGY_CLI_SETTINGS) }
+                } else null,
             ),
-            listOf(
+            listOfNotNull(
                 SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor,
                     glyphTone = SettingsGlyphTone.CONNECTION
                 ) { onNavigate(SettingsSection.MCP) },
                 SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
                     glyphTone = SettingsGlyphTone.SETTINGS
-                ) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
+                ) { onNavigate(SettingsSection.SKILLS_PLUGINS) },
+                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                    SettingsRowItem(DsRoundedIcons.Code, c.accentTeal, stringResource(SettingsSection.AGY_HOOKS_RULES.titleRes),
+                        glyphTone = SettingsGlyphTone.SYSTEM
+                    ) { onNavigate(SettingsSection.AGY_HOOKS_RULES) }
+                } else null,
+                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                    SettingsRowItem(DsRoundedIcons.Account, c.accentAlt, stringResource(SettingsSection.AGY_AGENTS.titleRes),
+                        glyphTone = SettingsGlyphTone.SETTINGS
+                    ) { onNavigate(SettingsSection.AGY_AGENTS) }
+                } else null,
             )
         ),
         footer = {
