@@ -59,7 +59,8 @@ data class AgentControl(
     val placement: AgentControlPlacement = when {
         scope != AgentControlScope.SESSION -> AgentControlPlacement.SETTINGS
         AgentControlCategory.fromWire(category) in setOf(
-            AgentControlCategory.MODE, AgentControlCategory.REASONING, AgentControlCategory.PERMISSION
+            AgentControlCategory.MODE, AgentControlCategory.REASONING, AgentControlCategory.PERMISSION,
+            AgentControlCategory.SPEED,
         ) -> AgentControlPlacement.QUICK
         else -> AgentControlPlacement.MORE
     },

@@ -2,7 +2,9 @@ package ai.antigem.data.agent.paseo
 
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.agent.paseo.PaseoChatBackend.*
 import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.updateFocusedConversation
@@ -94,14 +96,31 @@ internal fun PaseoChatBackend.observeChatOptionsImpl(modelId: String): Flow<List
             add(AgentControl("reasoning", if (modelVariant) "模型变体" else "推理", thinking,
                 model?.thinkingOptions.orEmpty().map { AgentControlChoice(it.id, it.label, it.description.orEmpty()) },
                 category = if (modelVariant) "model_config" else "thought_level",
-                placement = ai.antigem.data.agent.AgentControlPlacement.QUICK))
+                placement = AgentControlPlacement.QUICK))
             val permissionMode = agentKind in setOf(AgentKind.CLAUDE, AgentKind.CODEX, AgentKind.AGY)
             add(AgentControl("mode", if (permissionMode) "权限" else "模式", mode, modes,
                 category = if (permissionMode) "permission" else "mode"))
             val optionControls = if (draft) draftOptions?.takeIf { it.first == draftControlsKey(conv, config) }?.second.orEmpty()
                 else native?.options.orEmpty()
             optionControls.forEach { control ->
-                control.toAgentControl(AgentControlScope.SESSION)?.let { add(it.copy(id = "feature:${it.id}")) }
+                val option = control.toAgentControl(AgentControlScope.SESSION) ?: return@forEach
+                val categorized = when {
+                    agentKind == AgentKind.CODEX && control.key == "plan_mode" && option.type == AgentControlType.TOGGLE ->
+                        option.copy(
+                            label = "Mode",
+                            choices = option.choices.map { choice ->
+                                choice.copy(label = if (choice.id == "true") "Plan" else "Execute")
+                            },
+                            category = "mode",
+                            placement = AgentControlPlacement.QUICK,
+                            type = AgentControlType.SELECT,
+                        )
+                    (agentKind == AgentKind.CODEX && control.key == "service_tier") ||
+                        (agentKind == AgentKind.CLAUDE && control.key == "fast_mode") ->
+                        option.copy(category = "speed", placement = AgentControlPlacement.QUICK)
+                    else -> option
+                }
+                add(categorized.copy(id = "feature:${option.id}"))
             }
         }.filter { it.choices.isNotEmpty() }
     }

@@ -96,6 +96,7 @@ object AgentControlText {
                 "full authority", "unrestricted", "don't ask", "dontask", "skip permissions" -> R.string.quick_permission_full_authority
                 "full access", "full-access" -> R.string.quick_permission_complete
                 "plan", "plan mode" -> R.string.quick_permission_plan
+                "execute" -> R.string.codex_control_execute.takeIf { control.semantic == AgentControlCategory.MODE }
                 "build", "code", "agent", "act" -> R.string.quick_permission_build
                 "read only", "read-only", "readonly", "ask only", "architect" -> R.string.quick_permission_read_only
                 "inherit", "use global settings" -> R.string.quick_permission_inherit

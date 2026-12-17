@@ -426,11 +426,14 @@ class DshChatBackend(
         ) { (catalog, selectedEffort), (permPresets, activePerm), presetControl ->
             val controls = ArrayList<AgentControl>(3)
             val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
-            val spec = allModels.firstOrNull { it.compositeId.equals(modelId, ignoreCase = true) }
-                ?: allModels.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) }
-                ?: catalog.defaultSelection?.compositeId?.let { defId ->
-                    allModels.firstOrNull { it.compositeId.equals(defId, ignoreCase = true) }
+            val spec = if (modelId.isBlank()) {
+                catalog.defaultSelection?.compositeId?.let { defaultId ->
+                    allModels.firstOrNull { it.compositeId.equals(defaultId, ignoreCase = true) }
                 }
+            } else {
+                allModels.firstOrNull { it.compositeId.equals(modelId, ignoreCase = true) }
+                    ?: allModels.filter { it.modelId.equals(modelId, ignoreCase = true) }.singleOrNull()
+            }
             val efforts = spec?.reasoningEfforts.orEmpty()
             if (efforts.size > 1) {
                 val active = selectedEffort.takeIf { it in efforts }

@@ -30,11 +30,11 @@ class DomainModelTest {
             control.composerChoices("inherit").map { it.id })
         assertEquals(listOf("manual", "smart", "auto"), control.copy(selectedId = "smart").composerChoices().map { it.id })
         assertEquals(choices, control.choices)
-        for (category in listOf("mode", "reasoning", "permission")) {
+        for (category in listOf("mode", "reasoning", "permission", "speed")) {
             assertEquals(ai.antigem.data.agent.AgentControlPlacement.QUICK,
                 ai.antigem.data.agent.AgentControl("id", "Label", null, choices, category = category).placement)
         }
-        for (category in listOf("review", "speed", "model_config", "unknown")) {
+        for (category in listOf("review", "model_config", "unknown")) {
             val optional = ai.antigem.data.agent.AgentControl("id", "Label", null, choices, category = category)
             assertEquals(ai.antigem.data.agent.AgentControlPlacement.MORE, optional.placement)
             assertTrue(optional.isChatControl)
