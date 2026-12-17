@@ -74,6 +74,7 @@ internal data class ChatTimelineUiState(
     val conversations: List<Conversation>,
     val messages: List<ChatMessage>,
     val canonicalMessages: List<ChatMessage>,
+    val hasLocalAcpHistoryMessages: Boolean,
     val feedItems: List<ChatFeedItem>,
     val artifacts: List<ArtifactSnapshot>,
     val attachments: List<ai.antigem.domain.model.ChatAttachment>,
@@ -224,7 +225,8 @@ internal fun ChatTimeline(
 
                     val historyPlaceholder = if (feedItems.isEmpty()) {
                         chatHistoryPlaceholder(currentConv, isExistingConversation, isLoadingConversation,
-                            messages.any { it.role == MessageRole.USER }, engineStatus != null || loadError != null)
+                            messages.any { it.role == MessageRole.USER }, engineStatus != null || loadError != null,
+                            hasLocalAcpHistoryMessages = state.hasLocalAcpHistoryMessages)
                     } else ChatHistoryPlaceholder.DEFAULT
                     if (historyPlaceholder == ChatHistoryPlaceholder.SKELETON) {
                         ai.antigem.ui.components.ConversationLoadingSkeleton(Modifier.padding(top = topOverlayPadding))

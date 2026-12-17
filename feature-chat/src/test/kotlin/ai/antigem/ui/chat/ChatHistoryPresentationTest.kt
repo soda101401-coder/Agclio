@@ -24,7 +24,20 @@ class ChatHistoryPresentationTest {
             chatHistoryPlaceholder(draft.copy(id = "thread"), true, true, false, true))
     }
 
-    @Test fun otherProvidersKeepTheirExistingHistoryPlaceholder() {
+    @Test fun localAcpHistoryWaitsForItsRenderingWithoutWelcomeOrSkeleton() {
+        val thread = Conversation(id = "local-acp", agent = AgentKind.CODEX, acpProvider = "custom")
+        for (loading in listOf(false, true)) {
+            for (hasUserMessages in listOf(false, true)) {
+                assertEquals(ChatHistoryPlaceholder.QUIET,
+                    chatHistoryPlaceholder(thread, true, loading, hasUserMessages, false,
+                        hasLocalAcpHistoryMessages = true))
+            }
+        }
+        assertEquals(ChatHistoryPlaceholder.DEFAULT,
+            chatHistoryPlaceholder(thread, true, true, true, true, hasLocalAcpHistoryMessages = true))
+    }
+
+    @Test fun otherProvidersAndAcpWithoutLocalHistoryKeepTheirExistingPlaceholder() {
         val agy = Conversation(id = "thread", agent = AgentKind.AGY)
         val externalAcp = agy.copy(agent = AgentKind.CODEX, acpProvider = "custom")
         for (conversation in listOf(agy, externalAcp)) {

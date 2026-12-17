@@ -50,7 +50,11 @@ fun ChatScreen(
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
     val backendControls by viewModel.activeControls.collectAsStateWithLifecycle()
-    val canonicalMessages by viewModel.messages.collectAsStateWithLifecycle()
+    val routedMessages by viewModel.messages.collectAsStateWithLifecycle()
+    val acpHistoryMessages = remember(viewModel, currentConv, routedMessages) {
+        viewModel.focusedAcpHistoryMessages(currentConv, routedMessages)
+    }
+    val canonicalMessages = acpHistoryMessages ?: routedMessages
     val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     val providerSelectedModelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
@@ -352,6 +356,7 @@ fun ChatScreen(
         conversations = conversations,
         messages = messages,
         canonicalMessages = canonicalMessages,
+        hasLocalAcpHistoryMessages = acpHistoryMessages?.isNotEmpty() == true,
         feedItems = feedItems,
         artifacts = artifacts,
         attachments = attachments,

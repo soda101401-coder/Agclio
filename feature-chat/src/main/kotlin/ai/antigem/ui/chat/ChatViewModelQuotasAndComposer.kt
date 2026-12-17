@@ -63,6 +63,15 @@ internal fun ChatViewModel.buildCurrentModelDisplayNameFlow(): StateFlow<String>
     }
 }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
+internal fun ChatViewModel.focusedAcpHistoryMessages(
+    conversation: Conversation?, routedMessages: List<ChatMessage>,
+): List<ChatMessage>? {
+    if (conversation?.acpProvider == null) return null
+    val transcript = acpBackend.sessions.value[conversation.id]?.transcript?.takeIf { it.hasHistory } ?: return null
+    // Focus may change before the routed flow catches up. Reuse the selected transcript meanwhile.
+    return if (routedMessages.firstOrNull()?.conversationId == conversation.id) routedMessages else transcript.messages
+}
+
 internal fun ChatViewModel.buildMessagesFlow(): StateFlow<List<ChatMessage>> = combine(
     rawMessages,
     turnQuotaDeltas
