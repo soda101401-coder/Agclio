@@ -12,10 +12,15 @@ import android.system.OsConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import rikka.shizuku.Shizuku
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -36,6 +41,8 @@ object LinuxShizukuBridge {
     private lateinit var app: Application
     private val prefs get() = app.getSharedPreferences("linux_shizuku", 0)
     private val busy = AtomicBoolean()
+    private val lifecycleLock = Mutex()
+    private val reconcileTick = MutableStateFlow(0L)
     @Volatile private var server: LocalServerSocket? = null
 
     fun attach(application: Application) {
@@ -48,16 +55,34 @@ object LinuxShizukuBridge {
         scope.launch {
             combine(optedIn, service, remoteMode) { on, state, remote ->
                 on && !remote && state == ShizukuAutomation.Status.READY
-            }.collect { allowed ->
-                stop()
-                failed.value = false
-                if (allowed) runCatching { start() }.onFailure { failed.value = true }
+            }.distinctUntilChanged().combine(reconcileTick) { allowed, _ -> allowed }.collect { allowed ->
+                reconcile(allowed)
             }
+        }
+    }
+
+    private suspend fun reconcile(allowed: Boolean) = lifecycleLock.withLock {
+        if (!allowed) {
+            stop()
+            failed.value = false
+            return
+        }
+        if (server != null && listening.value) {
+            failed.value = false
+            return
+        }
+        stop()
+        failed.value = false
+        if (runCatching { start() }.isFailure) {
+            // Brief retry when the previous abstract socket is still releasing (e.g. EADDRINUSE).
+            delay(250)
+            if (runCatching { start() }.isFailure) failed.value = true
         }
     }
 
     fun refresh() {
         service.value = ShizukuAutomation.status()
+        reconcileTick.update { it + 1 }
     }
 
     fun setEnabled(value: Boolean) {
@@ -105,8 +130,16 @@ object LinuxShizukuBridge {
             } catch (_: Exception) {
                 if (server === listener) failed.value = true
             } finally {
-                if (server === listener) listening.value = false
+                val unexpectedDrop = allowed(listener)
+                if (server === listener) {
+                    server = null
+                    listening.value = false
+                }
                 runCatching { listener.close() }
+                if (unexpectedDrop) {
+                    delay(1_500)
+                    refresh()
+                }
             }
         }
     }
