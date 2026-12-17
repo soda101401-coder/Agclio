@@ -95,15 +95,10 @@ fun AgyAccountsCard(
     // the list follows the signed-in account (switches from here, a terminal or a new sign-in)
     LaunchedEffect(auth.isLoggedIn, auth.email) {
         AgyAccounts.refresh()
-        if (auth.isLoggedIn && AgyAccounts.saveNextSignIn) {
-            AgyAccounts.saveNextSignIn = false
-            AgyAccounts.saveCurrent { err ->
-                if (err == null) AppToastHelper.showToast(context.getString(R.string.upgrade_201_saved_account, auth.email.ifBlank { context.getString(R.string.upgrade_201_this_account) }), ChatToastType.SUCCESS)
-            }
-        }
     }
-    LaunchedEffect(entry?.isSignedOut, signInWhenSignedOut) {
-        if (signInWhenSignedOut && entry?.isSignedOut == true) {
+    LaunchedEffect(entry?.isSignedOut, auth.isLoggedIn, signInWhenSignedOut) {
+        if (signInWhenSignedOut && entry?.isSignedOut == true && !auth.isLoggedIn) {
+            AgyAccounts.observeSignedOutForAutoSave()
             signInWhenSignedOut = false
             entry.action?.onClick?.invoke()
         }
@@ -115,6 +110,15 @@ fun AgyAccountsCard(
             else -> err.message ?: context.getString(R.string.upgrade_201_operation_failed)
         }
         AppToastHelper.showToast(message, ChatToastType.ERROR)
+    }
+
+    LaunchedEffect(auth.isLoggedIn, auth.email, busy) {
+        if (auth.isLoggedIn && auth.email.isNotBlank() && !busy) {
+            AgyAccounts.saveCurrent(auth.email, automatic = true) { err ->
+                if (err == null) AppToastHelper.showToast(context.getString(R.string.upgrade_201_saved_account, auth.email), ChatToastType.SUCCESS)
+                else failed(err)
+            }
+        }
     }
 
     // The signed-in login would be replaced or removed while it has no saved copy: save it first, or lose it.
@@ -137,7 +141,7 @@ fun AgyAccountsCard(
 
     fun switchTo(acc: AgyAccounts.Account) {
         val go = {
-            AgyAccounts.saveNextSignIn = false
+            AgyAccounts.cancelPendingAutoSave()
             withCurrentKept(context.getString(R.string.upgrade_201_switch), { save, force, done -> AgyAccounts.switchTo(acc.email, save, force, done) }) {
                 AppToastHelper.showToast(context.getString(R.string.upgrade_201_switched_to, acc.name), ChatToastType.SUCCESS)
             }
@@ -222,7 +226,7 @@ fun AgyAccountsCard(
                                         enabled = !busy && !st.saveBlocked,
                                         kind = DsButtonKind.TEXT,
                                         onClick = {
-                                            AgyAccounts.saveCurrent { err ->
+                                            AgyAccounts.saveCurrent(st.current.email) { err ->
                                                 if (err == null) AppToastHelper.showToast(context.getString(R.string.upgrade_201_saved_account, st.current.email), ChatToastType.SUCCESS) else failed(err)
                                             }
                                         }

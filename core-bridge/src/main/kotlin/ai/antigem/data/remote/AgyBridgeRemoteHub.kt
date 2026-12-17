@@ -159,7 +159,22 @@ internal suspend fun AgyBridgeService.remoteHubAccountsImpl(action: String, body
     }
     val before = checkNotNull(observeRemoteHub(remoteHubCall("status"))) { "远程 Hub 原生账户尚未确认" }
     if (action in setOf("switch", "clear")) remoteBindingLock.withLock { remoteBinding = null }
-    val response = request(before, action, body)
+    val args = if (action == "save") JSONObject(body.toString()).also {
+        if (it.has("expectedSaveEmail")) {
+            val expected = it.optString("expectedSaveEmail")
+            it.remove("expectedSaveEmail")
+            val expectedEndpoint = it.optString("expectedSaveEndpoint")
+            val expectedHeader = it.optString("expectedSaveHeaderDigest")
+            it.remove("expectedSaveEndpoint")
+            it.remove("expectedSaveHeaderDigest")
+            val headerDigest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(header.orEmpty().toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+            if (expectedEndpoint != base || expectedHeader != headerDigest || expected.isBlank() ||
+                before.auth.loggedIn != true || digest(expected) != before.auth.accountIdentity)
+                return@withContext JSONObject().put("success", false).put("error", "account_changed")
+        }
+    } else body
+    val response = request(before, action, args)
     val value = response.getJSONObject("result")
     if (!value.optBoolean("success")) return@withContext value
     if (action !in setOf("switch", "clear")) return@withContext checkedState(value, before)

@@ -186,8 +186,21 @@ internal suspend fun LocalServerManager.agyHubAccountsImpl(
             val rpc = observed ?: checkNotNull(previous.verifyRpc()) { "AGY 原生登录状态尚未确认" }.also {
                 publishAgyHubPreview(AgyHubPreviewPhase.READY, previous, it, instance = instance)
             }
+            val args = if (action == "save") JSONObject(body.toString()).also {
+                if (it.has("expectedSaveEmail")) {
+                    val expected = it.optString("expectedSaveEmail")
+                    it.remove("expectedSaveEmail")
+                    val expectedGeneration = it.optLong("expectedSaveGeneration", -1)
+                    it.remove("expectedSaveGeneration")
+                    val expectedHost = it.optString("expectedSaveHostGeneration")
+                    it.remove("expectedSaveHostGeneration")
+                    if (expectedGeneration != rpc.generation || expectedHost != rpc.hostGeneration || expected.isBlank() ||
+                        rpc.loggedIn != true || sha256Email(expected) != rpc.accountIdentity)
+                        return@withLock JSONObject().put("success", false).put("error", "account_changed")
+                }
+            } else body
             fun request(prepare: Boolean = false) =
-                previous.session.agyHubAccounts(previous.generation, action, body, rpc, prepare)
+                previous.session.agyHubAccounts(previous.generation, action, args, rpc, prepare)
             if (action !in setOf("switch", "clear")) {
                 return@withLock request().also {
                     check(isCurrentAgyHubRpcBinding(rpc)) { "Hub binding changed" }
