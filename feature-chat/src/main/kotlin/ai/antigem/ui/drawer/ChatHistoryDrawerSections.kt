@@ -17,7 +17,9 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsRollingText
@@ -222,44 +224,34 @@ internal fun ChatHistoryDrawerShortcuts(
     onFiles: (() -> Unit)?,
     onOpenUnifiedHistory: (() -> Unit)?
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(top = 8.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        DrawerShortcutChip(
-            icon = DsRoundedIcons.FolderOpen,
-            label = stringResource(R.string.agy_cloud_ui_projects),
-            onClick = onProjects
-        )
+    val entries = buildList {
+        add(Triple(DsRoundedIcons.FolderOpen, stringResource(R.string.agy_cloud_ui_projects), false) to onProjects)
         if (paseoEnabled) {
-            DrawerShortcutChip(
-                icon = DsRoundedIcons.Branch,
-                label = stringResource(R.string.chat_history_drawer_team),
-                selected = teamsOnly,
-                onClick = onToggleTeams
-            )
+            add(Triple(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team), teamsOnly) to onToggleTeams)
         }
-        DrawerShortcutChip(
-            icon = DsRoundedIcons.Terminal,
-            label = stringResource(R.string.settings_section_terminal_title),
-            onClick = onTerminal
-        )
+        add(Triple(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title), false) to onTerminal)
         onFiles?.let {
-            DrawerShortcutChip(
-                icon = DsRoundedIcons.Folder,
-                label = stringResource(R.string.chat_history_drawer_files),
-                onClick = it
-            )
+            add(Triple(DsRoundedIcons.Folder, stringResource(R.string.chat_history_drawer_files), false) to it)
         }
         onOpenUnifiedHistory?.let {
-            DrawerShortcutChip(
-                icon = DsRoundedIcons.History,
-                label = stringResource(R.string.thread_history_title),
-                onClick = it
+            add(Triple(DsRoundedIcons.History, stringResource(R.string.thread_history_title), false) to it)
+        }
+    }
+    DsGroupedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 10.dp)
+    ) {
+        entries.forEachIndexed { index, (meta, action) ->
+            val (icon, label, selected) = meta
+            if (index > 0) {
+                DsInsetDivider(startIndent = 48.dp)
+            }
+            DrawerShortcutRow(
+                icon = icon,
+                label = label,
+                selected = selected,
+                onClick = action
             )
         }
     }
@@ -284,7 +276,7 @@ private fun HistorySearch(
 }
 
 @Composable
-private fun DrawerShortcutChip(
+private fun DrawerShortcutRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     selected: Boolean = false,
@@ -293,29 +285,29 @@ private fun DrawerShortcutChip(
     val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
+            .fillMaxWidth()
             .pressScaleFeedback(interactionSource)
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
+            .background(if (selected) dsSoftSelectedFill() else Color.Transparent)
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 role = Role.Button,
                 onClick = onClick
             )
-            .heightIn(min = 36.dp)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(20.dp),
             tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = AgclioDesign.typography.rowTitle,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
