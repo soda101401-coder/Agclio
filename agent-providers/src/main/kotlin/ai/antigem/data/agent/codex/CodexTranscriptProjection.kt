@@ -157,6 +157,7 @@ private fun CodexTranscript.assistantMessage(conversationId: String, t: Turn, it
     val thoughts = mutableListOf<String>()
     val tools = mutableListOf<ToolCall>()
     val blocks = mutableListOf<StructuredBlock>()
+    val childStates = t.subagentStates()
     val running = t.status == "inProgress"
     val hasTrailingQuestion = turnEnd && question != null && question.turnId == t.id
     var seq = 0
@@ -265,7 +266,7 @@ private fun CodexTranscript.assistantMessage(conversationId: String, t: Turn, it
                     if (tools.none { it.id == call.id }) {
                         tools.add(call)
                         content.add("<!-- tool_call:${call.id} -->")
-                        blocks.add(structuredBlockForTool(item, t, call, seq++, itemTs))
+                        blocks.add(structuredBlockForTool(item, t, call, seq++, itemTs, childStates))
                     }
                 } else {
                     blocks.add(

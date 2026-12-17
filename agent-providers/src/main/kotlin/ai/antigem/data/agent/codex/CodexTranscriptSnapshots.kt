@@ -30,8 +30,6 @@ import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolSemanticCategory
 import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.toSemanticCategory
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 // ------------------------------------------------------------------ unified snapshots
 
@@ -46,18 +44,18 @@ internal fun CodexTranscript.buildRunSnapshotImpl(
     val targetTurn = activeTurn ?: turns.values.lastOrNull()
     val counts = LinkedHashMap<ToolSemanticCategory, Int>()
     var activeSubagents = 0
+    val countedChildren = hashSetOf<String>()
     if (targetTurn != null) {
         val turnRunning = targetTurn.status == "inProgress"
+        val childStates = targetTurn.subagentStates()
         for (item in targetTurn.items.values) {
             if (item.type in NON_ACTION_TYPES) continue
             val call = toolCall(item, targetTurn, awaiting, turnRunning) ?: continue
+            val childId = item.subagentChildId()
+            if (childId != null && !countedChildren.add(childId)) continue
             val cat = call.toolType.toSemanticCategory(call.name, call.command)
             counts[cat] = (counts[cat] ?: 0) + 1
-            if (turnRunning && (item.type == "collabAgentToolCall" || item.type == "subAgentActivity") &&
-                (item.json.str("status") == "inProgress" || item.streaming)
-            ) {
-                activeSubagents++
-            }
+            if (turnRunning && childId != null && childStates[childId]?.status?.isActive == true) activeSubagents++
         }
     }
     val opCounts = counts.entries.map { OperationSummaryCount(it.key, it.value) }
@@ -256,8 +254,12 @@ internal fun deduplicateSubagentBlocks(
     return result
 }
 
-internal fun CodexTranscript.structuredBlockForTool(item: Item, t: Turn, call: ToolCall, sequence: Int, timestampMs: Long): StructuredBlock {
+internal fun CodexTranscript.structuredBlockForTool(
+    item: Item, t: Turn, call: ToolCall, sequence: Int, timestampMs: Long,
+    childStates: Map<String, CodexSubagentState>,
+): StructuredBlock {
     val execState = ExecutionState.fromLegacyStatus(call.status)
+    item.subagentChildId()?.let { return item.subagentBlock(it, childStates[it], call, sequence, timestampMs) }
     return when (item.type) {
         "fileChange" -> {
             val changes = item.json.a("changes").orEmpty().mapNotNull { it.obj() }
@@ -282,45 +284,6 @@ internal fun CodexTranscript.structuredBlockForTool(item: Item, t: Turn, call: T
                 nativeEventId = item.id.ifBlank { null },
                 entries = entries,
                 summary = call.command
-            )
-        }
-        "subAgentActivity" -> {
-            val j = item.json
-            StructuredBlock.SubagentActivity(
-                id = call.id,
-                sequence = sequence,
-                timestampMs = timestampMs,
-                status = execState,
-                nativeEventId = item.id.ifBlank { null },
-                childConversationId = j.str("agentThreadId") ?: j.str("threadId") ?: j.str("childThreadId") ?: j.str("subAgentThreadId"),
-                role = j.str("agentPath") ?: j.str("agentNickname") ?: j.str("agentRole") ?: "子智能体",
-                agentType = j.str("kind") ?: j.str("agentRole") ?: "codex",
-                taskPrompt = j.str("prompt").orEmpty(),
-                resultSummary = j.str("result") ?: j.str("summary").orEmpty(),
-                durationMs = call.durationMs
-            )
-        }
-        "collabAgentToolCall" -> {
-            val j = item.json
-            val receiverId = j.a("receiverThreadIds")?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }
-            val statesSummary = j.o("agentsStates")?.entries?.mapNotNull { (_, v) ->
-                val stObj = v.obj() ?: return@mapNotNull null
-                val st = stObj.str("status")?.takeIf { it.isNotBlank() }
-                val msg = stObj.str("message")?.takeIf { it.isNotBlank() }
-                listOfNotNull(st, msg).joinToString(": ").takeIf { it.isNotBlank() }
-            }?.joinToString("\n")?.takeIf { it.isNotBlank() }
-            StructuredBlock.SubagentActivity(
-                id = call.id,
-                sequence = sequence,
-                timestampMs = timestampMs,
-                status = execState,
-                nativeEventId = item.id.ifBlank { null },
-                childConversationId = receiverId ?: j.str("threadId") ?: j.str("childThreadId") ?: j.str("subAgentThreadId"),
-                role = j.str("agentNickname") ?: j.str("agentRole") ?: j.str("agentPath") ?: "子智能体",
-                agentType = j.str("tool") ?: j.str("agentRole") ?: "codex",
-                taskPrompt = j.str("prompt").orEmpty(),
-                resultSummary = statesSummary ?: j.str("result") ?: j.str("summary").orEmpty(),
-                durationMs = call.durationMs
             )
         }
         PLAN_TYPE -> {
@@ -452,12 +415,17 @@ internal fun CodexTranscript.toolCall(item: Item, t: Turn, awaiting: Set<String>
                 "interrupted" -> "CANCELED"
                 else -> "UNKNOWN"
             }
-            ToolCall(id = id, name = "subagent", toolType = ToolType.UNKNOWN,
-                command = j.str("agentPath").orEmpty(), status = childStatus, interactionType = "codex")
+            ToolCall(id = id, name = if (item.subagentChildId() != null) "subagent" else item.type,
+                toolType = ToolType.UNKNOWN, command = j.str("agentPath").orEmpty(),
+                status = childStatus, interactionType = "codex")
         }
-        "collabAgentToolCall" -> ToolCall(id = id, name = "subagent", toolType = ToolType.UNKNOWN,
-            command = j.str("prompt")?.take(80) ?: j.str("agentPath") ?: "子智能体", status = status(j.str("status")),
-            interactionType = "codex")
+        "collabAgentToolCall" -> {
+            val operation = j.str("tool") ?: item.type
+            ToolCall(id = id, name = if (item.subagentChildId() != null) "subagent" else "codex.$operation",
+                toolType = ToolType.UNKNOWN, command = j.str("prompt")?.take(80) ?: operation,
+                status = status(j.str("status")), output = j.o("agentsStates")?.toString().orEmpty(),
+                interactionType = "codex")
+        }
         PLAN_TYPE -> {
             val plan = t.plan ?: return null
             val done = plan.count { it.second == "completed" }

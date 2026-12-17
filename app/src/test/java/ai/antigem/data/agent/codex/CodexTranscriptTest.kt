@@ -4,10 +4,13 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.ToolSemanticCategory
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -204,7 +207,7 @@ class CodexTranscriptTest {
         apply("item/completed", """{"threadId":"$tid","turnId":"turn_1","item":{"id":"cmd1","type":"commandExecution","command":"ls -la","status":"completed","exitCode":0,"aggregatedOutput":"README.md"}}""")
         apply("item/completed", """{"threadId":"$tid","turnId":"turn_1","item":{"id":"fc1","type":"fileChange","status":"completed","changes":[{"path":"/repo/Main.kt","kind":{"type":"modify"},"diff":"@@ -1 +1 @@\n-old\n+new"}]}}""")
         apply("turn/plan/updated", """{"threadId":"$tid","turnId":"turn_1","plan":[{"step":"Inspect","status":"completed"},{"step":"Edit","status":"inProgress"}]}""")
-        apply("item/started", """{"threadId":"$tid","turnId":"turn_1","item":{"id":"sub1","type":"collabAgentToolCall","status":"inProgress","prompt":"Audit tests","agentRole":"reviewer"}}""")
+        apply("item/completed", """{"threadId":"$tid","turnId":"turn_1","item":{"id":"sub1","type":"collabAgentToolCall","tool":"spawnAgent","status":"completed","receiverThreadIds":["child"],"agentsStates":{"child":{"status":"running"}},"prompt":"Audit tests","agentRole":"reviewer"}}""")
         apply("item/completed", """{"threadId":"$tid","turnId":"turn_1","item":{"id":"unk1","type":"futureEvent","summary":"custom payload"}}""")
 
         val usageChanged = apply(
@@ -407,6 +410,55 @@ class CodexTranscriptTest {
         val dynBlock = msg.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>().first { it.id == "dyn1" }
         assertEquals("schema_ok", dynBlock.toolCall.output)
         assertTrue(dynBlock.argumentsRaw!!.contains("\"id\":1"))
+    }
+
+    @Test
+    fun collaborationCallsUpdateKnownChildrenWithoutCreatingAnonymousAgents() {
+        val tid = "parent"
+        val turn = CodexTranscript(tid)
+        fun apply(method: String, json: String) =
+            turn.apply(method, CodexJson.parseToJsonElement(json).obj()!!)
+        val storedItems = mutableListOf<JsonObject>()
+        fun item(json: String) {
+            storedItems += CodexJson.parseToJsonElement(json).obj()!!
+            apply("item/completed", """{"threadId":"$tid","turnId":"t1","item":$json}""")
+        }
+        fun blocks(transcript: CodexTranscript) =
+            replies(transcript.toChatMessages(tid, emptySet(), null)).flatMap { it.structuredBlocks }
+        fun verify(transcript: CodexTranscript) {
+            val children = blocks(transcript).filterIsInstance<StructuredBlock.SubagentActivity>()
+            assertEquals(listOf("first", "second"), children.map { it.childConversationId })
+            assertEquals(listOf("/root/first", "/root/second"), children.map { it.role })
+            assertEquals(listOf(ExecutionState.SUCCESS, ExecutionState.RUNNING), children.map { it.status })
+            assertEquals("Finished first", children.first().resultSummary)
+            val operations = blocks(transcript).filterIsInstance<StructuredBlock.ToolExecution>()
+            assertEquals(
+                listOf("codex.wait", "codex.listAgents", "codex.wait", "codex.spawnAgent"),
+                operations.map { it.toolCall.name },
+            )
+        }
+
+        apply("turn/started", """{"threadId":"$tid","turn":{"id":"t1","status":"inProgress"}}""")
+        item("""{"id":"native","type":"subAgentActivity","kind":"started","agentThreadId":"first","agentPath":"/root/first"}""")
+        item("""{"id":"spawn1","type":"collabAgentToolCall","tool":"spawnAgent","status":"completed","receiverThreadIds":["first"]}""")
+        item("""{"id":"spawn2","type":"collabAgentToolCall","tool":"spawnAgent","status":"completed","receiverAgents":[{"threadId":"second","agentNickname":"/root/second"}],"agentsStates":{"second":{"status":"running"}}}""")
+        item("""{"id":"wait1","type":"collabAgentToolCall","tool":"wait","status":"completed","receiverThreadIds":[],"agentsStates":{}}""")
+        item("""{"id":"list","type":"collabAgentToolCall","tool":"listAgents","status":"completed","receiverThreadIds":[]}""")
+        item("""{"id":"wait2","type":"collabAgentToolCall","tool":"wait","status":"completed","receiverThreadIds":[],"agentsStates":{"first":{"status":"completed","message":"Finished first"},"second":{"status":"running"},"unrelated":{"status":"completed"}}}""")
+        item("""{"id":"failed","type":"collabAgentToolCall","tool":"spawnAgent","status":"failed","receiverThreadIds":[]}""")
+        verify(turn)
+        val snapshot = turn.buildRunSnapshot(tid)
+        assertEquals(1, snapshot.activeSubagentCount)
+        assertEquals(2, snapshot.operationCounts.single { it.category == ToolSemanticCategory.SUBAGENT }.count)
+        apply("turn/completed", """{"threadId":"$tid","turn":{"id":"t1","status":"completed"}}""")
+
+        val history = CodexTranscript(tid)
+        history.loadHistory(listOf(JsonObject(mapOf(
+            "id" to JsonPrimitive("t1"),
+            "status" to JsonPrimitive("completed"),
+            "items" to JsonArray(storedItems),
+        ))), active = false)
+        verify(history)
     }
 
     @Test
