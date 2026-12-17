@@ -23,7 +23,13 @@ object AgyAccounts {
 
     data class Account(val name: String, val email: String, val authMethod: String, val savedAt: Long, val usedAt: Long, val active: Boolean)
     data class Current(val signedIn: Boolean, val email: String, val saved: Boolean, val error: String?)
-    data class State(val supported: Boolean, val current: Current, val accounts: List<Account>)
+    data class State(
+        val supported: Boolean,
+        val current: Current,
+        val accounts: List<Account>,
+        val partial: Boolean = false,
+        val saveBlocked: Boolean = false,
+    )
 
     /** The signed-in login has no saved copy: the caller asks to save it first or to go on without it. */
     class NotSavedException(val email: String) : Exception("$email is not saved")
@@ -79,7 +85,9 @@ object AgyAccounts {
         return State(
             supported = o.optBoolean("supported", true),
             current = Current(cur.optBoolean("signedIn"), cur.optString("email"), cur.optBoolean("saved"), cur.optString("error").takeIf { it.isNotBlank() }),
-            accounts = list
+            accounts = list,
+            partial = o.optBoolean("partial"),
+            saveBlocked = cur.optBoolean("saveBlocked"),
         )
     }
 

@@ -76,6 +76,7 @@ fun AgyAccountsCard(
     val state by AgyAccounts.state.collectAsState()
     val error by AgyAccounts.error.collectAsState()
     val listError = when (error) {
+        "agy_saved_account_conflict" -> stringResource(R.string.agy_saved_account_conflict)
         "agy_saved_accounts_format" -> stringResource(R.string.upgrade_201_accounts_list_format)
         "agy_saved_accounts_permission" -> stringResource(R.string.upgrade_201_accounts_list_permission)
         "agy_saved_accounts_storage" -> stringResource(R.string.upgrade_201_accounts_list_storage)
@@ -108,7 +109,13 @@ fun AgyAccountsCard(
         }
     }
 
-    fun failed(err: Throwable) = AppToastHelper.showToast(err.message ?: context.getString(R.string.upgrade_201_operation_failed), ChatToastType.ERROR)
+    fun failed(err: Throwable) {
+        val message = when (err.message) {
+            "agy_saved_account_conflict" -> context.getString(R.string.agy_saved_account_conflict)
+            else -> err.message ?: context.getString(R.string.upgrade_201_operation_failed)
+        }
+        AppToastHelper.showToast(message, ChatToastType.ERROR)
+    }
 
     // The signed-in login would be replaced or removed while it has no saved copy: save it first, or lose it.
     fun withCurrentKept(action: String, op: (saveCurrent: Boolean, force: Boolean, done: (Throwable?) -> Unit) -> Unit, onOk: () -> Unit) {
@@ -182,11 +189,22 @@ fun AgyAccountsCard(
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
                     if (busy) DsActivityIndicator(diameter = 14.dp)
+                    if (listError == null && st != null) {
+                        val warning = when {
+                            st.saveBlocked -> R.string.agy_saved_account_conflict
+                            st.partial -> R.string.agy_saved_accounts_partial
+                            else -> null
+                        }
+                        if (warning != null) DsHintBanner(text = stringResource(warning), tone = DsStatusTone.WARNING)
+                    }
                     when {
                         st == null && listError != null -> {
                             DsHintBanner(text = listError.orEmpty(), tone = DsStatusTone.DANGER)
                         }
                         st == null -> DsLoadingRow(stringResource(R.string.upgrade_201_loading))
+                        !st.supported && st.partial -> {
+                            if (listError != null) DsHintBanner(text = listError, tone = DsStatusTone.DANGER)
+                        }
                         !st.supported -> Text(
                             stringResource(R.string.upgrade_201_keychain_accounts_unavailable),
                             style = AgclioDesign.typography.rowSubtitle, color = subtle
@@ -201,7 +219,7 @@ fun AgyAccountsCard(
                                     }
                                     DsButton(
                                         text = stringResource(R.string.upgrade_201_save),
-                                        enabled = !busy,
+                                        enabled = !busy && !st.saveBlocked,
                                         kind = DsButtonKind.TEXT,
                                         onClick = {
                                             AgyAccounts.saveCurrent { err ->
@@ -230,7 +248,7 @@ fun AgyAccountsCard(
                                     if (acc.active) {
                                         DsStatusPill(label = stringResource(R.string.upgrade_201_active), tone = DsStatusTone.SUCCESS, lifecycleDot = true)
                                     } else {
-                                        DsButton(text = stringResource(R.string.upgrade_201_switch), enabled = !busy, kind = DsButtonKind.TEXT, onClick = { switchTo(acc) })
+                                        DsButton(text = stringResource(R.string.upgrade_201_switch), enabled = !busy && !st.saveBlocked, kind = DsButtonKind.TEXT, onClick = { switchTo(acc) })
                                     }
                                     DsIconButton(
                                         icon = DsRoundedIcons.Delete,
@@ -264,7 +282,7 @@ fun AgyAccountsCard(
                 title = stringResource(R.string.upgrade_201_add_account),
                 icon = DsRoundedIcons.Add,
                 showChevron = true,
-                enabled = !busy,
+                enabled = !busy && !st.saveBlocked,
                 onClick = { addAccount() }
             )
         }

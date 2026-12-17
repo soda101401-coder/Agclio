@@ -123,32 +123,76 @@ impl SavedAccount {
     }
 }
 
-fn load(root: &Path) -> io::Result<(Option<Value>, Vec<SavedAccount>)> {
+#[derive(Default)]
+struct BackupIssues {
+    partial: bool,
+    save_blocked: bool,
+}
+
+impl BackupIssues {
+    fn report(&self, mut state: Value) -> Value {
+        if self.partial { state["partial"] = json!(true); }
+        if self.save_blocked { state["current"]["saveBlocked"] = json!(true); }
+        state
+    }
+}
+
+fn load(root: &Path) -> io::Result<(Option<Value>, Vec<SavedAccount>, BackupIssues)> {
     match directory(root, false) {
-        Ok(_) => {}, Err(e) if absent(&e) => return Ok((None, vec![])), Err(e) => return Err(e),
+        Ok(_) => {}, Err(e) if absent(&e) => return Ok((None, vec![], BackupIssues::default())), Err(e) => return Err(e),
     }
     let live = read(&root.join(LIVE))?;
     if live.as_ref().is_some_and(|v| !valid_token(v)) { return Err(invalid()); }
     let dir = root.join(SAVED);
     match directory(&dir, false) {
-        Ok(_) => {}, Err(e) if absent(&e) => return Ok((live, vec![])), Err(e) => return Err(e),
+        Ok(_) => {}, Err(e) if absent(&e) => return Ok((live, vec![], BackupIssues::default())), Err(e) => return Err(e),
     }
+
+    // A damaged backup is not a sign-out. Keep it untouched, and exclude
+    // every claimant of a conflicting identity, regardless of directory order.
     let mut saved = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if entry.path().extension().and_then(|v| v.to_str()) != Some("json") { continue; }
-        if saved.len() >= MAX_ACCOUNTS { return Err(invalid()); }
-        let value = read(&entry.path())?.ok_or_else(invalid)?;
-        if !valid_token(&value["token"]) { return Err(invalid()); }
-        let account = SavedAccount { path: entry.path(), value };
-        if account.email().is_empty() || !account.email().eq_ignore_ascii_case(email(account.token())) ||
-            saved.iter().any(|other: &SavedAccount| other.email().eq_ignore_ascii_case(account.email())) {
-            return Err(invalid());
+    let mut rejected = std::collections::HashSet::new();
+    let mut count = 0;
+    for entry in fs::read_dir(&dir)? {
+        let path = entry?.path();
+        if path.extension().and_then(|v| v.to_str()) != Some("json") { continue; }
+        count += 1;
+        if count > MAX_ACCOUNTS { return Err(invalid()); }
+        let value = match read(&path) {
+            Ok(Some(value)) => value,
+            Ok(None) => Value::Null,
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => Value::Null,
+            Err(e) => return Err(e),
+        };
+        let account = SavedAccount { path, value };
+        let addr = account.email();
+        let inner = email(account.token());
+        if !valid_token(account.token()) || addr.is_empty() || !addr.eq_ignore_ascii_case(inner) ||
+            saved.iter().any(|other: &SavedAccount| other.email().eq_ignore_ascii_case(addr)) {
+            for name in [addr, inner] {
+                if !name.is_empty() { rejected.insert(identity(name)); }
+            }
+            // Both the old email.json and the current hash.json can reserve an
+            // identity even if the payload is unreadable. Never use a filename to sign in.
+            if let Some(stem) = account.path.file_stem().and_then(|s| s.to_str()) {
+                if stem.contains('@') { rejected.insert(identity(stem)); }
+                if stem.len() == 64 { rejected.insert(stem.to_ascii_lowercase()); }
+            }
+            continue;
         }
         saved.push(account);
     }
+    saved.retain(|v| !rejected.contains(&identity(v.email())));
     saved.sort_by_key(|v| text(&v.value, "name").to_lowercase());
-    Ok((live, saved))
+    let partial = saved.len() != count;
+    let mut save_blocked = false;
+    if let Some(addr) = live.as_ref().map(email) {
+        let id = identity(addr);
+        let existing = saved.iter().any(|v| v.email().eq_ignore_ascii_case(addr));
+        save_blocked = rejected.contains(&id) || (!existing &&
+            (count == MAX_ACCOUNTS || dir.join(format!("{id}.json")).try_exists()?));
+    }
+    Ok((live, saved, BackupIssues { partial, save_blocked }))
 }
 
 fn write(path: &Path, value: &Value) -> io::Result<()> {
@@ -186,7 +230,13 @@ fn save(root: &Path, live: &Value, saved: &[SavedAccount]) -> io::Result<()> {
     directory(&dir, true)?;
     let path = old.map(|v| v.path.clone()).unwrap_or_else(|| dir.join(format!("{}.json", identity(addr))));
     // A new name collision must never overwrite an unrelated stored account.
-    if old.is_none() && read(&path)?.is_some() { return Err(invalid()); }
+    if old.is_none() {
+        match fs::symlink_metadata(&path) {
+            Err(e) if absent(&e) => {}
+            Err(e) => return Err(e),
+            Ok(_) => return Err(invalid()),
+        }
+    }
     let name = old.map(|v| text(&v.value, "name")).filter(|s| !s.is_empty()).unwrap_or(addr);
     let used = old.and_then(|v| v.value["usedAt"].as_i64()).filter(|v| *v != 0).unwrap_or_else(now);
     write(&path, &json!({"name":name,"email":addr,"savedAt":now(),"usedAt":used,"token":clean(live.clone())}))
@@ -227,7 +277,7 @@ fn failure(code: &str) -> Value { json!({"success":false,"error":code}) }
 /// applying a replacement; unrelated CLI processes must not be editing HOME.
 pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Value> {
     let root = scope.root()?;
-    let (live, saved) = load(&root)?;
+    let (live, saved, issues) = load(&root)?;
     let target = saved.iter().find(|v| v.email().eq_ignore_ascii_case(request.email.trim()));
     let verified = live.as_ref().is_some_and(|v| !email(v).is_empty() &&
         request.expected_account.as_deref() == Some(identity(email(v)).as_str()));
@@ -235,21 +285,23 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
         "state" => {
             // Maintain only an explicitly saved account, and only after the
             // running CLI confirms its identity. Never write the live login.
-            if request.native_signed_in && verified && !request.prepare_only {
+            if request.native_signed_in && verified && !request.prepare_only && !issues.save_blocked {
                 if let Some(value) = live.as_ref() {
                     if !is_saved(value, &saved) &&
                         saved.iter().any(|v| v.email().eq_ignore_ascii_case(email(value))) &&
                         read(&root.join(LIVE))?.as_ref() == Some(value) {
                         save(&root, value, &saved)?;
-                        let (live, saved) = load(&root)?;
-                        return Ok(state(live.as_ref(), &saved));
+                        let (live, saved, issues) = load(&root)?;
+                        return Ok(issues.report(native_state(live.as_ref(), &saved, request)));
                     }
                 }
             }
-            return Ok(native_state(live.as_ref(), &saved, request));
+            return Ok(issues.report(native_state(live.as_ref(), &saved, request)));
         },
         "save" => {
             if !request.native_signed_in || !verified { return Ok(failure("native_account_unconfirmed")); }
+            if issues.save_blocked { return Ok(failure("agy_saved_account_conflict")); }
+            if read(&root.join(LIVE))? != live { return Ok(failure("account_changed")); }
             save(&root, live.as_ref().ok_or_else(invalid)?, &saved)?;
         }
         "delete" => {
@@ -266,8 +318,9 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
                 || (request.action == "clear" && live.is_none() && !request.native_signed_in) {
                 let mut current = native_state(live.as_ref(), &saved, request);
                 current["requiresRestart"] = json!(false);
-                return Ok(current);
+                return Ok(issues.report(current));
             }
+            if issues.save_blocked { return Ok(failure("agy_saved_account_conflict")); }
             if let Some(value) = live.as_ref() {
                 if !is_saved(value, &saved) && !request.save_current && !request.force {
                     return Ok(json!({"success":false,"error":"current_not_saved","email":email(value)}));
@@ -276,7 +329,7 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
             if request.prepare_only {
                 let mut current = native_state(live.as_ref(), &saved, request);
                 current["requiresRestart"] = json!(true);
-                return Ok(current);
+                return Ok(issues.report(current));
             }
             if let Some(value) = live.as_ref() {
                 if request.save_current && !is_saved(value, &saved) { save(&root, value, &saved)?; }
@@ -297,14 +350,114 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
         }
         _ => return Ok(failure("unknown_account_action")),
     }
-    let (live, saved) = load(&root)?;
-    Ok(if request.replaces_live() { state(live.as_ref(), &saved) }
-        else { native_state(live.as_ref(), &saved, request) })
+    let (live, saved, issues) = load(&root)?;
+    Ok(issues.report(if request.replaces_live() { state(live.as_ref(), &saved) }
+        else { native_state(live.as_ref(), &saved, request) }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn verified_request(action: &str, live: &Value) -> Request {
+        Request { generation: 1, action: action.into(), email: String::new(), save_current: false,
+            force: false, prepare_only: false, expected_account: Some(identity(email(live))), native_signed_in: true }
+    }
+
+    #[test]
+    fn damaged_backup_does_not_block_a_verified_save_or_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = AccountScope::new(dir.path().to_path_buf()).unwrap();
+        let root = scope.root().unwrap();
+        let live = json!({"id_token_email":"new@example.invalid","token":{"refresh_token":"current-secret"}});
+        write(&root.join(LIVE), &live).unwrap();
+        let other = json!({"id_token_email":"other@example.invalid","token":{"refresh_token":"other-secret"}});
+        save(&root, &other, &[]).unwrap();
+        let broken = root.join(SAVED).join("damaged.json");
+        fs::write(&broken, b"invalid fixture").unwrap();
+        let mut req = verified_request("state", &live);
+        let before = execute(&scope, &req).unwrap();
+        assert_eq!(before["accounts"].as_array().unwrap().len(), 1);
+        assert_eq!(before["partial"], true);
+        assert_eq!(before["current"]["saved"], false);
+        req.action = "save".into();
+        req.expected_account = Some(identity(email(&other)));
+        assert_eq!(execute(&scope, &req).unwrap()["error"], "native_account_unconfirmed");
+        req.expected_account = Some(identity(email(&live)));
+        assert_eq!(execute(&scope, &req).unwrap()["current"]["saved"], true);
+        req.action = "state".into();
+        let after = execute(&scope, &req).unwrap();
+        assert_eq!(after["accounts"].as_array().unwrap().len(), 2);
+        assert_eq!(after["current"]["saved"], true);
+        assert!(!after.to_string().contains("secret"));
+        assert_eq!(fs::read(&broken).unwrap(), b"invalid fixture");
+        assert_eq!(read(&root.join(LIVE)).unwrap(), Some(live));
+    }
+
+    #[test]
+    fn conflicting_backups_are_never_chosen_or_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = AccountScope::new(dir.path().to_path_buf()).unwrap();
+        let root = scope.root().unwrap();
+        let live = json!({"id_token_email":"a@example.invalid","token":{"refresh_token":"current"}});
+        write(&root.join(LIVE), &live).unwrap();
+        let old = json!({"email":"A@example.invalid","token":{
+            "id_token_email":"a@example.invalid","token":{"refresh_token":"old"}}});
+        let path = root.join(SAVED).join("one.json");
+        write(&path, &old).unwrap();
+        let duplicate = root.join(SAVED).join("two.json");
+        let mut req = verified_request("state", &live);
+        for conflict in [old.clone(), json!({"email":"someone@example.invalid","token":old["token"]}),
+            json!({"email":"a@example.invalid","token":{}})] {
+            write(&duplicate, &conflict).unwrap();
+            req.action = "state".into();
+            let state = execute(&scope, &req).unwrap();
+            assert_eq!(state["partial"], true);
+            assert_eq!(state["current"]["saveBlocked"], true);
+            assert!(state["accounts"].as_array().unwrap().is_empty());
+            req.email = email(&live).to_string();
+            for action in ["save", "switch", "delete"] {
+                req.action = action.into();
+                assert_eq!(execute(&scope, &req).unwrap()["success"], false);
+            }
+            req.action = "clear".into();
+            req.save_current = true;
+            assert_eq!(execute(&scope, &req).unwrap()["success"], false);
+            assert_eq!(read(&path).unwrap().as_ref(), Some(&old));
+            assert_eq!(read(&duplicate).unwrap().as_ref(), Some(&conflict));
+            assert_eq!(read(&root.join(LIVE)).unwrap().as_ref(), Some(&live));
+            assert_eq!(fs::read_dir(root.join(SAVED)).unwrap().count(), 2);
+        }
+    }
+
+    #[test]
+    fn empty_backup_at_current_destination_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = AccountScope::new(dir.path().to_path_buf()).unwrap();
+        let root = scope.root().unwrap();
+        let live = json!({"id_token_email":"a@example.invalid","token":{"refresh_token":"current"}});
+        write(&root.join(LIVE), &live).unwrap();
+        directory(&root.join(SAVED), true).unwrap();
+        let path = root.join(SAVED).join(format!("{}.json", identity(email(&live))));
+        fs::write(&path, b" ").unwrap();
+        assert_eq!(execute(&scope, &verified_request("save", &live)).unwrap()["success"], false);
+        assert_eq!(fs::read(&path).unwrap(), b" ");
+    }
+
+    #[test]
+    fn unreadable_legacy_copy_reserves_its_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = AccountScope::new(dir.path().to_path_buf()).unwrap();
+        let root = scope.root().unwrap();
+        let live = json!({"id_token_email":"a@example.invalid","token":{"refresh_token":"current"}});
+        write(&root.join(LIVE), &live).unwrap();
+        directory(&root.join(SAVED), true).unwrap();
+        let old = root.join(SAVED).join("A@example.invalid.json");
+        fs::write(&old, b"truncated").unwrap();
+        assert_eq!(execute(&scope, &verified_request("save", &live)).unwrap()["success"], false);
+        assert_eq!(fs::read(&old).unwrap(), b"truncated");
+        assert_eq!(fs::read_dir(root.join(SAVED)).unwrap().count(), 1);
+    }
+
     #[test]
     fn saved_account_query_reports_only_safe_error_categories() {
         let dir = tempfile::tempdir().unwrap();

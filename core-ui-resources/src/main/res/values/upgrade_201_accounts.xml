@@ -40,4 +40,6 @@
     <string name="upgrade_201_accounts_list_storage">AGY account records are unavailable. Reopen the list to retry.</string>
     <string name="upgrade_201_accounts_list_hub">Rust Hub changed state or the request was interrupted. Reopen the list to retry.</string>
     <string name="upgrade_201_accounts_list_unconfirmed">The account operation could not be confirmed. Refresh the list and try again.</string>
+    <string name="agy_saved_accounts_partial">Some backups are unreadable or duplicated. Their files are unchanged. Only usable accounts are shown.</string>
+    <string name="agy_saved_account_conflict">Saving and switching are paused to protect the current account. Check for conflicting backups or a full account list.</string>
 </resources>

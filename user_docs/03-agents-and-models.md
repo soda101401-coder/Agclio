@@ -13,6 +13,7 @@ When starting a conversation or looking at the top bar, you will see the **Agent
 - **Best for**: Deep algorithmic thinking, complex codebase navigation, multi-agent teamwork, and heavy reasoning tasks.
 - **Models**: Fetched dynamically from your Antigravity connection. Models are grouped into categories (such as Gemini models, Argon models, or Claude/GPT models depending on your account).
 - **Special features**: Native subagent spawning, interactive artifacts, and live background task monitoring.
+- **Saved Hub accounts**: A damaged or duplicate backup stays on disk and is excluded from the list. You can still save an unrelated verified login. If the current account conflicts with a backup or the list is full, saving and switching pause rather than replacing a file.
 
 ### 2. Claude Code (`CLAUDE`) — Color: Terra Cotta / Orange 🟠
 - **Engine**: Developed by Anthropic, running the official Claude Code CLI.
