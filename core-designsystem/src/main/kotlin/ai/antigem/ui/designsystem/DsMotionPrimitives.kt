@@ -694,7 +694,9 @@ fun Modifier.dsAgentStatusEnter(
     }
     LaunchedEffect(enterKey) {
         try {
-            latestAwaitPreviousBubble()
+            kotlinx.coroutines.withTimeoutOrNull(AppMotion.MessageEnter.STATUS_RELAY_MAX_WAIT_MS) {
+                latestAwaitPreviousBubble()
+            }
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = AppMotion.MessageEnter.statusSpringSpec(reducedMotion = false)

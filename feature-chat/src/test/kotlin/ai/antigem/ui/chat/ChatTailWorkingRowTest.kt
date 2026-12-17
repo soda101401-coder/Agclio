@@ -88,4 +88,17 @@ class ChatTailWorkingRowTest {
         assertEquals(null, chatTailWorkingSnapshot(messages, running, true, feed, true))
         assertEquals(null, chatTailWorkingSnapshot(messages, running, true, emptyList(), false))
     }
+
+    @Test fun workingRowHidesDuplicateThinkingWhenLiveThinkingRowIsVisible() {
+        val user = message("u1")
+        val reply = message("reply", MessageRole.ASSISTANT).copy(isStreaming = true)
+        val liveThought = ChatFeedItem.AssistantThinking("reply", "reasoning...", null, isStreaming = true)
+        val feed = listOf(ChatFeedItem.User(user), liveThought)
+        val thinking = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.THINKING)
+        val waiting = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.WAITING_MODEL)
+        val reading = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.READING, label = "Reading")
+        assertEquals(null, chatTailWorkingSnapshot(listOf(user, reply), thinking, true, feed, false))
+        assertEquals(null, chatTailWorkingSnapshot(listOf(user, reply), waiting, true, feed, false))
+        assertEquals(reading, chatTailWorkingSnapshot(listOf(user, reply), reading, true, feed, false))
+    }
 }

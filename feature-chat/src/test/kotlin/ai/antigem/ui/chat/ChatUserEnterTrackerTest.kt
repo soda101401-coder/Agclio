@@ -375,17 +375,30 @@ class ChatUserEnterTrackerTest {
         tracker.onFeedUpdated("other-chat", emptyList(), true, true, 120L)
         waiting.await()
     }
-    @Test fun substantiveRunPhasesDoNotWaitForTheUserBubble() {
+    @Test fun substantiveRunPhasesDoNotStartWorkingRowRelay() {
+        for (phase in listOf(AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.WAITING_INPUT, AgentRunPhase.FAILED,
+            AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.GENERATING, AgentRunPhase.CANCELED)) {
+            val tracker = ChatUserEnterTracker()
+            val sent = userItem("new-msg-$phase", "Hello")
+            tracker.onFeedUpdated("chat", emptyList(), false, false, 100L)
+            tracker.onFeedUpdated("chat", listOf(sent), false, false, 100L)
+            tracker.markBubbleMounted(sent.key)
+            assertNull(tracker.workingRowEnterSpec(phase, 101L))
+        }
+    }
+
+    @Test fun inFlightWorkingRowRelaySurvivesActivePhaseTransitions() {
         val tracker = ChatUserEnterTracker()
         val sent = userItem("new-msg", "Hello")
         tracker.onFeedUpdated("chat", emptyList(), false, false, 100L)
         tracker.onFeedUpdated("chat", listOf(sent), false, false, 100L)
         tracker.markBubbleMounted(sent.key)
         assertEquals(sent.key, tracker.workingRowEnterSpec(AgentRunPhase.WAITING_MODEL, 101L)?.bubbleKey)
-        assertEquals(sent.key, tracker.workingRowEnterSpec(AgentRunPhase.THINKING, 101L)?.bubbleKey)
-        for (phase in listOf(AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.WAITING_INPUT, AgentRunPhase.FAILED,
-            AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.GENERATING, AgentRunPhase.CANCELED)) {
-            assertNull(tracker.workingRowEnterSpec(phase, 101L))
+        assertEquals(sent.key, tracker.workingRowEnterSpec(AgentRunPhase.THINKING, 110L)?.bubbleKey)
+        assertEquals(sent.key, tracker.workingRowEnterSpec(AgentRunPhase.RUNNING_COMMAND, 120L)?.bubbleKey)
+        assertEquals(sent.key, tracker.workingRowEnterSpec(AgentRunPhase.GENERATING, 130L)?.bubbleKey)
+        for (phase in listOf(AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.WAITING_INPUT, AgentRunPhase.FAILED, AgentRunPhase.CANCELED)) {
+            assertNull(tracker.workingRowEnterSpec(phase, 140L))
         }
     }
 }

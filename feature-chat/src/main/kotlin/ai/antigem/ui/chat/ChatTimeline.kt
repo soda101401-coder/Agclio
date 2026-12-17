@@ -406,16 +406,21 @@ internal fun ChatTimeline(
                                         }
                                         is ChatFeedItem.AssistantThinking -> {
                                             val thinkingEnter = userEnterTracker.thinkingEnterSpec(feedItem.key).takeIf { feedItem.isStreaming }
+                                            val thinkingMotion = if (thinkingEnter != null) {
+                                                Modifier.dsAgentStatusEnter(
+                                                    animate = true,
+                                                    enterKey = thinkingEnter.enterKey,
+                                                    awaitPreviousBubble = { userEnterTracker.awaitBubbleEntrance(thinkingEnter.bubbleKey) },
+                                                    onFinished = { userEnterTracker.markThinkingFinished(feedItem.key) }
+                                                )
+                                            } else {
+                                                dsObjectItemMotion(appearanceOnly = true)
+                                            }
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(start = 16.dp, end = 16.dp)
-                                                    .dsAgentStatusEnter(
-                                                        animate = thinkingEnter != null,
-                                                        enterKey = feedItem.key,
-                                                        awaitPreviousBubble = { userEnterTracker.awaitBubbleEntrance(thinkingEnter?.bubbleKey) },
-                                                        onFinished = { userEnterTracker.markThinkingFinished(feedItem.key) }
-                                                    )
+                                                    .then(thinkingMotion)
                                             ) {
                                                 ThinkingAccordion(
                                                     thoughtText = feedItem.thoughtText,
@@ -431,6 +436,7 @@ internal fun ChatTimeline(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(horizontal = 16.dp, vertical = 4.dp)
+                                                    .then(dsObjectItemMotion(appearanceOnly = true))
                                             ) {
                                                 ai.antigem.ui.components.TurnExecutionSummaryCard(
                                                     summaryText = "",

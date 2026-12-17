@@ -30,6 +30,7 @@ internal class ChatUserEnterTracker {
 
     private var workingRowRelayKey: String? = null
     private var workingRowRelayAtMs: Long = 0L
+    private var workingRowStartedKey: String? = null
     private var workingRowFinishedKey: String? = null
     private val seenThinkingKeys = HashSet<String>()
     private val animatingThinkingBubbles = HashMap<String, String?>()
@@ -89,6 +90,7 @@ internal class ChatUserEnterTracker {
             } else {
                 workingRowRelayKey = null
                 workingRowRelayAtMs = 0L
+                workingRowStartedKey = null
                 workingRowFinishedKey = null
                 seenThinkingKeys.clear()
                 animatingThinkingBubbles.clear()
@@ -186,6 +188,7 @@ internal class ChatUserEnterTracker {
                         if (!item.message.isSupplement) {
                             workingRowRelayKey = item.key
                             workingRowRelayAtMs = nowMs
+                            if (workingRowStartedKey == item.key) workingRowStartedKey = null
                             if (workingRowFinishedKey == item.key) {
                                 workingRowFinishedKey = null
                             }
@@ -202,7 +205,9 @@ internal class ChatUserEnterTracker {
     fun shouldAnimate(key: String): Boolean = key in animatingKeys
 
     fun markBubbleMounted(key: String) {
-        if (key in animatingKeys) mountedBubbleKeys.update { it + key }
+        if (key in animatingKeys && key !in mountedBubbleKeys.value) {
+            mountedBubbleKeys.update { it + key }
+        }
     }
 
     suspend fun awaitBubbleEntrance(key: String?) {
@@ -217,11 +222,17 @@ internal class ChatUserEnterTracker {
         phase: AgentRunPhase = AgentRunPhase.WAITING_MODEL,
         nowMs: Long = System.currentTimeMillis(),
     ): StatusEnterSpec? {
-        if (phase != AgentRunPhase.WAITING_MODEL && phase != AgentRunPhase.THINKING) return null
         val key = workingRowRelayKey ?: return null
         if (key == workingRowFinishedKey) return null
+        val alreadyStarted = workingRowStartedKey == key
+        if (alreadyStarted) {
+            if (phase.isTerminal || phase.needsAttention) return null
+            return StatusEnterSpec(key, key.takeIf { it in animatingKeys })
+        }
+        if (phase != AgentRunPhase.WAITING_MODEL && phase != AgentRunPhase.THINKING && phase != AgentRunPhase.QUEUED) return null
         val elapsed = (nowMs - workingRowRelayAtMs).coerceAtLeast(0L)
         if (elapsed > STATUS_RELAY_WINDOW_MS) return null
+        workingRowStartedKey = key
         return StatusEnterSpec(key, key.takeIf { it in animatingKeys })
     }
 

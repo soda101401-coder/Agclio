@@ -460,5 +460,12 @@ internal fun chatTailWorkingSnapshot(
             !last.thoughtText.isNullOrEmpty() && last.content.isBlank()
         ) AgentRunPhase.THINKING else AgentRunPhase.GENERATING
     )
-    return applySlashCommandRunStatus(snapshot, messages)
+    val resolved = applySlashCommandRunStatus(snapshot, messages)
+    val hasLiveThinkingRow = feedItems.asReversed().asSequence()
+        .takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
+        .any { it is ChatFeedItem.AssistantThinking && it.isStreaming }
+    if (hasLiveThinkingRow && resolved.label.isBlank() &&
+        (resolved.phase == AgentRunPhase.THINKING || resolved.phase == AgentRunPhase.WAITING_MODEL)
+    ) return null
+    return resolved
 }

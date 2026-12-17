@@ -29,7 +29,9 @@ object AppMessageEnterMotion {
     const val SUPPLEMENT_OFFSET_Y_DP = 12f
     val SupplementOrigin = TransformOrigin(0.5f, 1f)
 
-    // Agent working/thinking status relay: begins after the visible user bubble settles
+    // Agent working/thinking status relay: overlaps the tail of the user bubble spring
+    // instead of waiting for the full mathematical convergence tail (~300ms+).
+    const val STATUS_RELAY_MAX_WAIT_MS = 120L
     const val STATUS_STIFFNESS = 460f
     const val STATUS_DAMPING_RATIO = Spring.DampingRatioNoBouncy
     const val STATUS_ALPHA_RAMP = 0.45f
