@@ -53,4 +53,6 @@
     <string name="agclio_shared_tool_ui_install_failed_detail">Installation failed: %1$s</string>
     <string name="agclio_shared_tool_ui_version_incompatible">%1$s · Incompatible</string>
     <string name="agclio_shared_tool_ui_failed_version_detail">%1$s · Check failed: %2$s</string>
+    <string name="agclio_shared_tool_ui_git_check_and_update">Check and update</string>
+    <string name="agclio_shared_tool_ui_git_package_source">Current environment repositories</string>
 </resources>

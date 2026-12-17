@@ -216,9 +216,12 @@ internal suspend fun SharedTools.onlineVersionsImpl(context: Context, tool: Shar
 internal fun SharedTools.installImpl(context: Context, tool: SharedTool, acceptedSdkLicense: Boolean,
     requestedVersion: String?) {
     val app = context.applicationContext
-    if (tool == SharedTool.GIT && NativeToolPackages.supports(RuntimeEnvironments.current(app), tool)) {
-        installNative(app, tool)
-        return
+    if (tool == SharedTool.GIT) {
+        val runtime = RuntimeEnvironments.current(app)
+        if (NativeToolPackages.supports(runtime, tool)) {
+            installNative(app, tool, runtime = runtime)
+            return
+        }
     }
     if (!supported(app) || (tool.sdkData && !acceptedSdkLicense)) return
     if (requestedVersion != null && (!tool.onlineVersions || !segment.matches(requestedVersion))) return
@@ -264,9 +267,9 @@ internal fun SharedTools.installImpl(context: Context, tool: SharedTool, accepte
     }
 }
 
-internal fun SharedTools.installNativeImpl(context: Context, tool: SharedTool, cachedOnly: Boolean) {
+internal fun SharedTools.installNativeImpl(context: Context, tool: SharedTool, cachedOnly: Boolean,
+    runtime: RuntimeEnvironment) {
     val app = context.applicationContext
-    val runtime = RuntimeEnvironments.current(app)
     if (!NativeToolPackages.supports(runtime, tool)) return
     startJob(tool, exclusiveGroup = "native-packages:${runtime.id}") {
         val result = NativeToolPackages.install(app, runtime, tool, cachedOnly) { line ->
@@ -275,9 +278,7 @@ internal fun SharedTools.installNativeImpl(context: Context, tool: SharedTool, c
         if (runtime is RuntimeEnvironment.IndependentLinux) {
             runCatching { removeLocalPortableTool(app, runtime.distro, tool) }
         }
-        if (tool == SharedTool.GIT) {
-            runCatching { removeStoreTool(app, tool) }
-        }
+        // The shared repository is not owned by this environment. Keep its downloads.
         SharedToolState(message = result)
     }
 }

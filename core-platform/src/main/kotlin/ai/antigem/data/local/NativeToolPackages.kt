@@ -59,6 +59,19 @@ internal object NativeToolPackages {
         }
     }
 
+    internal suspend fun downloadAptArchives(refreshFirst: Boolean,
+        refresh: suspend () -> Unit, download: suspend () -> LocalCommandResult): LocalCommandResult {
+        if (refreshFirst) {
+            refresh()
+            return download()
+        }
+        val first = download()
+        if (first.exitCode == 0) return first
+        check(first.exitCode >= 0) { "下载未确认退出：" + first.output.takeLast(1024) }
+        refresh()
+        return download()
+    }
+
     private fun supportsRuntime(runtime: RuntimeEnvironment): Boolean =
         runtime.isInstalled && when (runtime) {
             is RuntimeEnvironment.Termux -> runtime.supportsStdio &&
@@ -411,8 +424,10 @@ internal object NativeToolPackages {
         val nativePath = if (termux) "$prefix/bin:/system/bin" else "/usr/sbin:/usr/bin:/sbin:/bin"
         val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive") +
             if (manager == "apt") mapOf("LC_ALL" to "C") else emptyMap()
+        val refreshGit = tool == SharedTool.GIT && !cachedOnly
         val packageNames = when {
             githubCli -> listOf(githubCliPackage(manager))
+            refreshGit && isInstalledInRuntime(context, runtime, SharedTool.GIT) -> listOf("git")
             tool != null -> packages(tool, manager, termux)
             else -> listOf(checkNotNull(shell).command)
         }
@@ -452,12 +467,11 @@ internal object NativeToolPackages {
                         runAptWithDpkgRecovery(argv, "$bin/dpkg", { run(it) }, onLine)
                     if (!cachedOnly) {
                         val download = options + listOf("-y", "--no-remove", "--download-only", "install") + packageNames
-                        val first = aptInstall(download)
-                        if (first.exitCode != 0) {
-                            check(first.exitCode >= 0) { "下载未确认退出：" + first.output.takeLast(1024) }
-                            checked(options + "update")
-                            checkedResult(download, aptInstall(download))
-                        }
+                        val result = downloadAptArchives(refreshFirst = refreshGit, refresh = {
+                            val strict = if (refreshGit) listOf("-o", "APT::Update::Error-Mode=any") else emptyList()
+                            checked(options + strict + "update")
+                        }) { aptInstall(download) }
+                        checkedResult(download, result)
                         if (hostCache != null && store != null) copyAptArchives(hostCache, store)
                     }
                     val install = options + listOf("-y", "--no-remove", "--no-download", "install") + packageNames
@@ -471,7 +485,9 @@ internal object NativeToolPackages {
                     if (hostCache != null && store != null) copyApkArchives(store, hostCache)
                     val args = listOf("/sbin/apk", "--cache-dir", cache, "--cache-packages")
                     if (!cachedOnly) checked(args + "update")
-                    checked(args + (if (cachedOnly) listOf("--no-network") else emptyList()) + "add" + packageNames)
+                    val offline = if (cachedOnly) listOf("--no-network") else emptyList()
+                    val upgrade = if (refreshGit) listOf("--upgrade") else emptyList()
+                    checked(args + offline + "add" + upgrade + packageNames)
                     if (hostCache != null && store != null) copyApkArchives(hostCache, store)
                 }
                 "dnf" -> {
@@ -492,7 +508,18 @@ internal object NativeToolPackages {
                     val cacheOption = if (dnf5) "system_cachedir" else "cachedir"
                     val args = listOf("/usr/bin/dnf", "-y", "--setopt=keepcache=True",
                         "--setopt=$cacheOption=$cache")
-                    checked(args + (if (cachedOnly) listOf("--cacheonly") else emptyList()) + "install" + packageNames)
+                    val options = when {
+                        cachedOnly -> listOf("--cacheonly")
+                        refreshGit -> listOf("--refresh")
+                        else -> emptyList()
+                    }
+                    val updateInstalled = if (refreshGit) {
+                        val query = run(listOf("$bin/rpm", "-q", "--quiet", "git"), asRoot = false)
+                        check(query.exitCode in 0..1) { "无法检查已安装的 Git 软件包：" + query.output.takeLast(512) }
+                        query.exitCode == 0
+                    } else false
+                    if (updateInstalled) checked(args + options + listOf("upgrade", "git"))
+                    else checked(args + options + "install" + packageNames)
                     if (hostCache != null && store != null) copyRpmArchives(hostCache, store)
                 }
                 else -> error("不支持的原生包管理器：$manager")

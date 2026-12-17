@@ -87,10 +87,14 @@ object SharedTools {
 
     /** Explicit target-native installation, separate from portable SDK/tool releases. */
     fun canInstallNative(context: Context, tool: SharedTool): Boolean =
-        NativeToolPackages.supports(RuntimeEnvironments.current(context), tool)
+        canInstallNative(RuntimeEnvironments.current(context), tool)
 
-    fun installNative(context: Context, tool: SharedTool, cachedOnly: Boolean = false) =
-        installNativeImpl(context, tool, cachedOnly)
+    fun canInstallNative(runtime: RuntimeEnvironment, tool: SharedTool): Boolean =
+        NativeToolPackages.supports(runtime, tool)
+
+    fun installNative(context: Context, tool: SharedTool, cachedOnly: Boolean = false,
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context)) =
+        installNativeImpl(context, tool, cachedOnly, runtime)
 
     /** GitHub settings prefer the shared Rust component store so `gh` downloads once and imports cleanly across environments. */
     suspend fun installNativeGitHubCli(

@@ -13,6 +13,37 @@ import org.junit.rules.TemporaryFolder
 class NativeToolPackagesTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun gitRefreshesAptEvenWhenTheOldIndexWouldSucceed() = runBlocking {
+        val calls = mutableListOf<String>()
+        val result = NativeToolPackages.downloadAptArchives(refreshFirst = true,
+            refresh = { calls += "update" },
+            download = { calls += "download"; LocalCommandResult(0, "OK", 0) })
+        assertEquals(0, result.exitCode)
+        assertEquals(listOf("update", "download"), calls)
+    }
+
+    @Test fun failedAptRefreshDoesNotContinueToAnOldGitIndex() = runBlocking {
+        val failure = runCatching {
+            NativeToolPackages.downloadAptArchives(refreshFirst = true,
+                refresh = { error("repository unavailable") },
+                download = { throw AssertionError("called with stale metadata") })
+        }.exceptionOrNull()
+        assertEquals("repository unavailable", failure?.message)
+    }
+
+    @Test fun otherAptToolsStillOnlyRefreshWhenDownloadFails() = runBlocking {
+        val calls = mutableListOf<String>()
+        var attempts = 0
+        val result = NativeToolPackages.downloadAptArchives(refreshFirst = false,
+            refresh = { calls += "update" },
+            download = {
+                calls += "download"
+                LocalCommandResult(if (attempts++ == 0) 100 else 0, "", 0)
+            })
+        assertEquals(0, result.exitCode)
+        assertEquals(listOf("download", "update", "download"), calls)
+    }
+
     @Test fun packageNamesFollowNativeDistribution() {
         assertEquals(listOf("python", "python-pip"), NativeToolPackages.packages(SharedTool.PYTHON, "apt", true))
         assertEquals(listOf("python3", "py3-pip"), NativeToolPackages.packages(SharedTool.PYTHON, "apk", false))

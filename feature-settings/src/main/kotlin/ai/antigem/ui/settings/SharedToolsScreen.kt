@@ -222,6 +222,15 @@ internal fun SharedToolsScreen(cardBg: Color) {
             }
             DsSettingsGroup(tools.size, containerColor = cardBg) { toolIndex ->
                 val tool = tools[toolIndex]
+                    val targetRuntime = runtime
+                    val nativeGit = tool == SharedTool.GIT && SharedTools.canInstallNative(targetRuntime, tool)
+                    fun installTool() {
+                        when {
+                            tool.sdkData -> licenseTool = tool
+                            nativeGit -> SharedTools.installNative(context, tool, runtime = targetRuntime)
+                            else -> SharedTools.install(context, tool)
+                        }
+                    }
                     val state = states[tool]
                     val info = inventory?.get(tool)
                     val version = info?.active
@@ -245,7 +254,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         Triple(state?.inventoryRevision, inventoryRetry, version),
                         busy
                     )
-                    val checkResult = check.result
+                    val checkResult = check.result.takeUnless { nativeGit }
                     val latest = checkResult?.getOrNull()
                     val comparison = latest?.let { latestVer ->
                         installedVersion?.let { current ->
@@ -253,7 +262,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         }
                     }
                     val hasUpdate = latest != null && (comparison == null || comparison > 0)
-                    val isChecking = check.checking
+                    val isChecking = !nativeGit && check.checking
                     val baseVersionLabel = when {
                         readyInEnv -> envTool?.version ?: version ?: resources.getString(R.string.agclio_shared_tool_ui_installed)
                         needsEnvImport -> resources.getString(R.string.agclio_shared_tool_ui_store_not_imported, version.orEmpty())
@@ -272,6 +281,8 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             if (installedVersion != null) "$installedVersion → $latest" else resources.getString(R.string.agclio_shared_tool_ui_available_version, latest.orEmpty())
                         activeInstalled && comparison == 0 -> resources.getString(R.string.agclio_shared_tool_ui_latest_version, baseVersionLabel)
                         activeInstalled && comparison != null && comparison < 0 -> resources.getString(R.string.agclio_shared_tool_ui_newer_version, baseVersionLabel)
+                        nativeGit -> listOfNotNull(envTool?.version?.takeIf { readyInEnv },
+                            resources.getString(R.string.agclio_shared_tool_ui_git_package_source)).joinToString(" · ")
                         readyInEnv -> envTool?.version ?: version ?: resources.getString(R.string.agclio_shared_tool_ui_installed)
                         version != null -> version
                         hasReleases -> resources.getString(R.string.agclio_shared_tool_ui_mount_paused)
@@ -326,20 +337,17 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     enabled = SharedTools.supported(context),
                                     onClick = {
                                         check.clear()
-                                        if (tool.sdkData) licenseTool = tool
-                                        else SharedTools.install(context, tool)
+                                        installTool()
                                     }
                                 )
-                                !installedAny -> DsButton(
-                                    text = stringResource(R.string.shared_tools_install),
-                                    kind = DsButtonKind.PRIMARY,
+                                nativeGit || !installedAny -> DsButton(
+                                    text = stringResource(if (nativeGit && readyInEnv) R.string.agclio_shared_tool_ui_git_check_and_update
+                                        else R.string.shared_tools_install),
+                                    kind = if (nativeGit && readyInEnv) DsButtonKind.TEXT else DsButtonKind.PRIMARY,
                                     size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
                                     enabled = SharedTools.supported(context),
-                                    onClick = {
-                                        if (tool.sdkData) licenseTool = tool
-                                        else SharedTools.install(context, tool)
-                                    }
+                                    onClick = { installTool() }
                                 )
                                 needsEnvImport -> DsButton(
                                     text = resources.getString(R.string.agclio_shared_tool_ui_import_current),
@@ -369,8 +377,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     onClick = {
                                         if (hasUpdate) {
                                             check.clear()
-                                            if (tool.sdkData) licenseTool = tool
-                                            else SharedTools.install(context, tool)
+                                            installTool()
                                         } else {
                                             check.start(scope) { SharedTools.latestComponentVersion(context, tool) }
                                         }
@@ -392,7 +399,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                         onDismissRequest = { if (menuTool == tool) menuTool = null },
                                         fitContent = true
                                     ) {
-                                        if (installedAny) {
+                                        if (installedAny && !nativeGit) {
                                             DsActionItem(
                                                 text = { Text(resources.getString(R.string.agclio_shared_tool_ui_reinstall_latest)) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
@@ -400,12 +407,11 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                                 onClick = {
                                                     menuTool = null
                                                     check.clear()
-                                                    if (tool.sdkData) licenseTool = tool
-                                                    else SharedTools.install(context, tool)
+                                                    installTool()
                                                 }
                                             )
                                         }
-                                        if (info != null && info.releases.size > 1) {
+                                        if (!nativeGit && info != null && info.releases.size > 1) {
                                             info.releases.forEach { release ->
                                                 DsActionItem(
                                                     text = { Text(resources.getString(R.string.agclio_shared_tool_ui_switch_version, release.version)) },

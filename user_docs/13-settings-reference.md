@@ -18,6 +18,8 @@ Some entries only appear when the corresponding Agent, runtime or Android capabi
 | **Data & Security** | Backups, project checkpoints, preserved legacy chats, storage cleanup and data protection. |
 | **About** | Version, updates and repository. |
 
+In **Components & tools → Git**, **Check and update** refreshes the current Linux environment's configured repositories and applies the latest Git package they offer. It does not switch repositories, clear the shared Git cache, or install the GitHub CLI (`gh`). A distribution can patch the package without changing `git --version`; Ubuntu 24.04, for example, may still show `2.43.0` after installing a newer package revision. On Ubuntu, compare the installed and candidate revisions with `apt-cache policy git`.
+
 For a one-time task whose scheduled time has passed, select **Reschedule**, enter a new delay, then save. The task stays off until you confirm.
 
 ## Appearance colors
