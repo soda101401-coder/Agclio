@@ -230,12 +230,19 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
     }
 }
 
-private fun LocalServerManager.scheduleLocalOperation(operation: suspend () -> Unit): Unit = synchronized(this) {
+internal fun LocalServerManager.scheduleLocalOperation(
+    automaticStart: Boolean = false,
+    operation: suspend () -> Unit,
+): Unit = synchronized(this) {
     val previous = activeJob
+    // Startup can be requested by both Application and Activity before either sees activeJob.
+    // Only explicit controls may replace work; an automatic start never overtakes shutdown.
+    if (automaticStart && (rustHostPaused || previous?.isCompleted == false)) return@synchronized
     previous?.cancel()
     activeJob = managerScope.launch {
         previous?.join()
         operationLock.withLock {
+            if (automaticStart && rustHostPaused) return@withLock
             try {
                 operation()
             } catch (cancelled: CancellationException) {
@@ -294,7 +301,7 @@ internal fun LocalServerManager.autoStartOnAppLaunchImpl(context: Context) {
         return
     }
     if (!alreadyAutoStarted && !hasInitialAutoStarted.compareAndSet(false, true)) return
-    startServer(context, forceRestart = false)
+    startServerImpl(context, automaticStart = true)
 }
 
 /**
@@ -323,7 +330,7 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
         val host = activeRustHost()
         if (host == null) {
             hasInitialAutoStarted.set(true)
-            startServer(app, forceRestart = false)
+            startServerImpl(app, automaticStart = true)
             return@launch
         }
         var healthy = false
@@ -376,7 +383,11 @@ internal fun LocalServerManager.onLocalEnvironmentReadyImpl(context: Context) {
     }
 }
 
-internal fun LocalServerManager.startServerImpl(context: Context, forceRestart: Boolean = false) {
+internal fun LocalServerManager.startServerImpl(
+    context: Context,
+    forceRestart: Boolean = false,
+    automaticStart: Boolean = false,
+) {
     if (AuthPreferences.currentRemoteMode) {
         hasInitialAutoStarted.set(true)
         RuntimeBridgeHooks.remoteStart(context, forceRestart)
@@ -385,7 +396,7 @@ internal fun LocalServerManager.startServerImpl(context: Context, forceRestart: 
     if (rustHostAvailable(context)) {
         hasInitialAutoStarted.set(true)
     }
-    scheduleLocalOperation {
+    scheduleLocalOperation(automaticStart = automaticStart) {
         startLocalServices(context, forceRestart)
     }
 }
@@ -479,7 +490,7 @@ private fun LocalServerManager.refreshLocalServicesForNetworkChange(app: Context
     val host = activeRustHost()
     if (host == null) {
         Log.i(TAG, "[ServerManager] Network environment changed and Rust host is not running; starting host")
-        startServer(app, forceRestart = false)
+        startServerImpl(app, automaticStart = true)
         return
     }
     if (!host.isAlive) {
