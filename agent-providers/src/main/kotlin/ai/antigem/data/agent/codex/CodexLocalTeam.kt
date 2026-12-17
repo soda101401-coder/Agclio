@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
@@ -29,8 +30,6 @@ import java.util.UUID
 /** Codex-native injection and delivery only. Shared team behavior lives in NativeTeamRuntime. */
 class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
     private val runtime get() = NativeTeamRuntime.get(codex.application)
-    private val selections = MutableStateFlow(emptySet<String>())
-    val selected = selections.asStateFlow()
     val sessions get() = runtime.sessions
     val attemptReceiptChanges get() = runtime.attemptReceiptChanges
     fun receiptScope(conversation: Conversation) = runtime.receiptScope(conversation)
@@ -40,26 +39,16 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
     private val unresolvedWake = MutableStateFlow(emptySet<String>())
     val unconfirmedWakeRoots = unresolvedWake.asStateFlow()
 
-    fun available(): Boolean = RustCodexRuntime.managesLocal(codex.application)
-    fun hasEnabledMemberKind(enabled: Collection<AgentKind>): Boolean = runtime.hasEnabledMemberKind(enabled.toSet())
-    fun choose(draftId: String, enabled: Boolean): Boolean {
-        if (!draftId.startsWith("codex-new-") || !available()) return false
-        selections.update { ids ->
-            ids.filterNot { it.startsWith("codex-new-") }.toSet() + if (enabled) setOf(draftId) else emptySet()
-        }
-        return true
-    }
-
     suspend fun cancelChild(rootId: String, childId: String): Boolean = runtime.cancelChild(rootId, childId)
 
     internal fun cancel(id: String?) {
-        if (id != null && id in selections.value) runtime.stopRoot(id)
+        if (id != null && sessions.value.any {
+                it.rootSessionId == id && it.parentSessionId != null && !it.status.isTerminal
+            }) runtime.stopRoot(id)
     }
 
     internal fun onThreadDeleted(id: String) {
-        if (id !in selections.value) return
         runtime.stopRoot(id)
-        selections.update { it - id }
         unresolvedWake.update { it - id }
     }
 
@@ -70,41 +59,62 @@ class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
         binding: RustCodexRuntime.Binding?,
         params: JsonObject,
     ): Result<JsonElement> {
-        if (conversation.id !in selections.value) return codex.client.rpc("thread/start", params, binding = binding)
-        return runCatching {
-            val app = codex.application
-            val pinned = checkNotNull(binding) { app.getString(R.string.chat_local_team_unavailable) }
-            val workspace = checkNotNull(teamWorkspace(conversation)?.takeIf { it.startsWith('/') }) {
-                app.getString(R.string.chat_local_team_workspace)
-            }
-            val cwd = params.str("cwd") ?: error(app.getString(R.string.chat_local_team_workspace))
-            val bound = TeamRuntimeBinding(pinned.runtime, workspace, cwd, AgentPersistentStorage.activeProfile(app)) {
-                RustCodexRuntime.isActiveBinding(app, pinned)
-            }
-            val enrollment = runtime.enroll(pinned.session)
-                ?: error(app.getString(R.string.chat_local_team_unavailable))
-            try {
-                val config = (params["config"] as? JsonObject).orEmpty() + ("mcp_servers.agclio_team" to buildJsonObject {
-                    put("url", enrollment.endpoint.url)
-                    put("http_headers", buildJsonObject {
-                        enrollment.endpoint.headers.forEach { (name, value) -> put(name, value) }
-                    })
+        val app = codex.application
+        val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') }
+        val cwd = params.str("cwd")
+        val config = (params["config"] as? JsonObject).orEmpty()
+        val teamKey = "mcp_servers.agclio_team"
+        if (binding == null || binding.sharedServerUrl != null || conversation.readOnly ||
+            conversation.isCloud || conversation.paseo || conversation.acpProvider != null ||
+            workspace == null || cwd == null || teamKey in config || !RustCodexRuntime.managesLocal(app) ||
+            (AgentPreferences.hasChosenSync(app) && !runtime.hasEnabledMemberKind(AgentPreferences.enabledSync(app)))
+        ) {
+            return codex.client.rpc("thread/start", params, binding = binding)
+        }
+
+        val bound = TeamRuntimeBinding(binding.runtime, workspace, cwd, AgentPersistentStorage.activeProfile(app)) {
+            RustCodexRuntime.isActiveBinding(app, binding)
+        }
+        val enrollment = runtime.enroll(binding.session)
+            ?: return codex.client.rpc("thread/start", params, binding = binding)
+        var registered = false
+        try {
+            val teamConfig = buildJsonObject {
+                put("url", enrollment.endpoint.url)
+                put("http_headers", buildJsonObject {
+                    enrollment.endpoint.headers.forEach { (name, value) -> put(name, value) }
                 })
-                val response = codex.client.rpc("thread/start",
-                    JsonObject(params + ("config" to JsonObject(config))), binding = pinned).getOrThrow()
-                val id = response.obj().o("thread").str("id") ?: error(app.getString(R.string.chat_local_team_unavailable))
-                val queue = codex.client.rpc("thread/queue/list", buildJsonObject { put("threadId", id) }, binding = pinned)
-                check(queue.isSuccess) { app.getString(R.string.chat_local_team_unavailable) }
-                runtime.registerRoot(id, AgentKind.CODEX, params.str("model").orEmpty(), conversation.title, enrollment, bound) { message, mode ->
-                    deliver(id, pinned, message, mode)
-                }
-                selections.update { it - conversation.id + id }
-                response
-            } catch (failure: Throwable) {
-                withContext(NonCancellable) { runtime.revoke(enrollment) }
-                throw failure
             }
-        }.onFailure { if (it is CancellationException) throw it }
+            val response = codex.client.rpc("thread/start",
+                JsonObject(params + ("config" to JsonObject(config + (teamKey to teamConfig)))), binding = binding)
+            response.onFailure { if (it is CancellationException) throw it }
+            val id = response.getOrNull().obj().o("thread").str("id") ?: return response
+            val queue = codex.client.rpc("thread/queue/list", buildJsonObject { put("threadId", id) }, binding = binding)
+            queue.onFailure { if (it is CancellationException) throw it }
+            if (queue.isSuccess) {
+                try {
+                    runtime.registerRoot(id, AgentKind.CODEX, params.str("model").orEmpty(), conversation.title,
+                        enrollment, bound, canDispatch = { canDispatch(id) }) { message, mode ->
+                        deliver(id, binding, message, mode)
+                    }
+                    registered = true
+                } catch (_: IllegalStateException) {
+                    if (RustCodexRuntime.isActiveBinding(app, binding)) {
+                        codex._toasts.tryEmit(app.getString(R.string.chat_local_team_unavailable))
+                    }
+                }
+            }
+            return response
+        } finally {
+            if (!registered) withContext(NonCancellable) { runtime.revoke(enrollment) }
+        }
+    }
+
+    private fun canDispatch(id: String): Boolean {
+        val permission = codex.effectivePermission.value?.takeIf { it.threadId == id } ?: return false
+        return codex.planMode.value != true &&
+            codex.permissionMode.value !in setOf("read-only", ":read-only") &&
+            permission.sandboxType in setOf("workspaceWrite", "dangerFullAccess")
     }
 
     private suspend fun deliver(id: String, binding: RustCodexRuntime.Binding, text: String, mode: TeamDeliveryMode): Boolean =

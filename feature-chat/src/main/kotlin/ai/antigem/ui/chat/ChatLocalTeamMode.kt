@@ -1,6 +1,5 @@
 package ai.antigem.ui.chat
 
-import android.app.Application
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -24,7 +23,6 @@ import ai.antigem.data.agent.team.TeamAttemptReceipt
 import ai.antigem.data.agent.team.TeamResultDelivery
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.TeamStatusReceipt
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.ChatToastType
@@ -41,28 +39,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
-
-/** Select only through the existing run-mode picker, before the first native Codex turn. */
-internal fun ChatViewModel.chooseLocalTeam(expectedId: String?, enabled: Boolean): Boolean {
-    val current = store.currentConversation.value
-    if (current?.id != expectedId) return false
-    val isEligibleDraft = current == null || (current.agent == AgentKind.CODEX &&
-        !current.paseo && current.acpProvider == null && !current.isCloud &&
-        current.id.startsWith("codex-new-"))
-    if (!isEligibleDraft || messages.value.isNotEmpty() || isCurrentChatActivelyRunning.value ||
-        isLoadingConversation.value || _attachments.value.isNotEmpty() || _isUploadingAttachment.value) {
-        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_local_team_new_draft))
-        return false
-    }
-    val team = codexBackend.localTeam
-    if (enabled && (!team.available() || !team.hasEnabledMemberKind(enabledAgents.value))) {
-        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_local_team_unavailable))
-        return false
-    }
-    if (current == null && enabled) startNewChatInternal(AgentKind.CODEX, nativeOnly = true)
-    val draft = store.currentConversation.value?.id ?: return false
-    return team.choose(draft, enabled)
-}
 
 /** The root chat mirrors native child state; approvals and questions stay in the child conversation. */
 @Composable

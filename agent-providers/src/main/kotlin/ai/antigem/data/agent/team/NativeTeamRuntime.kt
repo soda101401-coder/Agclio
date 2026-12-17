@@ -101,6 +101,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val enrollment: Enrollment,
         val binding: TeamRuntimeBinding,
         val bindingEpoch: String,
+        val canDispatch: () -> Boolean,
         val deliver: suspend (String, TeamDeliveryMode) -> Boolean,
     )
 
@@ -137,9 +138,12 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val root = sessionId?.let(::rootFor)
         val args = event.optJSONObject("arguments")?.let { Json.parseToJsonElement(it.toString()) as? JsonObject }
             ?: JsonObject(emptyMap())
+        val tool = event.optString("tool")
         val response = if (root != null && root.enrollment.host === host && root.binding.live() && sessionId != null) {
             try {
-                orchestrator.handleMcpToolCall(sessionId, event.optString("tool"), args, root.bindingEpoch)
+                if (tool in setOf("create_child_agent", "send_to_agent") && !root.canDispatch()) {
+                    TeamToolResult(false, "Team dispatch requires an active execution turn with verified write permissions.")
+                } else orchestrator.handleMcpToolCall(sessionId, tool, args, root.bindingEpoch)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { TeamToolResult(false, "Native team operation failed.") }
         } else TeamToolResult(false, "Team session or runtime is unavailable.")
@@ -171,11 +175,12 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         title: String,
         enrollment: Enrollment,
         binding: TeamRuntimeBinding,
+        canDispatch: () -> Boolean,
         deliver: suspend (String, TeamDeliveryMode) -> Boolean,
     ) = rootLifecycleMutex.withLock {
         check(binding.live() && ready.value === enrollment.host) { "Team runtime changed during native setup" }
         val bindingEpoch = UUID.randomUUID().toString()
-        check(roots.putIfAbsent(id, Root(enrollment, binding, bindingEpoch, deliver)) == null) { "Team root already registered" }
+        check(roots.putIfAbsent(id, Root(enrollment, binding, bindingEpoch, canDispatch, deliver)) == null) { "Team root already registered" }
         orchestrator.registerRootSession(id, kind, model, title,
             receiptScope = teamReceiptScope(binding.profile, binding.runtime.id, binding.workspace, id),
             bindingEpoch = bindingEpoch)
@@ -250,7 +255,9 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     }
 
     override suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession {
-        val parent = roots[request.rootSessionId]?.takeIf { it.bindingEpoch == request.bindingEpoch && it.binding.live() }
+        val parent = roots[request.rootSessionId]?.takeIf {
+            it.bindingEpoch == request.bindingEpoch && it.binding.live() && it.canDispatch()
+        }
             ?: error("Team runtime unavailable")
         val adapter = providers.singleOrNull { request.profile.agentKind in it.kinds } ?: error("Native provider unavailable")
         val binding = parent.binding.let { pinned ->

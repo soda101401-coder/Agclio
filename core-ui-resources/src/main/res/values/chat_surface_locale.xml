@@ -12,7 +12,7 @@
     <string name="workspace_tab_git_review">Review (%1$d)</string>
     <string name="workspace_tab_git_open">Open Git</string>
     <string name="composer_finish_draft">Send or clear the draft before switching modes.</string>
-    <string name="composer_run_solo">Solo</string>
+    <string name="composer_run_native">Native</string>
     <string name="composer_effort_ultra">Ultra</string>
     <string name="composer_permission_custom">Permissions · Custom</string>
     <string name="composer_permission_syncing">Permissions · Syncing</string>
