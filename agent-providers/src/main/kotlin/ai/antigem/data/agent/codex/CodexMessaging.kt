@@ -14,6 +14,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.CodexFirstPromptHandoff
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
@@ -544,7 +545,7 @@ internal fun CodexChatBackend.submitMessage(content: String, onNotSent: (String)
             }
             threadId = tid
             client.rememberThreadBinding(tid, binding)
-            remap(conv.id, tid)
+            remap(conv.id, tid, firstPromptClientId = clientId)
             recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false, binding = binding)
         }
         running.add(threadId)
@@ -634,7 +635,7 @@ internal fun CodexChatBackend.switchTo(id: String?) {
 }
 
 /** A new chat got its thread id: the app's temporary id is replaced everywhere (on [worker]). */
-internal fun CodexChatBackend.remap(tempId: String, threadId: String) {
+internal fun CodexChatBackend.remap(tempId: String, threadId: String, firstPromptClientId: String? = null) {
     created.add(threadId)
     client.forgetDraftRuntime(tempId)
     val local = conversationCatalog.localRows.remove(tempId)
@@ -650,7 +651,12 @@ internal fun CodexChatBackend.remap(tempId: String, threadId: String) {
         sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))
     }
     val cur = store.currentConversation.value
-    if (cur?.id == tempId) store.currentConversation.value = cur.copy(id = threadId, sessionId = threadId)
+    val firstPrompt = firstPromptClientId?.let { CodexFirstPromptHandoff(tempId, threadId, it) }
+    store.currentConversation.update { current ->
+        if (current?.id == tempId) current.copy(id = threadId, sessionId = threadId, codexFirstPromptHandoff = firstPrompt)
+        else current
+    }
+    if (firstPrompt != null && store.currentConversation.value?.codexFirstPromptHandoff == firstPrompt) emitNow()
     conversationCatalog.localRows[threadId] = (local ?: cur ?: Conversation(id = threadId, agent = AgentKind.CODEX)).copy(id = threadId, sessionId = threadId)
     conversationCatalog.localRows[threadId]?.let { saveWorkingDirectory(it) }
     // thread/start only creates the thread. Delivery is confirmed by turn/start.

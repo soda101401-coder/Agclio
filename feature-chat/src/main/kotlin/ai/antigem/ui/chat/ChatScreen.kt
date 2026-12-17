@@ -73,7 +73,8 @@ fun ChatScreen(
     val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
     val systemConnectionState by viewModel.systemConnectionState.collectAsStateWithLifecycle()
-    val activeRunState by viewModel.activeRunState.collectAsStateWithLifecycle()
+    val activeRunSnapshots by viewModel.activeRunStates.collectAsStateWithLifecycle()
+    val activeRunState = focusedChatRunSnapshot(currentConv, activeRunSnapshots)
     val activeContextState by viewModel.activeContextState.collectAsStateWithLifecycle()
     val activeSessionUsage by viewModel.activeSessionUsage.collectAsStateWithLifecycle()
     val activeReportedUsage by viewModel.activeReportedUsage.collectAsStateWithLifecycle()
@@ -248,7 +249,7 @@ fun ChatScreen(
     var expandedToolRuns by remember(convKey) { mutableStateOf(emptySet<String>()) }
     val feedItems by rememberChatFeedItems(
         convKey, FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, foldMinimum,
-            planInComposer = currentConv != null && !isReadOnlyChat)
+            planInComposer = currentConv != null && !isReadOnlyChat, codexFirstPromptHandoff = currentConv?.codexFirstPromptHandoff)
     )
     val scrollState = rememberChatListScrollState(convKey, feedItems)
     val workingSnapshot = if (isReadOnlyChat) null else chatTailWorkingSnapshot(
@@ -257,6 +258,7 @@ fun ChatScreen(
             ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE,
         isActivelyRunning = isActivelyRunning,
         feedItems = feedItems,
+        handoff = currentConv?.codexFirstPromptHandoff,
         pendingNativeInteraction = (mode.isClaude && statuses.claudePending.isNotEmpty()) ||
             (mode.isOpenCode && statuses.openCodePending.isNotEmpty()) ||
             (mode.isCodex && statuses.codexPending.isNotEmpty()) ||

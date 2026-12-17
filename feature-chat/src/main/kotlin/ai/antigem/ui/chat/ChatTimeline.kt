@@ -205,7 +205,7 @@ internal fun ChatTimeline(
                         conversations.any { it.id == currentConv.id }
                     val userEnterTracker = remember { ChatUserEnterTracker() }
                     userEnterTracker.onFeedUpdated(
-                        conversationKey = currentConv?.id ?: "new",
+                        conversationKey = currentConv?.codexFirstPromptHandoff?.draftId ?: currentConv?.id ?: "new",
                         feedItems = feedItems,
                         isExistingConversation = isExistingConversation,
                         isLoadingConversation = isLoadingConversation

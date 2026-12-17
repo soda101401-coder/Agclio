@@ -1,6 +1,11 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.domain.model.CodexFirstPromptHandoff
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -64,5 +69,57 @@ class ChatExactRenderIdentityTest {
         } finally {
             ConversationScrollCache.clear("restored")
         }
+    }
+
+    @Test fun codexFirstPromptStaysVisibleWhenTheNativeThreadArrivesBeforeItsMessages() {
+        val draftId = "codex-new-85c07cb9-073b-4412-a927-5092a177cf00"
+        val threadId = "59cddaf2-9e22-4192-b956-0d5f611d57a0"
+        val optimistic = row("local", draftId, "agm-first").message
+        val draft = firstUserFeed(draftId, listOf(optimistic))
+        val handoff = CodexFirstPromptHandoff(draftId, threadId, "agm-first")
+        val native = row("wire", threadId, "agm-first").message
+
+        val late = feedForSelection(draftId, draft, threadId, emptyList(), handoff)
+        assertEquals(draft.map { it.key }, late.map { it.key })
+        assertEquals(threadId, late.filterIsInstance<ChatFeedItem.User>().single().message.conversationId)
+        assertEquals(late, feedForSelection(draftId, draft, threadId, listOf(optimistic), handoff))
+        val projected = feedForSelection(draftId, draft, threadId, listOf(native), handoff)
+        val completedProjection = feedForSelection(threadId, firstUserFeed(threadId, listOf(native)),
+            threadId, listOf(native), handoff)
+        assertEquals(projected, completedProjection)
+        assertEquals(draft.map { it.key }, projected.map { it.key })
+        assertEquals("wire", projected.filterIsInstance<ChatFeedItem.User>().single().message.id)
+    }
+
+    @Test fun codexHandoffDoesNotExposeAnUnrelatedOrRejectedPrompt() {
+        val draftId = "codex-new-draft-a"
+        val optimistic = row("local", draftId, "agm-first").message
+        val draft = firstUserFeed(draftId, listOf(optimistic))
+        val handoff = CodexFirstPromptHandoff(draftId, "thread", "agm-first")
+        assertEquals(emptyList<ChatFeedItem>(), feedForSelection(draftId, draft, "another", emptyList(), handoff))
+        assertEquals(emptyList<ChatFeedItem>(), feedForSelection(draftId, draft, "thread", emptyList(),
+            CodexFirstPromptHandoff("codex-new-draft-b", "thread", "agm-first")))
+        assertEquals(emptyList<ChatFeedItem>(), feedForSelection(draftId, draft, "thread", emptyList(),
+            CodexFirstPromptHandoff(draftId, "thread", "agm-other")))
+        val failed = optimistic.copy(id = "failure", conversationId = "thread", role = MessageRole.ASSISTANT,
+            renderClientId = null)
+        assertEquals(emptyList<ChatFeedItem>(), feedForSelection(draftId, draft, "thread", listOf(failed), handoff))
+    }
+    @Test fun codexPendingStatusRemainsUnderTheSamePromptDuringHandoffAndStopsOnFailure() {
+        val draftId = "codex-new-during-first-send"
+        val optimistic = row("local", draftId, "agm-first").message
+        val handoff = CodexFirstPromptHandoff(draftId, "thread", "agm-first")
+        val thread = Conversation(id = "thread", agent = AgentKind.CODEX, codexFirstPromptHandoff = handoff)
+        val pending = AgentRunSnapshot(conversationId = draftId, agent = AgentKind.CODEX,
+            phase = AgentRunPhase.WAITING_MODEL)
+        val feed = feedForSelection(draftId, firstUserFeed(draftId, listOf(optimistic)), "thread",
+            listOf(optimistic), handoff)
+        val displayed = focusedChatRunSnapshot(thread, mapOf(draftId to pending))
+        assertEquals(pending.copy(conversationId = "thread"), displayed)
+        assertEquals(displayed, chatTailWorkingSnapshot(listOf(optimistic), displayed, true, feed, false, handoff))
+        assertEquals(AgentRunSnapshot.IDLE, focusedChatRunSnapshot(thread.copy(id = "other"), mapOf(draftId to pending)))
+        val failed = displayed.copy(phase = AgentRunPhase.FAILED)
+        assertEquals(failed, focusedChatRunSnapshot(thread, mapOf(draftId to pending, "thread" to failed)))
+        assertEquals(null, chatTailWorkingSnapshot(listOf(optimistic), failed, false, feed, false, handoff))
     }
 }

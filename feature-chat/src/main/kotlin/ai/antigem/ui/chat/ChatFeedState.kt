@@ -17,6 +17,8 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.CodexFirstPromptHandoff
+import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.theme.*
@@ -192,6 +194,7 @@ internal data class FeedInput(
     val policy: ai.antigem.domain.model.ChatDisplayPolicy,
     val minimum: Int,
     val planInComposer: Boolean,
+    val codexFirstPromptHandoff: CodexFirstPromptHandoff? = null,
 )
 
 /** Own the message projection and cache warming for one conversation. */
@@ -287,15 +290,61 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
         derivedStateOf {
             val (owner, items) = projectedFeed
             val (selected, latest) = keyedInput
-            if (latest.messages.isEmpty()) emptyList()
-            else {
-                val current = if (owner == selected) items
-                else retainDraftSendAcrossPromotion(owner, selected, items, latest.messages)
-                current.ifEmpty { firstUserFeed(selected, latest.messages) }
-            }
+            feedForSelection(owner, items, selected, latest.messages, latest.codexFirstPromptHandoff)
         }
     }
 }
+
+internal fun feedForSelection(
+    owner: String,
+    items: List<ChatFeedItem>,
+    selected: String,
+    messages: List<ChatMessage>,
+    handoff: CodexFirstPromptHandoff?,
+): List<ChatFeedItem> {
+    if (handoff?.draftId == owner && handoff.threadId == selected) {
+        val draftItems = items.ifEmpty { firstUserFeed(owner, messages) }
+        val draftUser = draftItems.filterIsInstance<ChatFeedItem.User>().singleOrNull()
+        if (draftUser?.message?.conversationId == owner && draftUser.stableClientKey == handoff.clientId &&
+            draftItems.all { it is ChatFeedItem.User || it is ChatFeedItem.Divider } &&
+            !draftUser.message.isSupplement && ConversationScrollCache.get(selected) == null
+        ) {
+            // Only the first prompt confirmed by thread/start can bridge the old and new publications.
+            val samePrompt = messages.singleOrNull {
+                it.role == MessageRole.USER && it.renderClientId == handoff.clientId && !it.isSupplement
+            }
+            val user = when {
+                messages.isNotEmpty() && messages.all { it.belongsToFeed(selected) } ->
+                    samePrompt
+                messages.isEmpty() || (samePrompt != null && messages.all { it.belongsToFeed(owner) }) ->
+                    draftUser.message.copy(conversationId = selected)
+                else -> null
+            }
+            if (user != null) {
+                return withExactUserRenderIdentity(draftItems.map { if (it is ChatFeedItem.User) ChatFeedItem.User(user) else it })
+            }
+        }
+    }
+    if (messages.isEmpty()) return emptyList()
+    val current = if (owner == selected) items
+        else retainDraftSendAcrossPromotion(owner, selected, items, messages)
+    return current.ifEmpty { firstUserFeed(selected, messages) }
+}
+
+internal fun focusedChatRunSnapshot(
+    conversation: Conversation?,
+    snapshots: Map<String, AgentRunSnapshot>,
+): AgentRunSnapshot {
+    if (conversation == null) return AgentRunSnapshot.IDLE
+    return snapshots[conversation.id]
+        ?: conversation.codexFirstPromptHandoff?.takeIf { it.threadId == conversation.id }?.let { handoff ->
+            snapshots[handoff.draftId]
+                ?.takeIf { it.agent == AgentKind.CODEX && it.phase == AgentRunPhase.WAITING_MODEL }
+                ?.copy(conversationId = conversation.id)
+        }
+        ?: AgentRunSnapshot.IDLE
+}
+
 
 private fun ChatMessage.belongsToFeed(conversationKey: String): Boolean =
     if (conversationKey == "empty") conversationId.isEmpty() || conversationId == "empty" || conversationId == "new"
@@ -369,11 +418,19 @@ internal fun applySlashCommandRunStatus(
 }
 
 /** The send state can update before the asynchronously projected chat rows. */
-internal fun isLatestTurnInFeed(messages: List<ChatMessage>, feedItems: List<ChatFeedItem>): Boolean {
+internal fun isLatestTurnInFeed(
+    messages: List<ChatMessage>,
+    feedItems: List<ChatFeedItem>,
+    handoff: CodexFirstPromptHandoff? = null,
+): Boolean {
     val user = messages.lastOrNull { it.role == MessageRole.USER && !it.isSupplement } ?: return true
     val displayed = feedItems.lastOrNull { it is ChatFeedItem.User && !it.message.isSupplement } as? ChatFeedItem.User
         ?: return false
-    if (displayed.message.conversationId != user.conversationId) return false
+    if (displayed.message.conversationId != user.conversationId &&
+        (handoff?.draftId != user.conversationId || handoff.threadId != displayed.message.conversationId ||
+            displayed.stableClientKey != handoff.clientId ||
+            user.renderClientId != handoff.clientId)
+    ) return false
     if (displayed.message.id == user.id) return true
     // The optimistic bubble and provider echo may be published on different frames.
     val clientKey = displayed.stableClientKey ?: return false
@@ -389,13 +446,14 @@ internal fun chatTailWorkingSnapshot(
     isActivelyRunning: Boolean,
     feedItems: List<ChatFeedItem>,
     pendingNativeInteraction: Boolean,
+    handoff: CodexFirstPromptHandoff? = null,
 ): AgentRunSnapshot? {
     val last = messages.lastOrNull()
     if (run.phase.isTerminal || pendingNativeInteraction ||
         run.phase == AgentRunPhase.WAITING_APPROVAL || run.phase == AgentRunPhase.WAITING_INPUT ||
         last?.toolCalls?.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" } == true ||
         (!run.isActive && !isActivelyRunning && last?.isStreaming != true) ||
-        !isLatestTurnInFeed(messages, feedItems)
+        !isLatestTurnInFeed(messages, feedItems, handoff)
     ) return null
     val snapshot = if (run.isActive) run else run.copy(
         phase = if (last?.role == MessageRole.ASSISTANT && last.isStreaming &&
