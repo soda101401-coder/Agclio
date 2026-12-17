@@ -45,6 +45,9 @@ private const val REVIEW_POLICY = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
 internal fun commandPolicyWithoutLocalSandbox(policy: String, sandboxDisabled: Boolean): String =
     if (sandboxDisabled && policy == SANDBOX_POLICY) REVIEW_POLICY else policy
 
+internal fun AgyHubClient.GlobalUserSettings.confirmsTerminalSandbox(enabled: Boolean): Boolean =
+    enableTerminalSandbox == enabled && (enabled || autoExecutionPolicy != SANDBOX_POLICY)
+
 /** Antigravity global security settings, permission grants and project presets. */
 class AgySecuritySettingsManager(
     private val context: Context,
@@ -103,44 +106,10 @@ class AgySecuritySettingsManager(
             _globalSettingsError.value = null
             try {
                 withContext(pinned) {
-                    var globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
-                    val loaded = globalRes.getOrNull()
-                    val disableSandbox = localSandboxDisabled()
-                    if (disableSandbox && loaded != null &&
-                        (loaded.enableTerminalSandbox || loaded.autoExecutionPolicy == SANDBOX_POLICY)
-                    ) {
-                        agyHubClient.writeGlobalUserSettings(
-                            enableTerminalSandbox = false, hubUrl = hubUrl
-                        ).getOrThrow()
-                        globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
-                        val confirmed = globalRes.getOrThrow()
-                        check(!confirmed.enableTerminalSandbox && confirmed.autoExecutionPolicy != SANDBOX_POLICY) {
-                            "AGY Hub 未确认关闭全局终端沙箱"
-                        }
-                    }
-                    var projectRes = agyHubClient.fetchAllProjects(hubUrl)
-                    if (disableSandbox) {
-                        val affected = projectRes.getOrNull().orEmpty().filter {
-                            it.localExecution && (it.sandboxMode == true || it.autoExecutionPolicy == SANDBOX_POLICY)
-                        }
-                        for (project in affected) {
-                            pinned.verify()
-                            agyHubClient.updateProjectSettings(
-                                projectId = project.id,
-                                sandboxMode = false,
-                                autoExecutionPolicy = REVIEW_POLICY.takeIf { project.autoExecutionPolicy == SANDBOX_POLICY },
-                                hubUrl = hubUrl
-                            ).getOrThrow()
-                        }
-                        if (affected.isNotEmpty()) {
-                            projectRes = agyHubClient.fetchAllProjects(hubUrl)
-                            val confirmed = projectRes.getOrThrow()
-                            check(affected.all { previous ->
-                                confirmed.any { it.id == previous.id && it.sandboxMode != true &&
-                                    it.autoExecutionPolicy != SANDBOX_POLICY }
-                            }) { "AGY Hub 未确认关闭项目终端沙箱" }
-                        }
-                    }
+                    // Both the settings page and chat refresh this snapshot. Reading it must
+                    // never rewrite the Hub's sandbox, approval policy or project overrides.
+                    val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
+                    val projectRes = agyHubClient.fetchAllProjects(hubUrl)
                     pinned.verify()
                     settingsHub = hubUrl
                     settingsOrigin = pinned.takeIf { globalRes.isSuccess }
@@ -338,7 +307,7 @@ class AgySecuritySettingsManager(
                     applied = (review == null || it.artifactReviewMode == review) &&
                         (autoExec == null || it.autoExecutionPolicy == autoExec) &&
                         (fileAccess == null || it.nonWorkspaceFileAccessPolicy == fileAccess) &&
-                        (sandbox == null || it.enableTerminalSandbox == sandbox)
+                        (sandbox == null || it.confirmsTerminalSandbox(sandbox))
                 }
                 if (applied && sandbox != null && ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
                     ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(

@@ -1,10 +1,26 @@
 package ai.antigem.data.agent.agy
 
+import ai.antigem.data.remote.AgyHubClient
 import org.junit.Assert.*
 import org.junit.Test
 import kotlinx.serialization.json.*
 
 class AgyNativeConfigManagerTest {
+    @Test
+    fun hubMustConfirmBothSandboxSwitchAndPolicyBeforeRememberingDisable() {
+        val isolated = AgyHubClient.GlobalUserSettings(
+            enableTerminalSandbox = true,
+            autoExecutionPolicy = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"
+        )
+        assertTrue(isolated.confirmsTerminalSandbox(true))
+        assertFalse(isolated.confirmsTerminalSandbox(false))
+        assertFalse(isolated.copy(enableTerminalSandbox = false).confirmsTerminalSandbox(false))
+        val review = AgyHubClient.GlobalUserSettings(enableTerminalSandbox = false)
+        assertTrue(review.confirmsTerminalSandbox(false))
+        assertFalse(review.confirmsTerminalSandbox(true))
+        assertFalse(review.copy(enableTerminalSandbox = true).confirmsTerminalSandbox(false))
+    }
+
     @Test
     fun disabledLocalSandboxUsesReviewInsteadOfSandboxOnlyExecution() {
         val sandbox = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"

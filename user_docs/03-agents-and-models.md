@@ -144,7 +144,7 @@ Under **Security Presets**, choose between four distinct preset cards:
 
 ### Safety Toggles:
 - **Review File Edits & Writes**: *"Prompt for confirmation before assistant applies file edits or writes code to disk."*
-- **Terminal Sandbox Isolation**: *"Enabled: Isolates commands in sandbox without host network access."*
+- **Terminal Sandbox Isolation**: Opening **Commands & Permissions** or refreshing chat reads the current Antigravity Hub settings without changing global or project policies. The switch reflects the Hub, not a local startup preference. When you change it, Agclio checks the result with the Hub before saving the preference.
 
 ### Per-Project Overrides:
 - In addition to global policies, each individual project workspace can override permissions:
