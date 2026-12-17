@@ -16,7 +16,6 @@ const VOICE_DIR = process.env.AGCLIO_VOICE_DIR || '/root/.agclio/voice';
 const MODEL_DIR = path.join(VOICE_DIR, 'models', 'sensevoice-small-int8');
 const MODEL_FILE = path.join(MODEL_DIR, 'model.int8.onnx');
 const TOKENS_FILE = path.join(MODEL_DIR, 'tokens.txt');
-const PID_FILE = path.join(VOICE_DIR, 'server.pid');
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const MODEL_ID = 'sensevoice-small-int8';
 
@@ -183,6 +182,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && urlPath === '/health') {
       return sendJson(res, 200, {
         ok: true,
+        instance: process.env.AGCLIO_VOICE_INSTANCE || '',
         model: MODEL_ID,
         engine: 'sherpa-onnx',
         engineVersion: sherpa.version || '',
@@ -210,12 +210,10 @@ const server = http.createServer(async (req, res) => {
 
 fs.mkdirSync(VOICE_DIR, { recursive: true });
 server.listen(PORT, HOST, () => {
-  fs.writeFileSync(PID_FILE, String(process.pid));
   console.log(`agclio-voice-server listening on http://${HOST}:${PORT} (${MODEL_ID})`);
 });
 
 function shutdown() {
-  try { fs.unlinkSync(PID_FILE); } catch { /* ignore */ }
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 500).unref();
 }

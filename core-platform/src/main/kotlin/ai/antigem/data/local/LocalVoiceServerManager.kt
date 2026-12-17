@@ -1,7 +1,10 @@
 package ai.antigem.data.local
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +15,9 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 enum class LocalVoiceServerPhase {
@@ -28,6 +33,7 @@ enum class LocalVoiceServerPhase {
 
 data class LocalVoiceServerState(
     val phase: LocalVoiceServerPhase = LocalVoiceServerPhase.IDLE,
+    val runtimeId: String? = null,
     val detail: String = "",
     val progress: Int? = null,
     val endpoint: String = LocalVoiceServerManager.DEFAULT_ENDPOINT,
@@ -51,8 +57,6 @@ object LocalVoiceServerManager {
     private const val GUEST_SCRIPT = "/root/.agclio-browser/$SCRIPT_NAME"
     private const val GUEST_VOICE_DIR = "/root/.agclio/voice"
     private const val GUEST_MODEL_DIR = "$GUEST_VOICE_DIR/models/$MODEL_ID"
-    private const val GUEST_PID_FILE = "$GUEST_VOICE_DIR/server.pid"
-    private const val GUEST_LOG_FILE = "$GUEST_VOICE_DIR/server.log"
 
     private const val HF_REPO_PATH =
         "/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07"
@@ -77,51 +81,50 @@ object LocalVoiceServerManager {
     private val _state = MutableStateFlow(LocalVoiceServerState())
     val state: StateFlow<LocalVoiceServerState> = _state.asStateFlow()
 
+    private data class OwnedServer(val runtimeId: String, val instanceId: String, val execution: RuntimeExecutionHandle)
+
+    private val lifecycle = Mutex()
+    private var owned: OwnedServer? = null
+
     suspend fun check(context: Context): LocalVoiceServerState = withContext(Dispatchers.IO) {
         val app = context.applicationContext
-        if (_state.value.phase == LocalVoiceServerPhase.INSTALLING ||
-            _state.value.phase == LocalVoiceServerPhase.STARTING) return@withContext _state.value
-        _state.value = _state.value.copy(phase = LocalVoiceServerPhase.CHECKING, detail = "")
-
-        val runtime = activeLinuxRuntime(app) ?: return@withContext update(
-            LocalVoiceServerState(phase = LocalVoiceServerPhase.ERROR, detail = "Install or enable a Linux runtime first.")
-        )
-        runCatching { deployScript(app, runtime) }
-
-        val health = probeHealth()
-        if (health != null) {
-            return@withContext update(
-                LocalVoiceServerState(
-                    phase = LocalVoiceServerPhase.RUNNING,
-                    hasEngine = true,
-                    hasModel = true,
-                    reusedDshEngine = health.optBoolean("reusedDsh", false)
-                )
+        lifecycle.withLock {
+            val runtime = activeLinuxRuntime(app) ?: return@withLock update(
+                LocalVoiceServerState(phase = LocalVoiceServerPhase.ERROR, detail = "Install or enable a Linux runtime first.")
             )
+            checkRuntime(app, runtime)
         }
-
-        val probe = inspectGuest(runtime)
-        val hasEngine = probe?.optBoolean("hasEngine", false) == true
-        val hasModel = probe?.optBoolean("hasModel", false) == true
-        val reusedDsh = probe?.optBoolean("reusedDsh", false) == true
-        update(
-            LocalVoiceServerState(
-                phase = if (hasEngine && hasModel) LocalVoiceServerPhase.STOPPED else LocalVoiceServerPhase.NOT_INSTALLED,
-                hasEngine = hasEngine,
-                hasModel = hasModel,
-                reusedDshEngine = reusedDsh
-            )
-        )
     }
 
-    suspend fun installAndStart(context: Context, useMirror: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
+    private suspend fun checkRuntime(app: Context, runtime: RuntimeEnvironment): LocalVoiceServerState {
+        val health = liveServer()?.takeIf { it.runtimeId == runtime.id }?.let(::ownedHealth)
+        if (health != null) return running(runtime.id, health)
+        val probe = inspectGuest(app, runtime)
+        val hasEngine = probe?.optBoolean("hasEngine", false) == true
+        val hasModel = probe?.optBoolean("hasModel", false) == true
+        return update(LocalVoiceServerState(
+            runtimeId = runtime.id,
+            phase = if (hasEngine && hasModel) LocalVoiceServerPhase.STOPPED else LocalVoiceServerPhase.NOT_INSTALLED,
+            hasEngine = hasEngine, hasModel = hasModel, reusedDshEngine = probe?.optBoolean("reusedDsh", false) == true
+        ))
+    }
+
+    suspend fun installAndStart(context: Context, useMirror: Boolean = false, expectedRuntimeId: String? = null): Result<Unit> {
         val app = context.applicationContext
         val runtime = activeLinuxRuntime(app)
-            ?: return@withContext Result.failure(IllegalStateException("Install or enable a Linux runtime first."))
+            ?: return Result.failure(IllegalStateException("Install or enable a Linux runtime first."))
+        return withContext(Dispatchers.IO) {
+            lifecycle.withLock {
+                if ((expectedRuntimeId != null && expectedRuntimeId != runtime.id) || activeLinuxRuntime(app)?.id != runtime.id) return@withLock selectionChanged(app)
+                forSelectedRuntime(app, runtime, installAndStartLocked(app, runtime, useMirror))
+            }
+        }
+    }
 
+    private suspend fun installAndStartLocked(app: Context, runtime: RuntimeEnvironment, useMirror: Boolean): Result<JSONObject> =
         runCatching {
-            deployScript(app, runtime)
-            val probe = inspectGuest(runtime)
+            requireAvailable(runtime)
+            val probe = inspectGuest(app, runtime)
             val hasEngine = probe?.optBoolean("hasEngine", false) == true
             val hasModel = probe?.optBoolean("hasModel", false) == true
             val reusedDsh = probe?.optBoolean("reusedDsh", false) == true
@@ -164,8 +167,9 @@ object LocalVoiceServerManager {
                     fallbackTotalBytes = MODEL_BYTES
                 )
             }
-            start(app).getOrThrow()
+            startLocked(app, runtime)
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             update(
                 _state.value.copy(
                     phase = LocalVoiceServerPhase.ERROR,
@@ -174,66 +178,144 @@ object LocalVoiceServerManager {
                 )
             )
         }
-    }
 
-    suspend fun start(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun start(context: Context, expectedRuntimeId: String? = null): Result<Unit> {
         val app = context.applicationContext
         val runtime = activeLinuxRuntime(app)
-            ?: return@withContext Result.failure(IllegalStateException("Install or enable a Linux runtime first."))
-        update(_state.value.copy(phase = LocalVoiceServerPhase.STARTING, detail = "Starting...", progress = null))
-        runCatching {
-            deployScript(app, runtime)
-            val cmd = "mkdir -p '$GUEST_VOICE_DIR' && " +
-                "([ -f '$GUEST_PID_FILE' ] && kill \$(cat '$GUEST_PID_FILE') 2>/dev/null || true) && " +
-                "AGCLIO_VOICE_PORT=$DEFAULT_PORT nohup node '$GUEST_SCRIPT' >'$GUEST_LOG_FILE' 2>&1 </dev/null &"
-            val res = runtime.executeCommand(cmd, timeoutSeconds = 15)
-            check(res.exitCode == 0) { "Failed to launch voice server (exit ${res.exitCode})." }
-            repeat(30) {
-                if (!isActive) return@repeat
-                delay(500)
-                val health = probeHealth()
-                if (health != null) {
-                    update(
-                        LocalVoiceServerState(
-                            phase = LocalVoiceServerPhase.RUNNING,
-                            hasEngine = true,
-                            hasModel = true,
-                            reusedDshEngine = health.optBoolean("reusedDsh", false)
-                        )
-                    )
-                    return@runCatching
+            ?: return Result.failure(IllegalStateException("Install or enable a Linux runtime first."))
+        return withContext(Dispatchers.IO) {
+            lifecycle.withLock {
+                if ((expectedRuntimeId != null && expectedRuntimeId != runtime.id) || activeLinuxRuntime(app)?.id != runtime.id) return@withLock selectionChanged(app)
+                val result = runCatching { startLocked(app, runtime) }.onFailure {
+                    if (it is CancellationException) throw it
+                    update(LocalVoiceServerState(runtimeId = runtime.id, phase = LocalVoiceServerPhase.ERROR, detail = it.message.orEmpty()))
                 }
+                forSelectedRuntime(app, runtime, result)
             }
-            error("Voice server did not become ready in time. Check $GUEST_LOG_FILE.")
-        }.onFailure { err ->
-            update(
-                _state.value.copy(
-                    phase = LocalVoiceServerPhase.ERROR,
-                    detail = err.message ?: "Failed to start voice server.",
-                    progress = null
-                )
-            )
         }
     }
 
-    suspend fun stop(context: Context) = withContext(Dispatchers.IO) {
-        val app = context.applicationContext
-        val runtime = activeLinuxRuntime(app) ?: return@withContext
-        runtime.executeCommand(
-            "[ -f '$GUEST_PID_FILE' ] && kill \$(cat '$GUEST_PID_FILE') 2>/dev/null || true; rm -f '$GUEST_PID_FILE'",
-            timeoutSeconds = 10
-        )
-        delay(250)
-        check(app)
+    private suspend fun selectionChanged(app: Context): Result<Unit> {
+        val selected = activeLinuxRuntime(app)
+        if (selected != null) checkRuntime(app, selected)
+        else update(LocalVoiceServerState())
+        return Result.failure(IllegalStateException("The selected Linux environment changed."))
     }
 
-    suspend fun uninstallModel(context: Context) = withContext(Dispatchers.IO) {
-        val app = context.applicationContext
-        stop(app)
-        val runtime = activeLinuxRuntime(app) ?: return@withContext
-        runtime.executeCommand("rm -rf '$GUEST_MODEL_DIR'", timeoutSeconds = 15)
-        check(app)
+    private suspend fun forSelectedRuntime(
+        app: Context, origin: RuntimeEnvironment, result: Result<JSONObject>
+    ): Result<Unit> {
+        if (activeLinuxRuntime(app)?.id != origin.id) return selectionChanged(app)
+        return result.map { running(origin.id, it); Unit }
     }
+
+    private fun liveServer(): OwnedServer? {
+        val server = owned ?: return null
+        if (server.execution.process.isAlive) return server
+        owned = null
+        return null
+    }
+
+    private fun requireAvailable(runtime: RuntimeEnvironment) {
+        val server = liveServer()
+        check(server == null || server.runtimeId == runtime.id) {
+            "Stop the voice server in its original Linux environment first."
+        }
+        check(server != null || probeHealth() == null) {
+            "The voice port is occupied. Stop the previous voice server before starting a new one."
+        }
+    }
+
+    private suspend fun startLocked(app: Context, runtime: RuntimeEnvironment): JSONObject {
+        requireAvailable(runtime)
+        liveServer()?.let { server ->
+            ownedHealth(server)?.let { return it }
+            check(stopOwned(runtime)) { "The previous voice server has not stopped." }
+        }
+        update(_state.value.copy(phase = LocalVoiceServerPhase.STARTING, detail = "Starting...", progress = null))
+        deployScript(app, runtime)
+        val instanceId = UUID.randomUUID().toString()
+        val execution = runtime.start(RuntimeLaunchRequest(
+            argv = listOf("node", GUEST_SCRIPT),
+            environment = mapOf("AGCLIO_VOICE_PORT" to DEFAULT_PORT.toString(), "AGCLIO_VOICE_INSTANCE" to instanceId),
+            redirectErrorStream = true
+        ))
+        val server = OwnedServer(runtime.id, instanceId, execution)
+        owned = server
+        try {
+            execution.process.outputStream.close()
+            Thread({
+                runCatching { execution.process.inputStream.use { it.copyTo(OutputStream.nullOutputStream()) } }
+            }, "voice-stdio-drain").apply { isDaemon = true; start() }
+            repeat(30) {
+                check(execution.process.isAlive) { "The voice server exited before becoming ready." }
+                ownedHealth(server)?.let { return it }
+                delay(500)
+            }
+            error("The voice server did not become ready in time.")
+        } catch (error: Throwable) {
+            try { execution.terminateTree() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
+            throw error
+        }
+    }
+
+    private fun ownedHealth(server: OwnedServer): JSONObject? = probeHealth()?.takeIf {
+        server.execution.process.isAlive && it.optString("instance") == server.instanceId
+    }
+
+    private fun running(runtimeId: String, health: JSONObject) = update(LocalVoiceServerState(
+        runtimeId = runtimeId, phase = LocalVoiceServerPhase.RUNNING, hasEngine = true, hasModel = true,
+        reusedDshEngine = health.optBoolean("reusedDsh", false)
+    ))
+
+    suspend fun stop(context: Context, expectedRuntimeId: String? = null) {
+        val app = context.applicationContext
+        val runtime = activeLinuxRuntime(app) ?: return
+        withContext(Dispatchers.IO) {
+            lifecycle.withLock {
+                if ((expectedRuntimeId != null && expectedRuntimeId != runtime.id) || activeLinuxRuntime(app)?.id != runtime.id) {
+                    selectionChanged(app)
+                    return@withLock
+                }
+                if (stopOwned(runtime)) {
+                    if (activeLinuxRuntime(app)?.id == runtime.id) checkRuntime(app, runtime)
+                    else selectionChanged(app)
+                }
+            }
+        }
+    }
+
+    private fun stopOwned(runtime: RuntimeEnvironment): Boolean {
+        val server = liveServer()?.takeIf { it.runtimeId == runtime.id } ?: return true
+        return try {
+            server.execution.terminateTree()
+            check(server.execution.process.waitFor(5, TimeUnit.SECONDS)) { "The voice server has not stopped." }
+            owned = null
+            true
+        } catch (error: Exception) {
+            update(_state.value.copy(phase = LocalVoiceServerPhase.ERROR, detail = error.message.orEmpty()))
+            false
+        }
+    }
+
+    suspend fun uninstallModel(context: Context, expectedRuntimeId: String? = null) {
+        val app = context.applicationContext
+        val runtime = activeLinuxRuntime(app) ?: return
+        withContext(Dispatchers.IO) {
+            lifecycle.withLock {
+                if ((expectedRuntimeId != null && expectedRuntimeId != runtime.id) || activeLinuxRuntime(app)?.id != runtime.id) {
+                    selectionChanged(app)
+                    return@withLock
+                }
+                if (!stopOwned(runtime)) return@withLock
+                runtime.executeCommand("rm -rf '$GUEST_MODEL_DIR'", timeoutSeconds = 15)
+                if (activeLinuxRuntime(app)?.id == runtime.id) checkRuntime(app, runtime)
+                else selectionChanged(app)
+            }
+        }
+    }
+
+    fun isSelected(context: Context, runtimeId: String): Boolean = activeLinuxRuntime(context)?.id == runtimeId
 
     private fun activeLinuxRuntime(context: Context): RuntimeEnvironment? {
         val runtime = runCatching { RuntimeEnvironments.current(context) }.getOrNull() ?: return null
@@ -246,10 +328,11 @@ object LocalVoiceServerManager {
         LinuxGuestBin.install(LinuxGuestBin.directory(context, distro), SCRIPT_NAME, bytes)
     }
 
-    private suspend fun inspectGuest(runtime: RuntimeEnvironment): JSONObject? {
+    private suspend fun inspectGuest(app: Context, runtime: RuntimeEnvironment): JSONObject? {
+        val bytes = app.assets.open("linux/$SCRIPT_NAME").use { it.readBytes() }
         val res = runCatching {
-            runtime.executeCommand("node '$GUEST_SCRIPT' --check 2>/dev/null", timeoutSeconds = 10)
-        }.getOrNull() ?: return null
+            runtime.executeArgvWithInput(listOf("node", "--input-type=module", "-", "--check"), bytes, timeoutSeconds = 10)
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return null
         if (res.exitCode != 0) return null
         val line = res.output.lineSequence().lastOrNull { it.trim().startsWith("{") } ?: return null
         return runCatching { JSONObject(line) }.getOrNull()

@@ -39,8 +39,9 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by LocalVoiceServerManager.state.collectAsStateWithLifecycle()
+    val runtimeId = state.runtimeId
     var useMirror by rememberSaveable { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var deleteRuntimeId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         LocalVoiceServerManager.check(context)
@@ -50,6 +51,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
         settings.dictationBaseUrl.trimEnd('/') == LocalVoiceServerManager.DEFAULT_ENDPOINT.trimEnd('/')
 
     fun applyAsDictation() {
+        if (runtimeId == null || !LocalVoiceServerManager.isSelected(context, runtimeId)) return
         VoicePreferences.update(context) {
             it.copy(
                 dictationProvider = SttProviderKind.OPENAI_COMPATIBLE,
@@ -91,7 +93,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 text = stringResource(R.string.voice_local_srv_install),
                                 onClick = {
                                     scope.launch {
-                                        if (LocalVoiceServerManager.installAndStart(context, useMirror).isSuccess) {
+                                        if (runtimeId != null && LocalVoiceServerManager.installAndStart(context, useMirror, runtimeId).isSuccess) {
                                             applyAsDictation()
                                         }
                                     }
@@ -103,7 +105,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                         LocalVoiceServerPhase.STOPPED -> {
                             DsButton(
                                 text = stringResource(R.string.voice_local_srv_start),
-                                onClick = { scope.launch { LocalVoiceServerManager.start(context) } },
+                                onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.start(context, it) } } },
                                 kind = DsButtonKind.SECONDARY,
                                 size = DsButtonSize.COMPACT
                             )
@@ -120,7 +122,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 }
                                 DsButton(
                                     text = stringResource(R.string.voice_local_srv_stop),
-                                    onClick = { scope.launch { LocalVoiceServerManager.stop(context) } },
+                                    onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.stop(context, it) } } },
                                     kind = DsButtonKind.SECONDARY,
                                     size = DsButtonSize.COMPACT
                                 )
@@ -147,7 +149,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                 DsSettingsRow(
                     title = stringResource(R.string.voice_local_srv_remove_model),
                     subtitle = stringResource(R.string.voice_local_srv_remove_model_desc),
-                    onClick = { confirmDelete = true }
+                    onClick = { deleteRuntimeId = runtimeId }
                 )
             }
         }
@@ -159,7 +161,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
         DsSectionFooter(text = stringResource(R.string.voice_local_srv_footer))
     }
 
-    if (confirmDelete) {
+    deleteRuntimeId?.let { targetRuntimeId ->
         DsConfirmDialog(
             title = stringResource(R.string.voice_local_srv_remove_title),
             message = stringResource(R.string.voice_local_srv_remove_message),
@@ -167,10 +169,10 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
             dismissLabel = stringResource(R.string.voice_settings_model_cancel),
             destructive = true,
             onConfirm = {
-                confirmDelete = false
-                scope.launch { LocalVoiceServerManager.uninstallModel(context) }
+                deleteRuntimeId = null
+                scope.launch { LocalVoiceServerManager.uninstallModel(context, targetRuntimeId) }
             },
-            onDismiss = { confirmDelete = false }
+            onDismiss = { deleteRuntimeId = null }
         )
     }
 }
