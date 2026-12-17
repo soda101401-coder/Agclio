@@ -41,7 +41,11 @@ import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 data class IdeExecutionRequest(
     val id: String = UUID.randomUUID().toString(),
@@ -61,26 +65,28 @@ fun IdeExecutionRunnerSheet(
     val context = LocalContext.current
     val density = LocalDensity.current
 
-    var sessionKey by remember { mutableStateOf(request.id) }
+    var sessionKey by remember(request.id) { mutableStateOf(request.id) }
     var terminalTextSize by remember { mutableIntStateOf((13 * density.density).toInt().coerceIn(16, 60)) }
-    var currentTerminalView by remember { mutableStateOf<TerminalView?>(null) }
+    var currentTerminalView by remember(sessionKey) { mutableStateOf<TerminalView?>(null) }
     var ctrlState by remember { mutableStateOf(IdeKeyModifierState.OFF) }
     var altState by remember { mutableStateOf(IdeKeyModifierState.OFF) }
 
     // Remote mode: the command runs on the server, in its own tmux session reached over SSH (a PC in use only when it
     // allows a shell for this phone; otherwise here)
-    val remoteRun = ai.antigem.data.preferences.AuthPreferences.remoteShell
+    val remoteRun = remember(sessionKey) { ai.antigem.data.preferences.AuthPreferences.remoteShell }
     val runSessionName = remember(sessionKey) { "antigem-run-" + UUID.randomUUID().toString().take(8) }
 
-    val ptySession = remember(sessionKey) {
+    val sessionState = remember(sessionKey) { mutableStateOf<LocalPtySession?>(null) }
+    LaunchedEffect(sessionKey) {
         val displayCmd = request.command
         val escapedCmd = displayCmd.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
         val wrappedCmd = "echo -e \"\\033[1;32m▶ $escapedCmd\\033[0m\"; $displayCmd"
-        if (remoteRun) {
+        val session = if (remoteRun) {
             val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(context)
-            val (host, port, user, pass) = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val (host, port, user, pass) = withContext(Dispatchers.IO) {
                 prefs.sshSettings.first()
             }
+            ensureActive()
             val dir = request.workingDir?.takeIf { it.isNotBlank() }
             val cdPart = if (dir != null) "cd '" + dir.replace("'", "'\\''") + "' 2>/dev/null; " else ""
             LocalPtySession(
@@ -96,6 +102,7 @@ fun IdeExecutionRunnerSheet(
                 initialCommand = cdPart + wrappedCmd
             )
         } else {
+            ensureActive()
             LocalPtySession(
                 id = "ide_run_${UUID.randomUUID()}",
                 initialTitle = request.profileName,
@@ -105,25 +112,25 @@ fun IdeExecutionRunnerSheet(
                 initialCommand = wrappedCmd
             )
         }
-    }
-
-    val isExited by ptySession.isExited.collectAsState()
-
-    DisposableEffect(ptySession) {
-        onDispose {
+        try {
+            sessionState.value = session
+            awaitCancellation()
+        } finally {
             if (remoteRun) {
-                ptySession.close()
+                session.close()
                 ai.antigem.data.remote.RemoteServerManager.killTmuxSession(runSessionName)
             } else {
-                closeWithChildren(ptySession)
+                closeWithChildren(session)
             }
         }
     }
+    val ptySession = sessionState.value
+    val isExited = ptySession?.isExited?.collectAsState()?.value ?: false
 
     // The session is its own TerminalSessionClient, so the view only repaints when told to
     DisposableEffect(ptySession, currentTerminalView) {
         val tv = currentTerminalView
-        if (tv == null) return@DisposableEffect onDispose {}
+        if (tv == null || ptySession == null) return@DisposableEffect onDispose {}
         val listener: () -> Unit = { tv.post { tv.onScreenUpdated(); tv.invalidate() } }
         ptySession.addTextChangedListener(listener)
         onDispose { ptySession.removeTextChangedListener(listener) }
@@ -131,7 +138,8 @@ fun IdeExecutionRunnerSheet(
 
     fun sendKeyToTerminal(keyCode: Int, fallbackString: String) {
         val tv = currentTerminalView ?: return
-        val currentSession = ptySession.terminalSession
+        val session = ptySession ?: return
+        val currentSession = session.terminalSession
 
         val isCtrl = ctrlState != IdeKeyModifierState.OFF
         val isAlt = altState != IdeKeyModifierState.OFF
@@ -144,7 +152,7 @@ fun IdeExecutionRunnerSheet(
 
         val handled = tv.mClient?.onKeyDown(keyCode, event, currentSession) == true
         if (!handled) {
-            ptySession.write(fallbackString)
+            session.write(fallbackString)
         }
 
         if (ctrlState == IdeKeyModifierState.ONE_SHOT) ctrlState = IdeKeyModifierState.OFF
@@ -190,7 +198,11 @@ fun IdeExecutionRunnerSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (!isExited) stringResource(R.string.ide_execution_runner_running, request.command.toString()) else stringResource(R.string.ide_execution_runner_finished_exited),
+                            text = when {
+                                ptySession == null -> request.command
+                                !isExited -> stringResource(R.string.ide_execution_runner_running, request.command)
+                                else -> stringResource(R.string.ide_execution_runner_finished_exited)
+                            },
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -207,8 +219,9 @@ fun IdeExecutionRunnerSheet(
                     DsIconButton(
                         icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.codex_settings_screen_restart),
+                        enabled = ptySession != null,
+                        loading = ptySession == null,
                         onClick = {
-                            closeWithChildren(ptySession)
                             sessionKey = UUID.randomUUID().toString()
                         },
                         modifier = Modifier.size(32.dp),
@@ -220,7 +233,9 @@ fun IdeExecutionRunnerSheet(
                     DsIconButton(
                         icon = DsRoundedIcons.Stop,
                         label = stringResource(R.string.chat_input_bar_stop),
+                        enabled = ptySession != null,
                         onClick = {
+                            if (ptySession == null) return@DsIconButton
                             if (!isExited) {
                                 ptySession.write("\u0003")
                             } else {
@@ -238,8 +253,8 @@ fun IdeExecutionRunnerSheet(
                         label = stringResource(R.string.custom_system_prompt_dialog_clear),
                         onClick = {
                             try {
-                                ptySession.terminalSession.reset()
-                                ptySession.write("\u000c")
+                                ptySession?.terminalSession?.reset()
+                                ptySession?.write("\u000c")
                             } catch (_: Exception) {}
                         },
                         modifier = Modifier.size(32.dp),
@@ -267,7 +282,7 @@ fun IdeExecutionRunnerSheet(
                     .background(ai.antigem.theme.AppColors.terminalBg)
                     .padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
-                key(sessionKey) {
+                if (ptySession != null) key(sessionKey) {
                     AndroidView(
                         factory = { ctx ->
                             TerminalView(ctx, null).apply {
