@@ -322,12 +322,11 @@ class CodexBridgeClient(
                 execute(request, http = remote, localHttp = bounded, binding = route)
             } else execute(request, binding = route)
         }
-        val result = decodeRpcReply(reply)
+        val envelope = withContext(Dispatchers.Default) { decodeRpcEnvelope(reply) }
         if (method == "thread/start" || method == "thread/fork") {
-            result.obj().o("thread").str("id")?.let { rememberThreadBinding(it, route) }
+            envelope.result.obj().o("thread").str("id")?.let { rememberThreadBinding(it, route) }
         }
-        val envelope = CodexJson.parseToJsonElement(reply).obj()
-        RpcEnvelope(result, envelope?.long("event_next_seq")?.takeIf { it >= 0 })
+        envelope
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** Read-only RPC on an already leased local binding. Never reroute or restart the host. */
@@ -353,7 +352,9 @@ class CodexBridgeClient(
             }
     }
 
-    private fun decodeRpcReply(reply: String): JsonElement {
+    private fun decodeRpcReply(reply: String): JsonElement = decodeRpcEnvelope(reply).result
+
+    private fun decodeRpcEnvelope(reply: String): RpcEnvelope {
         val o = CodexJson.parseToJsonElement(reply).obj() ?: error("bad answer from the server")
         if (o.bool("success") != true) {
             throw CodexRpcException(
@@ -363,7 +364,7 @@ class CodexBridgeClient(
                 outcomeUnknown = o.str("outcome") == "unknown"
             )
         }
-        return o["result"] ?: JsonNull
+        return RpcEnvelope(o["result"] ?: JsonNull, o.long("event_next_seq")?.takeIf { it >= 0 })
     }
 
     private val requestHttp by lazy {

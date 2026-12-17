@@ -102,24 +102,31 @@ internal fun parsePluginList(result: JsonElement, invalidCatalog: String, missin
     return CxPluginData(markets, errors)
 }
 
+private fun marketplaceKindParams(vararg kinds: String): JsonObject = buildJsonObject {
+    put("marketplaceKinds", JsonArray(kinds.map { JsonPrimitive(it) }))
+}
+
+internal val CODEX_LOCAL_MARKET_PARAMS: JsonObject = marketplaceKindParams("local")
+internal val CODEX_REMOTE_LIGHT_MARKET_PARAMS: JsonObject =
+    marketplaceKindParams("vertical", "created-by-me-remote", "shared-with-me")
+
 internal suspend fun loadCodexPluginMarket(
     requestCatalog: suspend (JsonObject) -> Result<CxPluginData>,
     curatedError: (Throwable) -> String,
     standardError: (Throwable) -> String = { it.message ?: it.toString() },
     showPartial: (CxPluginData) -> Unit = {},
 ): Result<CxPluginData> = coroutineScope {
-    val standard = async { requestCatalog(buildJsonObject { }) }
-    // A separate curated request preserves the default local/global catalog semantics.
-    val curated = async {
-        requestCatalog(buildJsonObject {
-            put("marketplaceKinds", JsonArray(listOf(JsonPrimitive("vertical"))))
-        })
-    }
+    // Query local/built-in catalogs explicitly: unfiltered `plugin/list {}` can return the full
+    // multi-hundred-megabyte remote directory and trip the bridge JSON-RPC frame limit.
+    val standard = async { requestCatalog(CODEX_LOCAL_MARKET_PARAMS) }
+    val curated = async { requestCatalog(CODEX_REMOTE_LIGHT_MARKET_PARAMS) }
     val first = select<Result<CxPluginData>> {
         standard.onAwait { it }
         curated.onAwait { it }
     }
-    first.onSuccess(showPartial)
+    first.onSuccess { partial ->
+        if (partial.all.isNotEmpty() || partial.loadErrors.isNotEmpty()) showPartial(partial)
+    }
     val base = standard.await()
     val additional = curated.await()
     if (base.isFailure && additional.isFailure) return@coroutineScope base

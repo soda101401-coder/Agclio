@@ -52,6 +52,7 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -88,7 +89,9 @@ import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -115,10 +118,6 @@ private fun missingMethod(e: Throwable): Boolean =
 
 private fun friendly(e: Throwable, oldCodexMessage: String, noResponse: String): String =
     if (missingMethod(e)) oldCodexMessage else e.message ?: noResponse
-
-private fun localCatalogParams() = buildJsonObject {
-    put("marketplaceKinds", JsonArray(listOf(JsonPrimitive("local"))))
-}
 
 /**
  * Settings → Codex → Plugins: Codex' own plugin commands over its app-server (`plugin/list`, `plugin/install`,
@@ -211,12 +210,14 @@ private fun CodexPluginsContent(
             backend.client.rpc(method, scopedParams, timeoutMs = timeoutMs, binding = binding).getOrThrow()
         }.onFailure { if (it is CancellationException) throw it }
 
-    fun parseCatalog(response: Result<JsonElement>): Result<CxPluginData> = response.mapCatching {
-        parsePluginList(
-            it,
-            context.getString(R.string.agclio_codex_plugins_catalog_invalid),
-            context.getString(R.string.agclio_codex_plugins_catalog_missing),
-        )
+    suspend fun parseCatalog(response: Result<JsonElement>): Result<CxPluginData> = withContext(Dispatchers.Default) {
+        response.mapCatching {
+            parsePluginList(
+                it,
+                context.getString(R.string.agclio_codex_plugins_catalog_invalid),
+                context.getString(R.string.agclio_codex_plugins_catalog_missing),
+            )
+        }
     }
 
     suspend fun reload(index: Int = tab) {
@@ -230,7 +231,7 @@ private fun CodexPluginsContent(
                     0 -> {
                         val installed = pluginRpc("plugin/installed", buildJsonObject { }, 90_000)
                         parseCatalog(if (installed.exceptionOrNull()?.let(::missingMethod) == true)
-                            pluginRpc("plugin/list", localCatalogParams(), 90_000)
+                            pluginRpc("plugin/list", CODEX_LOCAL_MARKET_PARAMS, 90_000)
                         else installed)
                     }
                     1 -> loadCodexPluginMarket(
@@ -249,7 +250,7 @@ private fun CodexPluginsContent(
                         },
                         showPartial = { if (revision == inventoryRevision) dataByTab[index] = it },
                     )
-                    else -> parseCatalog(pluginRpc("plugin/list", localCatalogParams(), 90_000))
+                    else -> parseCatalog(pluginRpc("plugin/list", CODEX_LOCAL_MARKET_PARAMS, 90_000))
                 }
                 // Do not let a read started before installation overwrite the new inventory.
                 if (revision == inventoryRevision) {
@@ -343,7 +344,7 @@ private fun CodexPluginsContent(
         }) { context.getString(R.string.agclio_codex_plugins_changes_submitted) }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalPageHeaderHeight.current)) {
         ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
             options = listOf(
                 ai.antigem.ui.designsystem.DsSegmentOption(0, stringResource(R.string.agclio_codex_plugins_installed)),

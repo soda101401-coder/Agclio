@@ -17,39 +17,45 @@ class CodexPluginCatalogTest {
         val result = loadCodexPluginMarket(
             requestCatalog = { request ->
                 queries += request
-                Result.success(catalog(if ("marketplaceKinds" in request) "openai-curated-remote" else "local"))
+                Result.success(catalog(if (request == CODEX_REMOTE_LIGHT_MARKET_PARAMS) "created-by-me-remote" else "openai-curated"))
             },
             curatedError = { "Curated unavailable" },
         ).getOrThrow()
 
-        assertEquals(setOf("{}", """{"marketplaceKinds":["vertical"]}"""), queries.map { it.toString() }.toSet())
-        assertEquals(listOf("local", "openai-curated-remote"), result.marketplaces.map { it.name })
-        assertEquals("sample@openai-curated-remote", result.all.last().id)
+        assertEquals(
+            setOf(
+                """{"marketplaceKinds":["local"]}""",
+                """{"marketplaceKinds":["vertical","created-by-me-remote","shared-with-me"]}""",
+            ),
+            queries.map { it.toString() }.toSet(),
+        )
+        assertEquals(listOf("openai-curated", "created-by-me-remote"), result.marketplaces.map { it.name })
+        assertEquals("sample@created-by-me-remote", result.all.last().id)
     }
 
     @Test fun curatedFailureKeepsLocalPluginsAndShowsFailure() = runBlocking {
         val result = loadCodexPluginMarket(
             requestCatalog = { request ->
-                if ("marketplaceKinds" in request) Result.failure(IllegalStateException("sign-in required"))
-                else Result.success(catalog("local"))
+                if (request == CODEX_REMOTE_LIGHT_MARKET_PARAMS) Result.failure(IllegalStateException("sign-in required"))
+                else Result.success(catalog("openai-curated"))
             },
             curatedError = { "Curated: ${it.message}" },
         ).getOrThrow()
 
-        assertEquals(listOf("local"), result.marketplaces.map { it.name })
+        assertEquals(listOf("openai-curated"), result.marketplaces.map { it.name })
         assertEquals(listOf("Curated: sign-in required"), result.loadErrors)
     }
 
     @Test fun defaultFailureKeepsCuratedCatalogAndShowsFailure() = runBlocking {
         val result = loadCodexPluginMarket(
             requestCatalog = { request ->
-                if ("marketplaceKinds" in request) Result.success(catalog("openai-curated-remote"))
+                if (request == CODEX_REMOTE_LIGHT_MARKET_PARAMS) Result.success(catalog("created-by-me-remote"))
                 else Result.failure(IllegalStateException("native backend unavailable"))
             },
             curatedError = { "Curated unavailable" },
         ).getOrThrow()
 
-        assertEquals(listOf("openai-curated-remote"), result.marketplaces.map { it.name })
+        assertEquals(listOf("created-by-me-remote"), result.marketplaces.map { it.name })
         assertEquals(listOf("native backend unavailable"), result.loadErrors)
     }
 
@@ -75,7 +81,7 @@ class CodexPluginCatalogTest {
         val running = async {
             loadCodexPluginMarket(
                 requestCatalog = { request ->
-                    Result.success(if ("marketplaceKinds" in request) curatedResponse.await() else catalog("local"))
+                    Result.success(if (request == CODEX_REMOTE_LIGHT_MARKET_PARAMS) curatedResponse.await() else catalog("openai-curated"))
                 },
                 curatedError = { "Curated unavailable" },
                 showPartial = { visible.complete(it) },
@@ -85,9 +91,9 @@ class CodexPluginCatalogTest {
         repeat(10) { yield() }
         assertTrue(visible.isCompleted)
         assertFalse(running.isCompleted)
-        assertEquals(listOf("local"), visible.await().marketplaces.map { it.name })
-        curatedResponse.complete(catalog("openai-curated-remote"))
-        assertEquals(listOf("local", "openai-curated-remote"), running.await().marketplaces.map { it.name })
+        assertEquals(listOf("openai-curated"), visible.await().marketplaces.map { it.name })
+        curatedResponse.complete(catalog("created-by-me-remote"))
+        assertEquals(listOf("openai-curated", "created-by-me-remote"), running.await().marketplaces.map { it.name })
     }
 
     @Test fun curatedRowsCanAppearWhileDefaultCatalogIsLoading() = runBlocking {
@@ -96,7 +102,7 @@ class CodexPluginCatalogTest {
         val running = async {
             loadCodexPluginMarket(
                 requestCatalog = { request ->
-                    Result.success(if ("marketplaceKinds" in request) catalog("openai-curated-remote") else defaultResponse.await())
+                    Result.success(if (request == CODEX_REMOTE_LIGHT_MARKET_PARAMS) catalog("created-by-me-remote") else defaultResponse.await())
                 },
                 curatedError = { "Curated unavailable" },
                 showPartial = { visible.complete(it) },
@@ -105,9 +111,31 @@ class CodexPluginCatalogTest {
         repeat(10) { yield() }
         assertTrue(visible.isCompleted)
         assertFalse(running.isCompleted)
-        assertEquals(listOf("openai-curated-remote"), visible.await().marketplaces.map { it.name })
-        defaultResponse.complete(catalog("local"))
-        assertEquals(listOf("local", "openai-curated-remote"), running.await().marketplaces.map { it.name })
+        assertEquals(listOf("created-by-me-remote"), visible.await().marketplaces.map { it.name })
+        defaultResponse.complete(catalog("openai-curated"))
+        assertEquals(listOf("openai-curated", "created-by-me-remote"), running.await().marketplaces.map { it.name })
+    }
+
+    @Test fun emptyPartialResultDoesNotPreemptPendingCatalog() = runBlocking {
+        val visible = CompletableDeferred<CxPluginData>()
+        val localResponse = CompletableDeferred<CxPluginData>()
+        val running = async {
+            loadCodexPluginMarket(
+                requestCatalog = { request ->
+                    Result.success(
+                        if (request == CODEX_REMOTE_LIGHT_MARKET_PARAMS) CxPluginData(emptyList(), emptyList())
+                        else localResponse.await(),
+                    )
+                },
+                curatedError = { "Curated unavailable" },
+                showPartial = { visible.complete(it) },
+            ).getOrThrow()
+        }
+        repeat(10) { yield() }
+        assertFalse(visible.isCompleted)
+        assertFalse(running.isCompleted)
+        localResponse.complete(catalog("openai-curated"))
+        assertEquals(listOf("openai-curated"), running.await().marketplaces.map { it.name })
     }
 
     @Test fun sourceDraftCannotCrossRuntimeOrRemoteEndpoint() {
