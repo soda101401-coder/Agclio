@@ -104,7 +104,9 @@ fun ChatScreen(
         contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE &&
         contextNavStyle.usesBottomWorkspace
 
-    val dialogs = rememberChatScreenDialogState(currentConv = currentConv, newChatAgent = newChatAgent)
+    val dialogs = rememberChatScreenDialogState(
+        currentConv = currentConv, newChatAgent = newChatAgent, findConversation = viewModel::conversationFor,
+    )
     var isInitialGracePeriod by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(3500); isInitialGracePeriod = false }
 

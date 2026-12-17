@@ -156,7 +156,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         runStartupStep("AndroidLocalBridgeServer") { ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this) }
-        if (!openChatRunIntent(intent)) handleIncomingFileIntent(intent)
+        // An Activity recreation restores navigation; the original launch intent is not a new request.
+        if (savedInstanceState == null && !openChatRunIntent(intent)) handleIncomingFileIntent(intent)
         android.util.Log.i("MainActivity", "[AppStartupTiming] onCreateBeforeSetContentMs=${android.os.SystemClock.elapsedRealtime() - createStartMs}")
 
         setContent {

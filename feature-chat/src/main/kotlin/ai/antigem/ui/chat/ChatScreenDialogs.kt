@@ -103,8 +103,11 @@ internal class ChatScreenDialogState(
 internal fun rememberChatScreenDialogState(
     currentConv: Conversation?,
     newChatAgent: AgentKind,
+    findConversation: (String) -> Conversation?,
 ): ChatScreenDialogState {
-    val settingsRequestState = remember { mutableStateOf<ChatSettingsRequest?>(null) }
+    val settingsRequestState = rememberSaveable(stateSaver = chatSettingsRequestSaver(findConversation)) {
+        mutableStateOf<ChatSettingsRequest?>(null)
+    }
     val showArtifactsDrawerState = rememberSaveable { mutableStateOf(false) }
     val showClaudeLoginState = remember { mutableStateOf(false) }
     val showClaudeUsageState = remember { mutableStateOf(false) }
