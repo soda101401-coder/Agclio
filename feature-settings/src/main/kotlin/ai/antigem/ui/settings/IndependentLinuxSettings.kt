@@ -83,7 +83,7 @@ internal fun IndependentLinuxSettings(
 ) {
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsState()
-    var detail by remember { mutableStateOf<Pair<LinuxTerminalRuntime, Boolean>?>(null) }
+    var detail by remember { mutableStateOf<LinuxTerminalRuntime?>(null) }
     val currentRuntime = RuntimeEnvironments.current(context)
     val currentDistro = RuntimeEnvironments.independentDistro(currentRuntime)
     val installed = remember(context, states, detail) {
@@ -106,7 +106,7 @@ internal fun IndependentLinuxSettings(
                     title = distro.title,
                     subtitle = linuxInstallLabel(states[distro], baseLabel),
                     leading = { LinuxDistroBrandLogo(distro.name) },
-                    onClick = { detail = distro to false }
+                    onClick = { detail = distro }
                 )
             }
         }
@@ -125,9 +125,12 @@ internal fun IndependentLinuxSettings(
                     leading = { LinuxDistroBrandLogo(distro.name) },
                     trailing = if (canInstall && !busy) {
                         { DsIconButton(icon = DsRoundedIcons.Download, label = downloadLabel,
-                            onClick = { detail = distro to true }) }
+                            onClick = {
+                                LinuxEnvironmentManager.start(context, distro)
+                                detail = distro
+                            }) }
                     } else null,
-                    onClick = { detail = distro to false }
+                    onClick = { detail = distro }
                 )
             }
         }
@@ -140,9 +143,9 @@ internal fun IndependentLinuxSettings(
             onClick = { RootUbuntuActivity.open(context) },
         )
     }
-    detail?.let { (distro, installRequested) ->
+    detail?.let { distro ->
         SettingsSubPage(title = distro.title, onBack = { detail = null }) {
-            IndependentLinuxDetail(cardBg, onOpenTerminal, distro, installRequested)
+            IndependentLinuxDetail(cardBg, onOpenTerminal, distro, hasInstalledImage = distro in installed)
         }
     }
 }
@@ -433,7 +436,7 @@ private fun IndependentLinuxDetail(
     cardBg: Color,
     onOpenTerminal: () -> Unit,
     selected: LinuxTerminalRuntime,
-    installRequested: Boolean
+    hasInstalledImage: Boolean
 ) {
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsState()
@@ -444,7 +447,6 @@ private fun IndependentLinuxDetail(
     val supported = LinuxEnvironmentManager.canExecute(context, preference)
     var savingExecutor by remember(selected) { mutableStateOf(false) }
     val canInstall = LinuxEnvironmentManager.canInstall()
-    var pendingInstall by remember(selected) { mutableStateOf(installRequested) }
     var page by remember(selected) { mutableStateOf(LinuxDetailPage.OVERVIEW) }
     var showGuide by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxEnvironmentManager.EnvironmentReport>?>(null) }
@@ -463,19 +465,12 @@ private fun IndependentLinuxDetail(
                     LinuxEnvironmentManager.inspectEnvironment(context, distro)
                 }
                 report = distro to info
-                if (pendingInstall) {
-                    pendingInstall = false
-                    if (info.state == "NOT_INSTALLED" && info.admission == "IDLE" && canInstall)
-                        LinuxEnvironmentManager.start(context, distro)
-                }
             } catch (_: TimeoutCancellationException) {
                 report = null
-                pendingInstall = false
                 diagnosticError = context.getString(R.string.linux_inspect_environment_timeout)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 report = null
-                pendingInstall = false
                 diagnosticError = error.message ?: context.getString(R.string.linux_inspect_environment_failed)
             }
         }
@@ -533,6 +528,8 @@ private fun IndependentLinuxDetail(
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
         val interrupted = inspected?.state == "INTERRUPTED"
+        val canRequestInstall = canInstall && !hasInstalledImage &&
+            (inspected == null || idle && inspected.state == "NOT_INSTALLED")
         val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()
         val maintenance = mutableListOf<Pair<String, LinuxMaintenanceOperation>>()
         run {
@@ -541,7 +538,7 @@ private fun IndependentLinuxDetail(
                     actions.add(Triple(stringResource(R.string.linux_maintenance_cancel), DsRoundedIcons.Stop) { LinuxEnvironmentManager.cancel(selected) })
             } else if (idle && interrupted || !busy && inspected?.admission == "UNCONFIRMED") {
                 actions.add(Triple(stringResource(R.string.linux_maintenance_recover), DsRoundedIcons.Refresh) { confirmation = Triple(selected, LinuxMaintenanceOperation.RECOVER, null) })
-            } else if (idle && inspected?.state == "NOT_INSTALLED" && canInstall) {
+            } else if (canRequestInstall) {
                 val label = if (installFailed) R.string.shared_tools_retry else R.string.linux_independent_install
                 actions.add(Triple(stringResource(label), DsRoundedIcons.Download) { LinuxEnvironmentManager.start(context, selected) })
             } else if (inspected != null && !interrupted) {
