@@ -485,6 +485,11 @@ fun ChatScreen(
         contextAtComposerTop = contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP,
         isDictating = voice.dictating
     )
+    val retainBackgroundTurn = rememberChatBackgroundMenuAction(
+        viewModel, currentConv, selectedModelId,
+        visible = isVisible && !isReadOnlyChat && dialogs.settingsRequest == null && drawerState.isClosed,
+        menuOpen = showModelPopover,
+    )
     val composerCallbacks = ChatComposerCallbacks(
         openClaudeSetup = statuses.openClaudeSetup,
         handleClaudeCommand = commands.handleClaudeCommand,
@@ -496,7 +501,7 @@ fun ChatScreen(
         onOpenCloudRunCommand = { dialogs.showCloudRunCommand = true },
         onOpenModelSelector = { dialogs.showModelSelector = true },
         onSetModelPopoverOpen = { showModelPopover = it },
-        onOpenAcpSessionSettings = { acpSessionSettingsTarget = it },
+        onRetainBackgroundTurn = retainBackgroundTurn,
         onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
         onOpenAttachmentSelector = {
             showModelPopover = false
@@ -507,6 +512,7 @@ fun ChatScreen(
         onSetPaseoFoldOverride = { fold ->
             viewModel.updateChatDisplayPolicy(chatDisplayPolicy.copy(mode = if (fold == false)
                 ai.antigem.domain.model.ChatDisplayMode.DETAILED else ai.antigem.domain.model.ChatDisplayMode.STANDARD))
+            expandedToolRuns = emptySet()
         },
         onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
         onSetExpandedToolRuns = { expandedToolRuns = it },
@@ -674,9 +680,7 @@ fun ChatScreen(
                 isReadOnlyChat = isReadOnlyChat,
                 isActivelyRunning = isActivelyRunning,
                 paseoConnected = paseoConnected,
-                shouldFoldTools = shouldFoldTools,
-                chatDisplayPolicy = chatDisplayPolicy,
-                onClearExpandedToolRuns = { expandedToolRuns = emptySet() },
+                onOpenAcpSessionSettings = { acpSessionSettingsTarget = it },
                 canOpenCodexSessionActions = canOpenCodexSessionActions,
                 cloudEnabled = cloudEnabled,
                 cloudProjects = cloudProjects,

@@ -6,6 +6,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlPlacement
+import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.opencode.a
@@ -161,8 +163,25 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
             })
         }
     }
-    return combine(modes, reasoning, speed, permissions) { mode, reasoningOption, speedOption, permission ->
-        listOfNotNull(mode, reasoningOption, speedOption, permission).filter { it.choices.isNotEmpty() }
+    val persistent = combine(currentConversation, persistentMode) { conversation, selection ->
+        if (selection == null || selection.modelId != modelId || !isFocusedNativeChat(conversation) || conversation?.readOnly == true) {
+            return@combine null
+        }
+        AgentControl(
+            id = "persistent",
+            label = application.getString(R.string.agclio_attachment_menu_codex_persistent),
+            selectedId = selection.enabled.toString(),
+            choices = listOf(
+                AgentControlChoice("false", application.getString(R.string.agclio_ui_off)),
+                AgentControlChoice("true", application.getString(R.string.agclio_composer_on)),
+            ),
+            category = "model_config",
+            type = AgentControlType.TOGGLE,
+            placement = AgentControlPlacement.QUICK,
+        )
+    }
+    return combine(modes, reasoning, speed, permissions, persistent) { mode, reasoningOption, speedOption, permission, persistentOption ->
+        listOfNotNull(mode, reasoningOption, speedOption, permission, persistentOption).filter { it.choices.isNotEmpty() }
     }
 }
 
@@ -195,6 +214,9 @@ internal fun CodexChatBackend.selectChatOptionImpl(conversationId: String?, mode
         }
         "reasoning" -> if (choiceId in efforts.value && !isCodexPersistentEffort(choiceId) &&
             !isCodexPersistentEffort(_effort.value)) selectEffort(choiceId)
+        "persistent" -> if (conv != null && !conv.readOnly) {
+            choiceId.toBooleanStrictOrNull()?.let { setPersistentMode(conv.id, modelId, it) }
+        }
         "speed" -> if (serviceTierOptions(nativeServiceTiers.value[modelId]).any { it.id == choiceId })
             selectNativeServiceTier(choiceId.ifBlank { null })
         "permission" -> setPermissionMode(choiceId, conversationId)

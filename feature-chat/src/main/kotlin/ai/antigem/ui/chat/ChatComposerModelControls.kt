@@ -286,14 +286,14 @@ internal fun ChatComposerModelControls(
             )
         }
     }
-    val acpSettingsTarget = if (!isPaseoChat && sections.controlGroups.acpAdvancedSessionGroups().isNotEmpty()) {
-        val provider = currentConv?.acpProvider
-        val id = currentConv?.id
-        val nativeSession = id?.let { viewModel.acpBackend.sessions.value[it]?.transcript?.conversation?.sessionId }
-        if (id != null && provider != null && !nativeSession.isNullOrBlank()) {
-            AcpSessionSettingsTarget(id, provider, nativeSession)
-        } else null
-    } else null
+    val foldSteps = ai.antigem.ui.components.LocalChatDisplayMode.current != ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    val shortcutActions = buildList<Pair<String, () -> Unit>> {
+        callbacks.onRetainBackgroundTurn?.let { add(stringResource(R.string.chat_background_start) to it) }
+        if (isPaseoChat && state.messages.isNotEmpty()) {
+            val label = stringResource(if (foldSteps) R.string.paseo_composer_show_steps else R.string.paseo_composer_fold_steps)
+            add(label to { callbacks.onSetPaseoFoldOverride(!foldSteps) })
+        }
+    }
     key(state.activeConversationKey, source, nativeOptionsBackend) {
         ComposerModelCardPopover(
             currentModel = currentModel,
@@ -306,10 +306,7 @@ internal fun ChatComposerModelControls(
             quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && source == ComposerControlSource.ROUTED },
             executionModes = executionModes.takeIf { it.size > 1 }.orEmpty(),
             controlGroups = unifiedControlGroups,
-            extraActions = emptyList(),
-            onOpenAcpSessionSettings = acpSettingsTarget?.let { target ->
-                { callbacks.onOpenAcpSessionSettings(target) }
-            },
+            extraActions = shortcutActions,
             onOpenFullPicker = { callbacks.onOpenModelSelector() },
             onDismiss = { callbacks.onSetModelPopoverOpen(false) },
         )

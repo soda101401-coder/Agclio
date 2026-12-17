@@ -122,7 +122,7 @@ internal data class ChatComposerCallbacks(
     val onOpenModelSelector: () -> Unit,
     val onSetModelPopoverOpen: (Boolean) -> Unit = {},
     val onOpenAcpSettings: () -> Unit = {},
-    val onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit = {},
+    val onRetainBackgroundTurn: (() -> Unit)? = null,
     val onOpenAttachmentSelector: () -> Unit,
     val onOpenStopConfirm: () -> Unit,
     val onSetPaseoDelegateParent: (String?) -> Unit,

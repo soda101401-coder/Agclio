@@ -10,7 +10,6 @@ import androidx.compose.runtime.key
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.dsJoinedActionPairMinWidth
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -99,7 +98,7 @@ import ai.antigem.ui.models.localizedQuotaWindowLabel
 import ai.antigem.domain.model.quotaPercentText
 import ai.antigem.ui.models.quotaLeftColor
 
-private enum class PopoverExit { DISMISS, OPEN_PICKER, OPEN_ACP_SETTINGS }
+private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
 @Composable
 internal fun ComposerModelCardPopover(
@@ -114,7 +113,6 @@ internal fun ComposerModelCardPopover(
     executionModes: List<ComposerControlOption> = emptyList(),
     controlGroups: List<ComposerOptionGroup>,
     extraActions: List<Pair<String, () -> Unit>> = emptyList(),
-    onOpenAcpSessionSettings: (() -> Unit)? = null,
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -172,7 +170,6 @@ internal fun ComposerModelCardPopover(
                 onDismiss()
                 when (action) {
                     PopoverExit.OPEN_PICKER -> onOpenFullPicker()
-                    PopoverExit.OPEN_ACP_SETTINGS -> onOpenAcpSessionSettings?.invoke()
                     else -> Unit
                 }
             },
@@ -254,15 +251,6 @@ internal fun ComposerModelCardPopover(
                         )
                     }
 
-                    if (onOpenAcpSessionSettings != null) {
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.acp_composer_more)) },
-                            trailingIcon = { Icon(DsRoundedIcons.Right, contentDescription = null) },
-                            enabled = exit == null,
-                            onClick = { exit = PopoverExit.OPEN_ACP_SETTINGS },
-                        )
-                        DsHairlineDivider()
-                    }
                     // Anchored bottom model row closest to the composer model pill.
                     Row(
                         Modifier.fillMaxWidth()

@@ -60,7 +60,7 @@ internal suspend fun retainOriginalBackgroundTurn(
     return stillFocused() && retain(fresh)
 }
 
-/** Preview only in the open + menu. The returned action cannot target a newer turn. */
+/** Resolve the action only while the shortcut panel is open. It remains bound to the original turn. */
 @Composable
 internal fun rememberChatBackgroundMenuAction(
     viewModel: ChatViewModel,

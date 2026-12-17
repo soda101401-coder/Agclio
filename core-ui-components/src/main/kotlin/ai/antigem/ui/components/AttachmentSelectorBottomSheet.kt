@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.foundation.layout.widthIn
@@ -52,17 +51,13 @@ fun AttachmentSelectorBottomSheet(
     onOpenWorkspace: (() -> Unit)? = null,
     onOpenSkills: (() -> Unit)? = null,
     onOpenMcp: (() -> Unit)? = null,
+    onOpenSessionSettings: (() -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
-    onRetainBackgroundTurn: (() -> Unit)? = null,
     showCamera: Boolean = true,
     showWorkspace: Boolean = true,
-    codexPersistentModeEnabled: Boolean? = null,
-    onSetCodexPersistentMode: ((Boolean) -> Unit)? = null,
     onOpenCodexGoal: (() -> Unit)? = null,
     onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
-    paseoFoldLabel: String? = null,
-    onTogglePaseoFold: (() -> Unit)? = null,
     onDelegatePaseoTask: (() -> Unit)? = null,
     onOpenDshSessionRef: (() -> Unit)? = null,
     onOpenDshTrajectory: (() -> Unit)? = null,
@@ -96,9 +91,8 @@ fun AttachmentSelectorBottomSheet(
                     AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
                     if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
                     if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
-                        (codexPersistentModeEnabled != null && onSetCodexPersistentMode != null) ||
-                        onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null || onRetainBackgroundTurn != null ||
-                        (paseoFoldLabel != null && onTogglePaseoFold != null) || onDelegatePaseoTask != null ||
+                        onOpenSessionSettings != null || onOpenCodexGoal != null ||
+                        onOpenCodexBackgroundTerminals != null || onDelegatePaseoTask != null ||
                         onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null) {
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs))
                     }
@@ -108,31 +102,18 @@ fun AttachmentSelectorBottomSheet(
                     if (onOpenMcp != null) {
                         AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
                     }
-                    if (codexPersistentModeEnabled != null && onSetCodexPersistentMode != null) {
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.agclio_attachment_menu_codex_persistent)) },
-                            leadingIcon = { Icon(DsRoundedIcons.Bolt, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) },
-                            trailingIcon = if (codexPersistentModeEnabled) { { DsSelectionCheck() } } else null,
-                            selected = codexPersistentModeEnabled,
-                            enabled = afterClose == null,
-                            onClick = { close { onSetCodexPersistentMode(!codexPersistentModeEnabled) } }
-                        )
+                    if (onOpenSessionSettings != null) {
+                        AttachmentAction(stringResource(R.string.acp_composer_more), DsRoundedIcons.Settings,
+                            afterClose == null) { close { onOpenSessionSettings() } }
                     }
                     if (onOpenCodexGoal != null) {
                         AttachmentAction(stringResource(R.string.slash_goal_label), DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }
-                    }
-                    if (onRetainBackgroundTurn != null) {
-                        AttachmentAction(stringResource(R.string.chat_background_start), DsRoundedIcons.Bolt,
-                            afterClose == null) { close { onRetainBackgroundTurn() } }
                     }
                     if (onOpenCodexBackgroundTerminals != null) {
                         AttachmentAction(stringResource(R.string.slash_ps_label), DsRoundedIcons.Terminal, afterClose == null) { close { onOpenCodexBackgroundTerminals() } }
                     }
                     if (onOpenNativeChildren != null) {
                         AttachmentAction(stringResource(R.string.slash_subagents_label), DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
-                    }
-                    if (paseoFoldLabel != null && onTogglePaseoFold != null) {
-                        AttachmentAction(paseoFoldLabel, DsRoundedIcons.Code, afterClose == null) { close { onTogglePaseoFold() } }
                     }
                     if (onDelegatePaseoTask != null) {
                         AttachmentAction(stringResource(R.string.paseo_composer_delegate), DsRoundedIcons.Hub, afterClose == null) { close { onDelegatePaseoTask() } }

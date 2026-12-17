@@ -284,9 +284,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
     isReadOnlyChat: Boolean,
     isActivelyRunning: Boolean,
     paseoConnected: Boolean,
-    shouldFoldTools: Boolean,
-    chatDisplayPolicy: ai.antigem.domain.model.ChatDisplayPolicy,
-    onClearExpandedToolRuns: () -> Unit,
+    onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit,
     canOpenCodexSessionActions: Boolean,
     cloudEnabled: Boolean,
     cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
@@ -426,11 +424,16 @@ internal fun BoxScope.ChatScreenDialogsHost(
             runCatching { scrollState.chatInputFocusRequester.requestFocus() }
         },
     )
-    val retainBackgroundTurn = rememberChatBackgroundMenuAction(
-        viewModel, currentConv, selectedModelId,
-        visible = isVisible && !isReadOnlyChat && dialogs.settingsRequest == null && drawerState.isClosed,
-        menuOpen = dialogs.showAttachmentSelector,
-    )
+    val acpSettings = if (dialogs.showAttachmentSelector && !isReadOnlyChat && !mode.isPaseo &&
+        backendControls?.conversationId == currentConv?.id && backendControls?.options.orEmpty().any {
+            it.placement == ai.antigem.data.agent.AgentControlPlacement.MORE && it.choices.isNotEmpty()
+        }
+    ) currentConv?.let { chat ->
+        val provider = chat.acpProvider ?: return@let null
+        val session = viewModel.acpBackend.sessions.value[chat.id]?.transcript?.conversation?.sessionId
+            ?.takeIf { it.isNotBlank() } ?: return@let null
+        AcpSessionSettingsTarget(chat.id, provider, session)
+    } else null
     ChatUtilityDialogsHost(
         viewModel = viewModel,
         currentConv = currentConv,
@@ -477,23 +480,12 @@ internal fun BoxScope.ChatScreenDialogsHost(
             currentConv?.isCloud != true && (mode.isCodex || mode.isAcp)) {
             { dialogs.nativeLiveChildId = null; dialogs.nativeChildrenConversation = currentConv?.id }
         } else null,
-        onRetainBackgroundTurn = retainBackgroundTurn,
-        allowCodexPersistentMode = canOpenCodexSessionActions,
+        onOpenSessionSettings = acpSettings?.let { target -> { onOpenAcpSessionSettings(target) } },
         onOpenCodexGoal = if (canOpenCodexSessionActions) {
             { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL) }
         } else null,
         onOpenCodexBackgroundTerminals = if (canOpenCodexSessionActions) {
             { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
-        } else null,
-        paseoFoldLabel = if (mode.isPaseo && messages.isNotEmpty()) {
-            stringResource(if (shouldFoldTools) R.string.paseo_composer_show_steps else R.string.paseo_composer_fold_steps)
-        } else null,
-        onTogglePaseoFold = if (mode.isPaseo && messages.isNotEmpty()) {
-            {
-                viewModel.updateChatDisplayPolicy(chatDisplayPolicy.copy(mode = if (!shouldFoldTools)
-                    ai.antigem.domain.model.ChatDisplayMode.STANDARD else ai.antigem.domain.model.ChatDisplayMode.DETAILED))
-                onClearExpandedToolRuns()
-            }
         } else null,
         onDelegatePaseoTask = currentConv?.id?.takeIf {
             mode.isPaseo && paseoConnected && !it.startsWith("paseo-draft:")

@@ -263,12 +263,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onOpenMcp: (() -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
-    onRetainBackgroundTurn: (() -> Unit)? = null,
-    allowCodexPersistentMode: Boolean = false,
+    onOpenSessionSettings: (() -> Unit)? = null,
     onOpenCodexGoal: (() -> Unit)? = null,
     onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
-    paseoFoldLabel: String? = null,
-    onTogglePaseoFold: (() -> Unit)? = null,
     onDelegatePaseoTask: (() -> Unit)? = null,
     onOpenDshSessionRef: (() -> Unit)? = null,
     onOpenDshTrajectory: (() -> Unit)? = null,
@@ -323,11 +320,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 
     // Attachment Selector Anchored Floating Popover
     if (showAttachmentSelector) {
-        val focusId = currentConv?.id
-        val codex = viewModel.codexBackend
-        val persistent = if (allowCodexPersistentMode && focusId != null) {
-            codex.persistentMode.collectAsStateWithLifecycle(initialValue = null).value
-        } else null
         AttachmentSelectorBottomSheet(
             onPickImage = onPickImage,
             onTakePhoto = onTakePhotoClick,
@@ -341,15 +333,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             } else null,
             onOpenNativeCli = onOpenNativeCli,
             onOpenNativeChildren = onOpenNativeChildren,
-            onRetainBackgroundTurn = onRetainBackgroundTurn,
-            codexPersistentModeEnabled = persistent?.enabled,
-            onSetCodexPersistentMode = if (persistent != null && focusId != null) {
-                { enabled -> codex.setPersistentMode(focusId, persistent.modelId, enabled) }
-            } else null,
+            onOpenSessionSettings = onOpenSessionSettings,
             onOpenCodexGoal = onOpenCodexGoal,
             onOpenCodexBackgroundTerminals = onOpenCodexBackgroundTerminals,
-            paseoFoldLabel = paseoFoldLabel,
-            onTogglePaseoFold = onTogglePaseoFold,
             onDelegatePaseoTask = onDelegatePaseoTask,
             onOpenDshSessionRef = onOpenDshSessionRef,
             onOpenDshTrajectory = onOpenDshTrajectory,
