@@ -181,6 +181,21 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             runStartupStep("LocalServerManagerPrewarm") {
                 ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
             }
+            runStartupStep("ExternalMcpGateway") {
+                ai.antigem.data.remote.ExternalMcpGateway.configure(
+                    context = applicationContext,
+                    agentBridge = ai.antigem.data.remote.AppExternalMcpAgentBridge(this@AgclioApplication),
+                    checkPermission = { check ->
+                        val status = ai.antigem.data.automation.LocalAutomationPermissions.check(applicationContext)
+                        when (check) {
+                            ai.antigem.data.remote.ExternalMcpGateway.Check.ALARM -> status.canScheduleExactAlarms
+                            ai.antigem.data.remote.ExternalMcpGateway.Check.NOTIFICATIONS -> status.notificationsEnabled
+                            ai.antigem.data.remote.ExternalMcpGateway.Check.BATTERY -> status.ignoringBatteryOptimizations
+                        }
+                    }
+                )
+                ai.antigem.data.remote.ExternalMcpGateway.autoStartIfEnabled()
+            }
         }
     }
 

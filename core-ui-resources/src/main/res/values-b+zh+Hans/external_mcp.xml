@@ -1,18 +1,22 @@
 <resources>
     <string name="external_mcp_title">超级小爱 · 本机 MCP</string>
-    <string name="external_mcp_pair">临时连接 Agclio（10 分钟）</string>
+    <string name="external_mcp_pair">启用本机 MCP 服务</string>
     <string name="external_mcp_failed">监听失败，请重新开启。</string>
     <string name="external_mcp_starting">正在启动本机服务…</string>
-    <string name="external_mcp_handshake">已收到认证初始化请求，尚不代表工具调用成功。</string>
-    <string name="external_mcp_listening">正在监听。小爱能否直连本机 HTTP 需实测。</string>
-    <string name="external_mcp_off">仅限本机。关闭或应用进程结束后失效。</string>
+    <string name="external_mcp_handshake">已连接本机客户端。</string>
+    <string name="external_mcp_listening">正在监听 127.0.0.1，随应用自动启动。</string>
+    <string name="external_mcp_off">仅限本机 127.0.0.1，启用后随应用启动自动监听。</string>
     <string name="external_mcp_url">复制服务器 URL</string>
     <string name="external_mcp_token">复制 Auth Token</string>
-    <string name="external_mcp_token_hint">含 Bearer 前缀。只粘贴给可信客户端。</string>
+    <string name="external_mcp_token_hint">持久化密钥（含 Bearer 前缀），仅粘贴给可信客户端。</string>
     <string name="external_mcp_check">允许检查精确闹钟权限</string>
-    <string name="external_mcp_check_hint">仅返回授权状态，不读取或运行已存任务。</string>
+    <string name="external_mcp_check_hint">仅限本机回环的 MCP 服务，供超级小爱等客户端连接，按需开启读取与驱动权限。</string>
     <string name="external_mcp_rotate">更换密钥</string>
-    <string name="external_mcp_rotate_hint">旧密钥立即失效，并取消授权。</string>
+    <string name="external_mcp_rotate_hint">旧密钥立即失效，需重新粘贴给客户端。</string>
+    <string name="external_mcp_allow_read_sessions">允许读取会话与 Agent 状态</string>
+    <string name="external_mcp_allow_read_sessions_hint">开放 agclio_list_agents、agclio_list_sessions 与 agclio_get_session。</string>
+    <string name="external_mcp_allow_drive_agent">允许驱动 Agent 执行任务</string>
+    <string name="external_mcp_allow_drive_agent_hint">开放 agclio_run_agent 与 agclio_stop_session，可派发任务或停止运行。</string>
     <string name="external_mcp_notifications">允许检查通知权限</string>
     <string name="external_mcp_battery">允许检查电池优化豁免</string>
 </resources>

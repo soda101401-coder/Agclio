@@ -1,18 +1,22 @@
 <resources>
     <string name="external_mcp_title">Super XiaoAi · Local MCP</string>
-    <string name="external_mcp_pair">Pair with Agclio for 10 minutes</string>
+    <string name="external_mcp_pair">Enable local MCP server</string>
     <string name="external_mcp_failed">Could not start the listener. Try again.</string>
     <string name="external_mcp_starting">Starting local service…</string>
-    <string name="external_mcp_handshake">Received authenticated initialization. Tool calls are not confirmed.</string>
-    <string name="external_mcp_listening">Listening. Local HTTP support in XiaoAi is unverified.</string>
-    <string name="external_mcp_off">Loopback only. Stops when disabled or the app process exits.</string>
+    <string name="external_mcp_handshake">Client connected on loopback.</string>
+    <string name="external_mcp_listening">Listening on 127.0.0.1. Auto-starts with Agclio.</string>
+    <string name="external_mcp_off">Loopback only (127.0.0.1). Auto-starts on app launch when enabled.</string>
     <string name="external_mcp_url">Copy server URL</string>
     <string name="external_mcp_token">Copy Auth Token</string>
-    <string name="external_mcp_token_hint">Includes Bearer. Paste only in a trusted client.</string>
+    <string name="external_mcp_token_hint">Persisted Bearer token. Paste only in a trusted client.</string>
     <string name="external_mcp_check">Allow exact alarm permission check</string>
-    <string name="external_mcp_check_hint">Returns only permission status. Cannot read or run saved tasks.</string>
+    <string name="external_mcp_check_hint">Loopback-only MCP server for Super XiaoAi or local clients. Control read and agent-execution permissions below.</string>
     <string name="external_mcp_rotate">Rotate token</string>
-    <string name="external_mcp_rotate_hint">Revokes the previous token and clears access.</string>
+    <string name="external_mcp_rotate_hint">Revokes the previous token immediately; re-paste in your client.</string>
+    <string name="external_mcp_allow_read_sessions">Allow reading sessions &amp; agent status</string>
+    <string name="external_mcp_allow_read_sessions_hint">Exposes agclio_list_agents, agclio_list_sessions, and agclio_get_session.</string>
+    <string name="external_mcp_allow_drive_agent">Allow driving agents to run tasks</string>
+    <string name="external_mcp_allow_drive_agent_hint">Exposes agclio_run_agent and agclio_stop_session to dispatch or cancel prompts.</string>
     <string name="external_mcp_notifications">Allow notification permission check</string>
     <string name="external_mcp_battery">Allow battery exemption check</string>
 </resources>
