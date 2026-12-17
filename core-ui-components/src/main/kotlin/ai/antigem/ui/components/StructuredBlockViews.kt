@@ -193,8 +193,7 @@ private fun ExecutionNoticeRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
-        if (state == ExecutionState.RUNNING) AgentWorkingGlyph()
-        else Icon(icon, null, tint = color, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
+        Icon(icon, null, tint = color, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
         Text(label, style = AgclioDesign.typography.rowSubtitle, color = color)
     }
 }
@@ -212,7 +211,12 @@ fun BackgroundTaskStatusCard(count: Int, onOpen: (() -> Unit)?, modifier: Modifi
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
-            AgentWorkingGlyph(runPhase = AgentRunPhase.DELEGATING)
+            Icon(
+                imageVector = DsRoundedIcons.Agent,
+                contentDescription = null,
+                tint = chatContentColors().collaboration,
+                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+            )
             Text(
                 text = "后台任务 · $count",
                 style = AgclioDesign.typography.rowSubtitle,

@@ -194,8 +194,7 @@ internal fun CodexGoalCardContent(
             DsStatusPill(
                 label = statusLabel,
                 tone = tone,
-                modifier = Modifier.align(Alignment.CenterVertically),
-                lifecycleDot = true
+                modifier = Modifier.align(Alignment.CenterVertically)
             )
             Text(
                 text = "$tokText · ${formatElapsedCompact(goal.timeUsedSeconds)}",

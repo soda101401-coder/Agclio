@@ -203,8 +203,7 @@ fun AgentToolCallCard(
             ) {
                 val statusIcon = executionStateIcon(visualState)
                 Box(Modifier.size(AgclioDesign.iconSizes.sm), contentAlignment = Alignment.Center) {
-                    if (isRunning) AgentWorkingGlyph(runPhase = runPhase)
-                    else if (statusIcon != null) {
+                    if (statusIcon != null) {
                         Icon(statusIcon, contentDescription = null, tint = statusColor)
                     }
                 }

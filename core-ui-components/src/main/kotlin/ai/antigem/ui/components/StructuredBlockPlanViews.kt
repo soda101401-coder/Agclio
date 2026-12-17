@@ -135,8 +135,7 @@ fun PlanProgressCard(
         modifier = modifier, summary = summary, compact = true, active = active,
         headerContentColor = attention?.let { executionStateColor(it) } ?: agentThinkingForeground(active),
         leading = {
-            if (active) AgentWorkingGlyph()
-            else Icon(DsRoundedIcons.List, null, tint = agentThinkingForeground(), modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
+            Icon(DsRoundedIcons.List, null, tint = agentThinkingForeground(active), modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
         }
     ) {
         PlanTimelineBody(

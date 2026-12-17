@@ -2,7 +2,6 @@ package ai.antigem.ui.drawer
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
@@ -25,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +65,6 @@ internal fun HistoryDrawerRunCapsule(
     val summary = if (waitingText != null && workingText != null) {
         stringResource(R.string.drawer_sessions_summary, waitingText, workingText)
     } else waitingText ?: workingText.orEmpty()
-    val pulseAlpha = AppMotion.statusPulseAlpha(active = isOpen && waiting == 0)
 
     Box(
         modifier
@@ -97,7 +94,7 @@ internal fun HistoryDrawerRunCapsule(
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                RunStatusDot(waiting > 0, pulseAlpha, Modifier.padding(end = 8.dp))
+                RunStatusDot(waiting > 0, Modifier.padding(end = 8.dp))
                 Text(
                     text = if (single != null) single.conversation.drawerDisplayName() else summary,
                     style = MaterialTheme.typography.labelLarge,
@@ -151,9 +148,9 @@ internal fun HistoryDrawerRunCapsule(
 }
 
 @Composable
-private fun RunStatusDot(needsUser: Boolean, alpha: State<Float>? = null, modifier: Modifier = Modifier) {
+private fun RunStatusDot(needsUser: Boolean, modifier: Modifier = Modifier) {
     val color = if (needsUser) AppColors.warning else AppColors.success
-    Box(modifier.size(8.dp).drawBehind { drawCircle(color.copy(alpha = alpha?.value ?: 1f)) })
+    Box(modifier.size(8.dp).drawBehind { drawCircle(color) })
 }
 
 private fun ai.antigem.domain.model.Conversation.drawerDisplayName(): String =

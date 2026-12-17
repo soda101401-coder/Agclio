@@ -256,7 +256,6 @@ fun AgentThinkingDisclosure(
         onToggle = onToggle,
         modifier = modifier,
         summary = summary,
-        leading = { AgentWorkingGlyph(active = isStreaming, runPhase = if (isStreaming) AgentRunPhase.THINKING else null) },
         compact = true,
         headerContentColor = foreground,
         inlineRow = !standalone,

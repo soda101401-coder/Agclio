@@ -129,7 +129,12 @@ fun LiveSummarizingCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
-                AgentWorkingGlyph()
+                Icon(
+                    imageVector = DsRoundedIcons.Context,
+                    contentDescription = null,
+                    tint = agentThinkingForeground(true),
+                    modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+                )
                 Text(
                     text = stringResource(R.string.context_summary_card_summarizing_context_with, modelName),
                     style = AgclioDesign.typography.rowSubtitle,

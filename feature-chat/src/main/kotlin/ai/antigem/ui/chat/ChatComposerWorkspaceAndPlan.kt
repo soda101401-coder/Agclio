@@ -28,7 +28,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -61,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -401,9 +399,8 @@ private fun ExecutionPlanCapsule(
         total > 0 -> stringResource(R.string.agclio_execution_plan_progress, completed, total)
         else -> displayExecutionPlanTitle(plan.title)
     }
-    val dotColor = if (active) MaterialTheme.colorScheme.primary
+    val iconTint = if (active) MaterialTheme.colorScheme.primary
         else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
-    val pulseAlpha = AppMotion.statusPulseAlpha(active = active)
     val isDark = ai.antigem.theme.isAppInDarkTheme()
     val interactionSource = remember { MutableInteractionSource() }
     val pillShape = CircleShape
@@ -434,16 +431,11 @@ private fun ExecutionPlanCapsule(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .graphicsLayer {
-                        alpha = pulseAlpha?.value ?: 1f
-                    }
-                    .background(
-                        dotColor,
-                        androidx.compose.foundation.shape.CircleShape
-                    )
+            Icon(
+                imageVector = DsRoundedIcons.List,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = iconTint
             )
             Text(
                 text = summary,

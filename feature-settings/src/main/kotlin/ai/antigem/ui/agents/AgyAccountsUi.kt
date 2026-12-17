@@ -250,7 +250,7 @@ fun AgyAccountsCard(
                                         )
                                     }
                                     if (acc.active) {
-                                        DsStatusPill(label = stringResource(R.string.upgrade_201_active), tone = DsStatusTone.SUCCESS, lifecycleDot = true)
+                                        DsStatusPill(label = stringResource(R.string.upgrade_201_active), tone = DsStatusTone.SUCCESS)
                                     } else {
                                         DsButton(text = stringResource(R.string.upgrade_201_switch), enabled = !busy && !st.saveBlocked, kind = DsButtonKind.TEXT, onClick = { switchTo(acc) })
                                     }

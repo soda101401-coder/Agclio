@@ -18,8 +18,7 @@ internal fun DevToolMenu(entries: List<DevToolEntry>, cardBg: Color) {
         DsSettingsRow(title = entry.title, icon = entry.icon, enabled = entry.enabled,
             trailing = entry.status?.let { status ->
                 @Composable {
-                    DsStatusPill(label = status, tone = if (entry.ready) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
-                        lifecycleDot = true)
+                    DsStatusPill(label = status, tone = if (entry.ready) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
                 }
             },
             showChevron = false, onClick = if (entry.statusOnly) null else entry.onClick)
