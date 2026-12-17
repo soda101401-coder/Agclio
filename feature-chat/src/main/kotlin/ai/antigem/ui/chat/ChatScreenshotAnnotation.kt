@@ -100,8 +100,8 @@ internal fun rememberScreenshotAnnotationPicker(viewModel: ChatViewModel): () ->
             clear()
             return@LaunchedEffect
         }
-        val readable = withContext(Dispatchers.IO) {
-            uris.all { uri ->
+        val (readable, singleIsImage) = withContext(Dispatchers.IO) {
+            val allReadable = uris.all { uri ->
                 coroutineContext.ensureActive()
                 try {
                     uri.scheme == android.content.ContentResolver.SCHEME_CONTENT &&
@@ -110,11 +110,30 @@ internal fun rememberScreenshotAnnotationPicker(viewModel: ChatViewModel): () ->
                 catch (_: java.io.IOException) { false }
                 catch (_: IllegalArgumentException) { false }
             }
+            val isSingleImage = allReadable && uris.size == 1 && run {
+                val uri = uris.single()
+                val mime = context.contentResolver.getType(uri)
+                if (mime != null) {
+                    mime.startsWith("image/")
+                } else {
+                    val name = runCatching {
+                        context.contentResolver.query(
+                            uri,
+                            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null,
+                            null,
+                            null,
+                        )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    }.getOrNull()
+                    name != null && AttachedFiles.mimeOf(name).startsWith("image/")
+                }
+            }
+            allReadable to isSingleImage
         }
         when {
             !matches() -> { toast(targetError); clear() }
             !readable -> { toast(accessError); clear() }
-            uris.size != 1 -> {
+            uris.size != 1 || !singleIsImage -> {
                 viewModel.addAttachmentsFromUrisImpl(uris, context, ::matches)
                 clear()
             }
@@ -161,7 +180,7 @@ internal fun rememberScreenshotAnnotationPicker(viewModel: ChatViewModel): () ->
             viewModel.screenshotPickerRequest = launchRequest
             token = launchRequest.token
             try {
-                launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             } catch (_: android.content.ActivityNotFoundException) {
                 toast(accessError)
                 clear()
