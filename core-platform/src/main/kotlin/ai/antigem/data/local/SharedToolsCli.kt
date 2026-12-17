@@ -228,7 +228,11 @@ internal suspend fun SharedTools.readCliVersionForDisplayImpl(runtime: RuntimeEn
     val stamp = externalCliStamp(runtime, path)
     externalCliVersions[key]?.takeIf { it.stamp == stamp }?.let { return status.copy(version = it.version) }
     return try {
-        val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 5)
+        val result = runtime.executeArgv(
+            listOf(path, "--version"),
+            timeoutSeconds = 5,
+            environment = openCodeStandaloneEnvironment(status.toolId, runtime.identity.type),
+        )
         val version = if (result.exitCode == 0) parseCliVersionOutput(result.output) else null
         if (version != null && stamp != null && externalCliStamp(runtime, path) == stamp)
             externalCliVersions[key] = ExternalCliVersion(stamp, version)
@@ -389,7 +393,10 @@ internal suspend fun SharedTools.deployCliImpl(
     if (!verifyExecution) return outcome
     onImported(outcome)
     val execution = targetRuntime.executeArgv(
-        listOf(checkNotNull(outcome.executablePath), "--version"), timeoutSeconds = 30)
+        listOf(checkNotNull(outcome.executablePath), "--version"),
+        timeoutSeconds = 30,
+        environment = openCodeStandaloneEnvironment(toolId, targetRuntime.identity.type),
+    )
     if (execution.exitCode != 0) throw ComponentTasks.CommandFailed(execution.exitCode,
         execution.output.takeLast(2048).ifBlank { "CLI 执行失败 (exit ${execution.exitCode})" })
     return outcome.copy(executionVerified = true)

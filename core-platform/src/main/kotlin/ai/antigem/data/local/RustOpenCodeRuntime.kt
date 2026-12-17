@@ -431,6 +431,7 @@ object RustOpenCodeRuntime {
                     val credentials = mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password)
                     val env = runtime.processEnvironmentDefaults() +
                         AgentPersistentStorage.guestXdgEnvironment(app, runtime) +
+                        openCodeStandaloneEnvironment("opencode", runtime.identity.type) +
                         credentials + mapOf(
                             "OPENCODE_DISABLE_AUTOUPDATE" to "1",
                             "OPENCODE_CONFIG" to configPath,
