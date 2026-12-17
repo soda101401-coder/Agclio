@@ -62,11 +62,18 @@ enum class ToolSemanticCategory {
 
 fun ToolType.toSemanticCategory(toolName: String = "", command: String = ""): ToolSemanticCategory {
     val lowerName = toolName.lowercase()
-    if (lowerName in setOf("task", "agent", "subagent", "invoke_subagent", "collab_agent", "delegate")) {
+    if (lowerName in setOf(
+            "task", "agent", "subagent", "invoke_subagent", "browser_subagent",
+            "define_subagent", "manage_subagents", "send_message", "collab_agent",
+            "delegate", "swarm", "run_workflow",
+        )) {
         return ToolSemanticCategory.SUBAGENT
     }
-    if (lowerName in setOf("update_plan", "todowrite", "todo_write", "plan")) {
+    if (lowerName in setOf("update_plan", "update_steps", "todowrite", "todo_write", "plan")) {
         return ToolSemanticCategory.PLAN
+    }
+    if (lowerName in setOf("manage_task", "schedule")) {
+        return ToolSemanticCategory.RUN_COMMAND
     }
     if (this == ToolType.BASH) {
         // 一条 shell 命令可能同时编译、测试、装依赖；按关键字猜「测试/构建」会把普通命令

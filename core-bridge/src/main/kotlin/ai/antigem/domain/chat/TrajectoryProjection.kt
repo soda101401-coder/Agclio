@@ -241,6 +241,12 @@ internal fun TrajectoryEngine.toChatMessagesImpl(convId: String, currentTurns: L
                                         targetObject = tc.command.takeIf { it.isNotBlank() }
                                     )
                                 )
+                                extractHubUpdateStepsPlan(
+                                    toolCall = tc,
+                                    id = "${aId}_plan_${block.stepIndex}",
+                                    sequence = structuredBlocks.size,
+                                    stepIndex = block.stepIndex,
+                                )?.let { structuredBlocks.add(it) }
                             }
                         }
                         is TurnBlock.Permission -> {

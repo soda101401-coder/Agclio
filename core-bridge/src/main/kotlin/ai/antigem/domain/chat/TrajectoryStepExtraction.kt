@@ -670,7 +670,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
         stepIndex = stepIndex,
         trajectoryId = trajectoryId,
         filePaths = filePaths,
-        inputRaw = if (isHubSubagentToolName(rawName)) extractHubSubagentInputRaw(step, argsMap, tcMeta?.arguments_json) else null,
+        inputRaw = if (isHubStructuredInputToolName(rawName)) extractHubSubagentInputRaw(step, argsMap, tcMeta?.arguments_json) else null,
         interactionType = when {
             step.requested_interaction?.permission != null -> "permission"
             step.requested_interaction?.mcp != null -> "mcp"

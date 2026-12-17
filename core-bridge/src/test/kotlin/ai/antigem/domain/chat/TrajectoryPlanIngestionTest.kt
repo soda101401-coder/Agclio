@@ -22,6 +22,7 @@ import exa.language_server_pb.TaskDeltaType
 import exa.language_server_pb.TaskEntryDeltaSummary
 import exa.language_server_pb.TaskStatus
 import exa.language_server_pb.ChatToolCall
+import exa.language_server_pb.GenericStepResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -258,5 +259,48 @@ class TrajectoryPlanIngestionTest {
         assertEquals(listOf("A"), plans.first().steps.map { it.text })
         assertTrue(plans.last().steps.isEmpty())
         assertEquals("", plans.last().markdownSummary)
+    }
+
+    @Test
+    fun updateStepsToolProducesPlanProgress() {
+        val step = Step(
+            type = CortexStepType.CORTEX_STEP_TYPE_GENERIC,
+            status = CortexStepStatus.CORTEX_STEP_STATUS_DONE,
+            metadata = CortexStepMetadata(
+                tool_call = ChatToolCall(
+                    name = "update_steps",
+                    arguments_json = """{"steps":[{"title":"Inspect","status":"done"},{"title":"Patch","status":"in_progress"}]}""",
+                )
+            ),
+        )
+        val plans = TrajectoryEngine().ingestStepsDirect(listOf(userStep("Plan"), step), "conv-steps")
+            .flatMap { it.structuredBlocks.filterIsInstance<StructuredBlock.PlanProgress>() }
+        assertEquals(1, plans.size)
+        assertEquals(ExecutionState.RUNNING, plans.single().status)
+        assertEquals(listOf("Inspect", "Patch"), plans.single().steps.map { it.text })
+        assertEquals(1, plans.single().completedCount)
+    }
+
+    @Test
+    fun invokeSubagentProducesSubagentActivity() {
+        val step = Step(
+            type = CortexStepType.CORTEX_STEP_TYPE_GENERIC,
+            status = CortexStepStatus.CORTEX_STEP_STATUS_DONE,
+            metadata = CortexStepMetadata(
+                tool_call = ChatToolCall(
+                    name = "invoke_subagent",
+                    arguments_json = """{"Role":"UI Auditor","TypeName":"research","Prompt":"Check layout"}""",
+                )
+            ),
+            generic = CortexStepGeneric(
+                result = GenericStepResult(result = """{"conversationId":"child-42"}"""),
+            ),
+        )
+        val subagents = TrajectoryEngine().ingestStepsDirect(listOf(userStep("Delegate"), step), "conv-sub")
+            .flatMap { it.structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>() }
+        assertEquals(1, subagents.size)
+        assertEquals("child-42", subagents.single().childConversationId)
+        assertEquals("UI Auditor", subagents.single().role)
+        assertEquals("research", subagents.single().agentType)
     }
 }

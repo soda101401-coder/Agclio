@@ -1,20 +1,28 @@
 package ai.antigem.domain.chat
 
 import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
 import exa.language_server_pb.Step
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 private val HUB_SUBAGENT_TOOL_NAMES = setOf("invoke_subagent", "browser_subagent")
+private const val HUB_UPDATE_STEPS_TOOL_NAME = "update_steps"
 private val CONVERSATION_ID_REGEX = Regex(""""conversationId"\s*:\s*"([^"]+)"""")
 
 internal fun isHubSubagentToolName(name: String): Boolean =
     name.trim().lowercase() in HUB_SUBAGENT_TOOL_NAMES
+
+internal fun isHubStructuredInputToolName(name: String): Boolean {
+    val lower = name.trim().lowercase()
+    return lower in HUB_SUBAGENT_TOOL_NAMES || lower == HUB_UPDATE_STEPS_TOOL_NAME
+}
 
 internal fun extractHubSubagentInputRaw(
     step: Step,
@@ -66,5 +74,45 @@ internal fun extractHubSubagentActivity(
         agentType = agentType,
         taskPrompt = prompt,
         durationMs = toolCall.durationMs,
+    )
+}
+
+internal fun extractHubUpdateStepsPlan(
+    toolCall: ToolCall,
+    id: String,
+    sequence: Int,
+    stepIndex: Int,
+): StructuredBlock.PlanProgress? {
+    if (!toolCall.name.equals(HUB_UPDATE_STEPS_TOOL_NAME, ignoreCase = true)) return null
+    if (ExecutionState.fromLegacyStatus(toolCall.status) != ExecutionState.SUCCESS) return null
+    val input = toolCall.inputRaw?.let { raw ->
+        runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+    } ?: return null
+    val rawSteps = input["steps"] as? JsonArray
+        ?: (input["steps"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { encoded ->
+            runCatching { Json.parseToJsonElement(encoded) as? JsonArray }.getOrNull()
+        }
+        ?: return null
+    val steps = rawSteps.mapNotNull { entry ->
+        val obj = entry as? JsonObject ?: return@mapNotNull null
+        val title = (obj["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val rawStatus = (obj["status"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val stepStatus = when (rawStatus) {
+            "done" -> "completed"
+            null -> "unknown"
+            else -> rawStatus
+        }
+        PlanStepItem(text = title, status = stepStatus)
+    }
+    val planStatus = if (steps.isEmpty() || steps.all { it.executionState == ExecutionState.SUCCESS }) {
+        ExecutionState.SUCCESS
+    } else ExecutionState.RUNNING
+    return StructuredBlock.PlanProgress(
+        id = id,
+        sequence = sequence,
+        status = planStatus,
+        nativeEventId = stepIndex.toString(),
+        steps = steps,
     )
 }
