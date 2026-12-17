@@ -109,9 +109,11 @@ internal fun ChatScreenScaffold(
     remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
     val workspaceLayoutMode by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
     val isTopWorkspaceCard = workspaceLayoutMode == ai.antigem.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD && !isReadOnlyChat
-    val activeSubagents = remember(currentConv?.id, messages, isReadOnlyChat) {
-        if (currentConv != null && !isReadOnlyChat) activeSessionSubagents(messages) else emptyList()
+    val taskMessages = remember(currentConv?.id, messages, isReadOnlyChat) {
+        if (isReadOnlyChat) emptyList() else chatChromeTaskMessages(currentConv?.id, messages)
     }
+    val latestPlan = remember(taskMessages) { activeSessionPlan(taskMessages) }
+    val activeSubagents = remember(taskMessages) { activeSessionSubagents(taskMessages) }
     val topBarShowLocalRuntime = isTopWorkspaceCard && !mode.isPaseo && currentConv?.isCloud != true &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var topBarWorkspaceRuntimeId by remember(currentConv?.id, topBarShowLocalRuntime) { mutableStateOf<String?>(null) }
@@ -227,6 +229,7 @@ internal fun ChatScreenScaffold(
                                 contextHudState = contextHudState,
                                 workspaceLayoutMode = workspaceLayoutMode,
                                 activeSubagents = activeSubagents,
+                                currentRunPhase = currentChatCapsuleRunPhase(currentConv, composerUiState.activeRunState, isReadOnlyChat),
                                 showTopWorkspaceButton = isTopWorkspaceCard,
                                 showLocalRuntime = topBarShowLocalRuntime,
                                 workspaceRuntimeId = topBarWorkspaceRuntimeId,
@@ -272,9 +275,7 @@ internal fun ChatScreenScaffold(
                     val overlayPadding = with(density) { bottomDockHeight.toDp() }
                     val hasSeparateWorkspaceRow = composerUiState.navStyle.usesBottomWorkspace &&
                         !isReadOnlyChat && !isTopWorkspaceCard
-                    val hasActiveExecutionPlan = remember(currentConv?.id, messages) {
-                        currentConv != null && activeSessionPlan(messages) != null
-                    }
+                    val hasActiveExecutionPlan = latestPlan != null
                     // System insets already animate. Tween only changes to the composer itself.
                     val composerPadding = with(density) { composerContentHeight.toDp() }
                     val scrollButtonBottomTarget = if (hasSeparateWorkspaceRow && !hasActiveExecutionPlan && !petEnabled) {
@@ -431,6 +432,8 @@ internal fun ChatScreenScaffold(
                                     onAttachmentAnchorChanged = { dialogs.attachmentAnchor = it },
                                     onDockedQuestionChanged = onDockedQuestionChanged,
                                     workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
+                                    latestPlan = latestPlan,
+                                    activeSubagents = activeSubagents,
                                     onExpandComposer = scrollState.onResumeFollowTail,
                                     petEnabled = petEnabled,
                                     petVisible = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen,

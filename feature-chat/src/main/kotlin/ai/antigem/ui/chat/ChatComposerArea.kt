@@ -17,6 +17,7 @@ import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.ui.components.AppToastHelper
@@ -155,6 +156,8 @@ internal fun ChatComposerArea(
     onAttachmentAnchorChanged: (IntRect) -> Unit,
     onDockedQuestionChanged: (String?) -> Unit,
     workspaceCapsuleVisible: Boolean = true,
+    latestPlan: StructuredBlock.PlanProgress?,
+    activeSubagents: List<StructuredBlock.SubagentActivity>,
     onExpandComposer: (() -> Unit)? = null,
     petEnabled: Boolean = false,
     petVisible: Boolean = false,
@@ -340,12 +343,7 @@ internal fun ChatComposerArea(
         state = state,
     )
 
-    val latestPlan = remember(currentConv?.id, messages) {
-        if (currentConv != null && !isReadOnlyChat) activeSessionPlan(messages) else null
-    }
-    val activeSubagents = remember(currentConv?.id, messages) {
-        if (currentConv != null && !isReadOnlyChat) activeSessionSubagents(messages) else emptyList()
-    }
+    val showAttachedStatus = hasChatAttachedStatus(isTopWorkspaceCard, latestPlan, activeSubagents)
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
         onComposerWidthChanged = onComposerWidthChanged,
@@ -385,7 +383,8 @@ internal fun ChatComposerArea(
         quota = if (state.showModelQuota) state.currentQuota else null,
         showModelSelector = true,
         workspaceCapsuleVisible = workspaceCapsuleVisible || workspaceExpanded || WindowInsets.isImeVisible || !availability.isOnline || !availability.isAuth,
-        scrollCollapseComposer = !workspaceCapsuleVisible && !workspaceExpanded && !WindowInsets.isImeVisible && !state.isModelPopoverOpen && !state.isAttachmentMenuOpen && !petEnabled,
+        scrollCollapseComposer = !showAttachedStatus && !workspaceCapsuleVisible && !workspaceExpanded &&
+            !WindowInsets.isImeVisible && !state.isModelPopoverOpen && !state.isAttachmentMenuOpen && !petEnabled,
         onExpandComposer = onExpandComposer,
         workspaceStatusOverhang = petEnabled,
         workspaceStatus = if (petEnabled || (!isTopWorkspaceCard && latestPlan != null)) {
@@ -405,7 +404,7 @@ internal fun ChatComposerArea(
                 }
             }
         } else null,
-        attachedHeader = if (isTopWorkspaceCard && currentConv != null) {
+        attachedHeader = if (showAttachedStatus && currentConv != null) {
             {
                 ChatComposerAttachedStatusCard(
                     convId = currentConv.id,
