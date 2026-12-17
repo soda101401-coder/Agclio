@@ -441,6 +441,7 @@ internal fun AcpChatBackend.run(
     id: String,
     connecting: Boolean = false,
     generating: Boolean = false,
+    allowCreateSession: Boolean = generating,
     onNotSent: ((String) -> Unit)? = null,
     onStarted: (() -> Unit)? = null,
     onRollback: (() -> Unit)? = null,
@@ -452,7 +453,7 @@ internal fun AcpChatBackend.run(
         return false
     }
     val state = stateOrNull(id) ?: return false
-    if (!generating && state.transcript.conversation.sessionId.isBlank()) return false
+    if (!allowCreateSession && state.transcript.conversation.sessionId.isBlank()) return false
     if (state.transcript.provider.usesManagedAgyAccount && agyAuthBusy(state.transcript.runtimeId)) {
         change(id) { it.copy(error = "AGY 正在登录或退出，请完成账号操作后重试") }
         return false
@@ -480,7 +481,7 @@ internal fun AcpChatBackend.run(
                 checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" })
             val existing = executor.client?.takeIf { it.isOpen }
             if (requiredClient != null && existing !== requiredClient) return@launch
-            val client = existing ?: connect(id, executor, forPrompt = generating) ?: return@launch
+            val client = existing ?: connect(id, executor, forPrompt = allowCreateSession) ?: return@launch
             if (existing != null && executor.sharedAgy == null &&
                 !state(id).transcript.provider.usesManagedAgyAccount &&
                 state(id).transcript.authentication == null) {

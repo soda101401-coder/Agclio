@@ -264,7 +264,7 @@ internal fun MessageActionIcon(
     onClick: () -> Unit
 ) {
     DsIconButton(icon = icon, label = label, onClick = onClick,
-        tint = DsRoundedIcons.foreground().copy(alpha = 0.84f), iconSize = DsRoundedIcons.messageSize,
+        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f), iconSize = DsRoundedIcons.messageSize,
         modifier = Modifier.size(32.dp))
 }
 
@@ -379,7 +379,7 @@ fun AssistantMessageFooter(
                 icon = DsRoundedIcons.Code,
                 label = stringResource(R.string.message_bubble_view_raw_request_payload),
                 onClick = viewPayload,
-                tint = DsRoundedIcons.foreground().copy(alpha = 0.84f),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                 iconSize = DsRoundedIcons.messageSize,
                 modifier = Modifier.size(32.dp)
             )
@@ -390,7 +390,7 @@ fun AssistantMessageFooter(
                 icon = DsRoundedIcons.Runtime,
                 label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
                 onClick = onShowArtifacts,
-                tint = DsRoundedIcons.foreground().copy(alpha = 0.84f),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                 iconSize = DsRoundedIcons.messageSize,
                 modifier = Modifier.size(32.dp)
             )

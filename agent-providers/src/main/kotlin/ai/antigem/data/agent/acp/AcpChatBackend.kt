@@ -697,10 +697,7 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         allowExplicitProviderUse(id)
         val session = stateOrNull(id) ?: return
         if (session.connected || session.connecting || session.busy) return
-        if (session.transcript.conversation.sessionId.isBlank()) {
-            // Leave an unbound draft ready to resend; connecting alone must not create a conversation.
-            change(id) { it.copy(error = null) }
-        } else open(id)
+        run(id, connecting = true, allowCreateSession = true) { _, _, _ -> }
     }
 
     fun send(

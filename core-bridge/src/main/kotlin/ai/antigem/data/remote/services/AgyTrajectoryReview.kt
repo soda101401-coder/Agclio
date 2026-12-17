@@ -78,6 +78,12 @@ object AgyTrajectoryReview {
                 if (prefix + index == b.lastIndex && !new.endsWith('\n')) append("\\ No newline at end of file\n")
             }
         }
-        return FileDiffEntry(path = file.uri, changeType = "modify", diffPreview = diff)
+        return FileDiffEntry(
+            path = file.uri,
+            changeType = "modify",
+            addedLines = after.size,
+            removedLines = before.size,
+            diffPreview = diff,
+        )
     }
 }

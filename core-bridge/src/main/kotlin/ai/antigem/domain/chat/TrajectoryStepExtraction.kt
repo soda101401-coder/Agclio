@@ -21,6 +21,8 @@ import exa.language_server_pb.Step
 import exa.language_server_pb.TaskDelta
 import exa.language_server_pb.TaskDeltaType
 import exa.language_server_pb.TaskStatus
+import exa.language_server_pb.UnifiedDiffLine
+import exa.language_server_pb.UnifiedDiffLineType
 
 /**
  * Extracts blocks strictly in-order from a single Step protobuf message.
@@ -407,7 +409,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             val codeContent = argsMap["CodeContent"] ?: argsMap["Content"] ?: ""
-            val diff = codeAct?.action_result?.edit?.diff?.unified_diff?.lines?.joinToString("\n") { it.text }
+            val diff = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)
             command = if (fileName.isNotBlank()) fileName else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
             output = if (!diff.isNullOrBlank()) diff else codeContent
         }
@@ -425,13 +427,18 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             val endLine = argsMap["EndLine"]?.toIntOrNull() ?: codeAct?.action_spec?.command?.line_range?.end_line
             val lineRange = if (startLine != null && endLine != null) " (lines $startLine-$endLine)" else ""
             command = if (fileName.isNotBlank()) "$fileName$lineRange" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else rawName
-            val diff = codeAct?.action_result?.edit?.diff?.unified_diff?.lines?.joinToString("\n") { it.text }
+            val diff = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)
             val genericResult = step.generic?.result?.result?.takeIf { it.isNotBlank() }
             output = if (!diff.isNullOrBlank()) diff else genericResult ?: run {
                 val target = argsMap["TargetContent"] ?: argsMap["Target"] ?: ""
                 val replacement = argsMap["ReplacementContent"] ?: argsMap["Replacement"] ?: ""
                 if (target.isNotBlank() || replacement.isNotBlank()) {
-                    "--- Target (${startLine ?: 1}-${endLine ?: "?"}):\n$target\n\n+++ Replacement:\n$replacement"
+                    buildString {
+                        append("--- Target (${startLine ?: 1}-${endLine ?: "?"})\n")
+                        append("+++ Replacement\n")
+                        if (target.isNotEmpty()) target.lineSequence().forEach { append('-').append(it).append('\n') }
+                        if (replacement.isNotEmpty()) replacement.lineSequence().forEach { append('+').append(it).append('\n') }
+                    }.trimEnd()
                 } else ""
             }
         }
@@ -444,7 +451,7 @@ internal fun TrajectoryEngine.extractToolCallFromStep(step: Step, stepIndex: Int
             if (rawPath.isNotBlank()) filePaths = listOf(rawPath)
             val fileName = rawPath.substringAfterLast('/').ifBlank { rawPath }
             command = if (fileName.isNotBlank()) "$fileName (multi-replace)" else if (meta?.tool_summary?.isNotBlank() == true) meta.tool_summary else "multi_replace_file_content"
-            val diff = codeAct?.action_result?.edit?.diff?.unified_diff?.lines?.joinToString("\n") { it.text }
+            val diff = formatUnifiedDiffLines(codeAct?.action_result?.edit?.diff?.unified_diff?.lines)
             output = if (!diff.isNullOrBlank()) diff else (argsMap["ReplacementChunks"] ?: "")
         }
         "list_dir" -> {
@@ -876,4 +883,20 @@ internal fun extractTitleFromSystemMessage(msgText: String): String {
         }
     }
     return if (firstLine.isNotBlank() && firstLine.length <= 40) firstLine else "System Notification"
+}
+
+private fun formatUnifiedDiffLines(lines: List<UnifiedDiffLine>?): String? {
+    if (lines.isNullOrEmpty()) return null
+    return lines.joinToString("\n") { line ->
+        val text = line.text
+        when (line.type) {
+            UnifiedDiffLineType.UNIFIED_DIFF_LINE_TYPE_INSERT ->
+                if (text.startsWith("+")) text else "+$text"
+            UnifiedDiffLineType.UNIFIED_DIFF_LINE_TYPE_DELETE ->
+                if (text.startsWith("-")) text else "-$text"
+            UnifiedDiffLineType.UNIFIED_DIFF_LINE_TYPE_UNCHANGED ->
+                if (text.startsWith(" ") || text.startsWith("@@") || text.startsWith("+++") || text.startsWith("---")) text else " $text"
+            else -> text
+        }
+    }
 }

@@ -65,7 +65,7 @@ internal fun ReplyUsageLink(
     if (nativeCounters == null && usage == null && responseDurationMs == null) return
     var showDetails by remember(message.id) { mutableStateOf(false) }
     val duration = responseDurationMs?.let { formatTelemetryDuration(it) }.orEmpty()
-    val tint = DsRoundedIcons.foreground().copy(alpha = 0.84f)
+    val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(AgclioDesign.radii.sm))

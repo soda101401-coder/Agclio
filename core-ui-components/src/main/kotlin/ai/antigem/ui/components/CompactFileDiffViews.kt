@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
@@ -11,9 +12,9 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -31,10 +32,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -70,15 +73,25 @@ fun TurnFileDiffSummaryBar(
 ) {
     if (block.entries.isEmpty()) return
     var expanded by rememberSaveable(block.id) { mutableStateOf(false) }
-    val totalAdded = remember(block.entries) { block.entries.sumOf { it.addedLines ?: 0 } }
-    val totalRemoved = remember(block.entries) { block.entries.sumOf { it.removedLines ?: 0 } }
+    val counts = remember(block.entries) { block.entries.map(::resolveDiffCounts) }
+    val totalAdded = remember(counts) { counts.sumOf { it.first } }
+    val totalRemoved = remember(counts) { counts.sumOf { it.second } }
     val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
     val isDark = isAppInDarkTheme()
-    val dividerColor = scheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f)
+    val cardBg = scheme.onSurface.copy(alpha = if (isDark) 0.06f else 0.04f)
+    val cardBorder = scheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.42f)
+    val dividerColor = scheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.07f)
     val chevronRotation = AppMotion.disclosureRotation(expanded)
 
-    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = cardBg,
+        contentColor = scheme.onSurface,
+        border = BorderStroke(0.5.dp, cardBorder),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -130,6 +143,7 @@ fun TurnFileDiffSummaryBar(
                     maxCollapsedFiles = DEFAULT_SUMMARY_VISIBLE_FILES,
                 )
             }
+        }
         }
     }
 }
@@ -220,8 +234,9 @@ fun CompactFileDiffList(
                         )
                     }
                 }
-                entry.addedLines?.takeIf { it > 0 }?.let { DiffCountText("+$it", contentColors.success) }
-                entry.removedLines?.takeIf { it > 0 }?.let { DiffCountText("-$it", contentColors.error) }
+                val (addedCount, removedCount) = remember(entry) { resolveDiffCounts(entry) }
+                if (addedCount > 0) DiffCountText("+$addedCount", contentColors.success)
+                if (removedCount > 0) DiffCountText("-$removedCount", contentColors.error)
                 Icon(
                     imageVector = DsRoundedIcons.Right,
                     contentDescription = null,
@@ -483,8 +498,9 @@ private fun FileDiffPreviewSheet(
                     fontSize = 12.sp,
                     color = scheme.onSurfaceVariant,
                 )
-                entry.addedLines?.takeIf { it > 0 }?.let { DiffCountText("+$it", contentColors.success) }
-                entry.removedLines?.takeIf { it > 0 }?.let { DiffCountText("-$it", contentColors.error) }
+                val (addedCount, removedCount) = remember(entry) { resolveDiffCounts(entry) }
+                if (addedCount > 0) DiffCountText("+$addedCount", contentColors.success)
+                if (removedCount > 0) DiffCountText("-$removedCount", contentColors.error)
                 Spacer(Modifier.weight(1f))
                 if (canOpenDiff) {
                     DsButton(
@@ -511,6 +527,23 @@ private fun FileDiffPreviewSheet(
             }
         }
     }
+}
+
+private fun resolveDiffCounts(entry: FileDiffEntry): Pair<Int, Int> {
+    if (entry.addedLines != null || entry.removedLines != null) {
+        return (entry.addedLines ?: 0) to (entry.removedLines ?: 0)
+    }
+    if (entry.diffPreview.isBlank()) return 0 to 0
+    var added = 0
+    var removed = 0
+    entry.diffPreview.lineSequence().forEach { line ->
+        when {
+            line.startsWith("+++") || line.startsWith("---") -> Unit
+            line.startsWith("+") -> added++
+            line.startsWith("-") -> removed++
+        }
+    }
+    return added to removed
 }
 
 @Composable
