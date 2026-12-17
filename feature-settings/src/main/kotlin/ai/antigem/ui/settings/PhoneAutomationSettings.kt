@@ -8,6 +8,7 @@ import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.automation.AutomationControl.Mode
 import ai.antigem.data.automation.AutomationControl.State
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.PhoneAgentMcp
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSwitch
@@ -76,8 +77,24 @@ internal fun PhoneAutomationSettings(
     SettingsSectionFooter(stringResource(if (status.mode == Mode.AUTO) R.string.phone_auto_note else R.string.phone_safe_note))
 
     val canToggle = status.shell || ready || shizuku == ShizukuAutomation.Status.UNAUTHORIZED
-    DsSettingsGroup(3) { i ->
+    val discovered by PhoneAgentMcp.discovered.collectAsState()
+    val localMode = !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode
+    DsSettingsGroup(if (status.shareWithLocalAgents) 2 else 4) { i ->
         if (i == 0) {
+            val enabled = status.shareWithLocalAgents
+            DsSettingsRow(stringResource(R.string.phone_local_agents), icon = DsRoundedIcons.Mcp,
+                subtitle = stringResource(when {
+                    !localMode -> R.string.phone_local_agents_remote
+                    !enabled -> R.string.phone_local_agents_off
+                    !running -> R.string.phone_needs_access
+                    status.state != State.READY -> R.string.phone_local_agents_paused
+                    discovered -> R.string.phone_local_agents_discovered
+                    else -> R.string.phone_local_agents_pending
+                }),
+                enabled = localMode || enabled,
+                trailing = { DsSwitch(checked = enabled, onCheckedChange = null, enabled = localMode || enabled) },
+                onClick = { PhoneAgentMcp.setEnabled(context, !enabled) })
+        } else if (i == 1) {
             DsSettingsRow(stringResource(R.string.phone_system), icon = DsRoundedIcons.Terminal,
                 subtitle = if (!ready) stringResource(R.string.phone_system_offline) else null,
                 trailing = { DsSwitch(checked = status.shell, onCheckedChange = null, enabled = canToggle) },
@@ -87,7 +104,7 @@ internal fun PhoneAutomationSettings(
                     else if (!ready) ShizukuAutomation.requestPermission()
                     else prompt = R.string.phone_system
                 })
-        } else if (i == 1) {
+        } else if (i == 2) {
             DsSettingsRow(
                 stringResource(if (count != null && count!! >= 0) R.string.phone_reconnect else R.string.phone_connect),
                 icon = DsRoundedIcons.Mcp,

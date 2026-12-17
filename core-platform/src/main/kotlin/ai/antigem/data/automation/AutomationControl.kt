@@ -19,7 +19,8 @@ object AutomationControl {
     data class Request(val id: String, val description: String, val reviewInApp: Boolean = false)
     data class Status(
         val mode: Mode = Mode.CONFIRM_RISK, val state: State = State.READY,
-        val shell: Boolean = false, val request: Request? = null, val activity: String? = null
+        val shell: Boolean = false, val request: Request? = null, val activity: String? = null,
+        val shareWithLocalAgents: Boolean = false
     )
 
     private val mutable = MutableStateFlow(Status())
@@ -38,18 +39,22 @@ object AutomationControl {
         mutable.value = Status(
             mode = if (p.getBoolean("auto", false)) Mode.AUTO else Mode.CONFIRM_RISK,
             state = State.entries.firstOrNull { it.name == p.getString("state", null) } ?: State.READY,
-            shell = p.getBoolean("shell", false)
+            shell = p.getBoolean("shell", false),
+            shareWithLocalAgents = p.getBoolean("share_with_local_agents", false)
         )
         initialized = true
         AutomationNotice.render(context, mutable.value)
     }
 
-    @Synchronized fun configure(context: Context, mode: Mode? = null, state: State? = null, shell: Boolean? = null) {
+    @Synchronized fun configure(context: Context, mode: Mode? = null, state: State? = null, shell: Boolean? = null,
+                                shareWithLocalAgents: Boolean? = null) {
         initialize(context)
         val current = mutable.value
-        val next = Status(mode ?: current.mode, state ?: current.state, shell ?: current.shell)
+        val next = Status(mode ?: current.mode, state ?: current.state, shell ?: current.shell,
+            shareWithLocalAgents = shareWithLocalAgents ?: current.shareWithLocalAgents)
         prefs(context).edit().putBoolean("auto", next.mode == Mode.AUTO)
-            .putString("state", next.state.name).putBoolean("shell", next.shell).apply()
+            .putString("state", next.state.name).putBoolean("shell", next.shell)
+            .putBoolean("share_with_local_agents", next.shareWithLocalAgents).apply()
         clear(context, next)
     }
 
@@ -134,13 +139,13 @@ object AutomationControl {
     }
 
     internal suspend fun execute(svc: AutomationAccessibilityService, tool: String, args: JSONObject,
-                                 element: () -> AccessibilityNodeInfo?, action: suspend () -> JSONObject): JSONObject {
+                                 element: () -> AccessibilityNodeInfo?, admitted: (() -> Boolean)? = null, action: suspend () -> JSONObject): JSONObject {
         initialize(svc)
         val epoch = generation
         return calls.withLock {
             fun checkActive() {
                 check(epoch == generation && mutable.value.state == State.READY &&
-                    AutomationAccessibilityService.instance === svc) { "Automation paused, stopped or changed. Wait for the user." }
+                    AutomationAccessibilityService.instance === svc && admitted?.invoke() != false) { "Automation paused, stopped or changed. Wait for the user." }
             }
             checkActive()
             val batch = if (tool == "android_batch") AndroidAutomation.prepareBatch(svc, args, epoch) else null

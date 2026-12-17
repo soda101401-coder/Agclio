@@ -10,6 +10,10 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AndroidAutomationMcpPreset
 import ai.antigem.data.remote.AndroidLocalBridgeServer
 import ai.antigem.data.remote.AndroidPhoneReadScope
+import ai.antigem.data.remote.PhoneAgentMcp
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.data.agent.extensions.hasPhoneMcpBinding
+import ai.antigem.data.agent.extensions.phoneMcpDirectLoopback
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -97,7 +101,7 @@ internal suspend fun CodexChatBackend.startThreadWithPhoneRead(
 ): Result<JsonElement> {
     val plan = if (conversation.isCloud || conversation.paseo || conversation.acpProvider != null) null
         else phoneReadPlan(binding, params, params.str("cwd"))
-    if (plan == null) return localTeam.start(conversation, binding, params)
+    if (plan == null) return localTeam.start(conversation, binding, withManagedPhoneMcp(conversation, binding, params))
     try {
         val result = localTeam.start(conversation, binding, plan.params)
         val id = result.getOrNull().obj()?.get("thread").obj().str("id")
@@ -143,4 +147,33 @@ internal suspend fun CodexChatBackend.resumeColdThreadWithPhoneRead(
     } catch (_: Exception) {
         plan.scope.discard()
     }
+}
+
+/** Non-persistent thread config; never reload the server, touch native settings, or alter tool approvals. */
+private suspend fun CodexChatBackend.withManagedPhoneMcp(
+    conversation: Conversation, binding: RustCodexRuntime.Binding?, params: JsonObject,
+): JsonObject {
+    if (binding == null || conversation.isCloud || conversation.paseo || conversation.readOnly ||
+        conversation.acpProvider != null || binding.sharedServerUrl != null ||
+        !phoneMcpDirectLoopback(binding.environment) || !PhoneAgentMcp.canOffer(application, AgentKind.CODEX)) return params
+    val version = binding.componentVersion ?: return params
+    if (SharedTools.compareCliVersions("0.177.4", version)?.let { it <= 0 } != true) return params
+    val config = params["config"] as? JsonObject
+    if (params["config"] != null && config == null ||
+        config.orEmpty().keys.any { it == "mcp_servers" || it.startsWith("mcp_servers.") }) return params
+    val configured = withTimeoutOrNull(2_500) {
+        configuredMcpServers(binding, params.str("cwd")).getOrElse {
+            if (it is CancellationException) throw it
+            null
+        }
+    } ?: return params
+    if (configured.any { (name, value) -> value !is JsonObject || hasPhoneMcpBinding(value, name) }) return params
+    val preset = PhoneAgentMcp.offer(application, AgentKind.CODEX, binding) {
+        RustCodexRuntime.isActiveBinding(application, binding)
+    } ?: return params
+    val server = buildJsonObject {
+        put("url", preset.url)
+        putJsonObject("http_headers") { preset.headers.forEach { (key, value) -> put(key, value) } }
+    }
+    return JsonObject(params + ("config" to JsonObject(config.orEmpty() + ("mcp_servers.${preset.name}" to server))))
 }

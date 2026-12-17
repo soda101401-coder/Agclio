@@ -157,6 +157,8 @@ internal fun AcpChatBackend.forkImpl(id: String, agyReplyId: String? = null, onC
         verify()
         val mcpServers = effectiveMcpServers(
             record.provider, record.conversation.agent, client, runtime.id, readOnly = record.conversation.readOnly,
+            phoneWorkspace = cwd.takeUnless { record.conversation.readOnly || record.conversation.isCloud ||
+                record.conversation.paseo || hasLocalTeamOwner(id) },
         )
         verify()
         if (agyReplyId != null && agyForkStepForReply(id, agyReplyId, client) != forkStep) {
@@ -693,6 +695,8 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
         executor.replayedPlanRemovals.clear()
         val mcpServers = effectiveMcpServers(
             record.provider, record.conversation.agent, client, runtime.id, readOnly = conversation.readOnly,
+            phoneWorkspace = directory.takeUnless { conversation.readOnly || conversation.isCloud ||
+                conversation.paseo || hasLocalTeamOwner(id) },
         )
         // RESUME does not replay history. Keep its early events for the live reducer.
         // LOAD replays until its successful response, which is observed on the

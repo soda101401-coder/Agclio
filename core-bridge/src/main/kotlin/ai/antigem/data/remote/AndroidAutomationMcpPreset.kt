@@ -16,6 +16,9 @@ class AndroidAutomationMcpPreset private constructor(
     companion object {
         const val SERVER = "android_automation_mcp"
         const val DEVICE_HEADER = "X-Device-Id"
+        internal fun forManagedClient(port: Int, token: String): AndroidAutomationMcpPreset =
+            AndroidAutomationMcpPreset("http://127.0.0.1:$port$PATH", mapOf(PhoneAgentMcp.HEADER to token))
+
         internal const val PATH = "/android"
         private val localUrl = Regex("""http://127\.0\.0\.1:[1-9][0-9]{0,4}$PATH""")
 

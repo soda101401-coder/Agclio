@@ -319,8 +319,12 @@ internal suspend fun AcpChatBackend.effectiveMcpServers(
     runtimeId: String,
     teamMcpEndpoint: ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint? = null,
     readOnly: Boolean = false,
+    phoneWorkspace: String? = null,
 ): JsonArray {
-    if (provider.id == "agy") return agyHttpMcpServers(provider, agent, client, runtimeId, readOnly, teamMcpEndpoint)
+    if (provider.id == "agy") {
+        val native = agyHttpMcpServers(provider, agent, client, runtimeId, readOnly, teamMcpEndpoint)
+        return attachPhoneMcp(provider, agent, client, runtimeId, phoneWorkspace, native)
+    }
     val withShared = if (AuthPreferences.isRemoteEndpoint()) provider.mcpServers
     else ai.antigem.data.agent.extensions.SharedMcpManager.loadGenericAcpServers(
         context = app,
@@ -352,7 +356,7 @@ internal suspend fun AcpChatBackend.effectiveMcpServers(
             entries.add(ai.antigem.data.agent.extensions.teamMcpAcpEntry(teamMcpEndpoint))
         }
     }
-    return JsonArray(entries)
+    return attachPhoneMcp(provider, agent, client, runtimeId, phoneWorkspace, JsonArray(entries))
 }
 
 internal fun AcpChatBackend.launchConfig(

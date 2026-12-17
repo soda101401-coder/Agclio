@@ -311,8 +311,11 @@ class AndroidLocalBridgeServer private constructor() {
                 return
             }
 
+            val managedPhone = headers[PhoneAgentMcp.HEADER.lowercase()]
             val clientDeviceId = headers["x-device-id"]
-            if (clientDeviceId.isNullOrBlank() || clientDeviceId != cachedDeviceId) {
+            val authorized = if (managedPhone == null) clientDeviceId == cachedDeviceId
+                else path == AndroidAutomationMcpPreset.PATH && PhoneAgentMcp.accepts(appContext!!, managedPhone)
+            if (!authorized) {
                 Log.w(TAG, "Blocked unauthorized request to $path (missing or invalid X-Device-Id header)")
                 sendResponse(out, 401, "application/json", "{\"error\": \"Unauthorized: Invalid or missing X-Device-Id header\"}")
                 return
@@ -322,7 +325,7 @@ class AndroidLocalBridgeServer private constructor() {
                 when {
                     path == "/terminal" -> handleMcpHttp(McpEndpoint.TERMINAL, method, body, out)
                     path == AndroidAutomationMcpPreset.PATH -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out,
-                        headers[AndroidPhoneReadScope.HEADER.lowercase()])
+                        headers[AndroidPhoneReadScope.HEADER.lowercase()].takeIf { managedPhone == null }, managedPhone)
                     path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
                     path == "/api/health" -> {
                         val res = JSONObject().apply {
@@ -375,7 +378,7 @@ class AndroidLocalBridgeServer private constructor() {
     }
 
     private suspend fun handleMcpHttp(endpoint: McpEndpoint, method: String, body: String, out: OutputStream,
-                                      phoneReadScope: String? = null) {
+                                      phoneReadScope: String? = null, managedPhone: String? = null) {
         if (method != "POST") {
             sendResponse(out, 405, "application/json", jsonRpcError(null, -32600, "Use POST for MCP requests").toString(), allow = "POST, OPTIONS")
             return
@@ -395,7 +398,7 @@ class AndroidLocalBridgeServer private constructor() {
                     continue
                 }
                 if (!item.has("id")) continue
-                responses.put(runMcpRequest(item, endpoint, phoneReadScope))
+                responses.put(runMcpRequest(item, endpoint, phoneReadScope, managedPhone))
             }
             if (responses.length() == 0) sendResponse(out, 202, "application/json", "")
             else sendResponse(out, 200, "application/json", responses.toString())
@@ -406,14 +409,22 @@ class AndroidLocalBridgeServer private constructor() {
             req == null -> sendResponse(out, 200, "application/json", jsonRpcError(null, -32700, "Parse error").toString())
             !req.has("id") -> sendResponse(out, 202, "application/json", "")
             else -> {
-                val result = runMcpRequest(req, endpoint, phoneReadScope).toString()
+                val result = runMcpRequest(req, endpoint, phoneReadScope, managedPhone).toString()
                 sendResponse(out, 200, "application/json", result)
             }
         }
     }
 
-    private suspend fun runMcpRequest(req: JSONObject, endpoint: McpEndpoint, phoneReadScope: String?): JSONObject = try {
-        handleMcpJsonRpc(req.toString(), endpoint, phoneReadScope)
+    private suspend fun runMcpRequest(req: JSONObject, endpoint: McpEndpoint, phoneReadScope: String?,
+                                      managedPhone: String?): JSONObject = try {
+        val admitted = managedPhone?.let { token -> { PhoneAgentMcp.accepts(appContext!!, token) } }
+        if (admitted?.invoke() == false) jsonRpcError(req.opt("id"), -32001, "Phone access is no longer enabled")
+        else handleMcpJsonRpc(req.toString(), endpoint, phoneReadScope, admitted).also { response ->
+            if (managedPhone != null && req.optString("method") == "tools/list" &&
+                (response.optJSONObject("result")?.optJSONArray("tools")?.length() ?: 0) > 0) {
+                PhoneAgentMcp.toolsListed(appContext!!, managedPhone)
+            }
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (t: Throwable) {
@@ -466,7 +477,8 @@ class AndroidLocalBridgeServer private constructor() {
         out.flush()
     }
 
-    private suspend fun handleMcpJsonRpc(body: String, endpoint: McpEndpoint, phoneReadScope: String?): JSONObject {
+    private suspend fun handleMcpJsonRpc(body: String, endpoint: McpEndpoint, phoneReadScope: String?,
+                                         admitted: (() -> Boolean)?): JSONObject {
         val req = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
         val id = req.opt("id")
         val jsonrpc = req.optString("jsonrpc", "2.0")
@@ -529,7 +541,7 @@ class AndroidLocalBridgeServer private constructor() {
                             val verify = { AndroidPhoneReadScope.allows(phoneReadScope, threadId) }
                             verify
                         } else null
-                        ai.antigem.data.automation.AndroidAutomation.call(appContext!!, toolName, args, scopedRead)
+                        ai.antigem.data.automation.AndroidAutomation.call(appContext!!, toolName, args, scopedRead, admitted)
                     } else executeMcpToolCall(toolName, args)
                     res.put("result", result)
                 }

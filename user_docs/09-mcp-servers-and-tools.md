@@ -130,7 +130,7 @@ The **Configured Servers** section lists all active connections:
 
 ## Control this phone
 
-Open **Settings → Android Automation**. Enable the accessibility service and choose **Connect local Codex**. With authorized Shizuku, you can enable accessibility during connection. If only the configuration was saved, refresh tools or start a new chat. For other clients, tap **Connect other agents** to go directly to **Installed · Settings → Device tools → Android automation**. Back returns to Android Automation. Use `/automation` to describe the task.
+Open **Settings → Android Automation**, grant Accessibility, then turn on **Share with local agents**. Supported local ACP (including Antigravity) picks it up on the next new or restored chat; managed local Codex on the next new chat. Existing native settings take precedence, and active chats are not restarted. **Discovered** means a local session fetched a real tool list, not that Shizuku is authorized. Remote and custom launch commands do not receive this connection. Existing manual setups still work; you can manage them under **Connect other agents** while sharing is off.
 
 - **Confirm high-risk actions** is the default. Routine navigation runs directly. Review sensitive or unidentified taps, submissions, intents, app management and shell commands within 45 seconds in the notification or settings. Detection relies on screen labels and can miss actions. Returning to a different screen may invalidate approval.
 - **Fully automatic** persists for all connected Android MCP clients. They can send messages, pay or delete data without another Agclio prompt. Android and client permission prompts can still appear.

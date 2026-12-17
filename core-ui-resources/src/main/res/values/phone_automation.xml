@@ -42,4 +42,10 @@
     <string name="phone_guide">Connect local Codex here, or assign the Android preset in Shared Extensions → MCP. The client must support HTTP MCP. Refresh its tools or open a new chat. Use /automation to start.</string>
     <string name="phone_guide_shell">Use Shizuku or ADB for system commands. Installing APKs from Linux paths requires ADB.</string>
     <string name="phone_acp_http_only">ACP · HTTP only</string>
+    <string name="phone_local_agents">Share with local agents</string>
+    <string name="phone_local_agents_remote">Only available in local mode</string>
+    <string name="phone_local_agents_off">Supported local chats can use phone tools. Existing permissions and approvals still apply.</string>
+    <string name="phone_local_agents_paused">Phone automation is paused or stopped</string>
+    <string name="phone_local_agents_discovered">A local chat has discovered the phone tools</string>
+    <string name="phone_local_agents_pending">Enabled, waiting for a supported chat to connect</string>
 </resources>

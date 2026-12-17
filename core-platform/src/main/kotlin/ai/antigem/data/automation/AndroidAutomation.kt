@@ -150,12 +150,12 @@ object AndroidAutomation {
     // ---------------- calls ----------------
 
     suspend fun call(context: Context, name: String, args: JSONObject,
-                     currentAutomaticRead: (() -> Boolean)? = null): JSONObject {
+                     currentAutomaticRead: (() -> Boolean)? = null, admitted: (() -> Boolean)? = null): JSONObject {
         notReadyMessage(context)?.let { return error(it) }
         val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
         if (currentAutomaticRead != null && name != "android_get_ui_tree") return error("Read capability only.")
         return try {
-            AutomationControl.execute(svc, name, args, { element(args).second }) {
+            AutomationControl.execute(svc, name, args, { element(args).second }, admitted) {
                 fun revoked() = error("Automatic foreground UI access is no longer authorized. Unlock the phone and check Phone Control. If its mode changed, open a new local Codex chat so native approvals apply. Do not retry here.")
                 if (currentAutomaticRead != null) {
                     if (!currentAutomaticRead()) return@execute revoked()
