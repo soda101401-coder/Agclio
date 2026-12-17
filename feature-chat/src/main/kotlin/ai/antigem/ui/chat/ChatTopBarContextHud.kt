@@ -1,11 +1,18 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionMcpServer
+import ai.antigem.data.agent.codex.CodexSessionMcpStatus
+import ai.antigem.data.agent.codex.readSessionMcpStatus
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ContextWindowState
+import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.agents.AgentStatusEntry
 import ai.antigem.ui.designsystem.DsAction
@@ -16,34 +23,42 @@ import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsKeyValueRow
 import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
+import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -58,6 +73,8 @@ import androidx.compose.ui.unit.sp
 
 internal class TopBarContextHudState {
     val pull = HudPull()
+    var conversation by mutableStateOf<Conversation?>(null)
+    var codexBackend by mutableStateOf<CodexChatBackend?>(null)
     var agentLabel by mutableStateOf("")
     var activeAgent by mutableStateOf(AgentKind.AGY)
     var activeCustomAcp by mutableStateOf<ai.antigem.data.agent.acp.AcpProvider?>(null)
@@ -73,13 +90,14 @@ internal class TopBarContextHudState {
     var onCompact: () -> Unit = {}
     var onOpenModelPicker: () -> Unit = {}
     var onOpenTelemetry: () -> Unit = {}
+    var onOpenMcp by mutableStateOf<(() -> Unit)?>(null)
     var onOpenNativeReview by mutableStateOf<(() -> Unit)?>(null)
     var onOpenNativeTerminals by mutableStateOf<(() -> Unit)?>(null)
     var onOpenLocalServerOutput: () -> Unit = {}
 }
 
 private fun hudBodyAlpha(progress: Float): Float =
-    ((progress - 0.24f) / 0.56f).coerceIn(0f, 1f)
+    ((progress - 0.16f) / 0.50f).coerceIn(0f, 1f)
 
 @Composable
 internal fun TopBarMorphingContextHudOverlay(
@@ -92,6 +110,7 @@ internal fun TopBarMorphingContextHudOverlay(
     val scope = rememberCoroutineScope()
     val reduced = AgclioDesign.reducedMotion
     val dark = isAppInDarkTheme()
+    val duoShader = rememberDuoFoldShader()
     val dismiss = remember(pull, reduced, scope) {
         { pull.finish(scope, open = false, reduced = reduced) }
     }
@@ -100,6 +119,19 @@ internal fun TopBarMorphingContextHudOverlay(
     val spacing = AgclioDesign.spacing
     val corner = AgclioDesign.radii.popover
     val elevation = AgclioDesign.elevation.modal
+    val base = dsElevatedFloatingSurfaceColor()
+    val fixedDark = LocalDarkWorkspaceUi.current
+    val surfaceColor = if (fixedDark) {
+        base.copy(alpha = 1f)
+    } else {
+        val minReadableAlpha = if (dark) 0.93f else 0.97f
+        val tinted = dsMaterialCardColor(base)
+        tinted.copy(alpha = tinted.alpha.coerceAtLeast(minReadableAlpha))
+    }
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(
+        alpha = if (dark) 0.28f else 0.36f
+    )
+
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(
             Modifier.fillMaxSize()
@@ -122,43 +154,86 @@ internal fun TopBarMorphingContextHudOverlay(
                 .fillMaxWidth()
                 .dsReportButtonAnchor { pull.panel = it }
         ) {
-            Box(
-                Modifier.graphicsLayer {
-                    pull.applyReveal(this, corner.toPx(), reduced)
-                    shadowElevation = elevation.toPx() * pull.progress
-                }.topBarPullDownContextHud(enabled = true, hudState = state, fromPanel = true)
+            Column(
+                Modifier.fillMaxWidth()
+                    .topBarPullDownContextHud(enabled = true, hudState = state, fromPanel = true)
             ) {
-                DsFloatingPopover(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = spacing.lg),
-                    cornerRadius = corner,
-                    shadowElevation = AgclioDesign.elevation.flat,
-                    backdrop = true,
+                // 1. Anchored Top Header Half: morphs from top-bar capsule -> full HUD header
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            pull.applyHeaderMorph(this, corner.toPx(), reduced)
+                            shadowElevation = elevation.toPx() * 0.45f * pull.progress
+                        },
+                    shape = RoundedCornerShape(topStart = corner, topEnd = corner),
+                    color = surfaceColor,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(0.5.dp, borderColor),
                 ) {
-                    HudHeader(state)
-                    val scroll = rememberScrollState()
-                    val input = if (pull.interactive) Modifier else Modifier.clearAndSetSemantics {}
-                    Column(
-                        input.weight(1f, fill = false).fillMaxWidth()
-                            .graphicsLayer {
-                                val a = hudBodyAlpha(pull.progress)
-                                alpha = a
-                                translationY = if (reduced) 0f else (-6).dp.toPx() * (1f - a)
-                            }
-                            .verticalScroll(scroll, enabled = scroll.maxValue > 0)
-                            .padding(top = spacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(spacing.md)
-                    ) {
-                        HudContext(state, dismiss)
-                        HudActions(state, dismiss)
+                    Box(Modifier.padding(horizontal = spacing.lg)) {
+                        HudHeader(state)
                     }
-                    Box(
-                        Modifier.align(Alignment.CenterHorizontally)
-                            .padding(vertical = spacing.sm)
-                            .graphicsLayer { alpha = hudBodyAlpha(pull.progress) }
-                            .size(32.dp, 4.dp)
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), CircleShape)
-                    )
+                }
+
+                // 2. Lower 3D Hinged Half: iPhone Duo fold (3D rotationX + single-pass AGSL progressive blur & glass shadow)
+                val scroll = rememberScrollState()
+                val input = if (pull.interactive) Modifier else Modifier.clearAndSetSemantics {}
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .graphicsLayer {
+                            pull.applyDuoFoldLower(
+                                layer = this,
+                                endRadius = corner.toPx(),
+                                reduced = reduced,
+                                isDark = dark,
+                                shader = duoShader,
+                            )
+                            shadowElevation = elevation.toPx() * pull.progress
+                        },
+                    shape = RoundedCornerShape(bottomStart = corner, bottomEnd = corner),
+                    color = surfaceColor,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(0.5.dp, borderColor),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = spacing.lg)) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                        )
+                        Column(
+                            input.weight(1f, fill = false).fillMaxWidth()
+                                .verticalScroll(scroll, enabled = scroll.maxValue > 0)
+                                .padding(top = spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(spacing.md)
+                        ) {
+                            HudContext(state, dismiss)
+                            if (state.onOpenMcp != null || state.conversation.hasCodexMcpSessionSummary()) {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                                )
+                                HudMcpSection(state, dismiss)
+                            }
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                            )
+                            HudActions(state, dismiss)
+                        }
+                        Box(
+                            Modifier.align(Alignment.CenterHorizontally)
+                                .padding(vertical = spacing.sm)
+                                .graphicsLayer { alpha = hudBodyAlpha(pull.progress) }
+                                .size(32.dp, 4.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled),
+                                    CircleShape
+                                )
+                        )
+                    }
                 }
             }
         }
@@ -180,7 +255,8 @@ private fun HudHeader(state: TopBarContextHudState) {
         Box(Modifier.weight(1f)) {
             Row(
                 Modifier.graphicsLayer {
-                    val remaining = 1f - pull.progress
+                    val headerProgress = (pull.progress * 2.15f).coerceIn(0f, 1f)
+                    val remaining = 1f - headerProgress
                     val dx = ((pull.panel.width - size.width) / 2f - inset.toPx()).coerceAtLeast(0f)
                     translationX = (if (rtl) -dx else dx) * remaining
                 },
@@ -251,7 +327,6 @@ private fun HudContext(state: TopBarContextHudState, dismiss: () -> Unit) {
         else -> "—"
     }
     val details = stringResource(R.string.agclio_capsule_hud_telemetry)
-    // The HUD reveal owns appearance; its settled state only gates actions.
     val inputEnabled = state.pull.interactive
     DsMetricBar(
         label = stringResource(R.string.agclio_capsule_action_context),
@@ -292,6 +367,315 @@ private fun HudContext(state: TopBarContextHudState, dismiss: () -> Unit) {
         }
     }
     DsActionGroup(actions, size = DsButtonSize.COMPACT, inputEnabled = inputEnabled)
+}
+
+/**
+ * Independent Session MCP runtime status module.
+ * Collapsed to a compact 1-line summary by default so vertical pull-down tracking stays light;
+ * tapping expands server-level runtime statuses in-place.
+ */
+@Composable
+private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
+    val inputEnabled = state.pull.interactive
+    val conv = state.conversation
+    val backend = state.codexBackend
+    val hasLiveCodex = conv.hasCodexMcpSessionSummary() && backend != null
+    val threadId = if (hasLiveCodex) conv?.id else null
+    val openMcp = state.onOpenMcp
+
+    var refreshSeq by remember(threadId) { mutableIntStateOf(0) }
+    var loading by remember(threadId) { mutableStateOf(hasLiveCodex) }
+    var snapshot by remember(threadId) { mutableStateOf<CodexSessionMcpStatus?>(null) }
+    var expanded by remember(threadId) { mutableStateOf(false) }
+
+    LaunchedEffect(threadId, state.pull.mounted, refreshSeq) {
+        if (threadId == null || backend == null) {
+            loading = false
+            snapshot = null
+            return@LaunchedEffect
+        }
+        loading = true
+        snapshot = backend.readSessionMcpStatus(threadId)
+        loading = false
+    }
+
+    val cardBg = MaterialTheme.colorScheme.surfaceVariant.copy(
+        alpha = if (isAppInDarkTheme()) 0.32f else 0.45f
+    )
+    val cardBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
+        color = cardBg,
+        border = BorderStroke(0.5.dp, cardBorder),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            // Compact 1-line header (tap toggles expansion when live session status is supported, otherwise opens MCP settings)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = inputEnabled, role = Role.Button) {
+                        if (hasLiveCodex) {
+                            expanded = !expanded
+                        } else if (openMcp != null) {
+                            dismiss()
+                            openMcp()
+                        }
+                    }
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Mcp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.chat_mcp_session_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val subtitle = when {
+                        !hasLiveCodex -> stringResource(R.string.chat_mcp_session_open_settings_hint)
+                        loading -> stringResource(R.string.chat_mcp_session_loading)
+                        snapshot == null -> stringResource(R.string.chat_mcp_session_unreported_short)
+                        snapshot!!.servers.isEmpty() -> stringResource(R.string.chat_mcp_session_empty_detail)
+                        else -> {
+                            val totalTools = snapshot!!.servers.sumOf { it.toolCount ?: 0 }
+                            val names = snapshot!!.servers
+                                .filter { it.runtimeStatus == "connected" }
+                                .ifEmpty { snapshot!!.servers }
+                                .take(2)
+                                .joinToString("、") { it.name }
+                            if (totalTools > 0) {
+                                "${stringResource(R.string.chat_mcp_session_tools_count, totalTools)} · $names"
+                            } else {
+                                names
+                            }
+                        }
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (hasLiveCodex) {
+                    val snap = snapshot
+                    val pillLabel: String
+                    val pillDot: Color
+                    when {
+                        loading -> {
+                            pillLabel = "…"
+                            pillDot = MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        snap == null -> {
+                            pillLabel = stringResource(R.string.chat_mcp_session_unreported_short)
+                            pillDot = MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        snap.failed > 0 -> {
+                            pillLabel = stringResource(R.string.chat_mcp_session_mixed_badge, snap.connected, snap.failed)
+                            pillDot = AppColors.danger
+                        }
+                        snap.connected > 0 -> {
+                            pillLabel = stringResource(R.string.chat_mcp_session_connected_badge, snap.connected)
+                            pillDot = AppColors.success
+                        }
+                        else -> {
+                            pillLabel = stringResource(R.string.chat_mcp_session_empty_badge)
+                            pillDot = MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    }
+                    DsStatusPill(label = pillLabel, dotColor = pillDot)
+                }
+
+                if (openMcp != null) {
+                    Text(
+                        text = stringResource(R.string.chat_mcp_session_manage_short),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = inputEnabled, role = Role.Button) {
+                                dismiss()
+                                openMcp()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            if (hasLiveCodex) {
+                DsExpandableContent(expanded) {
+                    Column(Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                        )
+                        val snap = snapshot
+                        when {
+                            loading -> {
+                                Text(
+                                    text = stringResource(R.string.chat_mcp_session_loading),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(AgclioDesign.spacing.md),
+                                )
+                            }
+                            snap == null -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.chat_mcp_session_unreported),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    DsButton(
+                                        text = stringResource(R.string.chat_mcp_session_refresh),
+                                        inputEnabled = inputEnabled,
+                                        size = DsButtonSize.COMPACT,
+                                        onClick = { refreshSeq++ },
+                                    )
+                                }
+                            }
+                            snap.servers.isEmpty() -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.chat_mcp_session_empty_detail),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    DsButton(
+                                        text = stringResource(R.string.chat_mcp_session_refresh),
+                                        inputEnabled = inputEnabled,
+                                        size = DsButtonSize.COMPACT,
+                                        onClick = { refreshSeq++ },
+                                    )
+                                }
+                            }
+                            else -> {
+                                snap.servers.forEachIndexed { idx, server ->
+                                    HudMcpServerRow(server, AppColors.success)
+                                    if (idx < snap.servers.lastIndex) {
+                                        HorizontalDivider(
+                                            thickness = 0.5.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f),
+                                            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = AgclioDesign.spacing.md, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    DsButton(
+                                        text = stringResource(R.string.chat_mcp_session_refresh),
+                                        inputEnabled = inputEnabled,
+                                        size = DsButtonSize.COMPACT,
+                                        leadingIcon = DsRoundedIcons.Refresh,
+                                        onClick = { refreshSeq++ },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudMcpServerRow(server: CodexSessionMcpServer, okColor: Color) {
+    val (dotColor, statusText, statusColor) = when (server.runtimeStatus) {
+        "connected" -> Triple(
+            okColor,
+            server.toolCount?.takeIf { it > 0 }?.let { stringResource(R.string.chat_mcp_session_tools_count, it) }
+                ?: stringResource(R.string.chat_mcp_session_status_connected),
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        "failed" -> Triple(
+            MaterialTheme.colorScheme.error,
+            stringResource(R.string.chat_mcp_session_status_failed),
+            MaterialTheme.colorScheme.error,
+        )
+        "disabled" -> Triple(
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+            stringResource(R.string.chat_mcp_session_status_disabled),
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        else -> Triple(
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+            stringResource(R.string.chat_mcp_session_status_unreported),
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .background(dotColor, CircleShape)
+        )
+        Text(
+            text = server.name,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.labelSmall,
+            color = statusColor,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable

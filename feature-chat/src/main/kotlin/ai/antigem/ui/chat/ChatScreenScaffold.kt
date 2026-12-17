@@ -96,6 +96,7 @@ internal fun ChatScreenScaffold(
     newChatAgent: AgentKind,
     onOpenNativeReview: (() -> Unit)?,
     onOpenNativeTerminals: (() -> Unit)?,
+    onOpenMcp: (() -> Unit)? = null,
     conversationBackStack: MutableList<String>,
     navigateBackConversation: () -> Unit,
     composerWidthPx: Int,
@@ -141,6 +142,11 @@ internal fun ChatScreenScaffold(
     val reduced = AgclioDesign.reducedMotion
     var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
     val contextHudState = remember(currentConv?.id, newChatAgent, isTopBarVisible) { TopBarContextHudState() }
+    androidx.compose.runtime.SideEffect {
+        contextHudState.conversation = currentConv
+        contextHudState.codexBackend = viewModel.codexBackend
+        contextHudState.onOpenMcp = onOpenMcp
+    }
     val smoothTopCapsuleDragPx by animateFloatAsState(
         targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,
         animationSpec = AppMotion.Springs.snappy(topCapsuleDragPx != 0f || reduced),

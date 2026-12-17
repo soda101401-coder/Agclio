@@ -642,6 +642,26 @@ fun ChatScreen(
                     newChatAgent = newChatAgent,
                     onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },
                     onOpenNativeTerminals = remember(reviewConversationId) { reviewConversationId?.let { { nativeTerminalsOpen = true } } },
+                    onOpenMcp = when {
+                        isReadOnlyChat || mode.isPaseo -> null
+                        mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
+                        mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP) } }
+                        mode.isOpenCode -> { {
+                            dialogs.settingsRequest = ChatSettingsRequest(
+                                openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP,
+                                openCodeMcpConversation = currentConv
+                            )
+                        } }
+                        mode.isDsh -> { {
+                            dialogs.settingsRequest = ChatSettingsRequest(
+                                dshPage = ai.antigem.ui.dsh.DshSettingsPage.MCP
+                            )
+                        } }
+                        mode.isAgy || (statuses.isAgyAcpChat && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) -> { {
+                            commands.openAgyConfig(statuses.isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.MCP)
+                        } }
+                        else -> null
+                    },
                     conversationBackStack = conversationBackStack,
                     navigateBackConversation = navigateBackConversation,
                     composerWidthPx = composerWidthPx,

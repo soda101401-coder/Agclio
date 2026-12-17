@@ -10,11 +10,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+data class CodexSessionMcpServer(
+    val name: String,
+    val runtimeStatus: String?,
+    val toolCount: Int? = null,
+)
+
 data class CodexSessionMcpStatus(
     val connected: Int,
     val failed: Int,
     val disabled: Int,
     val unreported: Int,
+    val servers: List<CodexSessionMcpServer> = emptyList(),
 )
 
 /** Reads only an existing local thread and generation; never starts a CLI or queries global configuration. */
@@ -27,7 +34,7 @@ suspend fun CodexChatBackend.readSessionMcpStatus(threadId: String): CodexSessio
     val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return null
     return withTimeoutOrNull(10_000L) {
         try {
-            val statuses = linkedMapOf<String, String?>()
+            val servers = linkedMapOf<String, CodexSessionMcpServer>()
             val seen = mutableSetOf<String>()
             var cursor: String? = null
             do {
@@ -41,12 +48,21 @@ suspend fun CodexChatBackend.readSessionMcpStatus(threadId: String): CodexSessio
                 for (entry in rows) {
                     val row = entry.obj() ?: return@withTimeoutOrNull null
                     val name = row.str("name") ?: return@withTimeoutOrNull null
-                    statuses[name] = if (name in statuses) null else row.str("runtimeStatus")
+                    val toolCount = row["tools"].obj()?.size ?: row.a("tools")?.size
+                    servers[name] = if (name in servers) {
+                        CodexSessionMcpServer(name = name, runtimeStatus = null, toolCount = null)
+                    } else {
+                        CodexSessionMcpServer(
+                            name = name,
+                            runtimeStatus = row.str("runtimeStatus"),
+                            toolCount = toolCount,
+                        )
+                    }
                 }
                 cursor = page.str("nextCursor")?.takeIf { it.isNotBlank() }
                 if (cursor != null && (seen.size >= 9 || !seen.add(cursor))) return@withTimeoutOrNull null
             } while (cursor != null)
-            summarizeMcpRuntimeStates(statuses.values)
+            summarizeMcpRuntimeServers(servers.values.toList())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -60,4 +76,9 @@ internal fun summarizeMcpRuntimeStates(states: Collection<String?>): CodexSessio
     val failed = states.count { it == "failed" }
     val disabled = states.count { it == "disabled" }
     return CodexSessionMcpStatus(connected, failed, disabled, states.size - connected - failed - disabled)
+}
+
+internal fun summarizeMcpRuntimeServers(servers: List<CodexSessionMcpServer>): CodexSessionMcpStatus {
+    val base = summarizeMcpRuntimeStates(servers.map { it.runtimeStatus })
+    return base.copy(servers = servers)
 }

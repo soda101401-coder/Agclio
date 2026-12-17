@@ -2,7 +2,20 @@
 <resources>
     <string name="chat_mcp_session_title">本会话的 MCP</string>
     <string name="chat_mcp_session_manage">管理 MCP</string>
+    <string name="chat_mcp_session_manage_short">管理</string>
     <string name="chat_mcp_session_loading">正在读取本会话状态…</string>
     <string name="chat_mcp_session_unreported">本会话未上报 MCP 实况。已配置不代表已连接。</string>
+    <string name="chat_mcp_session_unreported_short">未上报</string>
     <string name="chat_mcp_session_counts">已连接：%1$d · 失败：%2$d · 已禁用：%3$d · 未上报：%4$d</string>
+    <string name="chat_mcp_session_connected_badge">%1$d 已连接</string>
+    <string name="chat_mcp_session_mixed_badge">%1$d 正常 · %2$d 异常</string>
+    <string name="chat_mcp_session_empty_badge">未接入</string>
+    <string name="chat_mcp_session_empty_detail">当前会话未挂载任何 MCP 服务。</string>
+    <string name="chat_mcp_session_status_connected">已连接</string>
+    <string name="chat_mcp_session_status_failed">连接失败</string>
+    <string name="chat_mcp_session_status_disabled">已禁用</string>
+    <string name="chat_mcp_session_status_unreported">未上报</string>
+    <string name="chat_mcp_session_tools_count">%1$d 工具</string>
+    <string name="chat_mcp_session_refresh">刷新</string>
+    <string name="chat_mcp_session_open_settings_hint">查看或配置当前引擎的 MCP 服务</string>
 </resources>
