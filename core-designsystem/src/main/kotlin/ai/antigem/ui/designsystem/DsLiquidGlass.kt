@@ -439,7 +439,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = (if (isDark) 0.14f else 0.20f) * press),
+                                    Color.White.copy(alpha = (if (isDark) 0.20f else 0.42f) * press),
                                     Color.Transparent,
                                 ),
                                 center = activeInteraction?.touchPosition
