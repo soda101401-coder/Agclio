@@ -111,6 +111,10 @@
     <string name="git_hub_screen_install_gh">"Install gh"</string>
     <string name="git_hub_screen_sign_in_to_github">"Sign in to GitHub"</string>
     <string name="git_hub_screen_sign_in_with_browser">"Sign in with browser"</string>
+    <string name="git_hub_screen_browser_login_requesting_code">"Requesting a GitHub sign-in code…"</string>
+    <string name="git_hub_screen_browser_login_steps">"Sign-in steps"</string>
+    <string name="git_hub_screen_browser_login_waiting">"Waiting for confirmation in your browser…"</string>
+    <string name="git_hub_screen_browser_login_finishing">"Finishing sign-in and setting up Git…"</string>
     <string name="git_hub_screen_your_one_time_code">"Your one-time code"</string>
     <string name="git_hub_screen_1_tap_the_button_below_the_code">"1. Tap the button below: the code is copied and GitHub opens.\n2. Paste the code and approve Agclio's access.\n3. Come back here; sign-in finishes by itself."</string>
     <string name="git_hub_screen_copy_code_open_github">"Copy code &amp; open GitHub"</string>

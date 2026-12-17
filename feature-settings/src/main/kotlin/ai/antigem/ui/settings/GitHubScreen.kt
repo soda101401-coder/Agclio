@@ -304,7 +304,7 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
                 )
                 TokenLogin()
             }
-            Login.Starting -> Busy("正在向 GitHub 申请登录码…") { GitHubManager.cancelLogin() }
+            Login.Starting -> Busy(stringResource(R.string.git_hub_screen_browser_login_requesting_code)) { GitHubManager.cancelLogin() }
             is Login.WaitingForBrowser -> {
                 Text(stringResource(R.string.git_hub_screen_your_one_time_code), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SettingsInsetBlock {
@@ -315,7 +315,7 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
                     )
                 }
                 var stepsExpanded by remember { mutableStateOf(false) }
-                DsDisclosureHeader(title = "登录步骤", expanded = stepsExpanded, onToggle = { stepsExpanded = !stepsExpanded }, compact = true)
+                DsDisclosureHeader(title = stringResource(R.string.git_hub_screen_browser_login_steps), expanded = stepsExpanded, onToggle = { stepsExpanded = !stepsExpanded }, compact = true)
                 DsExpandableContent(expanded = stepsExpanded) {
                     Hint(stringResource(R.string.git_hub_screen_1_tap_the_button_below_the_code))
                 }
@@ -328,9 +328,9 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
                     modifier = Modifier.fillMaxWidth(),
                     kind = DsButtonKind.PRIMARY
                 )
-                Busy("正在等待你在浏览器中确认…") { GitHubManager.cancelLogin() }
+                Busy(stringResource(R.string.git_hub_screen_browser_login_waiting)) { GitHubManager.cancelLogin() }
             }
-            Login.Finishing -> Busy("正在完成登录并配置 git…", onCancel = null)
+            Login.Finishing -> Busy(stringResource(R.string.git_hub_screen_browser_login_finishing), onCancel = null)
         }
     }
 }

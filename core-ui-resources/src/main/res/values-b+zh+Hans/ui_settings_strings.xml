@@ -111,6 +111,10 @@
     <string name="git_hub_screen_install_gh">"安装 gh"</string>
     <string name="git_hub_screen_sign_in_to_github">"登录 GitHub"</string>
     <string name="git_hub_screen_sign_in_with_browser">"使用浏览器登录"</string>
+    <string name="git_hub_screen_browser_login_requesting_code">"正在向 GitHub 申请登录码…"</string>
+    <string name="git_hub_screen_browser_login_steps">"登录步骤"</string>
+    <string name="git_hub_screen_browser_login_waiting">"正在等待你在浏览器中确认…"</string>
+    <string name="git_hub_screen_browser_login_finishing">"正在完成登录并配置 git…"</string>
     <string name="git_hub_screen_your_one_time_code">"你的一次性代码"</string>
     <string name="git_hub_screen_1_tap_the_button_below_the_code">"1. 点击下面的按钮：复制代码并打开 GitHub。\n2. 粘贴代码并批准 Agclio 的访问。\n3.回到这里；登录自行完成。"</string>
     <string name="git_hub_screen_copy_code_open_github">"复制代码并打开 GitHub"</string>
