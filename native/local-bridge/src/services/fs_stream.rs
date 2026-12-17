@@ -203,6 +203,8 @@ pub struct UploadQuery {
 }
 fn default_conflict() -> String { "rename".into() }
 
+const CHAT_UPLOAD_NAMESPACES: [&str; 2] = [".agclio", ".antigem"];
+
 // Only app-owned chat upload folders may be implicitly created. General
 // explorer uploads must still name an existing parent directory.
 fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CString)> {
@@ -210,7 +212,9 @@ fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CStri
     let rel = target.strip_prefix(root).or_else(|_| target.strip_prefix(&canonical))
         .map_err(|_| invalid("path outside shared projects"))?;
     let parts: Vec<_> = rel.components().collect();
-    if parts.len() != 4 || parts[0].as_os_str() != ".antigem" || parts[1].as_os_str() != "uploads" {
+    if parts.len() != 4 || parts[1].as_os_str() != "uploads" ||
+        !CHAT_UPLOAD_NAMESPACES.iter().any(|namespace| parts[0].as_os_str() == OsStr::new(namespace))
+    {
         return parent_and_name(root, target);
     }
     let id = parts[2].as_os_str().to_str().ok_or_else(|| invalid("invalid upload folder"))?;
@@ -235,15 +239,16 @@ fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CStri
 }
 
 pub async fn upload(State(state): State<FsState>, Query(mut q): Query<UploadQuery>, headers: HeaderMap, body: Body) -> Response {
-    // The old remote Android picker sends this exact HOME-relative form.
-    // Map only its reserved upload namespace into the existing shared root,
-    // not arbitrary HOME paths. Return the actual native absolute path.
-    if let Some(suffix)=q.path.strip_prefix("~/.antigem/uploads/"){
-        let parts:Vec<_>=Path::new(suffix).components().collect();
-        if parts.len()!=2 || !parts.iter().all(|p|matches!(p,Component::Normal(_))) {
-            return fail(StatusCode::BAD_REQUEST,"Invalid chat upload path");
+    // Remote pickers use a HOME-relative alias for the reserved shared uploads.
+    for namespace in CHAT_UPLOAD_NAMESPACES {
+        let folder = Path::new(namespace).join("uploads");
+        let Ok(suffix) = Path::new(&q.path).strip_prefix(Path::new("~").join(&folder)) else { continue; };
+        let parts: Vec<_> = suffix.components().collect();
+        if parts.len() != 2 || !parts.iter().all(|part| matches!(part, Component::Normal(_))) {
+            return fail(StatusCode::BAD_REQUEST, "Invalid chat upload path");
         }
-        q.path=state.projects_dir.join(".antigem/uploads").join(suffix).to_string_lossy().into_owned();
+        q.path = state.projects_dir.join(folder).join(suffix).to_string_lossy().into_owned();
+        break;
     }
     upload_under(&state.projects_dir, None, q, headers, body, |_| Ok(())).await
 }

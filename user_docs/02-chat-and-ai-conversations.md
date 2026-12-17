@@ -84,7 +84,7 @@ After Android interrupts the app, reopen the original Codex chat. Where the nati
 ### B. Attachments (`Add attachments`)
 Tap the paperclip icon (**Add attachments**) to open the bottom sheet titled **Add to Chat**:
 - **Photo / Image**: *"Attach an image for multimodal vision & analysis"* — opens device image picker for screenshots, photos, and UI diagrams.
-- **Document / File**: *"Attach a PDF, text, or binary file from your device"* — opens device file picker for documents, code files, logs, and PDFs.
+- **Document / File**: *"Attach a PDF, text, or binary file from your device"* — opens the device picker for files such as PDFs, logs, and MP4 recordings. When the agent needs a file path, the attachment card shows progress as the app copies the file to the agent's device.
 - **Antigravity ACP**: On this phone, supported Antigravity CLI versions (1.5.27 or newer) can send selected PDFs and videos as part of your prompt when the session announces support. Large files still use the existing attachment reference when one is available.
 - **Attachment Preview Strip**: Selected attachments appear as cards above the input bar:
   - Tap any card (**Open [name]**) to preview its contents.

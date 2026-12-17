@@ -1172,13 +1172,21 @@ else:
             assert manage(storage + "memory", {"scope":"user"})[1]["content"] == "native fixture"
             assert manage(storage + "save-memory", {"scope":"user","content":"stale","expected_revision":memory["revision"]})[0] == 409
             from urllib.parse import quote
-            upload_path = "~/.antigem/uploads/0123456789abcdef/note.txt"
-            status, _, payload = request(port, "/api/fs/upload?path=" + quote(upload_path) + "&conflict=fail",
-                {"X-AgABCD01234567_9QX":"1","Content-Type":"application/octet-stream"}, "POST", b"attachment fixture")
-            uploaded = Path(json.loads(payload)["path"])
-            assert status == 200 and uploaded == root / "projects/.antigem/uploads/0123456789abcdef/note.txt"
-            assert uploaded.read_bytes() == b"attachment fixture"
-            assert request(port, "/api/fs/raw?path=" + quote(str(uploaded)), auth)[2] == b"attachment fixture"
+            for upload_path, expected in (
+                ("~/.antigem/uploads/0123456789abcdef/note.txt",
+                 root / "projects/.antigem/uploads/0123456789abcdef/note.txt"),
+                ("~/.agclio/uploads/1123456789abcdef/recording.mp4",
+                 root / "projects/.agclio/uploads/1123456789abcdef/recording.mp4"),
+                (str(root / "projects/.agclio/uploads/2123456789abcdef/recording.mp4"),
+                 root / "projects/.agclio/uploads/2123456789abcdef/recording.mp4"),
+            ):
+                status, _, payload = request(port, "/api/fs/upload?path=" + quote(upload_path) + "&conflict=fail",
+                    {"X-AgABCD01234567_9QX":"1","Content-Type":"application/octet-stream"}, "POST", b"attachment fixture")
+                assert status == 200, payload
+                uploaded = Path(json.loads(payload)["path"])
+                assert uploaded == expected
+                assert uploaded.read_bytes() == b"attachment fixture"
+                assert request(port, "/api/fs/raw?path=" + quote(str(uploaded)), auth)[2] == b"attachment fixture"
             old_attachment = root / ".antigem/claude-attachments/12345678-1234-1234-1234-123456789abc/old.txt"
             old_attachment.parent.mkdir(parents=True, exist_ok=True)
             old_attachment.write_text("legacy fixture")
