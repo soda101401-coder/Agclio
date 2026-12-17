@@ -46,7 +46,6 @@ internal object AgentLiveUpdateNotification {
     internal const val ACTION_STOP = "stop"
     private const val REQUEST_CODE_APPROVE = 1342
     private const val REQUEST_CODE_REJECT = 1343
-    private const val REQUEST_CODE_STOP = 1344
     private const val THEME_PREFS_NAME = "app_themes"
 
     private data class IslandAccentPalette(

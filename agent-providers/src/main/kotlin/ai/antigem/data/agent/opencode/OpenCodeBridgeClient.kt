@@ -124,10 +124,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).readTimeout(75, TimeUnit.SECONDS).build()
     }
-    private val statusClient by lazy {
-        directClient.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
-    }
-
     private val directStreamClient by lazy {
         directClient.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
     }
