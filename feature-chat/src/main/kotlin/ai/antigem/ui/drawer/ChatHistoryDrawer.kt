@@ -299,9 +299,6 @@ fun ChatHistoryDrawer(
     val groupLabels = remember(grouped) {
         grouped.mapValues { (key, chats) -> historyWorkspaceLabel(key, chats.first()) }
     }
-    val duplicateLabels = remember(groupLabels) {
-        groupLabels.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
-    }
     var manualOpenGroups by remember(drawerVisible, showArchived, teamsOnly, groupByWorkspace) {
         mutableStateOf<Set<String>?>(null)
     }
@@ -707,7 +704,6 @@ fun ChatHistoryDrawer(
                                     showArchived = showArchived,
                                     selectedRootId = selectedRootId,
                                     groupLabels = groupLabels,
-                                    duplicateLabels = duplicateLabels,
                                     subagentsByParent = subagentsByParent,
                                     visibleExpandedParents = visibleExpandedParents,
                                     onToggleGroupOpen = { groupName, isOpenGroup ->

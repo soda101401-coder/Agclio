@@ -84,7 +84,6 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
     showArchived: Boolean,
     selectedRootId: String?,
     groupLabels: Map<String, String>,
-    duplicateLabels: Set<String>,
     subagentsByParent: Map<String, List<Conversation>>,
     visibleExpandedParents: Set<String>,
     onToggleGroupOpen: (String, Boolean) -> Unit,
@@ -101,10 +100,6 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
         val hasMore = !searching && displayChats.size < chats.size
         val label = groupLabels.getValue(groupName)
         val description = historyWorkspaceDescription(groupName, chats.first())
-        val disambiguation = if (label in duplicateLabels) {
-            if (description.length > 28) description.take(13) + "…" + description.takeLast(13)
-            else description
-        } else null
         val archivableIds = chats.filter { !it.readOnly }.map { it.id }
 
         val groupTree =
@@ -114,7 +109,6 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
                 groupName = groupName,
                 label = label,
                 description = description,
-                disambiguation = disambiguation,
                 chatCount = chats.size,
                 archivableIds = archivableIds,
                 isOpenGroup = isOpenGroup,
@@ -154,7 +148,6 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     groupName: String,
     label: String,
     description: String,
-    disambiguation: String?,
     chatCount: Int,
     archivableIds: List<String>,
     isOpenGroup: Boolean,
@@ -598,15 +591,6 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant
                 )
-                if (disambiguation != null) {
-                    Text(
-                        disambiguation,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
             val rotationState = AppMotion.disclosureRotation(isOpenGroup)
             val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
