@@ -356,8 +356,8 @@ fun DsSettingsRow(
     val roundedIcon = icon != null && DsRoundedIcons.contains(icon)
     val iconTint = when {
         destructive -> AppColors.danger
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = AgclioDesign.alpha.disabled)
+        else -> MaterialTheme.colorScheme.onSurface
     }
     val rowInteraction = remember { MutableInteractionSource() }
     val rowClickable = onClick != null && enabled

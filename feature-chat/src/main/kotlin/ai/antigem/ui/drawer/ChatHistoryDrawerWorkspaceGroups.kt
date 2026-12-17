@@ -574,7 +574,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     else -> if (isOpenGroup) DsRoundedIcons.FolderOpen else DsRoundedIcons.Folder
                 },
                 contentDescription = null,
-                tint = colors.onSurfaceVariant,
+                tint = colors.onSurface,
                 modifier = Modifier.size(AgclioDesign.iconSizes.lg)
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {

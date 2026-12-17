@@ -102,7 +102,7 @@ private fun SettingsRow(item: SettingsRowItem) {
     val iconTint = when {
         item.destructive -> AppColors.danger
         item.useBrandTint -> item.tint
-        roundedIcon || item.neutralizeUnbranded -> colors.onSurfaceVariant
+        roundedIcon || item.neutralizeUnbranded -> colors.onSurface
         else -> item.tint
     }
     val useFilledTile = ThemeManager.filledPrefixIcons && item.leading == null && !item.useBrandTint

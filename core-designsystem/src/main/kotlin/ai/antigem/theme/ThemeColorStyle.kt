@@ -304,7 +304,7 @@ fun deriveSettingsGlyphPalette(
 ): SettingsGlyphPalette {
     val neutralFill = SettingsGlyphFill(
         container = scheme.surfaceContainerHigh,
-        content = ensureContrast(scheme.onSurfaceVariant, scheme.surfaceContainerHigh, 4.5f)
+        content = ensureContrast(scheme.onSurface, scheme.surfaceContainerHigh, 4.5f)
     )
 
     if (style == ThemeColorStyle.MONOCHROME) {

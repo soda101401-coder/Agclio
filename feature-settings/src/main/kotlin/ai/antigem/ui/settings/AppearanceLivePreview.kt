@@ -491,7 +491,7 @@ private fun MiniWorkspacePage(
                         icon = icon,
                         tone = tone,
                         filled = filledIcons,
-                        fallbackTint = scheme.primary
+                        fallbackTint = scheme.onSurface
                     )
                     Column(
                         modifier = Modifier.weight(1f),
@@ -611,7 +611,7 @@ private fun MiniSettingsRowItem(
             icon = icon,
             tone = tone,
             filled = filled,
-            fallbackTint = scheme.onSurfaceVariant
+            fallbackTint = scheme.onSurface
         )
         Box(
             modifier = Modifier
