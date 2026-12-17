@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsGroupedListRow
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
@@ -31,6 +32,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -116,13 +119,15 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
         modifier = Modifier
             .fillMaxWidth()
             .weight(1f),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
+        val staged = status?.stagedFiles.orEmpty()
+        val unstaged = status?.unstagedFiles.orEmpty()
+        val untracked = status?.untrackedFiles.orEmpty()
+
         // STAGED CHANGES SECTION
-        val staged = status?.stagedFiles ?: emptyList()
         if (staged.isNotEmpty()) {
-            item {
+            gitSectionItem("staged_header", precedingItem = false) {
                 SectionHeader(
                     title = stringResource(R.string.workspace_git_staged_changes),
                     count = staged.size,
@@ -142,33 +147,27 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
             }
 
             if (stagedExpanded) {
-                item(key = "staged_card") {
-                    DsGroupedCard {
-                        staged.forEachIndexed { idx, file ->
-                            if (idx > 0) DsHairlineDivider()
-                            GitFileRow(
-                                file = file,
-                                onClick = { onOpenFileDiff(file.path, true) },
-                                onAction = {
-                                    val projPath = activeProject?.path ?: return@GitFileRow
-                                    scope.launch {
-                                        GitApiClient.unstage(projPath, listOf(file.path))
-                                        onRefreshGitData()
-                                    }
-                                },
-                                actionIcon = DsRoundedIcons.Remove,
-                                actionDesc = "Unstage"
-                            )
-                        }
-                    }
+                gitFileRows("staged", staged) { file ->
+                    GitFileRow(
+                        file = file,
+                        onClick = { onOpenFileDiff(file.path, true) },
+                        onAction = {
+                            val projPath = activeProject?.path ?: return@GitFileRow
+                            scope.launch {
+                                GitApiClient.unstage(projPath, listOf(file.path))
+                                onRefreshGitData()
+                            }
+                        },
+                        actionIcon = DsRoundedIcons.Remove,
+                        actionDesc = "Unstage"
+                    )
                 }
             }
         }
 
         // UNSTAGED CHANGES SECTION
-        val unstaged = status?.unstagedFiles ?: emptyList()
         if (unstaged.isNotEmpty()) {
-            item {
+            gitSectionItem("unstaged_header", precedingItem = staged.isNotEmpty()) {
                 SectionHeader(
                     title = stringResource(R.string.workspace_git_changes),
                     count = unstaged.size,
@@ -204,36 +203,30 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
             }
 
             if (changesExpanded) {
-                item(key = "unstaged_card") {
-                    DsGroupedCard {
-                        unstaged.forEachIndexed { idx, file ->
-                            if (idx > 0) DsHairlineDivider()
-                            GitFileRow(
-                                file = file,
-                                onClick = { onOpenFileDiff(file.path, false) },
-                                onAction = {
-                                    val projPath = activeProject?.path ?: return@GitFileRow
-                                    scope.launch {
-                                        GitApiClient.stage(projPath, listOf(file.path))
-                                        onRefreshGitData()
-                                    }
-                                },
-                                actionIcon = DsRoundedIcons.Add,
-                                actionDesc = "Stage",
-                                onDiscard = {
-                                    onRequestDiscardFile(file.path)
-                                }
-                            )
+                gitFileRows("unstaged", unstaged) { file ->
+                    GitFileRow(
+                        file = file,
+                        onClick = { onOpenFileDiff(file.path, false) },
+                        onAction = {
+                            val projPath = activeProject?.path ?: return@GitFileRow
+                            scope.launch {
+                                GitApiClient.stage(projPath, listOf(file.path))
+                                onRefreshGitData()
+                            }
+                        },
+                        actionIcon = DsRoundedIcons.Add,
+                        actionDesc = "Stage",
+                        onDiscard = {
+                            onRequestDiscardFile(file.path)
                         }
-                    }
+                    )
                 }
             }
         }
 
         // UNTRACKED FILES SECTION
-        val untracked = status?.untrackedFiles ?: emptyList()
         if (untracked.isNotEmpty()) {
-            item {
+            gitSectionItem("untracked_header", precedingItem = staged.isNotEmpty() || unstaged.isNotEmpty()) {
                 SectionHeader(
                     title = stringResource(R.string.workspace_git_untracked),
                     count = untracked.size,
@@ -269,34 +262,30 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
             }
 
             if (untrackedExpanded) {
-                item(key = "untracked_card") {
-                    DsGroupedCard {
-                        untracked.forEachIndexed { idx, file ->
-                            if (idx > 0) DsHairlineDivider()
-                            GitFileRow(
-                                file = file,
-                                onClick = { onOpenFileDiff(file.path, false) },
-                                onAction = {
-                                    val projPath = activeProject?.path ?: return@GitFileRow
-                                    scope.launch {
-                                        GitApiClient.stage(projPath, listOf(file.path))
-                                        onRefreshGitData()
-                                    }
-                                },
-                                actionIcon = DsRoundedIcons.Add,
-                                actionDesc = "Stage",
-                                onDiscard = {
-                                    onRequestDiscardFile(file.path)
-                                }
-                            )
+                gitFileRows("untracked", untracked) { file ->
+                    GitFileRow(
+                        file = file,
+                        onClick = { onOpenFileDiff(file.path, false) },
+                        onAction = {
+                            val projPath = activeProject?.path ?: return@GitFileRow
+                            scope.launch {
+                                GitApiClient.stage(projPath, listOf(file.path))
+                                onRefreshGitData()
+                            }
+                        },
+                        actionIcon = DsRoundedIcons.Add,
+                        actionDesc = "Stage",
+                        onDiscard = {
+                            onRequestDiscardFile(file.path)
                         }
-                    }
+                    )
                 }
             }
         }
 
+        val hasFileSections = staged.isNotEmpty() || unstaged.isNotEmpty() || untracked.isNotEmpty()
         when (statusDisplay) {
-            GitStatusDisplay.FAILED -> item {
+            GitStatusDisplay.FAILED -> gitSectionItem("status", precedingItem = hasFileSections) {
                 val canRetry = !isLoadingStatus && !isOperating
                 DsHintBanner(
                     text = stringResource(R.string.ide_git_status_failed),
@@ -305,7 +294,7 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
                     onAction = if (canRetry) onRefreshGitData else null
                 )
             }
-            GitStatusDisplay.CLEAN -> item {
+            GitStatusDisplay.CLEAN -> gitSectionItem("status", precedingItem = hasFileSections) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Success,
                     title = stringResource(R.string.git_source_control_view_working_tree_is_clean)
@@ -315,7 +304,8 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
         }
 
         // COMMIT HISTORY SECTION
-        item {
+        val hasStatus = statusDisplay == GitStatusDisplay.FAILED || statusDisplay == GitStatusDisplay.CLEAN
+        gitSectionItem("history_header", precedingItem = hasFileSections || hasStatus) {
             SectionHeader(
                 title = stringResource(R.string.workspace_git_commit_history),
                 count = commitLogs.size,
@@ -331,7 +321,7 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
         }
 
         if (historyExpanded && commitLogs.isNotEmpty()) {
-            item(key = "history_card") {
+            gitSectionItem("history_card", precedingItem = true) {
                 DsGroupedCard {
                     commitLogs.forEachIndexed { idx, commit ->
                         if (idx > 0) DsHairlineDivider()
@@ -372,6 +362,32 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
                     }
                 }
             }
+        }
+    }
+}
+
+private val GitSectionSpacing = 12.dp
+
+private fun LazyListScope.gitSectionItem(
+    key: String,
+    precedingItem: Boolean,
+    content: @Composable () -> Unit
+) = item(key = key) {
+    if (precedingItem) Spacer(Modifier.height(GitSectionSpacing))
+    content()
+}
+
+private fun LazyListScope.gitFileRows(
+    group: String,
+    files: List<GitFileStatus>,
+    content: @Composable (GitFileStatus) -> Unit
+) = itemsIndexed(files, key = { _, file -> "$group:${file.path}" }) { index, file ->
+    if (index == 0) Spacer(Modifier.height(GitSectionSpacing))
+    DsGroupedListRow(index = index, count = files.size, showDivider = false) {
+        Column(Modifier.fillMaxWidth()) {
+            // Match the original card's full-width separator, not the settings-row inset.
+            if (index > 0) DsHairlineDivider()
+            content(file)
         }
     }
 }
