@@ -327,10 +327,21 @@ object ChatCompletionMonitor {
         isStreaming: Boolean,
         displayName: String
     ): AgentRunSnapshot? {
-        val convMessages = messages.filter { it.conversationId == conversation.id }
-        val lastUserIdx = convMessages.indexOfLast { it.role == MessageRole.USER }
-        val turnMessages = if (lastUserIdx >= 0) convMessages.subList(lastUserIdx + 1, convMessages.size) else convMessages
-        val assistantMessages = turnMessages.filter { it.role == MessageRole.ASSISTANT }
+        // A streaming update only needs this conversation's current turn.
+        val assistantMessages = ArrayList<ChatMessage>()
+        val tail = messages.listIterator(messages.size)
+        var lastUserAt: Long? = null
+        while (tail.hasPrevious()) {
+            val message = tail.previous()
+            if (message.conversationId != conversation.id) continue
+            if (message.role == MessageRole.USER) {
+                lastUserAt = message.createdAt
+                break
+            }
+            if (message.role == MessageRole.ASSISTANT) assistantMessages.add(message)
+        }
+        // The status and operation summaries use the original order.
+        assistantMessages.reverse()
         val allTools = assistantMessages.flatMap { it.toolCalls }
 
         val pendingApproval = allTools.lastOrNull {
@@ -361,7 +372,7 @@ object ChatCompletionMonitor {
             .sortedByDescending { it.value }
             .map { OperationSummaryCount(it.key, it.value) }
         val startedAt = assistantMessages.firstOrNull()?.createdAt?.takeIf { it > 0L }
-            ?: convMessages.getOrNull(lastUserIdx)?.createdAt?.takeIf { it > 0L }
+            ?: lastUserAt?.takeIf { it > 0L }
 
         return AgentRunSnapshot(
             conversationId = conversation.id,
