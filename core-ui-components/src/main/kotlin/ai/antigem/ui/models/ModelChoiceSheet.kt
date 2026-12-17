@@ -157,8 +157,10 @@ fun AdvertisedModelSheet(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
     enabled: Boolean = true,
+    modelExtra: (@Composable () -> Unit)? = null,
 ) {
     ModelChoiceSheet(onDismiss, refreshing, onRefresh, models.size) { query, noMatches, choose ->
+        if (query.isBlank() && modelExtra != null) item("model-extra") { modelExtra() }
         val shown = models.filter { modelMatches(query, it.id, it.displayName, it.description) }
         if (shown.isEmpty()) item("empty") {
             Column(

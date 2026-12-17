@@ -224,6 +224,7 @@ internal fun ChatModelSheetsHost(
     enabledModels: List<AiModel>,
     quotas: List<ModelQuota>,
     quotaSummary: QuotaSummaryResponse?,
+    agyAcpQuotaGroupPicker: (@Composable () -> Unit)?,
     isRefreshingModels: Boolean,
     showModelSelector: Boolean,
     onRefreshQuotas: () -> Unit,
@@ -249,7 +250,8 @@ internal fun ChatModelSheetsHost(
                 onRefresh = onReconnectControls.takeIf { controls == null || controls.connection == ai.antigem.data.agent.AgentConnection.DISCONNECTED },
                 onSelect = { modelId -> onSelectModel(currentConv?.id, modelId) },
                 onDismiss = onDismissModelSelector,
-                enabled = controls?.connection == ai.antigem.data.agent.AgentConnection.READY
+                enabled = controls?.connection == ai.antigem.data.agent.AgentConnection.READY,
+                modelExtra = agyAcpQuotaGroupPicker,
             )
         }
     } else if (showModelSelector && isClaudeChat) {

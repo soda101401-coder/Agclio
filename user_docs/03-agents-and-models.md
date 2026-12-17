@@ -9,6 +9,8 @@ Agclio is unique because it is not tied to a single AI engine. It provides integ
 When starting a conversation or looking at the top bar, you will see the **Agent Picker** with three options:
 
 ### 1. Antigravity (`AGY`) — Color: Blue 🔵
+
+For a verified local Antigravity ACP conversation, turn on **Show model quota**. Open the full model picker and choose a quota group for the active model to display its remaining quota ring. The ring uses the configured five-hour or weekly window and hides when that group's data is unavailable or stale. Open the model's quick panel to refresh the account quota.
 - **Engine**: Built around Google DeepMind's Advanced Agentic Coding engine and the Antigravity CLI (`agy`).
 - **Best for**: Deep algorithmic thinking, complex codebase navigation, multi-agent teamwork, and heavy reasoning tasks.
 - **Models**: Fetched dynamically from your Antigravity connection. Models are grouped into categories (such as Gemini models, Argon models, or Claude/GPT models depending on your account).

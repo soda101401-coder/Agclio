@@ -274,7 +274,14 @@ fun ChatScreen(
         statuses.claudeModelsFailed, statuses.openCodeModelsFailed, statuses.codexModelsFailed,
         statuses.dshModelsFailed,
     )
-    val currentQuota = if (mode.isPaseo) paseoQuota else quotas.find { it.modelId == selectedModelId }
+    val agyAcpQuota = observeAgyAcpQuotaPresentation(
+        viewModel, currentConv, backendControls, mode.isAcp && isVisible && showModelQuota,
+    )
+    val currentQuota = when {
+        mode.isAcp -> agyAcpQuota?.ring
+        mode.isPaseo -> paseoQuota
+        else -> quotas.find { it.modelId == selectedModelId }
+    }
 
     val conversationBackStack = rememberSaveable(
         saver = androidx.compose.runtime.saveable.listSaver(
@@ -666,6 +673,7 @@ fun ChatScreen(
                 enabledModels = enabledModels,
                 quotas = quotas,
                 quotaSummary = quotaSummary,
+                agyAcpQuotaGroupPicker = agyAcpQuota?.groupPicker,
                 isRefreshingModels = isRefreshingModels,
                 isVisible = isVisible,
                 isReadOnlyChat = isReadOnlyChat,

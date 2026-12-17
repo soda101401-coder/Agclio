@@ -307,7 +307,15 @@ internal fun AcpChatBackend.QuotaState.toChatQuota(): ai.antigem.data.agent.Agen
                 bucket.text("remaining_amount")?.takeIf { it.toDoubleOrNull()?.let { n -> n.isFinite() && n >= 0 } == true },
                 reset?.takeUnless { noReset },
                 bucket.text("reset_in_seconds")?.toLongOrNull()?.takeIf { it >= 0 && !noReset },
-                (bucket["disabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull)
+                (bucket["disabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull,
+                nativeGroupId = group.text("id")?.takeIf(String::isNotBlank)
+                    ?: group.text("name")?.takeIf(String::isNotBlank),
+                nativeWindow = when {
+                    window == "5h" || window == "weekly" -> window
+                    window == null && id.endsWith("-5h") -> "5h"
+                    window == null && id.endsWith("-weekly") -> "weekly"
+                    else -> null
+                })
         }
     }
     return ai.antigem.data.agent.AgentQuotaStatus(loading = loading, error = error,

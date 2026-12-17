@@ -94,7 +94,8 @@ data class AgentQuotaGroup(val label: String, val windows: List<AgentQuotaWindow
 data class AgentNativeQuotaBucket(
     val group: String, val id: String, val label: String,
     val remainingFraction: Float?, val remainingAmount: String?,
-    val resetIso: String?, val resetInSeconds: Long?, val disabled: Boolean?
+    val resetIso: String?, val resetInSeconds: Long?, val disabled: Boolean?,
+    val nativeGroupId: String? = null, val nativeWindow: String? = null,
 ) {
     fun isExpired(observedAtMs: Long?, now: Long = System.currentTimeMillis()): Boolean {
         val reset = resetIso?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
@@ -121,11 +122,15 @@ data class AgentQuotaStatus(val loading: Boolean = false, val error: String? = n
     val observedAtMs: Long? = null, val nativeGroupNames: List<String> = emptyList(),
     val creditsEnabled: Boolean? = null, val nativeSource: String? = null
 ) {
+    companion object {
+        const val NATIVE_FRESHNESS_MS = 300_000L
+    }
+
     /** Detailed native buckets are authoritative when present; never resurrect stale percentages from a summary. */
     fun displayGroups(now: Long = System.currentTimeMillis()): List<AgentQuotaGroup> {
         val observed = observedAtMs
         if (observed != null || nativeBuckets.isNotEmpty()) {
-            if (observed == null || now - observed !in 0L..300_000L) return emptyList()
+            if (observed == null || now - observed !in 0L..NATIVE_FRESHNESS_MS) return emptyList()
             return nativeBuckets.filter { it.disabled != true && !it.isExpired(observed, now) }
                 .groupBy { it.group }.mapNotNull { (label, buckets) ->
                     val windows = buckets.mapNotNull { bucket ->
