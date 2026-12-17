@@ -4,7 +4,6 @@
     <string name="agclio_dsh_models_config_failed">无法读取模型配置。</string>
     <string name="agclio_dsh_models_needs_connection">连接 DSH 引擎后可管理模型提供方。</string>
     <string name="agclio_dsh_models_syncing">同步中…</string>
-    <string name="agclio_dsh_models_collapse">收起</string>
     <string name="agclio_dsh_models_add">添加提供方</string>
     <string name="agclio_dsh_models_close">关闭</string>
     <string name="agclio_dsh_models_loading">正在读取提供方和凭证状态…</string>
@@ -21,11 +20,9 @@
     <string name="agclio_dsh_models_config_error">配置异常</string>
     <string name="agclio_dsh_models_key_ready">已配 Key</string>
     <string name="agclio_dsh_models_key_missing">待配 Key</string>
-    <string name="agclio_dsh_models_actions">提供方操作</string>
     <string name="agclio_dsh_models_edit">编辑设置</string>
     <string name="agclio_dsh_models_remove_title">移除提供方「%1$s」？</string>
     <string name="agclio_dsh_models_removed">已移除「%1$s」。</string>
-    <string name="agclio_dsh_models_credential_masked">凭证：%1$s</string>
     <string name="agclio_dsh_models_invalid_key">请只粘贴 API Key，不含引号或无效字符。</string>
     <string name="agclio_dsh_models_invalid_url">Base URL 必须以 http:// 或 https:// 开头。</string>
     <string name="agclio_dsh_models_write_failed">无法保存提供方设置。</string>
@@ -46,7 +43,6 @@
     <string name="agclio_dsh_models_default_url">留空使用官方地址</string>
     <string name="agclio_dsh_models_fetch_empty">端点未返回可用模型。</string>
     <string name="agclio_dsh_models_fetch_failed">无法拉取模型。</string>
-    <string name="agclio_dsh_models_connect_guide">支持 Ollama、vLLM，以及兼容 OpenAI、Anthropic 或 Gemini 的 API。</string>
     <string name="agclio_dsh_models_route">路由 ID</string>
     <string name="agclio_dsh_models_display_name">名称（可选）</string>
     <string name="agclio_dsh_models_display_example">本地中转</string>

@@ -4,7 +4,6 @@
     <string name="agclio_dsh_models_config_failed">Could not read provider settings.</string>
     <string name="agclio_dsh_models_needs_connection">Connect to a DSH engine to manage providers.</string>
     <string name="agclio_dsh_models_syncing">Syncing…</string>
-    <string name="agclio_dsh_models_collapse">Collapse</string>
     <string name="agclio_dsh_models_add">Add provider</string>
     <string name="agclio_dsh_models_close">Close</string>
     <string name="agclio_dsh_models_loading">Reading providers and credentials…</string>
@@ -21,11 +20,9 @@
     <string name="agclio_dsh_models_config_error">Configuration error</string>
     <string name="agclio_dsh_models_key_ready">Key set</string>
     <string name="agclio_dsh_models_key_missing">Key not set</string>
-    <string name="agclio_dsh_models_actions">Provider actions</string>
     <string name="agclio_dsh_models_edit">Edit settings</string>
     <string name="agclio_dsh_models_remove_title">Remove %1$s?</string>
     <string name="agclio_dsh_models_removed">Removed %1$s.</string>
-    <string name="agclio_dsh_models_credential_masked">Credential: %1$s</string>
     <string name="agclio_dsh_models_invalid_key">Paste only the API key, without quotes or unsupported characters.</string>
     <string name="agclio_dsh_models_invalid_url">Base URL must start with http:// or https://.</string>
     <string name="agclio_dsh_models_write_failed">Could not save provider settings.</string>
@@ -46,7 +43,6 @@
     <string name="agclio_dsh_models_default_url">Official URL if blank</string>
     <string name="agclio_dsh_models_fetch_empty">The endpoint returned no available models.</string>
     <string name="agclio_dsh_models_fetch_failed">Could not fetch models.</string>
-    <string name="agclio_dsh_models_connect_guide">Supports Ollama, vLLM and OpenAI-, Anthropic- or Gemini-compatible APIs.</string>
     <string name="agclio_dsh_models_route">Route ID</string>
     <string name="agclio_dsh_models_display_name">Name (optional)</string>
     <string name="agclio_dsh_models_display_example">Local relay</string>

@@ -772,23 +772,3 @@ internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
         }
     }
 }
-
-@Composable
-internal fun AgentMcpHeader(count: Int, subtitle: String? = null, onAdd: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(R.string.codex_mcp_page_servers, count.toString()),
-                style = AgclioDesign.typography.rowTitle)
-            if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        DsButton(
-            text = stringResource(R.string.browser_screen_add),
-            onClick = onAdd,
-            kind = DsButtonKind.SECONDARY,
-            leadingIcon = DsRoundedIcons.Add,
-            size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
-        )
-    }
-}
