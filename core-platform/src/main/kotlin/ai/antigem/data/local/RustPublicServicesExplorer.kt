@@ -21,8 +21,7 @@ private val guestSystemScopes = mapOf("/etc" to "etc", "/var/log" to "logs",
 private fun guestRootIdentity(context: Context, runtime: RuntimeEnvironment.IndependentLinux): String {
     val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).absoluteFile
     require(root.canonicalFile == root && root.isDirectory) { "Guest rootfs unavailable" }
-    val stat = android.system.Os.stat(root.absolutePath)
-    return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+    return statFileIdentity(root)
 }
 
 internal fun RustPublicServices.systemExplorerPathImpl(
@@ -118,7 +117,7 @@ internal fun RustPublicServices.guestExplorerRoute(
         throw IOException("Linux 文件所属环境已切换，请重新打开文件管理器。")
     }
     val mutation = request.method == "POST" && (operation in homeMutations || operation == "upload") && systemScope == null
-    if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read","ide-tree","ide-search")))
+    if (!mutation && (request.method !in homeReadMethods || operation !in homeReadOperations))
         throw IOException("此 Linux 文件范围不支持该操作。")
     LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
     val session = host(context)
@@ -185,20 +184,16 @@ internal fun RustPublicServices.termuxHomeRoute(
     marker: String? = null,
 ): Request {
     val mutation = request.method == "POST" && (operation in homeMutations || operation == "upload")
-    if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read","ide-tree","ide-search")))
+    if (!mutation && (request.method !in homeReadMethods || operation !in homeReadOperations))
         throw IOException("此 Termux 文件范围不支持该操作。")
     val root = termuxHomeRoot(context)
-    fun identity(): String {
-        val stat = android.system.Os.stat(root.absolutePath)
-        return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
-    }
-    val before = identity()
+    val before = statFileIdentity(root)
     if (marker != null && marker != "termux:$before") throw IOException("Termux HOME 已被替换。")
     val mapped = input?.let { termuxHomePath(context, it) }
     val session = host(context)
     validateEditorConnection(request)
     if (!managesLocal(context) || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
-        termuxHomeRoot(context) != root || identity() != before) throw IOException("Termux 环境已切换。")
+        termuxHomeRoot(context) != root || statFileIdentity(root) != before) throw IOException("Termux 环境已切换。")
     val address = session.baseUrl.toHttpUrl()
     val url = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
         .encodedPath("/api/fs/termux/" + operation).removeAllQueryParameters("dir")
@@ -208,6 +203,8 @@ internal fun RustPublicServices.termuxHomeRoute(
         .header(session.authHeaderName, "1").header("X-Agclio-Termux-Home-Identity", before).build()
 }
 
+private val homeReadMethods = setOf("GET", "HEAD")
+private val homeReadOperations = setOf("roots", "browse", "stat", "search", "raw", "archive-list", "ide-read", "ide-tree", "ide-search")
 private val homeMutations = setOf("new", "rename", "chmod", "delete", "transfer", "compress", "extract", "ide-save", "ide-patch", "ide-create", "ide-delete", "ide-rename", "ide-copy")
 
 // Recognize only absolute paths under this application's native HOME.
@@ -228,14 +225,14 @@ internal fun isAbsolutePrivateTermuxPath(context: Context, input: String): Boole
         !candidate.startsWith(root.resolve("projects"))
 }.getOrDefault(false)
 
-private fun termuxIdentity(context: Context): String {
-    val stat = android.system.Os.stat(termuxHomeRoot(context).absolutePath)
+private fun statFileIdentity(root: File): String {
+    val stat = android.system.Os.stat(root.absolutePath)
     return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
 }
 
 internal fun RustPublicServices.validateTermuxMarker(context: Context, marker: String) {
     if (!marker.startsWith("termux:") || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
-        !managesLocal(context) || marker != "termux:" + termuxIdentity(context))
+        !managesLocal(context) || marker != "termux:" + statFileIdentity(termuxHomeRoot(context)))
         throw IOException("Termux HOME 所属环境已切换，请重新打开文件管理器。")
 }
 
@@ -243,7 +240,7 @@ internal fun RustPublicServices.homeMutationMarkerImpl(paths: List<String>): Str
     if (paths.any { it.startsWith("/@agclio-guest/") }) return "guest"
     val context = app ?: return null
     if (paths.any { isAbsolutePrivateTermuxPath(context, it) || isReadOnlyTermuxPath(it) })
-        return "termux:" + runCatching { termuxIdentity(context) }.getOrDefault("unavailable")
+        return "termux:" + runCatching { statFileIdentity(termuxHomeRoot(context)) }.getOrDefault("unavailable")
     return null
 }
 
