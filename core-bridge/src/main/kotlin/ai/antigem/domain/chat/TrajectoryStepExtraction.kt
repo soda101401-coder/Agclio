@@ -706,7 +706,9 @@ internal fun TrajectoryEngine.userTurnOf(step: Step, stepIndex: Int): ChatTurn.U
         attachmentContext, conversationId, "agy", clientMessageId, userText,
         extractUserAttachments(step.user_input, stepIndex), inlineTextInPrompt = true
     )
-    val attachments = directAttachments + ai.antigem.data.files.AttachedFiles.extract(displayText, "att_$stepIndex").second
+    val attachments = deduplicateUserAttachments(
+        directAttachments + ai.antigem.data.files.AttachedFiles.extract(displayText, "att_$stepIndex").second
+    )
     if (voice == null) return ChatTurn.User(stepIndex = stepIndex, text = displayText, attachments = attachments, createdAt = createdAt, clientMessageId = clientMessageId, isSupplement = isSupplement)
     return ChatTurn.User(
         stepIndex = stepIndex,

@@ -226,7 +226,16 @@ object AttachedFiles {
             val file = messageFile(context, hash)
             file.parentFile?.mkdirs()
             val atomic = android.util.AtomicFile(file)
-            val records = copies.map { MessageCopy(it.copy(base64 = null), it.base64?.let(::digest)) }
+            val records = copies.map { att ->
+                val hash = att.base64?.takeIf { it.isNotBlank() }?.let(::digest)
+                    ?: localFile(context, att)?.takeIf { it.isFile && it.canRead() && it.length() <= 32L * 1024 * 1024 }
+                        ?.let { file ->
+                            runCatching {
+                                digest(android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP))
+                            }.getOrNull()
+                        }
+                MessageCopy(att.copy(base64 = null), hash)
+            }
             val stream = atomic.startWrite()
             try {
                 stream.write(recordJson.encodeToString(messageSerializer, records).toByteArray(Charsets.UTF_8))
@@ -298,13 +307,36 @@ object AttachedFiles {
             }
             val remaining = native.toMutableList()
             var display = text
+            fun normalizedName(name: String): String = name.trim().substringAfterLast('/').lowercase()
+            fun isGenericName(name: String): Boolean {
+                val n = normalizedName(name)
+                return n.isEmpty() || n == "image" || n == "attachment" || n == "voice note" || n.startsWith("attachment_")
+            }
             val restored = copies.map { record ->
                 val attachment = record.attachment
                 val original = localFile(context, attachment)
-                val match = if (record.payloadHash == null) -1 else remaining.indexOfFirst {
-                    it.isImage == attachment.isImage && it.base64?.let(::digest) == record.payloadHash
+                val byHash = if (record.payloadHash == null) -1 else remaining.indexOfFirst {
+                    it.isImage == attachment.isImage && it.isAudio == attachment.isAudio &&
+                        it.base64?.let(::digest) == record.payloadHash
                 }
-                val nativePayload = if (match >= 0) remaining.removeAt(match).base64 else null
+                val match = when {
+                    byHash >= 0 -> byHash
+                    !isGenericName(attachment.name) -> remaining.indexOfFirst {
+                        it.isImage == attachment.isImage && it.isAudio == attachment.isAudio &&
+                            (normalizedName(it.name) == normalizedName(attachment.name) ||
+                                (it.path.isNotBlank() && normalizedName(it.path) == normalizedName(attachment.name)))
+                    }
+                    else -> -1
+                }.let { idx ->
+                    if (idx >= 0) idx
+                    else remaining.indexOfFirst {
+                        it.isImage == attachment.isImage && it.isAudio == attachment.isAudio &&
+                            (it.base64.isNullOrBlank() || record.payloadHash == null ||
+                                (attachment.isImage && copies.count { c -> c.attachment.isImage } == native.count { n -> n.isImage }))
+                    }
+                }
+                val matchedNative = if (match >= 0) remaining.removeAt(match) else null
+                val nativePayload = matchedNative?.base64
                 val localPayload = if (nativePayload == null && original != null && isInlineTextMime(attachment.mimeType.orEmpty())) {
                     original.inputStream().use(::readInlineText)?.let { java.util.Base64.getEncoder().encodeToString(it) }
                         ?.takeIf { digest(it) == record.payloadHash }

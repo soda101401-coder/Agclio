@@ -467,7 +467,7 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
-    fun turnFileDiffsMergeIntoSingleSurfacedCardOutsideExecutionCapsule() {
+    fun turnFileDiffsMergeAndFoldIntoExecutionCapsule() {
         val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
             role = MessageRole.USER, content = "Edit files"))
         val diff1 = ChatFeedItem.Structured("a1", StructuredBlock.FileDiff(
@@ -481,19 +481,17 @@ class ChatDisplayPolicyTest {
         val answer = tool(3).copy(messageId = "a2", block = MarkdownBlock.Paragraph("Done"))
         val footer = ChatFeedItem.AssistantFooter(ChatMessage(id = "a2", conversationId = "c", role = MessageRole.ASSISTANT, content = "Done"))
         val result = display(listOf(prompt, tool(0), diff1, diff2, answer, footer), ChatDisplayMode.STANDARD)
-        assertEquals(1, result.filterIsInstance<ChatFeedItem.CompletedTools>().size)
-        val surfacedDiffs = result.filterIsInstance<ChatFeedItem.Structured>()
+        assertTrue(result.filterIsInstance<ChatFeedItem.Structured>().none { it.block is StructuredBlock.FileDiff })
+        val group = result.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        val capsuleDiffs = group.records.filterIsInstance<ChatFeedItem.Structured>()
             .mapNotNull { it.block as? StructuredBlock.FileDiff }
-        assertEquals(1, surfacedDiffs.size)
-        assertEquals(listOf("A.kt", "B.kt"), surfacedDiffs.single().entries.map { it.path })
-        val answerIdx = result.indexOf(answer)
-        val diffIdx = result.indexOfFirst { it is ChatFeedItem.Structured && it.block is StructuredBlock.FileDiff }
-        val footerIdx = result.indexOf(footer)
-        assertTrue(answerIdx in 0 until diffIdx && diffIdx < footerIdx)
+        assertEquals(1, capsuleDiffs.size)
+        assertEquals(listOf("A.kt", "B.kt"), capsuleDiffs.single().entries.map { it.path })
+        assertTrue(group.records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() })
     }
 
     @Test
-    fun editFileToolCallsSurfaceSingleTurnDiffCardOutsideExecutionCapsule() {
+    fun editFileToolCallsFoldDiffSummaryIntoExecutionCapsuleWithoutSurfacing() {
         val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
             role = MessageRole.USER, content = "Update files"))
         val edit1 = ChatFeedItem.AssistantBlock(
@@ -533,17 +531,15 @@ class ChatDisplayPolicyTest {
         val answer = tool(3).copy(messageId = "a1", block = MarkdownBlock.Paragraph("Done"))
         val footer = ChatFeedItem.AssistantFooter(ChatMessage(id = "a1", conversationId = "c", role = MessageRole.ASSISTANT, content = "Done"))
         val result = display(listOf(prompt, edit1, edit2, answer, footer), ChatDisplayMode.STANDARD)
-        assertEquals(1, result.filterIsInstance<ChatFeedItem.CompletedTools>().size)
-        val surfacedDiffs = result.filterIsInstance<ChatFeedItem.Structured>()
+        assertTrue(result.filterIsInstance<ChatFeedItem.Structured>().none { it.block is StructuredBlock.FileDiff })
+        val group = result.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        val capsuleDiffs = group.records.filterIsInstance<ChatFeedItem.Structured>()
             .mapNotNull { it.block as? StructuredBlock.FileDiff }
-        assertEquals(1, surfacedDiffs.size)
-        assertEquals(listOf("/repo/FileA.kt", "/repo/FileB.kt"), surfacedDiffs.single().entries.map { it.path })
-        assertEquals(1, surfacedDiffs.single().entries.first().addedLines)
-        assertEquals(1, surfacedDiffs.single().entries.first().removedLines)
-        val answerIdx = result.indexOf(answer)
-        val diffIdx = result.indexOfFirst { it is ChatFeedItem.Structured && it.block is StructuredBlock.FileDiff }
-        val footerIdx = result.indexOf(footer)
-        assertTrue(answerIdx in 0 until diffIdx && diffIdx < footerIdx)
+        assertEquals(1, capsuleDiffs.size)
+        assertEquals(listOf("/repo/FileA.kt", "/repo/FileB.kt"), capsuleDiffs.single().entries.map { it.path })
+        assertEquals(1, capsuleDiffs.single().entries.first().addedLines)
+        assertEquals(1, capsuleDiffs.single().entries.first().removedLines)
+        assertTrue(group.records.any { ExecutionDetailTab.DIFF in it.executionDetailTabs() })
     }
 
     @Test

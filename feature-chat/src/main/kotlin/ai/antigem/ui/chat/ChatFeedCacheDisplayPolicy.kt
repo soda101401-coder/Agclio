@@ -73,7 +73,6 @@ internal fun applyDisplayPolicyAndFolding(
                         is StructuredBlock.PlanProgress -> {
                             if (!item.isFoldableStep() || sb.status.isActive || sb.status == ExecutionState.FAILED || policy.showToolCalls) {
                                 val visible = if (policy.showToolResults || !item.isFoldableStep() || sb.status == ExecutionState.FAILED) sb else when (sb) {
-                                    is StructuredBlock.FileDiff -> sb.copy(entries = sb.entries.map { it.copy(diffPreview = "") })
                                     is StructuredBlock.SubagentActivity -> sb.copy(resultSummary = "")
                                     else -> sb
                                 }
@@ -214,6 +213,8 @@ private fun summarizeCategories(items: List<ChatFeedItem>): List<OperationSummar
     val counts = LinkedHashMap<ToolSemanticCategory, Int>()
     for (item in items) {
         if (item.isThinkingStep() || item.isSystemNotice()) continue
+        if (item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff &&
+            item.block.id.startsWith("tool_diff_")) continue
         val cat = when (item) {
             is ChatFeedItem.AssistantBlock -> {
                 val tool = (item.block as? MarkdownBlock.AgentTool)?.toolCall
@@ -301,6 +302,8 @@ internal fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
 }
 
 private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
+    is StructuredBlock.FileDiff ->
+        block.status != ExecutionState.WAITING_APPROVAL && block.status != ExecutionState.WAITING_INPUT
     is StructuredBlock.CompactionEvent,
     is StructuredBlock.ModelSwitchEvent,
     is StructuredBlock.SubagentActivity ->
@@ -477,9 +480,15 @@ internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedI
                 }
             }
             val diffIndexSet = diffIndices.toHashSet()
-            var insertPos = end
-            while (insertPos > index && items[insertPos - 1] is ChatFeedItem.AssistantFooter) {
-                insertPos--
+            val firstEditIdx = (index until end).firstOrNull { i ->
+                val it = items[i]
+                it is ChatFeedItem.AssistantBlock &&
+                    (it.block as? MarkdownBlock.AgentTool)?.toolCall?.toolType == ToolType.EDIT_FILE
+            }
+            val insertPos = diffIndices.firstOrNull() ?: firstEditIdx ?: run {
+                var pos = end
+                while (pos > index && items[pos - 1] is ChatFeedItem.AssistantFooter) pos--
+                pos
             }
             for (i in index until insertPos) {
                 if (i !in diffIndexSet) out.add(items[i])
@@ -605,7 +614,8 @@ internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedIt
 }
 
 internal fun ChatFeedItem.isTechnicalLogOnly(): Boolean =
-    this is ChatFeedItem.Structured && block is StructuredBlock.RawEventFallback
+    this is ChatFeedItem.Structured && (block is StructuredBlock.RawEventFallback ||
+        (block is StructuredBlock.FileDiff && block.id.startsWith("tool_diff_")))
 
 internal enum class ExecutionDetailTab { STEPS, DIFF, LOGS, AGENTS, PLAN }
 
