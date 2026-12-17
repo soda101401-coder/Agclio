@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Agclio local Android command client. Never connects to an IP address."""
+import os
 import shlex
 import socket
 import struct
@@ -29,9 +30,23 @@ def main(args):
     payload = command.encode("utf-8")
     if not command.strip() or len(payload) > MAX_COMMAND:
         raise ValueError("Command must be 1–65536 UTF-8 bytes")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(85)
-        client.connect("\0agclio.shizuku.v1." + str(APP_UID))
+    fs_socket = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".shizuku.sock")
+    client = None
+    for address in (fs_socket, "\0agclio.shizuku.v1." + str(APP_UID)):
+        candidate = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        candidate.settimeout(85)
+        try:
+            candidate.connect(address)
+            client = candidate
+            break
+        except (FileNotFoundError, ConnectionRefusedError):
+            candidate.close()
+        except Exception:
+            candidate.close()
+            raise
+    if client is None:
+        raise ConnectionRefusedError("Shizuku bridge not listening")
+    with client:
         # Root-emulating executors report the app's own UID as zero.
         _, uid, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
         if uid not in (0, APP_UID):

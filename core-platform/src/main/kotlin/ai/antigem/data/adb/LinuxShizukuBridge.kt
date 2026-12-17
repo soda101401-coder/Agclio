@@ -6,9 +6,11 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.net.LocalServerSocket
 import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.os.Process
 import android.system.Os
 import android.system.OsConstants
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,10 +42,12 @@ object LinuxShizukuBridge {
     val unavailable = failed.asStateFlow()
     private lateinit var app: Application
     private val prefs get() = app.getSharedPreferences("linux_shizuku", 0)
+    private const val FS_SOCKET_NAME = ".shizuku.sock"
     private val busy = AtomicBoolean()
     private val lifecycleLock = Mutex()
     private val reconcileTick = MutableStateFlow(0L)
     @Volatile private var server: LocalServerSocket? = null
+    private val fsSockets = mutableListOf<Triple<LocalSocket, LocalServerSocket, File>>()
 
     fun attach(application: Application) {
         app = application
@@ -104,11 +108,37 @@ object LinuxShizukuBridge {
         }
         val listener = LocalServerSocket("agclio.shizuku.v1.$uid")
         server = listener
+        // Crest-Chroot isolates abstract UNIX sockets from the Android host, so also bind a
+        // 0600 filesystem socket inside each shared guest-bin directory (still AF_UNIX + UID-checked).
+        val secondary = mutableListOf<LocalServerSocket>()
+        for (distro in LinuxTerminalRuntime.entries) {
+            val sockFile = File(LinuxGuestBin.directory(app, distro), FS_SOCKET_NAME)
+            if (sockFile.absolutePath.toByteArray().size > 100) continue
+            runCatching {
+                sockFile.delete()
+                val holder = LocalSocket(LocalSocket.SOCKET_STREAM)
+                holder.bind(LocalSocketAddress(sockFile.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM))
+                Os.chmod(sockFile.absolutePath, 0x180)
+                val fsListener = LocalServerSocket(holder.fileDescriptor)
+                synchronized(fsSockets) { fsSockets.add(Triple(holder, fsListener, sockFile)) }
+                secondary.add(fsListener)
+            }
+        }
         listening.value = true
+        secondary.forEach { fsListener -> launchAcceptLoop(listener, fsListener, uid, isPrimary = false) }
+        launchAcceptLoop(listener, listener, uid, isPrimary = true)
+    }
+
+    private fun launchAcceptLoop(
+        primary: LocalServerSocket,
+        accepting: LocalServerSocket,
+        uid: Int,
+        isPrimary: Boolean,
+    ) {
         scope.launch {
             try {
-                while (allowed(listener)) {
-                    val socket = listener.accept()
+                while (allowed(primary)) {
+                    val socket = accepting.accept()
                     if (runCatching { socket.peerCredentials.uid }.getOrNull() != uid) {
                         socket.close()
                         continue
@@ -119,7 +149,7 @@ object LinuxShizukuBridge {
                     }
                     scope.launch {
                         try {
-                            socket.use { handle(listener, it) }
+                            socket.use { handle(primary, it) }
                         } catch (_: IOException) {
                             // A guest can close the connection before sending a request.
                         } finally {
@@ -128,14 +158,14 @@ object LinuxShizukuBridge {
                     }
                 }
             } catch (_: Exception) {
-                if (server === listener) failed.value = true
+                if (isPrimary && server === primary) failed.value = true
             } finally {
-                val unexpectedDrop = allowed(listener)
-                if (server === listener) {
+                val unexpectedDrop = isPrimary && allowed(primary)
+                if (isPrimary && server === primary) {
                     server = null
                     listening.value = false
                 }
-                runCatching { listener.close() }
+                runCatching { accepting.close() }
                 if (unexpectedDrop) {
                     delay(1_500)
                     refresh()
@@ -145,11 +175,20 @@ object LinuxShizukuBridge {
     }
 
     private fun stop() {
-        val listener = server ?: return
+        val listener = server
         server = null
         listening.value = false
-        runCatching { Os.shutdown(listener.fileDescriptor, OsConstants.SHUT_RDWR) }
-        runCatching { listener.close() }
+        if (listener != null) {
+            runCatching { Os.shutdown(listener.fileDescriptor, OsConstants.SHUT_RDWR) }
+            runCatching { listener.close() }
+        }
+        val toClose = synchronized(fsSockets) { fsSockets.toList().also { fsSockets.clear() } }
+        toClose.forEach { (holder, fsListener, file) ->
+            runCatching { Os.shutdown(fsListener.fileDescriptor, OsConstants.SHUT_RDWR) }
+            runCatching { fsListener.close() }
+            runCatching { holder.close() }
+            runCatching { file.delete() }
+        }
     }
 
     private suspend fun handle(listener: LocalServerSocket, socket: LocalSocket) {
