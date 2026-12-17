@@ -95,7 +95,11 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         val nativeDirectedHistory: List<AcpSessionMessage> = emptyList(),
         // ChatMessage.supplementDelivery is transient; a restart must never turn a pending send into a receipt.
         val unconfirmedSupplementIds: Set<String> = emptySet(),
-    )
+        @kotlinx.serialization.Transient val awaitingFirstPrompt: Boolean = false,
+    ) {
+        val hasHistory: Boolean
+            get() = !awaitingFirstPrompt && (conversation.sessionId.isNotBlank() || messages.isNotEmpty())
+    }
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString()) {
         val nativeSessionId: String?
@@ -130,6 +134,11 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         val lastOpenCodeCompaction: ContextCompactionRecord? = null,
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
+
+        val historyConversation: Conversation? get() =
+            transcript.conversation.takeIf { transcript.hasHistory }?.let {
+                if (it.isRunning == busy) it else it.copy(isRunning = busy)
+            }
 
         fun contextSnapshot(): ContextWindowState {
             val controls = mapControls(connected).controls
@@ -687,7 +696,11 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
         if (executionUnavailable(id) != null) return
         allowExplicitProviderUse(id)
         val session = stateOrNull(id) ?: return
-        if (!session.connected && !session.connecting && !session.busy) open(id)
+        if (session.connected || session.connecting || session.busy) return
+        if (session.transcript.conversation.sessionId.isBlank()) {
+            // Leave an unbound draft ready to resend; connecting alone must not create a conversation.
+            change(id) { it.copy(error = null) }
+        } else open(id)
     }
 
     fun send(

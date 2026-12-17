@@ -118,7 +118,7 @@ internal fun ChatViewModel.retryConnectionsImpl() {
     val conversation = store.currentConversation.value
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.PASEO -> paseoBackend.reconnect()
-        AgentBackendRegistry.Owner.ACP -> conversation?.id?.let(acpBackend::open)
+        AgentBackendRegistry.Owner.ACP -> conversation?.id?.let(acpBackend::reconnectByUser)
         AgentBackendRegistry.Owner.NATIVE -> {
             if (isAgyEnabled) agyBackend.retryConnections()
             val remote = AuthPreferences.isRemoteEndpoint()

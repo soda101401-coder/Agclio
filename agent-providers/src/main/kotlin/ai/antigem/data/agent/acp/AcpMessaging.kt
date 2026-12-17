@@ -118,6 +118,7 @@ internal fun AcpChatBackend.sendImpl(
     firstPrompt: AcpFirstPrompt? = null, onDispatched: (() -> Unit)? = null,
     showDeliveryFeedback: Boolean = false,
 ): Boolean {
+    if (text.isBlank() && attachments.isEmpty()) return false
     val optimisticUser = ChatMessage(
         conversationId = id,
         role = MessageRole.USER,
@@ -162,6 +163,7 @@ internal fun AcpChatBackend.sendImpl(
         }
     ) { executor, client, retained ->
     val current = state(id).transcript
+    val awaitingFirstPrompt = current.awaitingFirstPrompt
     val wireText = if (compactClient == null && current.provider.id == "agy") agyWirePrompt(id, text) else text
     val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
     val allowEmbeddedBlobs = allowsAgyEmbeddedBlobs(id, client)
@@ -336,6 +338,7 @@ internal fun AcpChatBackend.sendImpl(
                     checkpointUser,
                     assistant,
                 ),
+                awaitingFirstPrompt = false,
             ))
         }
         // Once retained, a later response error must not also resurrect an unsent draft.
@@ -354,16 +357,25 @@ internal fun AcpChatBackend.sendImpl(
             Unit
         }
         val pendingPrompt = firstPrompt?.takeUnless { firstWritten }
-            ?: return client.prompt(current.conversation.sessionId, content, dispatched)
+        if (pendingPrompt == null && (firstPrompt != null || !awaitingFirstPrompt || firstWritten)) {
+            return client.prompt(current.conversation.sessionId, content, dispatched)
+        }
+        // Use the ordered write receipt for new drafts as well: cancellation after
+        // a successful write must not return the same prompt to the composer.
         return client.guardedFirstPrompt(current.conversation.sessionId, content,
             beforeWrite = {
-                if (!pendingPrompt.ownsConnection() || !pendingPrompt.beginWire()) {
-                    throw CancellationException("ACP first send was cancelled before dispatch")
+                if (pendingPrompt != null) {
+                    if (!pendingPrompt.ownsConnection() || !pendingPrompt.beginWire()) {
+                        throw CancellationException("ACP first send was cancelled before dispatch")
+                    }
+                    // Queued sends do not have an optimistic assistant yet.
+                    change(id) { state -> state.copy(transcript = state.transcript.copy(
+                        messages = state.transcript.messages + optimisticAssistant
+                    )) }
+                } else if (executors[id] !== executor || executor.client !== client ||
+                    stateOrNull(id)?.transcript?.conversation?.sessionId != current.conversation.sessionId) {
+                    throw CancellationException("ACP first send target changed before dispatch")
                 }
-                // Prepare the streaming buffer, but keep the user message in the queue until the write.
-                change(id) { state -> state.copy(transcript = state.transcript.copy(
-                    messages = state.transcript.messages + optimisticAssistant
-                )) }
             },
             onDispatched = {
                 firstWritten = true
@@ -378,7 +390,7 @@ internal fun AcpChatBackend.sendImpl(
             },
         )
     }
-    if (firstPrompt == null) retainSubmittedUser()
+    if (firstPrompt == null && !awaitingFirstPrompt) retainSubmittedUser()
     val promptStartedAt = android.os.SystemClock.elapsedRealtime()
     val result = if (current.provider.id == "agy" && client.supportsAgyPromptSteering) coroutineScope {
         val chain = AgyAcpPromptChain(
@@ -412,7 +424,7 @@ internal fun AcpChatBackend.sendImpl(
         change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
         if (showDeliveryFeedback) observePromptDelivery(
             id, current.conversation.sessionId, executor, checkpointUser.id, optimisticAssistant.id,
-            userRetained = { firstPrompt == null || firstWritten },
+            userRetained = { (firstPrompt == null && !awaitingFirstPrompt) || firstWritten },
         ) { submitNative(blocks) } else submitNative(blocks)
     }
     // ACP v1 ends the foreground turn when session/prompt returns.

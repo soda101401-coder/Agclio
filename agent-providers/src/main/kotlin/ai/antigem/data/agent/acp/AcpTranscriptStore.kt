@@ -72,6 +72,7 @@ internal class AcpTranscriptStore(
     }
 
     fun save(record: AcpChatBackend.Transcript) {
+        if (!record.hasHistory) return
         synchronized(lock) {
             val id = record.conversation.id
             if (snapshots[id] == record) return

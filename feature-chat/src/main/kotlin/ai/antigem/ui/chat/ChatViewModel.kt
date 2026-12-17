@@ -419,10 +419,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     // Sidebar and background-work indicators depend on conversation summaries,
     // not on the transcript deltas emitted by each ACP session.
     private val acpConversationSummaries = acpBackend.sessions.map { sessions ->
-        sessions.values.map { session ->
-            val conversation = session.transcript.conversation
-            if (conversation.isRunning == session.busy) conversation else conversation.copy(isRunning = session.busy)
-        }
+        sessions.values.mapNotNull { it.historyConversation }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private fun Flow<List<Conversation>>.hasRunningChat(): Flow<Boolean> =

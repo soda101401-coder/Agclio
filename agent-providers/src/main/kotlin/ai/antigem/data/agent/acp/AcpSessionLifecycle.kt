@@ -88,7 +88,9 @@ internal fun AcpChatBackend.createImpl(agent: AgentKind, provider: AcpProvider, 
         sessionId = "",
         workingDirectory = provider.directory.ifBlank { project },
     )
-    mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id))
+    mutableSessions.value += conversation.id to SessionState(
+        Transcript(conversation, provider, runtimeId = runtime.id, awaitingFirstPrompt = true)
+    )
     if (provider.id == "agy") warmAgyTransport(runtime, selectedDirectory(conversation))
     return conversation
 }
@@ -278,6 +280,7 @@ internal fun AcpChatBackend.changeWorkingDirectoryImpl(id: String, selection: St
         if (session.transcript.provider.id == "agy" && session.transcript.conversation.sessionId.isNotBlank()) {
             return "AGY 原生会话绑定原工作目录。请使用官方 /add-dir（如当前 CLI 支持）或新建会话。"
         }
+        draftModels.discard(id)
         disconnect(id)
         change(id, persist = true) {
             val record = it.transcript
@@ -290,9 +293,11 @@ internal fun AcpChatBackend.changeWorkingDirectoryImpl(id: String, selection: St
             ))
         }
     }
-    if (session.transcript.provider.id == "agy" && session.transcript.conversation.sessionId.isBlank()) {
+    if (session.transcript.conversation.sessionId.isNotBlank()) {
+        open(id)
+    } else if (session.transcript.provider.id == "agy") {
         warmAgyTransport(runtime, selection)
-    } else open(id)
+    }
     return null
 }
 
@@ -447,6 +452,7 @@ internal fun AcpChatBackend.run(
         return false
     }
     val state = stateOrNull(id) ?: return false
+    if (!generating && state.transcript.conversation.sessionId.isBlank()) return false
     if (state.transcript.provider.usesManagedAgyAccount && agyAuthBusy(state.transcript.runtimeId)) {
         change(id) { it.copy(error = "AGY 正在登录或退出，请完成账号操作后重试") }
         return false
@@ -474,7 +480,7 @@ internal fun AcpChatBackend.run(
                 checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" })
             val existing = executor.client?.takeIf { it.isOpen }
             if (requiredClient != null && existing !== requiredClient) return@launch
-            val client = existing ?: connect(id, executor)
+            val client = existing ?: connect(id, executor, forPrompt = generating) ?: return@launch
             if (existing != null && executor.sharedAgy == null &&
                 !state(id).transcript.provider.usesManagedAgyAccount &&
                 state(id).transcript.authentication == null) {
@@ -564,17 +570,17 @@ internal fun AcpChatBackend.finishTurn(id: String, connected: Boolean, preserveN
     }
 }
 
-internal suspend fun AcpChatBackend.connect(id: String, executor: Executor): AcpClient {
+internal suspend fun AcpChatBackend.connect(id: String, executor: Executor, forPrompt: Boolean): AcpClient? {
     val record = state(id).transcript
-    if (record.provider.id != "agy") return connectSession(id, executor)
+    if (record.provider.id != "agy") return connectSession(id, executor, forPrompt)
     val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
     val key = agyTransportKey(runtime, selectedDirectory(record.conversation)).copy(localTeamChild = id.takeIf(::hasLocalTeamOwner))
     return agyTransportLocks.getOrPut(key) { Mutex() }.withLock {
-        suspend fun attempt(includeUnverified: Boolean): AcpClient {
+        suspend fun attempt(includeUnverified: Boolean): AcpClient? {
             val transport = getAgyTransport(runtime, key, retryRejected = true, includeUnverified = includeUnverified)
             transport.setupId = id
             return try {
-                connectSession(id, executor, transport)
+                connectSession(id, executor, forPrompt, transport)
             } finally {
                 transport.setupId = null
                 if (executor.client?.isOpen != true && executor.sharedAgy === transport) {
@@ -596,7 +602,9 @@ internal suspend fun AcpChatBackend.connect(id: String, executor: Executor): Acp
     }
 }
 
-internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executor, shared: AgyTransport? = null): AcpClient {
+internal suspend fun AcpChatBackend.connectSession(
+    id: String, executor: Executor, forPrompt: Boolean, shared: AgyTransport? = null,
+): AcpClient? {
     val record = state(id).transcript
     val conversation = record.conversation
     if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
@@ -687,6 +695,11 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
             record.provider.usesManagedAgyAccount || record.provider.id == "opencode" || !client.canRestoreSession
         )
         executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
+        // A directory change can also require NEW. A reconnect may restore, never replace, a session.
+        if (!executor.restoring && !forPrompt) {
+            if (shared == null) client.close()
+            return null
+        }
         if (!executor.restoring) {
             executor.cachedChildren = emptyList()
             executor.cachedDirected = emptyList()
@@ -742,7 +755,8 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
             else client.newSession(directory, mcpServers, initialConfig = listOfNotNull(initialModel?.configuration),
                 beforeWrite = initialModel?.let { request -> { draftModels.requireCurrent(request) } },
                 onSetupResponse = onSetupResponse)
-        val initialModelConfirmed = initialModel?.confirmedBy(setup) != false
+        // Do not bind an unconfirmed startup model: an explicit retry must validate the same choice.
+        check(initialModel?.confirmedBy(setup) != false) { app.getString(R.string.acp_start_model_unconfirmed) }
         val sessionId = resolveAcpSessionIdentity(setup.str("sessionId"),
             conversation.sessionId.takeIf { executor.restoring })
         // Restored sessions use the Agent's current configuration.
@@ -791,7 +805,6 @@ internal suspend fun AcpChatBackend.connectSession(id: String, executor: Executo
             ))
         }
         draftModels.discard(id)
-        check(initialModelConfirmed) { app.getString(R.string.acp_start_model_unconfirmed) }
         val pendingUpdates = executor.pendingSessionUpdates.orEmpty()
         val pendingLiveUpdates = executor.pendingLiveSessionUpdates.orEmpty()
         executor.pendingSessionUpdates = null
