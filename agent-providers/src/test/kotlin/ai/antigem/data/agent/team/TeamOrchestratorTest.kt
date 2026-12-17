@@ -38,7 +38,9 @@ class TeamOrchestratorTest {
         val reason: String?,
     )
 
-    private class FakeDriver : TeamSessionDriver {
+    private class FakeDriver(
+        private val acceptCancellation: suspend () -> Boolean = { true },
+    ) : TeamSessionDriver {
         private var counter = 0
         val spawnRequests = mutableListOf<TeamChildSpawnRequest>()
         val delivered = mutableListOf<DeliveredMsg>()
@@ -65,7 +67,7 @@ class TeamOrchestratorTest {
 
         override suspend fun cancelSession(sessionId: String, reason: String?): Boolean {
             cancelled.add(CancelledCall(sessionId, reason))
-            return true
+            return acceptCancellation()
         }
     }
 
@@ -619,6 +621,36 @@ class TeamOrchestratorTest {
         val ended = orchestrator.sessions.value.single { it.sessionId == id }
         assertEquals(TeamSessionStatus.FAILED, ended.status)
         assertEquals(TeamStatusReceipt(TeamSessionStatus.COMPLETED, 4_000), ended.endReceiptAfterClose)
+    }
+
+    @Test
+    fun cancellationReceivedAfterRootRetirementCannotResurrectTheChild() = runBlocking {
+        val requested = CompletableDeferred<Unit>()
+        val accepted = CompletableDeferred<Boolean>()
+        val driver = FakeDriver {
+            requested.complete(Unit)
+            accepted.await()
+        }
+        val orchestrator = TeamOrchestrator(FakeDirectory(defaultProfiles), driver)
+        orchestrator.registerRootSession("root", AgentKind.CODEX, "codex")
+        val child = orchestrator.handleMcpToolCall("root", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "Review the task") })
+        val id = child.structured!!["session_id"]!!.jsonPrimitive.content
+        withTimeout(5_000) {
+            val result = async {
+                orchestrator.handleMcpToolCall("root", TeamOrchestrator.TOOL_CANCEL_AGENT,
+                    buildJsonObject { put("target_session_id", id) })
+            }
+            requested.await()
+            orchestrator.closeRoot("root", includeChildren = true)
+            val retired = orchestrator.sessions.value.single { it.sessionId == id }
+            assertEquals(TeamSessionStatus.FAILED, retired.status)
+            assertEquals(TeamSessionStatus.RUNNING, retired.unconfirmedReceipt?.status)
+            accepted.complete(true)
+            assertFalse(result.await().ok)
+            assertEquals(retired, orchestrator.sessions.value.single { it.sessionId == id })
+            assertTrue(driver.delivered.isEmpty())
+        }
     }
 
     @Test

@@ -716,24 +716,32 @@ internal class TeamOrchestrator(
         val cancelledIds = mutableListOf<String>()
         for (id in toCancel) {
             laneFor(id).withLock {
-                val stillActive = registryMutex.withLock {
-                    nodes[id]?.status?.let { !it.isTerminal && it != TeamSessionStatus.CANCEL_REQUESTED } == true
-                }
-                if (!stillActive) return@withLock
+                val before = registryMutex.withLock {
+                    nodes[id]?.takeIf {
+                        !it.status.isTerminal && it.status != TeamSessionStatus.CANCEL_REQUESTED &&
+                            it.bindingEpoch == caller.bindingEpoch && it.unconfirmedReceipt == null
+                    }
+                } ?: return@withLock
                 if (!driver.cancelSession(id, reason)) return@withLock
-                registryMutex.withLock {
-                    val current = nodes[id] ?: return@withLock
+                val committed = registryMutex.withLock commit@{
+                    val current = nodes[id] ?: return@commit false
+                    // Root retirement does not use the child lane and may win while native cancellation suspends.
+                    if (current.status.isTerminal || current.unconfirmedReceipt != null ||
+                        current.bindingEpoch != before.bindingEpoch ||
+                        current.attempt?.attemptId != before.attempt?.attemptId) return@commit false
                     val summary = current.lastSummary.ifBlank {
                         reason?.let { clipSummary("Cancellation requested: $it") } ?: "Cancellation requested"
                     }
+                    val now = clockMs()
                     nodes[id] = current.copy(
                         status = TeamSessionStatus.CANCEL_REQUESTED,
                         lastSummary = summary,
-                        updatedAtMs = clockMs(),
-                    ).observeReceipt(TeamSessionStatus.CANCEL_REQUESTED, clockMs())
+                        updatedAtMs = now,
+                    ).observeReceipt(TeamSessionStatus.CANCEL_REQUESTED, now)
                     publishSnapshotLocked()
+                    true
                 }
-                cancelledIds.add(id)
+                if (committed) cancelledIds.add(id)
             }
         }
 
